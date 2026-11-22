@@ -53,6 +53,28 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+export const WORKER_NOT_READY_MESSAGE = 'Still getting ready. Try again in a few seconds.';
+const WORKER_READY_TIMEOUT_MS = 10_000;
+
+/** A registration exists as soon as the page registers the worker, but the browser refuses to subscribe until
+ *  that worker is ACTIVE (right after opening the app or a deploy it is still installing or waiting). Resolves
+ *  with a registration whose worker is active, or null if that doesn't happen within the timeout. */
+export async function whenWorkerActive(
+  reg: ServiceWorkerRegistration,
+  timeoutMs: number = WORKER_READY_TIMEOUT_MS
+): Promise<ServiceWorkerRegistration | null> {
+  if (reg.active) return reg;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  try {
+    return await Promise.race([navigator.serviceWorker.ready, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Must be called directly from a click handler (iOS rejects prompts otherwise). The RPC takes the owner from the session, so a browser that changed accounts re-claims its endpoint. */
 export async function enablePushForThisDevice(): Promise<void> {
   const supabase = getSupabase();
@@ -61,8 +83,10 @@ export async function enablePushForThisDevice(): Promise<void> {
   if (permission !== 'granted') throw new Error('Notifications are not allowed.');
   const reg = await navigator.serviceWorker.getRegistration();
   if (!reg) throw new Error('Notifications work in the installed or production build only.');
+  const active = await whenWorkerActive(reg);
+  if (!active) throw new Error(WORKER_NOT_READY_MESSAGE);
   if (!VAPID_PUBLIC_KEY) throw new Error('Push notifications are not configured on this server.');
-  const sub = await reg.pushManager.subscribe({
+  const sub = await active.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
   });
