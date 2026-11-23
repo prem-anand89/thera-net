@@ -1,0 +1,270 @@
+{
+  "case": "C-postop-tkr",
+  "description": "Meena, 62: 3 weeks after right total knee replacement (TRYOUT_KIT case C)",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Knee",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "",
+            "value": "Post-op TKR"
+          },
+          {
+            "label": "Presenting problem",
+            "value": "Post op right TKR"
+          },
+          {
+            "label": "Anatomical region",
+            "value": "Knee"
+          },
+          {
+            "label": "Side",
+            "value": "Right"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": [
+              "Pain",
+              "Swelling"
+            ]
+          },
+          {
+            "label": "Onset",
+            "value": "Post-Surgical"
+          },
+          {
+            "label": "Since",
+            "value": "1-4 weeks"
+          },
+          {
+            "label": "Surgery category",
+            "value": "Knee"
+          },
+          {
+            "label": "Pain intensity (NRS 0–10)",
+            "value": "3"
+          }
+        ],
+        "fold": "Presenting problem: Post op right TKR. Right knee pain and swelling began 1–4 weeks ago following surgery. Surgery: Total Knee Replacement (TKR). Pain is 3/10.",
+        "print": "Presenting problem: Post op right TKR. Right knee pain and swelling began 1–4 weeks ago following surgery. Surgery: Total Knee Replacement (TKR). Pain is 3/10."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "History of cancer or unexplained weight loss",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Fever, night sweats, recent infection or immunosuppression",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Constant, worsening pain not eased by rest or position (incl. night pain)",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Significant trauma, or minor trauma with osteoporosis / long-term steroids",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Spreading or worsening numbness or weakness",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Calf pain, swelling or warmth (DVT signs)",
+            "value": "No",
+            "redFlag": true
+          }
+        ],
+        "fold": "No red flags, reviewed with patient.",
+        "print": "No red flags, reviewed with patient."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "Key findings: flexion R 80°, L 140° (60° difference). Recorded: 2 movements.",
+        "print": "Key findings: flexion R 80°, L 140° (60° difference). Recorded: 2 movements."
+      },
+      "sec-clinical-impression": {
+        "fields": [],
+        "fold": "Condition template: Post-op Total Knee Replacement (TKR).",
+        "print": ""
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "Treatment: ROM exercises.",
+        "print": "Treatment: ROM exercises."
+      },
+      "sec-plan-goals": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [
+        {
+          "name": "Flexion",
+          "sides": {
+            "R": {
+              "active": 80
+            },
+            "L": {
+              "active": 140
+            }
+          }
+        },
+        {
+          "name": "Extension",
+          "sides": {
+            "R": {
+              "active": -5
+            },
+            "L": {
+              "active": 0
+            }
+          }
+        }
+      ],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": true
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [
+      {
+        "category": "Therapeutic exercise",
+        "type": "ROM exercises"
+      }
+    ],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "GE",
+            "side": "rt",
+            "duration": "1-4 wks",
+            "trauma": "Y",
+            "vrs": 3,
+            "painfulMovements": "",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [
+          {
+            "type": "Surgery",
+            "segment": "GE",
+            "region": "Knee",
+            "date": "",
+            "diagnosis": "Total Knee Replacement (TKR) (index)",
+            "recovery": "Surgery"
+          }
+        ],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "GE_rt",
+            "segment": "GE",
+            "side": "rt",
+            "movement": "",
+            "pre": 3,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "R Knee · Post-Surgical · NRS 3/10"
+      },
+      {
+        "kind": "rom",
+        "text": "Flexion R 80° · L 140° (Δ60°)"
+      }
+    ],
+    "hints": "",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Condition template: Post-op Total Knee Replacement (TKR) (suggested, accepted) Chief Complaint & Origin Presenting problem: Post op right TKR. Right knee pain and swelling began 1–4 weeks ago following surgery. Surgery: Total Knee Replacement (TKR). Pain is 3/10. Safety Checkpoint No red flags, reviewed with patient. Objective Range of motion MovementRightLeft Flexion80° active140° active Extension-5° active0° active Intervention / Therapy Treatment today Treatment today: ROM exercises"
+  },
+  "hintsSchoolsOn": ""
+}

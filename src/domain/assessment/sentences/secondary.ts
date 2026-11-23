@@ -1,0 +1,136 @@
+import type { AssessmentPayloadV14, SinceUnit } from '../payload';
+import { regionPhrase } from '../regions';
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+export function sentence(items: readonly (string | false | null | undefined)[]): string {
+  return items
+    .filter((x): x is string => Boolean(x))
+    .map((raw) => {
+      const x = String(raw).trim().replace(/[.;,\s]+$/, '');
+      return x ? x.charAt(0).toUpperCase() + x.slice(1) + '.' : '';
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function dmy(iso?: string): string {
+  if (!iso) return '';
+  const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(iso);
+  if (!m) return iso;
+  if (!m[2]) return m[1];
+  const mi = parseInt(m[2], 10) - 1;
+  if (mi < 0 || mi > 11) return iso;
+  return (m[3] ? `${parseInt(m[3], 10)} ` : '') + MON[mi] + ' ' + m[1];
+}
+
+export function lowerFirst(t: string): string {
+  return /^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t;
+}
+
+const MOVE_WORD: Readonly<Record<string, string>> = {
+  IR: 'internal rotation',
+  ER: 'external rotation',
+  'Overhead reach': 'reaching overhead',
+  'Behind back': 'reaching behind the back',
+  'Stairs ↑': 'climbing stairs',
+  'Stairs ↓': 'going down stairs',
+  'Sit→Stand': 'sit-to-stand',
+  'Rotation L': 'rotation to the left',
+  'Rotation R': 'rotation to the right',
+  'Lateral flex': 'lateral flexion',
+  'Deep breath': 'deep breathing',
+};
+
+export function moveWord(t: string): string {
+  return MOVE_WORD[t] ?? lowerFirst(t);
+}
+
+export function andList(items: readonly string[]): string {
+  if (items.length < 2) return items.join('');
+  return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+}
+
+export function sinceText(t?: string): string {
+  if (!t) return '';
+  if (t === 'Years') return 'years';
+  return t.replace(/^</, 'less than ').replace(/^(\d+)\+/, 'over $1').replace('-', '–');
+}
+
+export function sinceExactText(n?: number, unit: SinceUnit | string = 'days'): string {
+  const num = Number(n);
+  if (!(num > 0)) return '';
+  return `${num} ${num === 1 ? String(unit).replace(/s$/, '') : unit}`;
+}
+
+const SECONDARY_ONSET: Readonly<Record<string, string>> = {
+  Sudden: 'sudden onset',
+  Insidious: 'gradual onset',
+  'Post-Surgical': 'post-surgical onset',
+  'Flare-up': 'flare-up',
+};
+
+const SECONDARY_RELATION: Readonly<Record<string, string>> = {
+  Compensatory: 'compensatory to the primary complaint',
+  Referred: 'referred from the primary complaint',
+  Unrelated: 'unrelated to the primary complaint',
+};
+
+const SECONDARY_TREND: Readonly<Record<string, string>> = {
+  Improving: 'improving',
+  Stable: 'unchanged',
+  Worsening: 'worsening',
+};
+
+export function secondarySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+  const full = mode === 'print';
+  const rows = p.chiefComplaint.secondaryComplaints ?? [];
+  if (!rows.length) return '';
+
+  const out = rows
+    .map((row, i, all) => {
+      const reg = (row.region ?? '').trim();
+      const sideV = row.side ?? '';
+      const sy = (row.symptoms ?? []).map((s) => lowerFirst(s.trim())).filter(Boolean);
+      const desc = (row.description ?? '').trim();
+      const place = reg
+        ? regionPhrase(reg, sideV !== 'N/A' ? sideV : '')
+        : sideV && sideV !== 'N/A'
+          ? sideV.toLowerCase()
+          : '';
+      const head = place ? place + (sy.length ? ' ' + andList(sy) : ' symptoms') : andList(sy);
+      const prefix = 'secondary complaint' + (all.length > 1 ? ' ' + (i + 1) : '') + ': ';
+
+      if (!full) return head ? prefix + head : '';
+
+      const sev = row.severity ? `${row.severity.toLowerCase()} severity` : '';
+      const on = row.onset ? (SECONDARY_ONSET[row.onset] ?? '') : '';
+      const rel = row.relation ? (SECONDARY_RELATION[row.relation] ?? '') : '';
+      const other = (row.aggravatingOther ?? '').trim();
+      const agg = (row.aggravating ?? []).map((a) => moveWord(a.trim())).concat(other ? [other] : []);
+      const began =
+        row.sinceExact && row.sinceExact.n > 0
+          ? `began ${sinceExactText(row.sinceExact.n, row.sinceExact.unit || 'days')} ago`
+          : row.since
+            ? `began ${sinceText(row.since)} ago`
+            : '';
+      const ease = (row.easing ?? []).map((e) => lowerFirst(e.trim())).filter(Boolean);
+      const trend = row.trend ? (SECONDARY_TREND[row.trend] ?? '') : '';
+
+      const bits = [head, desc, sev, on, began, rel].filter(Boolean).join(', ');
+      const tail = [
+        agg.length ? 'aggravated by ' + andList(agg) : '',
+        ease.length ? 'eased by ' + andList(ease) : '',
+        trend ? 'it is ' + trend : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+
+      if (!bits && !tail) return '';
+      const sep = bits ? (/,/.test(bits) ? '; ' : ', ') : '';
+      return prefix + bits + (tail ? sep + tail : '');
+    })
+    .filter(Boolean);
+
+  return sentence(out);
+}

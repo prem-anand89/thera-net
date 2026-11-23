@@ -1,0 +1,218 @@
+{
+  "case": "H-headache",
+  "description": "Headache under Head / Face with a headache red flag ticked (review sheet section 11)",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Head / Face",
+    "headFaceProblems": [
+      "Headache"
+    ],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Presenting problem",
+            "value": "Left-sided headache for 3 weeks"
+          },
+          {
+            "label": "Anatomical region",
+            "value": [
+              "Head / Face",
+              "Headache"
+            ]
+          },
+          {
+            "label": "Side",
+            "value": "Left"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": "Pain"
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          },
+          {
+            "label": "Since",
+            "value": "1-4 weeks"
+          },
+          {
+            "label": "Pain intensity (NRS 0–10)",
+            "value": "6"
+          }
+        ],
+        "fold": "Presenting problem: Left-sided headache for 3 weeks. Pain began gradually 1–4 weeks ago. Head and face problem: headache. Pain is 6/10.",
+        "print": "Presenting problem: Left-sided headache for 3 weeks. Pain began gradually 1–4 weeks ago. Head and face problem: headache. Pain is 6/10."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "Headache worse lying down or with coughing / straining, or waking from sleep",
+            "value": "Yes",
+            "redFlag": true
+          }
+        ],
+        "fold": "Red flag identified: headache worse lying down or with coughing / straining, or waking from sleep.",
+        "print": "Red flag identified: headache worse lying down or with coughing / straining, or waking from sleep."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "Key findings: Cervical flexion–rotation test (C1–C2) positive. Recorded: 1 movement and 1 special test.",
+        "print": "Key findings: Cervical flexion–rotation test (C1–C2) positive. Recorded: 1 movement and 1 special test."
+      },
+      "sec-clinical-impression": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-plan-goals": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [
+        {
+          "name": "Rotation (L)",
+          "sides": {
+            "R": {
+              "active": 45
+            }
+          }
+        }
+      ],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [
+        {
+          "name": "Cervical flexion–rotation test (C1–C2)",
+          "choices": [
+            "Positive"
+          ]
+        }
+      ],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": false
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "CP1",
+            "side": "lt",
+            "duration": "1-4 wks",
+            "trauma": "N",
+            "vrs": 6,
+            "painfulMovements": "",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "CP1_lt",
+            "segment": "CP1",
+            "side": "lt",
+            "movement": "",
+            "pre": 6,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "L Head / Face · Insidious · NRS 6/10"
+      },
+      {
+        "kind": "test",
+        "text": "Cervical flexion–rotation test (C1–C2) positive"
+      }
+    ],
+    "hints": "",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Left-sided headache for 3 weeks. Pain began gradually 1–4 weeks ago. Head and face problem: headache. Pain is 6/10. Safety Checkpoint Red flag identified: headache worse lying down or with coughing / straining, or waking from sleep. Safety disposition: incomplete — missing clinical rationale, action taken, patient advice (signed without a full record) Objective Range of motion MovementRightLeft Rotation (L)45° active— Special tests: Cervical flexion–rotation test (C1–C2) (+)"
+  },
+  "hintsSchoolsOn": "Also worth consideringCraniosacral (CST) AssessmentConcussion, whiplash or headache recorded✕"
+}

@@ -1,0 +1,250 @@
+{
+  "case": "B-low-back-leg",
+  "description": "Rahul, 45: low back pain with left leg tingling; neural signs (TRYOUT_KIT case B)",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Lumbar Spine",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Presenting problem",
+            "value": "Low back pain with tingling down the left leg for 3 months"
+          },
+          {
+            "label": "Anatomical region",
+            "value": "Lumbar Spine"
+          },
+          {
+            "label": "Side",
+            "value": "Left"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": [
+              "Pain",
+              "Numbness/tingling"
+            ]
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          },
+          {
+            "label": "Since",
+            "value": "1-3 months"
+          },
+          {
+            "label": "Pain intensity (NRS 0–10)",
+            "value": "6"
+          },
+          {
+            "label": "Aggravating movements",
+            "value": "Flexion"
+          }
+        ],
+        "fold": "Presenting problem: Low back pain with tingling down the left leg for 3 months. Pain and numbness/tingling began gradually 1–3 months ago. Pain is 6/10. Aggravated by flexion.",
+        "print": "Presenting problem: Low back pain with tingling down the left leg for 3 months. Pain and numbness/tingling began gradually 1–3 months ago. Pain is 6/10. Aggravated by flexion."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "History of cancer or unexplained weight loss",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Fever, night sweats, recent infection or immunosuppression",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Constant, worsening pain not eased by rest or position (incl. night pain)",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Significant trauma, or minor trauma with osteoporosis / long-term steroids",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Spreading or worsening numbness or weakness",
+            "value": "No",
+            "redFlag": true
+          },
+          {
+            "label": "Saddle numbness or a new bladder / bowel change",
+            "value": "No",
+            "redFlag": true
+          }
+        ],
+        "fold": "No red flags, reviewed with patient.",
+        "print": "No red flags, reviewed with patient."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "Key findings: Straight leg raise positive. Recorded: 1 movement and 1 special test.",
+        "print": "Key findings: Straight leg raise positive. Recorded: 1 movement and 1 special test."
+      },
+      "sec-clinical-impression": {
+        "fields": [
+          {
+            "label": "Diagnosis / impression",
+            "value": "Lumbar radiculopathy, left S1"
+          }
+        ],
+        "fold": "Working diagnosis: Lumbar radiculopathy, left S1.",
+        "print": "Working diagnosis: Lumbar radiculopathy, left S1."
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-plan-goals": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [
+        {
+          "name": "Flexion",
+          "sides": {
+            "Value": {
+              "active": 30
+            }
+          }
+        }
+      ],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [
+        {
+          "name": "Straight leg raise",
+          "choices": [
+            "Positive"
+          ]
+        }
+      ],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": false,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": true
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "LU",
+            "side": "lt",
+            "duration": "1-3 mos",
+            "trauma": "N",
+            "vrs": 6,
+            "painfulMovements": "Flexion",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "LU_lt",
+            "segment": "LU",
+            "side": "lt",
+            "movement": "Flexion",
+            "pre": 6,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "L Lumbar Spine · Insidious · NRS 6/10"
+      },
+      {
+        "kind": "test",
+        "text": "Straight leg raise positive"
+      }
+    ],
+    "hints": "Also worth consideringNeurological screenmyotomes/dermatomes/reflexes · in Objective✕",
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Low back pain with tingling down the left leg for 3 months. Pain and numbness/tingling began gradually 1–3 months ago. Pain is 6/10. Aggravated by flexion. Safety Checkpoint No red flags, reviewed with patient. Objective Range of motion Flexion: 30° active Special tests: Straight leg raise (+) Clinical Impression Working diagnosis: Lumbar radiculopathy, left S1."
+  },
+  "hintsSchoolsOn": "Also worth consideringNeurological screenmyotomes/dermatomes/reflexes · in Objective✕"
+}
