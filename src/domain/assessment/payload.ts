@@ -1,0 +1,313 @@
+/**
+ * Core Assessment payload v1.4 — the types, written from the prototype's
+ * PAYLOAD_SPEC_V1_4.md (Clinical-Note repo; tag `prototype-final`).
+ *
+ * The v1.3 shape and `PAYLOAD_VERSION = '1.3'` in `../coreAssessment.ts` stay
+ * as they are: the legacy editor writes `version: PAYLOAD_VERSION`, so bumping
+ * it now would make that editor save v1.3-shaped notes labelled 1.4. The bump
+ * happens in the P3 flip. Until then the new editor is the only writer of
+ * 1.4 and `upcastToV14()` is the only way in.
+ *
+ * Rules (spec section 0): store inputs, never derived values; an untouched
+ * field is absent, never "normal"; red flags are never carried forward.
+ */
+import type { SurgeryEntry, TraumaEntry } from '../coreAssessment';
+
+export const PAYLOAD_VERSION_V14 = '1.4' as const;
+
+export const REGION_KEYS = [
+  'Head / Face',
+  'Cervical Spine',
+  'Thoracic Spine',
+  'Lumbar Spine',
+  'Shoulder',
+  'Elbow',
+  'Wrist / Hand',
+  'Hip',
+  'Knee',
+  'Ankle / Foot',
+] as const;
+export type RegionKey = (typeof REGION_KEYS)[number];
+
+export type Side = 'Left' | 'Right' | 'Bilateral' | 'N/A';
+export type HeadFaceProblem = 'Headache' | 'Jaw (TMJ)' | 'Facial palsy' | 'Facial pain / TN' | 'Dizziness / vertigo';
+export type SinceBand = '<1 week' | '1-4 weeks' | '1-3 months' | '3-6 months' | '6+ months' | 'Years';
+export type SinceUnit = 'days' | 'weeks' | 'months' | 'years';
+export type Response3 = 'Better' | 'Same' | 'Worse';
+
+export interface PainProfileV14 {
+  nrs: { current?: number; best?: number; worst?: number };
+  aggravating: string[];
+  aggravatingOther?: string;
+  easing: string[];
+  pattern?: 'Constant' | 'Intermittent';
+  worseTimeOfDay?: ('AM' | 'PM' | 'Night')[];
+  sleepDisturbed?: boolean;
+  aggravatingNonMechanical?: ('After meals' | 'Deep breathing' | 'Stress or long screen time' | 'Lying flat' | 'Around menstruation')[];
+}
+
+export interface SecondaryComplaintV14 {
+  id: string;
+  description?: string;
+  region?: string;
+  side?: Side;
+  since?: SinceBand;
+  sinceExact?: { n: number; unit: SinceUnit };
+  symptoms?: string[];
+  onset?: string;
+  severity?: 'Mild' | 'Moderate' | 'Severe';
+  aggravating?: string[];
+  aggravatingOther?: string;
+  relation?: 'Compensatory' | 'Referred' | 'Unrelated';
+  easing?: string[];
+  trend?: 'Improving' | 'Stable' | 'Worsening';
+}
+
+export interface ChiefComplaintV14 {
+  presentingProblem?: string;
+  anatomicalRegion: RegionKey | '';
+  headFaceProblems?: HeadFaceProblem[];
+  side?: Side;
+  primaryComplaint?: string[];
+  onset?: 'Insidious' | 'Sudden' | 'Post-Surgical' | 'Flare-up';
+  mechanism?: string;
+  injuryDate?: string;
+  postSurgical?: { category?: string; procedure?: string; surgeryType?: string; surgeryDate?: string };
+  since?: SinceBand;
+  sinceExact?: { n: number; unit: SinceUnit };
+  sinceDerivedFrom?: 'surgeryDate' | 'injuryDate';
+  episodePattern?: 'First' | 'Recurrent' | 'Chronic';
+  trend?: 'Improving' | 'Stable' | 'Worsening';
+  painProfile?: PainProfileV14;
+  limitedActivities?: string[];
+  systemicSymptoms?: string[];
+  systemicNoneReported?: boolean;
+  systemicDetail?: {
+    symptom: string;
+    duration?: 'Days' | 'Weeks' | 'Months' | 'Years';
+    frequency?: 'Constant' | 'Intermittent' | 'Occasional';
+    note?: string;
+  }[];
+  systemicNotes?: string;
+  internalLocation?: ('Chest' | 'Upper abdomen' | 'Lower abdomen / pelvis' | 'Head & neck')[];
+  systemicRelation?: 'linked' | 'separate';
+  lead?: 'msk' | 'internal';
+  secondaryComplaints?: SecondaryComplaintV14[];
+  psychosocial?: { label: string; level: 'Some concern' | 'Significant' }[];
+  occupation?: string;
+  activity?: string;
+  specificDemands?: string;
+  neuro?: { affectedSide?: string; howStarted?: string; symptoms?: string[] };
+}
+
+export interface HistoryV14 {
+  /** Partial ISO dates (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). Rows keep their v1.3 fields. */
+  surgeries?: (SurgeryEntry & { region?: string; side?: string; detail?: string; adherentScar?: boolean })[];
+  traumas?: (TraumaEntry & { region?: string; side?: string; detail?: string; recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown' })[];
+  previousPainHistory?: Record<string, unknown>[];
+  medicalConditions?: string[];
+  medications?: string;
+  allergies?: string;
+  family?: { relation: string; condition: string }[];
+  [more: string]: unknown;
+}
+
+export interface ScreeningV14 {
+  /** Absent when screening was skipped (a skipped Safety prints nothing). */
+  redFlags?: Record<string, 'Yes' | 'No'>;
+  redFlagBulkNegative?: boolean;
+  disposition?: {
+    action?:
+      | 'Emergency escalation'
+      | 'Urgent referral'
+      | 'Routine referral'
+      | 'GP / specialist contact'
+      | 'Monitor with safety-netting'
+      | 'Other';
+    rationale?: string;
+    advice?: string;
+  };
+  bloodThinner?: { yes: boolean; details?: string };
+  implants?: { yes: boolean; details?: string };
+  pregnancy?: 'Yes' | 'No' | 'N/A';
+}
+
+export interface RomRowV14 {
+  movement: string;
+  side?: 'R' | 'L' | 'Value';
+  active?: number;
+  passive?: number;
+  full?: boolean;
+  endFeel?: string;
+  painful?: boolean;
+  painNote?: string;
+  unit: 'deg' | 'cm';
+}
+export type MmtGrade = '0' | '1' | '2' | '2-' | '2+' | '3' | '3-' | '3+' | '4' | '4-' | '4+' | '5';
+export interface StrengthRowV14 {
+  muscle: string;
+  side?: 'R' | 'L' | 'Value';
+  grade?: MmtGrade;
+  gradeHidden?: boolean;
+  peak?: number;
+  trials?: number[];
+  unit?: 'N' | 'kg' | 'lb';
+  painful?: boolean;
+  method?: 'make' | 'break';
+  position?: string;
+}
+export interface NamedFindingV14 {
+  name: string;
+  side?: string;
+  value?: string;
+  note?: string;
+}
+export interface ObjectiveV14 {
+  rom?: RomRowV14[];
+  strength?: StrengthRowV14[];
+  specialTests?: { test: string; side?: 'R' | 'L'; result: 'Positive' | 'Negative' | 'Equivocal'; note?: string }[];
+  observation?: { finding: string; grade?: string }[];
+  palpation?: { finding: string; site?: string[]; grade?: string }[];
+  jointMobility?: NamedFindingV14[];
+  muscleLength?: NamedFindingV14[];
+  functionalScreen?: NamedFindingV14[];
+  neuroScreen?: { dermatomes?: unknown; myotomes?: unknown; reflexes?: unknown };
+}
+
+export interface ImpressionV14 {
+  workingDiagnosis?: string;
+  irritability?: 'Low' | 'Moderate' | 'High';
+  prognosis?: 'Favorable' | 'Guarded' | 'Poor';
+  precautions?: string;
+  reasoning?: string;
+}
+
+export interface InterventionDoseV14 {
+  category: 'Manual therapy' | 'Modality' | 'Therapeutic exercise';
+  type: string;
+  response?: Response3;
+  region?: string;
+  grade?: 'I' | 'II' | 'III' | 'IV' | 'V';
+  duration?: string;
+  parameters?: string;
+  location?: string;
+  contraindicationsChecked?: boolean;
+  exercise?: string;
+  sets?: number;
+  reps?: number;
+  load?: string;
+  rpe?: number;
+  assistance?: string;
+}
+export interface TreatmentV14 {
+  /** v1.3 session block, kept on upcast (its `response` is mapped to Better / Same / Worse). */
+  session?: Record<string, unknown> & { response?: Response3 | '' };
+  interventionDosage?: InterventionDoseV14[];
+  loadManagement?: {
+    weightBearing?: string;
+    brace?: string;
+    romLimit?: string;
+    sling?: string;
+    motionPermission?: string;
+    liftCap?: string;
+    painCeiling?: string;
+    volumeCap?: string;
+    restrictions?: string;
+  };
+  notes?: string;
+}
+
+export interface HepLineV14 {
+  name: string;
+  sets?: number;
+  reps?: number;
+  hold?: number;
+  load?: string;
+  frequency?: 'Daily' | '2x/day' | 'EOD' | 'PRN';
+  cue?: string;
+  progression?: string;
+  teachBack?: 'Correct' | 'Needed cues' | 'Unable';
+  adherenceBarrier?: string;
+  category?: string;
+}
+export interface HepV14 {
+  exercises?: HepLineV14[];
+}
+
+export interface GoalV14 {
+  description: string;
+  linkedPriority?: string;
+  measureBaseline?: string;
+  target?: string;
+  targetDate?: string;
+  term: 'Short-term' | 'Long-term';
+  status: 'Active' | 'Progressing' | 'Met' | 'Revised' | 'Discontinued';
+  reason?: string;
+}
+export interface PlanV14 {
+  goals?: GoalV14[];
+  phase?: 'Acute' | 'Subacute' | 'Chronic' | 'Maintenance' | 'RTS prep' | 'Discharge';
+  dischargeReason?: 'Goals met' | 'Plateau' | 'Self-discharged' | 'Referred back';
+  frequencyPerWeek?: number;
+  durationWeeks?: number;
+  nextReview?: string;
+  criteria?: string;
+  education?: string[];
+  nextVisitMemo?: string;
+}
+
+export type TemplateIdV14 =
+  | 'postop-tkr'
+  | 'postop-acl'
+  | 'postop-thr'
+  | 'postop-rc'
+  | 'postop-labral'
+  | 'postop-lumbar'
+  | 'postop-achilles';
+
+export const NARRATIVE_SECTION_IDS = [
+  'sec-chief-complaint',
+  'cc-secondary',
+  'sec-history',
+  'sec-safety-checkpoint',
+  'sec-clinical-impression',
+  'sec-plan-goals',
+] as const;
+export type NarrativeSectionId = (typeof NARRATIVE_SECTION_IDS)[number];
+
+export interface AssessmentPayloadV14 {
+  version: typeof PAYLOAD_VERSION_V14;
+  noteMode: 'initial' | 'followup';
+  enrollmentId: string;
+  lenses?: { msk: boolean; neuro: boolean; cardio: boolean; internal?: boolean };
+  chiefComplaint: ChiefComplaintV14;
+  history: HistoryV14;
+  screening: ScreeningV14;
+  objective: ObjectiveV14;
+  impression?: ImpressionV14;
+  treatment: TreatmentV14;
+  hep: HepV14;
+  plan: PlanV14;
+  pinnedFindingIds?: string[];
+  template?: { id: TemplateIdV14; version: 'mvp-1'; source: 'auto' | 'manual' };
+  statements?: {
+    noRelevantHistory?: boolean;
+    screenedNoOtherDeficits?: boolean;
+    noRedFlagsReviewed?: boolean;
+    noPsychosocialConcerns?: boolean;
+  };
+  notes?: { subjective?: string; objective?: string };
+  historyCarried?: { from: string; confirmed: boolean };
+  narrativeOverrides?: Partial<Record<NarrativeSectionId, { text: string; base: string }>>;
+  /** Each module is versioned separately and never holds Core fields. */
+  modules?: Record<string, { version: string; [k: string]: unknown }>;
+  bodyChart: { marks: unknown[]; dominantSide?: 'L' | 'R' | 'bilateral'; segments?: unknown[] };
+  /** v1.3 data that has no home in 1.4 (kept, never dropped). Read-only. */
+  legacy?: Record<string, unknown>;
+  /** v1.3 fields kept as they are. */
+  referral?: unknown;
+  generalHealth?: unknown;
+  outcomeTracking?: unknown;
+  freeNotes?: unknown;
+  regionModules?: unknown;
+}
