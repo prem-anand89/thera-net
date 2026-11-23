@@ -124,7 +124,11 @@ function isRedFlagActive(p: AssessmentPayloadV14, def: RedFlagDef, answer: strin
   return Boolean(def.postOp && postOp);
 }
 
-export function safetySentence(p: AssessmentPayloadV14, _mode: 'fold' | 'print'): string {
+/** Lower-cases a disposition action for mid-sentence use but keeps the acronym GP. */
+const actionWords = (a: string): string => a.toLowerCase().replace(/^gp\b/, 'GP');
+
+export function safetySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+  const full = mode === 'print';
   const s = p.screening;
   const rfMap = s.redFlags as Record<string, string> | undefined;
 
@@ -150,7 +154,7 @@ export function safetySentence(p: AssessmentPayloadV14, _mode: 'fold' | 'print')
     red =
       `Red flag${yes.length > 1 ? 's' : ''} identified: ` +
       yes.map((x) => x.def.label.toLowerCase()).join('; ') +
-      (action ? ` — ${action.toLowerCase()}` : '');
+      (action ? ` — ${actionWords(action)}` : '');
   } else if (active.length && answered === active.length) {
     red = 'No red flags' + (reviewed ? ', reviewed with patient' : '');
   } else if (answered) {
@@ -162,8 +166,13 @@ export function safetySentence(p: AssessmentPayloadV14, _mode: 'fold' | 'print')
   const btNote = (bt?.details ?? '').trim();
   const impNote = (imp?.details ?? '').trim();
 
+  const rationale = full && yes.length ? (s.disposition?.rationale ?? '').trim() : '';
+  const advice = full && yes.length ? (s.disposition?.advice ?? '').trim() : '';
+
   return sentence([
     red,
+    rationale ? `rationale: ${rationale}` : '',
+    advice ? `advice given: ${advice}` : '',
     unk.length ? `${unk.length} unable to assess` : '',
     bt !== undefined
       ? bt.yes

@@ -133,12 +133,12 @@ export interface ScreeningV14 {
   redFlagBulkNegative?: boolean;
   disposition?: {
     action?:
-      | 'Emergency escalation'
-      | 'Urgent referral'
-      | 'Routine referral'
-      | 'GP / specialist contact'
-      | 'Monitor with safety-netting'
-      | 'Other';
+    | 'Emergency escalation'
+    | 'Urgent referral'
+    | 'Routine referral'
+    | 'GP / specialist contact'
+    | 'Monitor with safety-netting'
+    | 'Other';
     rationale?: string;
     advice?: string;
   };
@@ -315,7 +315,7 @@ export interface AssessmentPayloadV14 {
   historyCarried?: { from: string; confirmed: boolean };
   narrativeOverrides?: Partial<Record<NarrativeSectionId, { text: string; base: string }>>;
   /** Each module is versioned separately and never holds Core fields. */
-  modules?: Record<string, { version: string; [k: string]: unknown }>;
+  modules?: Record<string, { version: string;[k: string]: unknown }>;
   bodyChart: { marks: unknown[]; dominantSide?: 'L' | 'R' | 'bilateral'; segments?: unknown[] };
   /** v1.3 data that has no home in 1.4 (kept, never dropped). Read-only. */
   legacy?: Record<string, unknown>;

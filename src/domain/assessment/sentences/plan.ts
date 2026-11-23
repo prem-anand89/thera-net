@@ -49,6 +49,8 @@ export function planSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): s
     visits,
     reviewTxt,
     !full && pl.criteria?.trim() ? 'criteria and next steps recorded' : '',
+    full && pl.criteria?.trim() ? `criteria and next steps: ${pl.criteria.trim()}` : '',
+    full && (pl.education ?? []).length ? `education: ${(pl.education ?? []).join(', ')}` : '',
     !full && pl.nextVisitMemo?.trim() ? 'next-visit memo set' : '',
   ]);
 }

@@ -118,8 +118,8 @@
       },
       "sec-intervention": {
         "fields": [],
-        "fold": "",
-        "print": ""
+        "fold": "Treatment: joint mobilisation.",
+        "print": "Treatment: joint mobilisation."
       },
       "sec-plan-goals": {
         "fields": [],
@@ -175,7 +175,12 @@
     },
     "pins": [],
     "hep": [],
-    "interventionDosage": [],
+    "interventionDosage": [
+      {
+        "category": "Manual therapy",
+        "type": "Joint mobilisation"
+      }
+    ],
     "modules": {
       "neuro": {
         "version": "1.0",
@@ -244,7 +249,7 @@
       }
     ],
     "hints": "Also worth consideringNeurological screenmyotomes/dermatomes/reflexes · in Objective✕",
-    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Low back pain with tingling down the left leg for 3 months. Pain and numbness/tingling began gradually 1–3 months ago. Pain is 6/10. Aggravated by flexion. Safety Checkpoint No red flags, reviewed with patient. Objective Range of motion Flexion: 30° active Special tests: Straight leg raise (+) Clinical Impression Working diagnosis: Lumbar radiculopathy, left S1."
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Presenting problem: Low back pain with tingling down the left leg for 3 months. Pain and numbness/tingling began gradually 1–3 months ago. Pain is 6/10. Aggravated by flexion. Safety Checkpoint No red flags, reviewed with patient. Objective Range of motion Flexion: 30° active Special tests: Straight leg raise (+) Clinical Impression Working diagnosis: Lumbar radiculopathy, left S1. Intervention / Therapy Treatment today Treatment today: Joint mobilisation"
   },
   "hintsSchoolsOn": "Also worth consideringNeurological screenmyotomes/dermatomes/reflexes · in Objective✕"
 }

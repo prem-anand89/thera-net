@@ -8,6 +8,7 @@ import { interventionSentence } from '../sentences/intervention';
 import { planSentence } from '../sentences/plan';
 import { safetySentence } from '../sentences/safety';
 import { GOLDEN_CASES } from './cases';
+import { PORT_DEVIATIONS } from './deviations';
 
 type SectionId =
   | 'sec-history'
@@ -45,8 +46,10 @@ describe('Five-section golden fixtures (A–M: History, Safety, Impression, Inte
     it(`case ${key} (${entry.file}) matches all 5 sections in fold and print`, () => {
       for (const [secId, writer] of WRITERS) {
         const exp = expected.export.sections[secId] ?? { fold: '', print: '' };
-        expect(writer(entry.payload, 'fold'), `${key} ${secId} fold`).toBe(exp.fold);
-        expect(writer(entry.payload, 'print'), `${key} ${secId} print`).toBe(exp.print);
+        for (const mode of ['fold', 'print'] as const) {
+          const want = PORT_DEVIATIONS[`${key}|${secId}|${mode}`] ?? exp[mode];
+          expect(writer(entry.payload, mode), `${key} ${secId} ${mode}`).toBe(want);
+        }
       }
     });
   }
@@ -112,5 +115,20 @@ describe('Five-section sentence edge cases', () => {
     });
     expect(planSentence(p, 'fold')).toBe('Goal 1: Goal one. Home exercise: Ex 1, Ex 2, Ex 3, +1 more.');
     expect(planSentence(p, 'print')).toBe('Goal 1: Goal one. Goal 2: Goal two (long-term).');
+  });
+});
+
+describe('deliberate print changes (owner, 2026-11-24)', () => {
+  it('each recorded deviation really differs from the prototype (no stale entries)', () => {
+    for (const k of Object.keys(PORT_DEVIATIONS)) {
+      const [c, sec, mode] = k.split('|') as [string, SectionId, 'fold' | 'print'];
+      const exp = readExpected(GOLDEN_CASES[c].file).export.sections[sec]?.[mode] ?? '';
+      expect(PORT_DEVIATIONS[k], k).not.toBe(exp);
+    }
+  });
+
+  it('prints every recorded load-management field', () => {
+    const p = { ...GOLDEN_CASES.A.payload, treatment: { loadManagement: { sling: 'Day and night', motionPermission: 'PROM only', liftCap: '1 kg' } } };
+    expect(interventionSentence(p, 'print')).toBe('Sling: Day and night. Motion: PROM only. Lift limit: 1 kg.');
   });
 });

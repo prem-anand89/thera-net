@@ -117,8 +117,8 @@
       },
       "sec-intervention": {
         "fields": [],
-        "fold": "Treatment: ROM exercises.",
-        "print": "Treatment: ROM exercises."
+        "fold": "Treatment: heat/ice, ROM exercises.",
+        "print": "Treatment: heat/ice, ROM exercises."
       },
       "sec-plan-goals": {
         "fields": [],
@@ -182,6 +182,10 @@
     "pins": [],
     "hep": [],
     "interventionDosage": [
+      {
+        "category": "Modality",
+        "type": "Heat/ice"
+      },
       {
         "category": "Therapeutic exercise",
         "type": "ROM exercises"
@@ -264,7 +268,7 @@
       }
     ],
     "hints": "",
-    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Condition template: Post-op Total Knee Replacement (TKR) (suggested, accepted) Chief Complaint & Origin Presenting problem: Post op right TKR. Right knee pain and swelling began 1–4 weeks ago following surgery. Surgery: Total Knee Replacement (TKR). Pain is 3/10. Safety Checkpoint No red flags, reviewed with patient. Objective Range of motion MovementRightLeft Flexion80° active140° active Extension-5° active0° active Intervention / Therapy Treatment today Treatment today: ROM exercises"
+    "printedText": "Core AssessmentPriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Condition template: Post-op Total Knee Replacement (TKR) (suggested, accepted) Chief Complaint & Origin Presenting problem: Post op right TKR. Right knee pain and swelling began 1–4 weeks ago following surgery. Surgery: Total Knee Replacement (TKR). Pain is 3/10. Safety Checkpoint No red flags, reviewed with patient. Objective Range of motion MovementRightLeft Flexion80° active140° active Extension-5° active0° active Intervention / Therapy Treatment today Treatment today: Heat/ice, ROM exercises"
   },
   "hintsSchoolsOn": ""
 }

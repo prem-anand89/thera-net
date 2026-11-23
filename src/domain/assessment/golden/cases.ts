@@ -94,6 +94,7 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
         },
         statements: { noRedFlagsReviewed: true },
         impression: { workingDiagnosis: 'Lumbar radiculopathy, left S1' },
+        treatment: { interventionDosage: [{ category: 'Manual therapy', type: 'Joint mobilisation' }] },
       },
     ),
   },
@@ -126,7 +127,10 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
         },
         statements: { noRedFlagsReviewed: true },
         treatment: {
-          interventionDosage: [{ category: 'Therapeutic exercise', type: 'ROM exercises' }],
+          interventionDosage: [
+            { category: 'Modality', type: 'Heat/ice' },
+            { category: 'Therapeutic exercise', type: 'ROM exercises' },
+          ],
         },
       },
     ),

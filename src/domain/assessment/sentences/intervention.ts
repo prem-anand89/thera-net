@@ -54,6 +54,19 @@ export function interventionSentence(p: AssessmentPayloadV14, _mode: 'fold' | 'p
   const wb = (lm?.weightBearing ?? '').trim();
   const romLimit = (lm?.romLimit ?? '').trim();
   const restrictions = (lm?.restrictions ?? '').trim();
+  const more = (
+    [
+      ['brace', lm?.brace],
+      ['sling', lm?.sling],
+      ['motion', lm?.motionPermission],
+      ['lift limit', lm?.liftCap],
+      ['pain ceiling', lm?.painCeiling],
+      ['volume limit', lm?.volumeCap],
+    ] as const
+  )
+    .map(([label, v]) => [label, (v ?? '').trim()] as const)
+    .filter(([, v]) => v)
+    .map(([label, v]) => `${label}: ${v}`);
 
   return sentence([
     treated && risks.length ? `risks noted: ${andList(risks)}` : '',
@@ -61,6 +74,7 @@ export function interventionSentence(p: AssessmentPayloadV14, _mode: 'fold' | 'p
     resp ? `response to treatment: ${resp.toLowerCase()}` : '',
     wb ? `weight-bearing: ${wb}` : '',
     romLimit ? `ROM limit: ${romLimit}` : '',
+    ...more,
     restrictions ? `restrictions: ${restrictions}` : '',
   ]);
 }

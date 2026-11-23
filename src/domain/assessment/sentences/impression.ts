@@ -19,6 +19,7 @@ export function impressionSentence(p: AssessmentPayloadV14, mode: 'fold' | 'prin
   const irr = imp?.irritability ?? '';
   const prog = imp?.prognosis ?? '';
   const prec = (imp?.precautions ?? '').trim();
+  const reasoning = full ? (imp?.reasoning ?? '').trim() : '';
 
   return sentence([
     dx ? `working diagnosis: ${!full && dx.length > 90 ? `${dx.slice(0, 90)}…` : dx}` : '',
@@ -26,5 +27,6 @@ export function impressionSentence(p: AssessmentPayloadV14, mode: 'fold' | 'prin
     irr ? `irritability ${irr.toLowerCase()}` : '',
     prog ? `prognosis ${prog.toLowerCase()}` : '',
     prec ? `precautions: ${prec}` : '',
+    reasoning ? `reasoning: ${reasoning}` : '',
   ]);
 }
