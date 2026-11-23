@@ -51,6 +51,10 @@ export function andList(items: readonly string[]): string {
   return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
 }
 
+export function cap(items: readonly string[], n: number): string[] {
+  return items.length > n ? [...items.slice(0, n), `+${items.length - n} more`] : [...items];
+}
+
 export function sinceText(t?: string): string {
   if (!t) return '';
   if (t === 'Years') return 'years';

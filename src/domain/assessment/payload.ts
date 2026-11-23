@@ -101,14 +101,29 @@ export interface ChiefComplaintV14 {
 }
 
 export interface HistoryV14 {
-  /** Partial ISO dates (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). Rows keep their v1.3 fields. */
-  surgeries?: (SurgeryEntry & { region?: string; side?: string; detail?: string; adherentScar?: boolean })[];
-  traumas?: (TraumaEntry & { region?: string; side?: string; detail?: string; recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown' })[];
+  /** Partial ISO dates (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). Rows keep any v1.3 fields on upcast. */
+  surgeries?: (Partial<SurgeryEntry> & {
+    date?: string;
+    region?: string;
+    side?: string;
+    detail?: string;
+    recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
+    adherentScar?: boolean;
+  })[];
+  traumas?: (Partial<TraumaEntry> & {
+    date?: string;
+    region?: string;
+    side?: string;
+    detail?: string;
+    recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
+  })[];
   previousPainHistory?: Record<string, unknown>[];
   medicalConditions?: string[];
   medications?: string;
   allergies?: string;
   family?: { relation: string; condition: string }[];
+  smoking?: string;
+  alcohol?: string;
   [more: string]: unknown;
 }
 

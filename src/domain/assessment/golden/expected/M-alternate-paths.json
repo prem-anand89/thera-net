@@ -1,0 +1,214 @@
+{
+  "case": "M-alternate-paths",
+  "description": "Alternate branches: No relevant history, skipped Safety with precaution, irritability-only Impression, Discharge plan + Revised goal",
+  "export": {
+    "payloadDraft": "1.4",
+    "region": "Shoulder",
+    "headFaceProblems": [],
+    "lenses": {
+      "msk": true,
+      "neuro": false,
+      "cardio": false,
+      "internal": false
+    },
+    "schools": {
+      "fm": false,
+      "vm": false,
+      "cst": false,
+      "nkt": false,
+      "dns": false
+    },
+    "sections": {
+      "sec-chief-complaint": {
+        "fields": [
+          {
+            "label": "Anatomical region",
+            "value": "Shoulder"
+          },
+          {
+            "label": "Side",
+            "value": "Left"
+          },
+          {
+            "label": "Primary symptoms",
+            "value": "Stiffness"
+          },
+          {
+            "label": "Onset",
+            "value": "Insidious"
+          },
+          {
+            "label": "Since",
+            "value": "3-6 months"
+          }
+        ],
+        "fold": "Left shoulder stiffness began gradually 3–6 months ago.",
+        "print": "Left shoulder stiffness began gradually 3–6 months ago."
+      },
+      "sec-history": {
+        "fields": [],
+        "fold": "No relevant history.",
+        "print": "No relevant history."
+      },
+      "sec-safety-checkpoint": {
+        "fields": [
+          {
+            "label": "On blood thinner",
+            "value": "no"
+          }
+        ],
+        "fold": "Red flag screening not recorded. Not on a blood thinner.",
+        "print": "Red flag screening not recorded. Not on a blood thinner."
+      },
+      "sec-objective": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-clinical-impression": {
+        "fields": [
+          {
+            "label": "Irritability — overall rating",
+            "value": "Low"
+          }
+        ],
+        "fold": "Irritability low.",
+        "print": "Irritability low."
+      },
+      "sec-intervention": {
+        "fields": [],
+        "fold": "",
+        "print": ""
+      },
+      "sec-plan-goals": {
+        "fields": [
+          {
+            "label": "Goal description",
+            "value": "Reach overhead comfortably"
+          },
+          {
+            "label": "Term",
+            "value": "Long-term"
+          },
+          {
+            "label": "Status",
+            "value": "Revised"
+          },
+          {
+            "label": "Reason (if revised / discontinued)",
+            "value": "Target met early; moved to maintenance"
+          },
+          {
+            "label": "Phase",
+            "value": "Discharge"
+          },
+          {
+            "label": "Reason for discharge",
+            "value": "Goals met"
+          }
+        ],
+        "fold": "Goal: Reach overhead comfortably (long-term; status: revised; reason: Target met early; moved to maintenance). Phase: discharge (goals met).",
+        "print": "Goal: Reach overhead comfortably (long-term; status: revised; reason: Target met early; moved to maintenance). Phase: discharge (goals met)."
+      },
+      "cc-secondary": {
+        "fold": "",
+        "print": ""
+      }
+    },
+    "exam": {
+      "rom": [],
+      "strength": [],
+      "jointMobility": [],
+      "muscleLength": [],
+      "functionalScreen": [],
+      "specialTests": [],
+      "secondaryRegions": {
+        "rom": [],
+        "strength": [],
+        "specialTests": []
+      }
+    },
+    "flags": {
+      "statements": {
+        "noRelevantHistory": true,
+        "screenedNoOtherDeficits": false,
+        "noPsychosocialConcerns": false,
+        "noRedFlags": false
+      },
+      "yellow": []
+    },
+    "notes": {
+      "subjective": "",
+      "objective": ""
+    },
+    "pins": [],
+    "hep": [],
+    "interventionDosage": [],
+    "modules": {
+      "neuro": {
+        "version": "1.0",
+        "enabled": false,
+        "conditions": [],
+        "tools": {},
+        "basicExam": []
+      },
+      "fm": {
+        "enabled": false,
+        "segments": [
+          {
+            "id": "seg-<id>",
+            "segment": "HU",
+            "side": "lt",
+            "duration": "3-6 mos",
+            "trauma": "N",
+            "vrs": null,
+            "painfulMovements": "",
+            "autoFilled": true,
+            "role": "SiPa"
+          }
+        ],
+        "history": [],
+        "pv": [],
+        "hypothesis": {
+          "steps": [],
+          "derived": "None",
+          "tags": [],
+          "reasoning": ""
+        },
+        "moVe": [
+          {
+            "segId": "seg-<id>",
+            "key": "HU_lt",
+            "segment": "HU",
+            "side": "lt",
+            "movement": "",
+            "pre": null,
+            "post": null
+          }
+        ],
+        "palpatoryRecheck": [],
+        "internalDysfunction": {
+          "notes": "",
+          "apparatuses": [],
+          "tensileStructures": [],
+          "targets": [],
+          "sequences": [],
+          "catenary": ""
+        },
+        "sessionResponse": [],
+        "treatmentNotes": ""
+      },
+      "vmInhibition": []
+    },
+    "narrativeOverrides": {},
+    "keyFindings": [
+      {
+        "kind": "subj",
+        "text": "L Shoulder / Scapula · Insidious"
+      }
+    ],
+    "hints": "",
+    "printedText": "Core Assessment · DischargePriya Reddy · Patient ID: 00214 · Draft preview — not a signed record Assessment <date> · Initial assessment · Therapist: Dr. A. Kumar, PT Chief Complaint & Origin Left shoulder stiffness began gradually 3–6 months ago. History No relevant history. Safety Checkpoint Red flag screening not recorded. Not on a blood thinner. Clinical Impression Irritability low. Plan & Goals Goal: Reach overhead comfortably (long-term; status: revised; reason: Target met early; moved to maintenance). Phase: discharge (goals met). Plan Reason for discharge: Goals met"
+  },
+  "hintsSchoolsOn": ""
+}
