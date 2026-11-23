@@ -146,3 +146,22 @@ describe('secondarySentence & Chief complaint edge cases', () => {
     );
   });
 });
+
+describe('systemic detail duration', () => {
+  it('uses the longest recorded duration, in lower case', () => {
+    const p = GOLDEN_CASES.G.payload;
+    const syms = p.chiefComplaint.systemicSymptoms ?? [];
+    const withDetail: AssessmentPayloadV14 = {
+      ...p,
+      chiefComplaint: {
+        ...p.chiefComplaint,
+        systemicDetail: [
+          { symptom: syms[0], duration: 'Weeks' },
+          { symptom: syms[syms.length - 1], duration: 'Months' },
+        ],
+      },
+    };
+    expect(chiefComplaintSentence(withDetail, 'print')).toMatch(/ for months\b/);
+    expect(chiefComplaintSentence(withDetail, 'print')).not.toMatch(/ for weeks\b|Weeks|Months/);
+  });
+});

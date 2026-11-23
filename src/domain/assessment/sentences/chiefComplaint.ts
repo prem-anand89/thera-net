@@ -109,7 +109,9 @@ const SYMPTOM_TO_ORGAN_GROUP: Readonly<Record<string, OrganGroupId>> = {
   'Chest tightness': 'sys-grp-circ',
 };
 
-const DURATION_RANK = ['<1 week', '1-4 weeks', '1-3 months', '3-6 months', '6+ months', 'Years'] as const;
+// Systemic detail durations, shortest first. The prototype ranked these against the Since bands (which never
+// match), so it picked an arbitrary one and printed "for Weeks"; fixed in the port: the longest wins, lower case.
+const DURATION_RANK = ['Days', 'Weeks', 'Months', 'Years'] as const;
 
 function hasInternalLead(p: AssessmentPayloadV14, organSym: boolean): boolean {
   if (!organSym) return false;
@@ -259,7 +261,7 @@ export function chiefComplaintSentence(p: AssessmentPayloadV14, mode: 'fold' | '
     .sort((x, y) => DURATION_RANK.indexOf(y as (typeof DURATION_RANK)[number]) - DURATION_RANK.indexOf(x as (typeof DURATION_RANK)[number]))[0];
   const relV = cc.systemicRelation;
   const assoc = sysL.length
-    ? `associated ${gw}: ${andList(sysL)}${whereOf}${longest ? ` for ${sinceText(longest)}` : ''}${
+    ? `associated ${gw}: ${andList(sysL)}${whereOf}${longest ? ` for ${longest.toLowerCase()}` : ''}${
         nmToInternal && nmW.length ? `, worse with ${andList(nmW)}` : ''
       }${
         relV === 'linked'
