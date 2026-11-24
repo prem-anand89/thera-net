@@ -1,0 +1,290 @@
+import type { ReactNode } from 'react';
+import { Button } from '@/components/Button';
+
+export const assessmentInputCls =
+  'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
+
+export const assessmentSelectCls =
+  'rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
+
+export function FieldLabel({
+  children,
+  hint,
+  htmlFor,
+  action,
+}: {
+  children: ReactNode;
+  hint?: ReactNode;
+  htmlFor?: string;
+  action?: ReactNode;
+}) {
+  const inner = (
+    <>
+      <span className="text-xs font-semibold text-[var(--muted)]">{children}</span>
+      {hint && <span className="ml-1.5 text-hint font-normal text-[var(--muted)]/80">{hint}</span>}
+    </>
+  );
+  return (
+    <div className="mb-1.5 flex items-center justify-between gap-2">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className="block">
+          {inner}
+        </label>
+      ) : (
+        <span className="block">{inner}</span>
+      )}
+      {action}
+    </div>
+  );
+}
+
+/**
+ * Joined segmented control for mutually exclusive choices (Side, Onset, Episode, Trend, Pattern).
+ * Clicking the selected option clears it (`onChange(undefined)`), preserving the "untouched means absent" rule.
+ */
+export function SegmentedChoice<T extends string>({
+  options,
+  value,
+  onChange,
+  disabled,
+  ariaLabel,
+  allowDeselect = true,
+}: {
+  options: readonly { key: T; label: string }[];
+  value?: T;
+  onChange: (next: T | undefined) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  allowDeselect?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={ariaLabel}
+      className="inline-flex flex-wrap overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+    >
+      {options.map((opt, idx) => {
+        const active = value === opt.key;
+        return (
+          <Button
+            key={opt.key}
+            type="button"
+            disabled={disabled}
+            aria-pressed={active}
+            onClick={() => onChange(active && allowDeselect ? undefined : opt.key)}
+            className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+              idx > 0 ? 'border-l border-[var(--border)]' : ''
+            } ${
+              active
+                ? 'bg-[var(--teal)] font-semibold text-white'
+                : 'bg-transparent text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {opt.label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Pill chip for single- or multi-select clinical options. Uses `--teal` fill when selected. */
+export function ChipButton({
+  selected,
+  onClick,
+  disabled,
+  dashed,
+  warningMark,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  dashed?: boolean;
+  warningMark?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      disabled={disabled}
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+        dashed ? 'border-dashed' : ''
+      } ${
+        selected
+          ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+      }`}
+    >
+      {warningMark && (
+        <span
+          aria-hidden="true"
+          className={selected ? 'text-white' : 'text-[var(--amber-strong)]'}
+          title="Also a medical red-flag symptom"
+        >
+          ⚠
+        </span>
+      )}
+      {children}
+    </Button>
+  );
+}
+
+/** Quiet "+" chip that reveals optional sub-fields directly below itself. */
+export function InlinePlusToggle({
+  open,
+  label,
+  openLabel,
+  onToggle,
+  disabled,
+}: {
+  open: boolean;
+  label: string;
+  openLabel?: string;
+  onToggle: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      type="button"
+      disabled={disabled}
+      aria-expanded={open}
+      onClick={onToggle}
+      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+        open
+          ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+          : 'border-dashed border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
+      }`}
+    >
+      {open ? (openLabel ?? `− ${label}`) : `+ ${label}`}
+    </Button>
+  );
+}
+
+/** 0–10 tabular-nums NRS strip with keyboard digit shortcuts (`0`–`9`). */
+export function NrsStrip({
+  label,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value?: number;
+  onChange: (next: number | undefined) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-wrap gap-1"
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key >= '0' && e.key <= '9') {
+          e.preventDefault();
+          const n = Number(e.key);
+          onChange(value === n ? undefined : n);
+        }
+      }}
+    >
+      {Array.from({ length: 11 }, (_, n) => {
+        const active = value === n;
+        return (
+          <Button
+            key={n}
+            type="button"
+            disabled={disabled}
+            aria-pressed={active}
+            onClick={() => onChange(active ? undefined : n)}
+            className={`font-num h-7 w-7 rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${
+              active
+                ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {n}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * One continuous-sheet section inside the Assessment canvas.
+ * "Done" folds the section to its live generated sentence; clicking the header or "Edit" unfolds it.
+ */
+export function SectionShell({
+  id,
+  number,
+  title,
+  folded,
+  summary,
+  secondarySummary,
+  emptyText,
+  onToggleFold,
+  children,
+}: {
+  id: string;
+  number: number;
+  title: string;
+  folded: boolean;
+  summary: string;
+  secondarySummary?: string;
+  emptyText: string;
+  onToggleFold: () => void;
+  children: ReactNode;
+}) {
+  const hasSummary = Boolean(summary || secondarySummary);
+  return (
+    <section
+      id={id}
+      className="scroll-mt-[calc(var(--app-header-h,3.5rem)+4.5rem)] border-b border-[var(--border)] last:border-b-0"
+    >
+      <div className="flex items-center gap-2.5 px-4 py-3.5 sm:px-6">
+        <Button
+          type="button"
+          onClick={onToggleFold}
+          aria-expanded={!folded}
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <span className="font-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--teal-light)] text-[11px] font-semibold tabular-nums text-[var(--teal-strong)]">
+            {number}
+          </span>
+          <h2 className="font-display shrink-0 text-sm font-semibold text-[var(--ink)]">
+            {title}
+          </h2>
+          {folded && (
+            <span className="min-w-0 flex-1 truncate text-xs text-[var(--muted)]">
+              {hasSummary ? summary || secondarySummary : emptyText}
+            </span>
+          )}
+        </Button>
+        <Button
+          type="button"
+          onClick={onToggleFold}
+          className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+            folded
+              ? 'text-[var(--teal)] hover:bg-[var(--teal-light)]'
+              : 'border border-[var(--border)] bg-[var(--paper)] text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
+          }`}
+        >
+          {folded ? 'Edit' : 'Done'}
+        </Button>
+      </div>
+
+      {folded ? (
+        hasSummary && (
+          <div className="px-4 pb-4 pl-11 text-sm leading-relaxed text-[var(--ink)] sm:px-6 sm:pl-14">
+            {summary && <p>{summary}</p>}
+            {secondarySummary && <p className="mt-1 text-[var(--muted)]">{secondarySummary}</p>}
+          </div>
+        )
+      ) : (
+        <div className="px-4 pb-5 pt-1 sm:px-6">{children}</div>
+      )}
+    </section>
+  );
+}

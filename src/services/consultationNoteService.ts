@@ -7,6 +7,9 @@ import type {
 import type { Repos } from '@/repositories/types';
 import type { CoreAssessmentPayload } from '@/domain/coreAssessment';
 import { computeDerivedFields } from '@/domain/coreAssessment';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { computeDerivedFieldsV14 } from '@/domain/assessment/catalogs';
+import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import type { SessionNotePayload } from '@/domain/sessionNote';
 import { computeSessionDerivedFields } from '@/domain/sessionNote';
 
@@ -149,6 +152,65 @@ export function createConsultationNoteService(repos: Repos) {
       // opens: a note completed against a visit clears that visit's pending
       // flag. A draft save deliberately does not — the note isn't finished
       // yet, so the visit should keep prompting until it is.
+      if (status === 'completed' && full.visitId) {
+        const visit = await repos.visits.get(full.visitId);
+        if (visit) {
+          await repos.visits.put({
+            ...visit,
+            clinicalStatus: 'documented',
+            consultationNoteId: full.id,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      return full;
+    },
+
+    /**
+     * Payload-aware save for the v1.4 Assessment editor (P3) — sibling to
+     * `saveAssessment` so the legacy v1.3 save path stays completely untouched.
+     */
+    async saveAssessmentV14(
+      note: {
+        id?: UUID;
+        clinicId: UUID;
+        patientId: UUID;
+        therapistId: UUID;
+        visitId: UUID | null;
+        appointmentId?: UUID | null;
+        enrollmentId: UUID;
+        noteMode: 'initial' | 'followup';
+        authorizedSessionCount: number | null;
+      },
+      payload: AssessmentPayloadV14,
+      status: ConsultationNoteStatus
+    ): Promise<ConsultationNote> {
+      const derived = computeDerivedFieldsV14(payload);
+      const summary =
+        payload.chiefComplaint.presentingProblem?.trim() ||
+        chiefComplaintSentence(payload, 'fold') ||
+        null;
+      const full: ConsultationNote = {
+        id: note.id ?? crypto.randomUUID(),
+        clinicId: note.clinicId,
+        patientId: note.patientId,
+        therapistId: note.therapistId,
+        visitId: note.visitId,
+        appointmentId: note.appointmentId ?? null,
+        enrollmentId: note.enrollmentId,
+        authorizedSessionCount: note.authorizedSessionCount,
+        notesText: summary,
+        assessmentPayload: payload as unknown as Record<string, unknown>,
+        noteMode: note.noteMode,
+        nrsScore: derived.nrsScore,
+        psfsMean: derived.psfsMean,
+        redFlagCount: derived.redFlagCount,
+        status,
+        updatedAt: new Date().toISOString(),
+      };
+      await repos.consultationNotes.put(full);
+
       if (status === 'completed' && full.visitId) {
         const visit = await repos.visits.get(full.visitId);
         if (visit) {

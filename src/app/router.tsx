@@ -29,9 +29,6 @@ const LedgerPage = lazy(() =>
 const PatientProfilePage = lazy(() =>
   import('@/features/patients/PatientProfilePage').then((m) => ({ default: m.PatientProfilePage }))
 );
-const NoteEditorPage = lazy(() =>
-  import('@/features/patients/NoteEditorPage').then((m) => ({ default: m.NoteEditorPage }))
-);
 const SessionNoteEditorPage = lazy(() =>
   import('@/features/patients/SessionNoteEditorPage').then((m) => ({
     default: m.SessionNoteEditorPage,
@@ -284,7 +281,7 @@ const newNoteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/patients/$patientId/notes/new',
   validateSearch: validateNoteSearch,
-  component: NoteEditorPage,
+  component: NoteEditorDispatch,
 });
 
 // The light per-visit SOAP note's own entry point — a distinct path rather
@@ -647,7 +644,7 @@ const routeTree = rootRoute.addChildren([
   publicHepRoute,
 ]);
 
-export const router = createRouter({ 
+export const router = createRouter({
   routeTree,
   defaultErrorComponent: RouterErrorFallback,
 });

@@ -1,0 +1,1761 @@
+import { useMemo, useState } from 'react';
+import { Button } from '@/components/Button';
+import {
+  ACTIVITY_GROUPS,
+  AGGRAVATING_BY_REGION,
+  bandFromExact,
+  CARDIO_SYMPTOM_OPTIONS,
+  deriveSinceFromIsoDate,
+  EASING_OPTIONS,
+  EPISODE_OPTIONS,
+  HEAD_FACE_PROBLEMS,
+  INTERNAL_LOCATIONS,
+  isSurgeryAtComplaintSite,
+  NON_MECHANICAL_TRIGGERS,
+  OCCUPATION_OPTIONS,
+  ONSET_OPTIONS,
+  parsePresentingProblem,
+  PSYCHOSOCIAL_ITEMS,
+  SIDE_OPTIONS,
+  SINCE_BANDS,
+  SINCE_UNITS,
+  SURG_CATS,
+  surgCategoryForRegion,
+  SURGERY_TO_TEMPLATE,
+  surgeryCategoryMatchesRegion,
+  surgRegionOf,
+  SYMPTOM_OPTIONS,
+  SYSTEMIC_GROUPS,
+  TEMPLATE_LABELS,
+  TREND_OPTIONS,
+  WORSE_TIME_OPTIONS,
+  type PresentingSuggestion,
+} from '@/domain/assessment/catalogs';
+import type {
+  AssessmentPayloadV14,
+  ChiefComplaintV14,
+  HeadFaceProblem,
+  PainProfileV14,
+  RegionKey,
+  SecondaryComplaintV14,
+  Side,
+  SinceBand,
+  SinceUnit,
+  TemplateIdV14,
+} from '@/domain/assessment/payload';
+import { REGION_OPTIONS } from '@/domain/assessment/regions';
+import {
+  assessmentInputCls,
+  assessmentSelectCls,
+  ChipButton,
+  FieldLabel,
+  InlinePlusToggle,
+  NrsStrip,
+  SegmentedChoice,
+} from './AssessmentControls';
+
+function toggleInList<T extends string>(list: readonly T[] | undefined, item: T): T[] {
+  const cur = list ?? [];
+  return cur.includes(item) ? cur.filter((x) => x !== item) : [...cur, item];
+}
+
+function emptyPainProfile(): PainProfileV14 {
+  return { nrs: {}, aggravating: [], easing: [] };
+}
+
+const SECONDARY_SEVERITY = [
+  { key: 'Mild' as const, label: 'Mild' },
+  { key: 'Moderate' as const, label: 'Moderate' },
+  { key: 'Severe' as const, label: 'Severe' },
+];
+
+const SECONDARY_RELATION = [
+  { key: 'Compensatory' as const, label: 'Compensatory' },
+  { key: 'Referred' as const, label: 'Referred' },
+  { key: 'Unrelated' as const, label: 'Unrelated' },
+];
+
+const SYS_DURATION_OPTIONS = ['Days', 'Weeks', 'Months', 'Years'] as const;
+const SYS_FREQ_OPTIONS = ['Constant', 'Intermittent', 'Occasional'] as const;
+
+export function ChiefComplaintSection({
+  payload,
+  onChange,
+  readOnly,
+}: {
+  payload: AssessmentPayloadV14;
+  onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
+  readOnly: boolean;
+}) {
+  const cc = payload.chiefComplaint;
+  const cardioOn = Boolean(payload.lenses?.cardio);
+  const internalOn = Boolean(payload.lenses?.internal);
+
+  // Local UI disclosure states — never stored in payload (untouched means absent).
+  const [surgElsewhere, setSurgElsewhere] = useState(false);
+  const [dismissedTemplates, setDismissedTemplates] = useState<Set<TemplateIdV14>>(() => new Set());
+  const [showBestWorst, setShowBestWorst] = useState(false);
+  const [showAggOther, setShowAggOther] = useState(false);
+  const [showPainMore, setShowPainMore] = useState(false);
+  const [sysOpenManual, setSysOpenManual] = useState(false);
+  const [showSysDetail, setShowSysDetail] = useState(false);
+  const [showSecondary, setShowSecondary] = useState(false);
+  const [openSecMoreIds, setOpenSecMoreIds] = useState<Set<string>>(() => new Set());
+  const [showPsych, setShowPsych] = useState(false);
+  const [showWork, setShowWork] = useState(false);
+  const [showSubjNotes, setShowSubjNotes] = useState(false);
+
+  function updateCC(patch: Partial<ChiefComplaintV14>) {
+    onChange((prev) => ({
+      ...prev,
+      chiefComplaint: { ...prev.chiefComplaint, ...patch },
+    }));
+  }
+
+  function updatePain(updater: (pp: PainProfileV14) => PainProfileV14) {
+    onChange((prev) => ({
+      ...prev,
+      chiefComplaint: {
+        ...prev.chiefComplaint,
+        painProfile: updater(prev.chiefComplaint.painProfile ?? emptyPainProfile()),
+      },
+    }));
+  }
+
+  // ---- Presenting problem suggestions (one-tap chips; nothing stored until tapped) ----
+  const suggestions = useMemo(() => {
+    const parsed = parsePresentingProblem(cc.presentingProblem ?? '');
+    return parsed.filter((s) => {
+      if (s.kind === 'region') return cc.anatomicalRegion !== s.val;
+      if (s.kind === 'side') return cc.side !== s.val;
+      if (s.kind === 'onset') return cc.onset !== s.val;
+      if (s.kind === 'since') {
+        if (s.val === 'Years') return cc.since !== 'Years';
+        const [nStr, u] = s.val.split('|');
+        return !(cc.sinceExact?.n === Number(nStr) && cc.sinceExact?.unit === u);
+      }
+      return true;
+    });
+  }, [cc.presentingProblem, cc.anatomicalRegion, cc.side, cc.onset, cc.since, cc.sinceExact]);
+
+  function applySuggestion(s: PresentingSuggestion) {
+    if (readOnly) return;
+    if (s.kind === 'region') {
+      handleRegionSelect(s.val as RegionKey);
+    } else if (s.kind === 'side') {
+      updateCC({ side: s.val as Side });
+    } else if (s.kind === 'onset') {
+      handleOnsetSelect(s.val as NonNullable<ChiefComplaintV14['onset']>);
+    } else if (s.kind === 'since') {
+      if (s.val === 'Years') {
+        updateCC({ since: 'Years', sinceExact: undefined, sinceDerivedFrom: undefined });
+      } else {
+        const [nStr, unit] = s.val.split('|') as [string, SinceUnit];
+        const n = Number(nStr);
+        if (n > 0) {
+          updateCC({
+            since: bandFromExact(n, unit),
+            sinceExact: { n, unit },
+            sinceDerivedFrom: undefined,
+          });
+        }
+      }
+    }
+  }
+
+  function applyAllSuggestions() {
+    for (const s of suggestions) applySuggestion(s);
+  }
+
+  // ---- Region & Head / Face ----
+  function handleRegionSelect(key: RegionKey) {
+    const nextRegion: RegionKey | '' = cc.anatomicalRegion === key ? '' : key;
+    onChange((prev) => {
+      const curCC = prev.chiefComplaint;
+      const nextCC: ChiefComplaintV14 = { ...curCC, anatomicalRegion: nextRegion };
+      if (nextRegion !== 'Head / Face') {
+        delete nextCC.headFaceProblems;
+      }
+      // Keep surgery category in sync while After surgery is open (unless "Surgery elsewhere?")
+      if (curCC.onset === 'Post-Surgical' && !surgElsewhere && nextRegion) {
+        const autoCat = surgCategoryForRegion(nextRegion);
+        if (autoCat && (!curCC.postSurgical?.category || !surgeryCategoryMatchesRegion(curCC.postSurgical.category, nextRegion))) {
+          nextCC.postSurgical = {
+            ...curCC.postSurgical,
+            category: autoCat,
+            procedure: undefined,
+          };
+        }
+      }
+      return { ...prev, chiefComplaint: nextCC };
+    });
+  }
+
+  function toggleHeadFaceProblem(problem: HeadFaceProblem) {
+    onChange((prev) => {
+      const curCC = prev.chiefComplaint;
+      const cur = curCC.headFaceProblems ?? [];
+      const adding = !cur.includes(problem);
+      const nextProblems = adding ? [...cur, problem] : cur.filter((x) => x !== problem);
+      let nextSys = curCC.systemicSymptoms;
+      // Spec 3.1: Dizziness / vertigo and systemic "Dizziness / motion intolerance" stay in step (one fact)
+      if (problem === 'Dizziness / vertigo') {
+        const sys = curCC.systemicSymptoms ?? [];
+        const label = 'Dizziness / motion intolerance';
+        nextSys = adding
+          ? sys.includes(label)
+            ? sys
+            : [...sys, label]
+          : sys.filter((x) => x !== label);
+      }
+      return {
+        ...prev,
+        chiefComplaint: {
+          ...curCC,
+          headFaceProblems: nextProblems.length ? nextProblems : undefined,
+          ...(nextSys !== undefined
+            ? { systemicSymptoms: nextSys.length ? nextSys : undefined }
+            : {}),
+        },
+      };
+    });
+  }
+
+  // ---- Onset, Injury, Post-Surgical & derived Since ----
+  const postOpAtSite = isSurgeryAtComplaintSite(cc);
+
+  function handleOnsetSelect(nextOnset: ChiefComplaintV14['onset']) {
+    onChange((prev) => {
+      const curCC = prev.chiefComplaint;
+      const nextCC: ChiefComplaintV14 = { ...curCC, onset: nextOnset };
+
+      if (curCC.sinceDerivedFrom && nextOnset !== curCC.onset) {
+        delete nextCC.since;
+        delete nextCC.sinceExact;
+        delete nextCC.sinceDerivedFrom;
+      }
+
+      if (nextOnset === 'Post-Surgical') {
+        const autoCat = !surgElsewhere ? surgCategoryForRegion(curCC.anatomicalRegion) : '';
+        if (autoCat && !curCC.postSurgical?.category) {
+          nextCC.postSurgical = { ...curCC.postSurgical, category: autoCat };
+        }
+        // After surgery at the complaint site, Episode is not asked (cleared if previously set)
+        if (!curCC.postSurgical?.category || surgeryCategoryMatchesRegion(curCC.postSurgical.category, curCC.anatomicalRegion)) {
+          delete nextCC.episodePattern;
+        }
+      }
+      return { ...prev, chiefComplaint: nextCC };
+    });
+  }
+
+  function handleSurgeryCategory(catKey: string) {
+    const catReg = surgRegionOf(catKey);
+    onChange((prev) => {
+      const curCC = prev.chiefComplaint;
+      const nextRegion = curCC.anatomicalRegion || catReg;
+      const nextCC: ChiefComplaintV14 = {
+        ...curCC,
+        anatomicalRegion: nextRegion,
+        postSurgical: {
+          ...curCC.postSurgical,
+          category: catKey,
+          procedure: undefined,
+          surgeryType: undefined,
+        },
+      };
+      if (catReg && surgeryCategoryMatchesRegion(catKey, nextRegion)) {
+        delete nextCC.episodePattern;
+      }
+      return { ...prev, chiefComplaint: nextCC, template: undefined };
+    });
+  }
+
+  function handleProcedureSelect(proc: string) {
+    const templateId = SURGERY_TO_TEMPLATE[proc];
+    onChange((prev) => {
+      const curCC = prev.chiefComplaint;
+      const isSame = curCC.postSurgical?.procedure === proc;
+      const nextProc = isSame ? undefined : proc;
+      const nextPost = {
+        ...curCC.postSurgical,
+        procedure: nextProc,
+        ...(nextProc !== 'Other…' ? { surgeryType: undefined } : {}),
+      };
+      let nextTemplate = prev.template;
+      let nextRegion = curCC.anatomicalRegion;
+      if (!nextProc) {
+        if (prev.template?.source === 'auto') nextTemplate = undefined;
+      } else if (templateId && !dismissedTemplates.has(templateId)) {
+        nextTemplate = { id: templateId, version: 'mvp-1', source: 'auto' };
+        if (!nextRegion) nextRegion = TEMPLATE_LABELS[templateId].region;
+      } else if (prev.template?.source === 'auto') {
+        nextTemplate = undefined;
+      }
+      return {
+        ...prev,
+        chiefComplaint: { ...curCC, anatomicalRegion: nextRegion, postSurgical: nextPost },
+        template: nextTemplate,
+      };
+    });
+  }
+
+  function handleDateDerive(field: 'injuryDate' | 'surgeryDate', iso: string) {
+    const derived = iso ? deriveSinceFromIsoDate(iso) : null;
+    onChange((prev) => {
+      const curCC = prev.chiefComplaint;
+      const nextCC: ChiefComplaintV14 = { ...curCC };
+      if (field === 'injuryDate') {
+        nextCC.injuryDate = iso || undefined;
+      } else {
+        nextCC.postSurgical = { ...curCC.postSurgical, surgeryDate: iso || undefined };
+      }
+      const allowDerive = field === 'injuryDate' || isSurgeryAtComplaintSite(nextCC);
+      if (derived && allowDerive) {
+        nextCC.since = derived.since;
+        nextCC.sinceExact = derived.sinceExact;
+        nextCC.sinceDerivedFrom = field;
+      } else if (curCC.sinceDerivedFrom === field) {
+        delete nextCC.since;
+        delete nextCC.sinceExact;
+        delete nextCC.sinceDerivedFrom;
+      }
+      return { ...prev, chiefComplaint: nextCC };
+    });
+  }
+
+  // ---- Limited activities (up to 3) ----
+  const limited = cc.limitedActivities ?? [];
+  const primaryLimited = limited[0] ?? '';
+  const extraLimited = limited.slice(1);
+
+  function setLimitedAt(idx: number, val: string) {
+    const arr = [...(cc.limitedActivities ?? [''])];
+    while (arr.length <= idx) arr.push('');
+    arr[idx] = val;
+    const trimmed = arr.map((x) => x).filter((x, i) => i < arr.length - 1 || x.trim() !== '' || i > 0);
+    const hasAny = trimmed.some((x) => x.trim() !== '');
+    updateCC({ limitedActivities: hasAny ? trimmed : undefined });
+  }
+
+  function addLimitedSlot() {
+    const cur = cc.limitedActivities?.length ? [...cc.limitedActivities] : [''];
+    if (cur.length >= 3) return;
+    cur.push('');
+    updateCC({ limitedActivities: cur });
+  }
+
+  function removeLimitedSlot(idx: number) {
+    const cur = [...(cc.limitedActivities ?? [])];
+    cur.splice(idx, 1);
+    const hasAny = cur.some((x) => x.trim() !== '');
+    updateCC({ limitedActivities: hasAny ? cur : undefined });
+  }
+
+  // ---- Pain visibility ----
+  const primarySymptoms = cc.primaryComplaint ?? [];
+  const hasPain = primarySymptoms.includes('Pain');
+  const pain = cc.painProfile;
+  const bestWorstOpen =
+    showBestWorst || pain?.nrs.best !== undefined || pain?.nrs.worst !== undefined;
+  const aggOtherOpen = showAggOther || Boolean(pain?.aggravatingOther?.trim());
+  const painMoreOpen =
+    showPainMore ||
+    Boolean(pain?.pattern) ||
+    Boolean(pain?.worseTimeOfDay?.length) ||
+    pain?.sleepDisturbed !== undefined ||
+    Boolean(pain?.aggravatingNonMechanical?.length);
+
+  // ---- Systemic visibility ----
+  const sysSymptoms = cc.systemicSymptoms ?? [];
+  const sysAutoOpen = Boolean(
+    sysSymptoms.length ||
+      cc.internalLocation?.length ||
+      cc.systemicNotes?.trim() ||
+      internalOn,
+  );
+  const sysOpen = sysAutoOpen || sysOpenManual;
+  const sysDetailOpen = showSysDetail || Boolean(cc.systemicDetail?.length);
+
+  // ---- Secondary, Psychosocial, Work, Notes visibility ----
+  const secondaryList = cc.secondaryComplaints ?? [];
+  const secondaryOpen = showSecondary || secondaryList.length > 0;
+  const psychOpen =
+    showPsych || Boolean(cc.psychosocial?.length) || Boolean(payload.statements?.noPsychosocialConcerns);
+  const workOpen =
+    showWork || Boolean(cc.occupation) || Boolean(cc.activity) || Boolean(cc.specificDemands);
+  const subjNotesOpen = showSubjNotes || Boolean(payload.notes?.subjective?.trim());
+
+  // ---- Surgery category visibility ----
+  const surgCat = cc.postSurgical?.category ?? '';
+  const showSurgCategoryRow =
+    !cc.anatomicalRegion ||
+    surgElsewhere ||
+    !surgCat ||
+    !surgeryCategoryMatchesRegion(surgCat, cc.anatomicalRegion);
+  const activeSurgCatObj = SURG_CATS.find((c) => c.key === surgCat);
+
+  const derivedReadout =
+    cc.sinceDerivedFrom === 'surgeryDate' && cc.postSurgical?.surgeryDate
+      ? deriveSinceFromIsoDate(cc.postSurgical.surgeryDate)?.readout
+      : cc.sinceDerivedFrom === 'injuryDate' && cc.injuryDate
+        ? deriveSinceFromIsoDate(cc.injuryDate)?.readout
+        : null;
+
+  return (
+    <div className="space-y-4">
+      {/* Row 1: Presenting problem | Most limited activity today (side by side >= 1000px) */}
+      <div className="grid grid-cols-1 gap-4 desktop:grid-cols-[1.65fr_1fr]">
+        <div>
+          <FieldLabel htmlFor="cc-presenting-problem">Presenting problem</FieldLabel>
+          <textarea
+            id="cc-presenting-problem"
+            rows={1}
+            disabled={readOnly}
+            value={cc.presentingProblem ?? ''}
+            onChange={(e) => updateCC({ presentingProblem: e.target.value || undefined })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && suggestions.length > 0) {
+                e.preventDefault();
+                applyAllSuggestions();
+              }
+            }}
+            placeholder="e.g. Right knee pain on stairs for 3 months after a fall"
+            className={`${assessmentInputCls} resize-none leading-snug`}
+          />
+          {!readOnly && suggestions.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+              <span>Use:</span>
+              {suggestions.map((s) => (
+                <Button
+                  key={`${s.kind}-${s.val}`}
+                  type="button"
+                  onClick={() => applySuggestion(s)}
+                  className="rounded-full border border-dashed border-[var(--teal)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+                >
+                  {s.label}
+                </Button>
+              ))}
+              {suggestions.length > 1 && (
+                <Button
+                  type="button"
+                  onClick={applyAllSuggestions}
+                  className="rounded-full border border-[var(--teal)] bg-[var(--teal-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal)] hover:text-white"
+                >
+                  ✓ Use all
+                </Button>
+              )}
+              <span className="text-hint">or press Enter</span>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <FieldLabel
+            htmlFor="cc-limited-0"
+            action={
+              !readOnly && limited.length < 3 ? (
+                <Button
+                  type="button"
+                  onClick={addLimitedSlot}
+                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                >
+                  + another
+                </Button>
+              ) : undefined
+            }
+          >
+            Most limited activity today
+          </FieldLabel>
+          <input
+            id="cc-limited-0"
+            type="text"
+            disabled={readOnly}
+            value={primaryLimited}
+            onChange={(e) => setLimitedAt(0, e.target.value)}
+            placeholder="e.g. Running 5 km"
+            className={assessmentInputCls}
+          />
+          {extraLimited.map((val, idx) => (
+            <div key={idx + 1} className="mt-1.5 flex items-center gap-1.5">
+              <input
+                type="text"
+                disabled={readOnly}
+                value={val}
+                onChange={(e) => setLimitedAt(idx + 1, e.target.value)}
+                placeholder="Another limited activity"
+                className={assessmentInputCls}
+              />
+              {!readOnly && (
+                <Button
+                  type="button"
+                  aria-label="Remove activity"
+                  onClick={() => removeLimitedSlot(idx + 1)}
+                  className="rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                >
+                  ✕
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Row 2: Anatomical region + Head / Face sub-row */}
+      <div>
+        <FieldLabel hint="suggests exam items">Anatomical region</FieldLabel>
+        <div className="flex flex-wrap gap-1.5">
+          {REGION_OPTIONS.map((opt) => (
+            <ChipButton
+              key={opt.key}
+              selected={cc.anatomicalRegion === opt.key}
+              disabled={readOnly}
+              onClick={() => handleRegionSelect(opt.key)}
+            >
+              {opt.label}
+            </ChipButton>
+          ))}
+        </div>
+
+        {cc.anatomicalRegion === 'Head / Face' && (
+          <div className="mt-2.5 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-[var(--ink)]">Which problem?</span>
+              <div className="flex flex-wrap gap-1.5">
+                {HEAD_FACE_PROBLEMS.map((prob) => (
+                  <ChipButton
+                    key={prob}
+                    selected={Boolean(cc.headFaceProblems?.includes(prob))}
+                    disabled={readOnly}
+                    onClick={() => toggleHeadFaceProblem(prob)}
+                  >
+                    {prob}
+                  </ChipButton>
+                ))}
+              </div>
+            </div>
+            {cc.headFaceProblems?.includes('Facial pain / TN') && (
+              <p className="mt-2 text-xs text-[var(--muted)]">
+                Facial pain / TN: no TMJ provocation tests are suggested (a trigger zone can set off
+                an attack). Consider a medical or neurology referral if it is not already diagnosed.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Row 3: Side | Primary symptoms */}
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div>
+          <FieldLabel>Side</FieldLabel>
+          <SegmentedChoice
+            ariaLabel="Side"
+            disabled={readOnly}
+            value={cc.side}
+            options={SIDE_OPTIONS.map((s) => ({ key: s, label: s }))}
+            onChange={(side) => updateCC({ side })}
+          />
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <FieldLabel>Primary symptoms</FieldLabel>
+          <div className="flex flex-wrap gap-1.5">
+            {SYMPTOM_OPTIONS.map((opt) => (
+              <ChipButton
+                key={opt.key}
+                selected={primarySymptoms.includes(opt.key)}
+                disabled={readOnly}
+                onClick={() => {
+                  const next = toggleInList(cc.primaryComplaint, opt.key);
+                  updateCC({ primaryComplaint: next.length ? next : undefined });
+                }}
+              >
+                {opt.label}
+              </ChipButton>
+            ))}
+            {cardioOn &&
+              CARDIO_SYMPTOM_OPTIONS.map((opt) => (
+                <ChipButton
+                  key={opt.key}
+                  selected={primarySymptoms.includes(opt.key)}
+                  disabled={readOnly}
+                  onClick={() => {
+                    const next = toggleInList(cc.primaryComplaint, opt.key);
+                    updateCC({ primaryComplaint: next.length ? next : undefined });
+                  }}
+                >
+                  {opt.label}
+                </ChipButton>
+              ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 4: Onset + inline reveal */}
+      <div>
+        <FieldLabel>Onset</FieldLabel>
+        <SegmentedChoice
+          ariaLabel="Onset"
+          disabled={readOnly}
+          value={cc.onset}
+          options={ONSET_OPTIONS}
+          onChange={handleOnsetSelect}
+        />
+
+        {/* Sudden / Injury inline reveal */}
+        {cc.onset === 'Sudden' && (
+          <div className="mt-2.5 grid grid-cols-1 gap-3 border-l-2 border-[var(--teal)]/40 pl-3 tab:grid-cols-[1.5fr_1fr]">
+            <div>
+              <FieldLabel htmlFor="cc-moi">How it happened</FieldLabel>
+              <input
+                id="cc-moi"
+                type="text"
+                disabled={readOnly}
+                value={cc.mechanism ?? ''}
+                onChange={(e) => updateCC({ mechanism: e.target.value || undefined })}
+                placeholder="e.g. twisted knee landing from jump"
+                className={assessmentInputCls}
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="cc-injury-date">Date of injury</FieldLabel>
+              <input
+                id="cc-injury-date"
+                type="date"
+                disabled={readOnly}
+                value={cc.injuryDate ?? ''}
+                onChange={(e) => handleDateDerive('injuryDate', e.target.value)}
+                className={`${assessmentInputCls} font-num tabular-nums`}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Post-Surgical inline reveal */}
+        {cc.onset === 'Post-Surgical' && (
+          <div className="mt-2.5 space-y-2.5 border-l-2 border-[var(--teal)]/40 pl-3">
+            {showSurgCategoryRow && (
+              <div>
+                <FieldLabel>Surgery category</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {SURG_CATS.map((c) => (
+                    <ChipButton
+                      key={c.key}
+                      selected={surgCat === c.key}
+                      disabled={readOnly}
+                      onClick={() => handleSurgeryCategory(c.key)}
+                    >
+                      {c.label}
+                    </ChipButton>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeSurgCatObj && (
+              <div>
+                <FieldLabel
+                  action={
+                    !readOnly && !showSurgCategoryRow ? (
+                      <Button
+                        type="button"
+                        onClick={() => setSurgElsewhere(true)}
+                        className="text-xs font-medium text-[var(--teal)] hover:underline"
+                      >
+                        Surgery elsewhere?
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  Specific procedure
+                </FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeSurgCatObj.procs.map((proc) => (
+                    <ChipButton
+                      key={proc}
+                      selected={cc.postSurgical?.procedure === proc}
+                      disabled={readOnly}
+                      onClick={() => handleProcedureSelect(proc)}
+                    >
+                      {proc}
+                    </ChipButton>
+                  ))}
+                </div>
+
+                {cc.postSurgical?.procedure === 'Other…' && (
+                  <input
+                    type="text"
+                    disabled={readOnly}
+                    value={cc.postSurgical.surgeryType ?? ''}
+                    onChange={(e) =>
+                      updateCC({
+                        postSurgical: {
+                          ...cc.postSurgical,
+                          surgeryType: e.target.value || undefined,
+                        },
+                      })
+                    }
+                    placeholder="Specify surgical procedure"
+                    className={`${assessmentInputCls} mt-2`}
+                  />
+                )}
+
+                {payload.template && (
+                  <div className="mt-1.5 flex items-center gap-2 text-xs text-[var(--muted)]">
+                    <span>
+                      {TEMPLATE_LABELS[payload.template.id].name} set in use
+                    </span>
+                    {!readOnly && (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          const removedId = payload.template?.id;
+                          if (removedId) {
+                            setDismissedTemplates((prev) => new Set(prev).add(removedId));
+                          }
+                          onChange((prev) => ({ ...prev, template: undefined }));
+                        }}
+                        className="font-semibold text-[var(--teal)] hover:underline"
+                      >
+                        remove
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="max-w-xs">
+              <FieldLabel htmlFor="cc-surgery-date">Date of surgery</FieldLabel>
+              <input
+                id="cc-surgery-date"
+                type="date"
+                disabled={readOnly}
+                value={cc.postSurgical?.surgeryDate ?? ''}
+                onChange={(e) => handleDateDerive('surgeryDate', e.target.value)}
+                className={`${assessmentInputCls} font-num tabular-nums`}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Row 5: Since (own full-width horizontal row so bands + exact input never stack vertically) */}
+      <div>
+        <FieldLabel>Since</FieldLabel>
+        {derivedReadout ? (
+          <p className="font-num py-1 text-sm text-[var(--ink)] tabular-nums">
+            {derivedReadout}{' '}
+            <span className="text-xs text-[var(--muted)]">
+              — from the date of {cc.sinceDerivedFrom === 'surgeryDate' ? 'surgery' : 'injury'}
+            </span>
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {SINCE_BANDS.map((b) => (
+              <ChipButton
+                key={b.key}
+                selected={cc.since === b.key}
+                disabled={readOnly}
+                onClick={() => {
+                  const next: SinceBand | undefined = cc.since === b.key ? undefined : b.key;
+                  updateCC({ since: next, sinceExact: undefined, sinceDerivedFrom: undefined });
+                }}
+              >
+                {b.label}
+              </ChipButton>
+            ))}
+            <div className="ml-1 inline-flex shrink-0 items-center gap-1.5">
+              <input
+                type="number"
+                min={1}
+                max={999}
+                inputMode="numeric"
+                aria-label="Exact duration number"
+                disabled={readOnly}
+                value={cc.sinceExact?.n ?? ''}
+                placeholder="e.g. 10"
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (!raw) {
+                    updateCC({ sinceExact: undefined });
+                    return;
+                  }
+                  const n = parseInt(raw, 10);
+                  if (!(n > 0)) return;
+                  const unit: SinceUnit = cc.sinceExact?.unit ?? 'weeks';
+                  updateCC({
+                    since: bandFromExact(n, unit),
+                    sinceExact: { n, unit },
+                    sinceDerivedFrom: undefined,
+                  });
+                }}
+                className="font-num w-[76px] shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70"
+              />
+              <select
+                aria-label="Exact duration unit"
+                disabled={readOnly}
+                value={cc.sinceExact?.unit ?? 'weeks'}
+                onChange={(e) => {
+                  const unit = e.target.value as SinceUnit;
+                  const n = cc.sinceExact?.n;
+                  if (n && n > 0) {
+                    updateCC({
+                      since: bandFromExact(n, unit),
+                      sinceExact: { n, unit },
+                      sinceDerivedFrom: undefined,
+                    });
+                  }
+                }}
+                className={`${assessmentSelectCls} shrink-0`}
+              >
+                {SINCE_UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Row 6: Course (Episode + Trend) */}
+      <div>
+        <FieldLabel>Course</FieldLabel>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {!postOpAtSite && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-[var(--muted)]">Episode</span>
+              <SegmentedChoice
+                ariaLabel="Episode"
+                disabled={readOnly}
+                value={cc.episodePattern}
+                options={EPISODE_OPTIONS}
+                onChange={(episodePattern) => updateCC({ episodePattern })}
+              />
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-[var(--muted)]">Trend</span>
+            <SegmentedChoice
+              ariaLabel="Trend"
+              disabled={readOnly}
+              value={cc.trend}
+              options={TREND_OPTIONS}
+              onChange={(trend) => updateCC({ trend })}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Pain Profile — tinted inset band inside Chief Complaint (only when Pain is selected) */}
+      {hasPain && (
+        <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
+            Pain profile
+          </div>
+
+          {/* NRS 0–10 + Best & Worst toggle */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-semibold text-[var(--muted)]">
+                Pain intensity (NRS 0–10)
+              </span>
+              <NrsStrip
+                label="Current pain NRS"
+                disabled={readOnly}
+                value={pain?.nrs.current}
+                onChange={(current) => updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, current } }))}
+              />
+              {!readOnly && (
+                <InlinePlusToggle
+                  open={bestWorstOpen}
+                  label="Best & worst"
+                  onToggle={() => setShowBestWorst((v) => !v)}
+                />
+              )}
+            </div>
+
+            {bestWorstOpen && (
+              <div className="grid grid-cols-1 gap-3 pt-1 tab:grid-cols-2">
+                <div>
+                  <FieldLabel>Best (last 24h)</FieldLabel>
+                  <NrsStrip
+                    label="Best pain NRS"
+                    disabled={readOnly}
+                    value={pain?.nrs.best}
+                    onChange={(best) => updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, best } }))}
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Worst (last 24h)</FieldLabel>
+                  <NrsStrip
+                    label="Worst pain NRS"
+                    disabled={readOnly}
+                    value={pain?.nrs.worst}
+                    onChange={(worst) => updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, worst } }))}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Aggravating movements */}
+          <div>
+            <FieldLabel hint="options follow the region">Aggravating movements</FieldLabel>
+            {cc.anatomicalRegion ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {AGGRAVATING_BY_REGION[cc.anatomicalRegion].map((mov) => (
+                  <ChipButton
+                    key={mov}
+                    selected={Boolean(pain?.aggravating.includes(mov))}
+                    disabled={readOnly}
+                    onClick={() =>
+                      updatePain((pp) => ({
+                        ...pp,
+                        aggravating: toggleInList(pp.aggravating, mov),
+                      }))
+                    }
+                  >
+                    {mov}
+                  </ChipButton>
+                ))}
+                {!readOnly && (
+                  <InlinePlusToggle
+                    open={aggOtherOpen}
+                    label="Other"
+                    onToggle={() => setShowAggOther((v) => !v)}
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--muted)]">
+                Select an anatomical region above to see region-specific movements.
+              </p>
+            )}
+            {aggOtherOpen && (
+              <input
+                type="text"
+                disabled={readOnly}
+                value={pain?.aggravatingOther ?? ''}
+                onChange={(e) =>
+                  updatePain((pp) => ({ ...pp, aggravatingOther: e.target.value || undefined }))
+                }
+                placeholder="Other factors (e.g. prolonged sitting)"
+                className={`${assessmentInputCls} mt-2`}
+              />
+            )}
+          </div>
+
+          {/* Easing factors */}
+          <div>
+            <FieldLabel>Easing factors</FieldLabel>
+            <div className="flex flex-wrap gap-1.5">
+              {EASING_OPTIONS.map((ease) => (
+                <ChipButton
+                  key={ease}
+                  selected={Boolean(pain?.easing.includes(ease))}
+                  disabled={readOnly}
+                  onClick={() =>
+                    updatePain((pp) => ({ ...pp, easing: toggleInList(pp.easing, ease) }))
+                  }
+                >
+                  {ease}
+                </ChipButton>
+              ))}
+            </div>
+          </div>
+
+          {/* Optional Pattern / 24h / Sleep / Non-mechanical */}
+          <div>
+            {!readOnly && (
+              <InlinePlusToggle
+                open={painMoreOpen}
+                label="Pattern, sleep & non-mechanical triggers"
+                onToggle={() => setShowPainMore((v) => !v)}
+              />
+            )}
+            {painMoreOpen && (
+              <div className="mt-2.5 space-y-3 border-t border-[var(--border)] pt-2.5">
+                <div className="flex flex-wrap gap-4">
+                  <div>
+                    <FieldLabel>Pattern</FieldLabel>
+                    <SegmentedChoice
+                      ariaLabel="Pain pattern"
+                      disabled={readOnly}
+                      value={pain?.pattern}
+                      options={[
+                        { key: 'Constant', label: 'Constant' },
+                        { key: 'Intermittent', label: 'Intermittent' },
+                      ]}
+                      onChange={(pattern) => updatePain((pp) => ({ ...pp, pattern }))}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel>Worse time of day</FieldLabel>
+                    <div className="flex flex-wrap gap-1.5">
+                      {WORSE_TIME_OPTIONS.map((t) => (
+                        <ChipButton
+                          key={t}
+                          selected={Boolean(pain?.worseTimeOfDay?.includes(t))}
+                          disabled={readOnly}
+                          onClick={() =>
+                            updatePain((pp) => {
+                              const next = toggleInList(pp.worseTimeOfDay, t);
+                              return { ...pp, worseTimeOfDay: next.length ? next : undefined };
+                            })
+                          }
+                        >
+                          {t}
+                        </ChipButton>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <FieldLabel>Sleep disturbed?</FieldLabel>
+                    <SegmentedChoice
+                      ariaLabel="Sleep disturbed"
+                      disabled={readOnly}
+                      value={
+                        pain?.sleepDisturbed === true
+                          ? 'Yes'
+                          : pain?.sleepDisturbed === false
+                            ? 'No'
+                            : undefined
+                      }
+                      options={[
+                        { key: 'Yes', label: 'Yes' },
+                        { key: 'No', label: 'No' },
+                      ]}
+                      onChange={(v) =>
+                        updatePain((pp) => ({
+                          ...pp,
+                          sleepDisturbed: v === 'Yes' ? true : v === 'No' ? false : undefined,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <FieldLabel hint="things that change it without a movement">
+                    Non-mechanical triggers
+                  </FieldLabel>
+                  <div className="flex flex-wrap gap-1.5">
+                    {NON_MECHANICAL_TRIGGERS.map((tr) => (
+                      <ChipButton
+                        key={tr}
+                        selected={Boolean(pain?.aggravatingNonMechanical?.includes(tr))}
+                        disabled={readOnly}
+                        onClick={() =>
+                          updatePain((pp) => {
+                            const next = toggleInList(pp.aggravatingNonMechanical, tr);
+                            return {
+                              ...pp,
+                              aggravatingNonMechanical: next.length ? next : undefined,
+                            };
+                          })
+                        }
+                      >
+                        {tr}
+                      </ChipButton>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Systemic & associated symptoms (one line until needed or tapped) */}
+      <div className="border-t border-[var(--border)] pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[var(--muted)]">
+            Systemic &amp; associated symptoms
+          </span>
+          <span className="text-hint text-[var(--muted)]/80">
+            anything beyond the main complaint
+          </span>
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!sysAutoOpen && (
+                <InlinePlusToggle
+                  open={sysOpen}
+                  label="Add symptoms"
+                  openLabel="− Hide"
+                  onToggle={() => setSysOpenManual((v) => !v)}
+                />
+              )}
+              <ChipButton
+                selected={Boolean(cc.systemicNoneReported)}
+                disabled={readOnly}
+                onClick={() =>
+                  updateCC({
+                    systemicNoneReported: cc.systemicNoneReported ? undefined : true,
+                    ...(cc.systemicNoneReported
+                      ? {}
+                      : {
+                          systemicSymptoms: undefined,
+                          systemicDetail: undefined,
+                          systemicNotes: undefined,
+                        }),
+                  })
+                }
+              >
+                None reported
+              </ChipButton>
+            </div>
+          )}
+        </div>
+
+        {sysOpen && (
+          <div className="mt-3 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
+            {/* Where (internal location): shown when no MSK region or internal lens is on */}
+            {(!cc.anatomicalRegion || internalOn) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-[var(--muted)]">Where:</span>
+                {INTERNAL_LOCATIONS.map((loc) => (
+                  <ChipButton
+                    key={loc}
+                    selected={Boolean(cc.internalLocation?.includes(loc))}
+                    disabled={readOnly}
+                    onClick={() => {
+                      const next = toggleInList(cc.internalLocation, loc);
+                      updateCC({ internalLocation: next.length ? next : undefined });
+                    }}
+                  >
+                    {loc}
+                  </ChipButton>
+                ))}
+              </div>
+            )}
+
+            {/* 5 Symptom groups */}
+            <div className="space-y-2.5">
+              {SYSTEMIC_GROUPS.map((grp) => (
+                <div key={grp.id}>
+                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                    {grp.label}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {grp.items.map((item) => (
+                      <ChipButton
+                        key={item.label}
+                        selected={sysSymptoms.includes(item.label)}
+                        warningMark={item.redFlag}
+                        disabled={readOnly}
+                        onClick={() => {
+                          const next = toggleInList(cc.systemicSymptoms, item.label);
+                          const nextDetail = (cc.systemicDetail ?? []).filter((d) =>
+                            next.includes(d.symptom),
+                          );
+                          updateCC({
+                            systemicSymptoms: next.length ? next : undefined,
+                            systemicNoneReported: next.length ? undefined : cc.systemicNoneReported,
+                            systemicDetail: nextDetail.length ? nextDetail : undefined,
+                          });
+                        }}
+                      >
+                        {item.label}
+                      </ChipButton>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-hint text-[var(--muted)]">
+              ⚠ Also a medical red-flag symptom — shown in Safety for review; nothing is marked
+              automatically.
+            </p>
+
+            {/* Lead / relation when both MSK region & systemic symptoms exist */}
+            {cc.anatomicalRegion && sysSymptoms.length > 0 && (
+              <div className="flex flex-wrap items-center gap-4">
+                {internalOn && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-[var(--muted)]">Leads note:</span>
+                    <SegmentedChoice
+                      ariaLabel="Primary lead"
+                      disabled={readOnly}
+                      allowDeselect={false}
+                      value={cc.lead ?? 'msk'}
+                      options={[
+                        { key: 'msk', label: 'MSK complaint' },
+                        { key: 'internal', label: 'Internal symptoms' },
+                      ]}
+                      onChange={(lead) => updateCC({ lead })}
+                    />
+                  </div>
+                )}
+                {(cc.lead ?? 'msk') === 'msk' && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-[var(--muted)]">Relation:</span>
+                    <SegmentedChoice
+                      ariaLabel="Systemic symptom relation"
+                      disabled={readOnly}
+                      value={cc.systemicRelation}
+                      options={[
+                        { key: 'linked', label: 'May be linked' },
+                        { key: 'separate', label: 'Separate' },
+                      ]}
+                      onChange={(systemicRelation) => updateCC({ systemicRelation })}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* + Duration & frequency per selected systemic symptom */}
+            {sysSymptoms.length > 0 && (
+              <div>
+                {!readOnly && (
+                  <InlinePlusToggle
+                    open={sysDetailOpen}
+                    label="Duration & frequency"
+                    onToggle={() => setShowSysDetail((v) => !v)}
+                  />
+                )}
+                {sysDetailOpen && (
+                  <div className="mt-2 space-y-2">
+                    {sysSymptoms.map((sym) => {
+                      const entry = (cc.systemicDetail ?? []).find((d) => d.symptom === sym);
+                      const patchEntry = (
+                        patch: Partial<NonNullable<ChiefComplaintV14['systemicDetail']>[number]>,
+                      ) => {
+                        const rest = (cc.systemicDetail ?? []).filter((d) => d.symptom !== sym);
+                        const next = { symptom: sym, ...entry, ...patch };
+                        const hasData = Boolean(next.duration || next.frequency || next.note?.trim());
+                        const merged = hasData ? [...rest, next] : rest;
+                        updateCC({ systemicDetail: merged.length ? merged : undefined });
+                      };
+                      return (
+                        <div
+                          key={sym}
+                          className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2"
+                        >
+                          <span className="min-w-[160px] text-xs font-semibold text-[var(--ink)]">
+                            {sym}
+                          </span>
+                          <select
+                            aria-label={`${sym} duration`}
+                            disabled={readOnly}
+                            value={entry?.duration ?? ''}
+                            onChange={(e) =>
+                              patchEntry({
+                                duration: (e.target.value || undefined) as
+                                  | (typeof SYS_DURATION_OPTIONS)[number]
+                                  | undefined,
+                              })
+                            }
+                            className={assessmentSelectCls}
+                          >
+                            <option value="">Duration…</option>
+                            {SYS_DURATION_OPTIONS.map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`${sym} frequency`}
+                            disabled={readOnly}
+                            value={entry?.frequency ?? ''}
+                            onChange={(e) =>
+                              patchEntry({
+                                frequency: (e.target.value || undefined) as
+                                  | (typeof SYS_FREQ_OPTIONS)[number]
+                                  | undefined,
+                              })
+                            }
+                            className={assessmentSelectCls}
+                          >
+                            <option value="">Frequency…</option>
+                            {SYS_FREQ_OPTIONS.map((f) => (
+                              <option key={f} value={f}>
+                                {f}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            disabled={readOnly}
+                            value={entry?.note ?? ''}
+                            onChange={(e) => patchEntry({ note: e.target.value || undefined })}
+                            placeholder="Note (optional)"
+                            className={`${assessmentInputCls} max-w-[200px]`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <input
+              type="text"
+              disabled={readOnly}
+              value={cc.systemicNotes ?? ''}
+              onChange={(e) => updateCC({ systemicNotes: e.target.value || undefined })}
+              placeholder="e.g. IBS for 5 years, recurrent UTIs"
+              className={assessmentInputCls}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Single "+" strip at the end of Chief Complaint: each opens directly below */}
+      <div className="space-y-3 border-t border-[var(--border)] pt-3">
+        <div className="flex flex-wrap gap-2">
+          <InlinePlusToggle
+            open={secondaryOpen}
+            label="Secondary complaint"
+            disabled={readOnly}
+            onToggle={() => {
+              if (!secondaryOpen && secondaryList.length === 0) {
+                updateCC({
+                  secondaryComplaints: [{ id: crypto.randomUUID() }],
+                });
+              }
+              setShowSecondary((v) => !v);
+            }}
+          />
+          <InlinePlusToggle
+            open={psychOpen}
+            label="Psychosocial"
+            disabled={readOnly}
+            onToggle={() => setShowPsych((v) => !v)}
+          />
+          <InlinePlusToggle
+            open={workOpen}
+            label="Work & sport"
+            disabled={readOnly}
+            onToggle={() => setShowWork((v) => !v)}
+          />
+          <InlinePlusToggle
+            open={subjNotesOpen}
+            label="Subjective notes"
+            disabled={readOnly}
+            onToggle={() => setShowSubjNotes((v) => !v)}
+          />
+        </div>
+
+        {/* Secondary complaints */}
+        {secondaryOpen && (
+          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                Secondary complaints
+              </span>
+              {!readOnly && (
+                <Button
+                  type="button"
+                  onClick={() =>
+                    updateCC({
+                      secondaryComplaints: [...secondaryList, { id: crypto.randomUUID() }],
+                    })
+                  }
+                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                >
+                  + Add another
+                </Button>
+              )}
+            </div>
+
+            {secondaryList.map((row, idx) => {
+              const moreOpen =
+                openSecMoreIds.has(row.id) ||
+                Boolean(
+                  row.onset ||
+                    row.severity ||
+                    row.relation ||
+                    row.aggravating?.length ||
+                    row.aggravatingOther ||
+                    row.easing?.length ||
+                    row.trend,
+                );
+              const patchRow = (patch: Partial<SecondaryComplaintV14>) => {
+                const next = secondaryList.map((r) => (r.id === row.id ? { ...r, ...patch } : r));
+                updateCC({ secondaryComplaints: next });
+              };
+              const removeRow = () => {
+                const next = secondaryList.filter((r) => r.id !== row.id);
+                updateCC({ secondaryComplaints: next.length ? next : undefined });
+                if (!next.length) setShowSecondary(false);
+              };
+              const secAgg =
+                row.region && row.region in AGGRAVATING_BY_REGION
+                  ? AGGRAVATING_BY_REGION[row.region as RegionKey]
+                  : [];
+
+              return (
+                <div
+                  key={row.id}
+                  className="space-y-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--ink)]">
+                      Secondary complaint {secondaryList.length > 1 ? idx + 1 : ''}
+                    </span>
+                    {!readOnly && (
+                      <Button
+                        type="button"
+                        onClick={removeRow}
+                        className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+
+                  <input
+                    type="text"
+                    disabled={readOnly}
+                    value={row.description ?? ''}
+                    onChange={(e) => patchRow({ description: e.target.value || undefined })}
+                    placeholder="Short description (optional)"
+                    className={assessmentInputCls}
+                  />
+
+                  <div>
+                    <FieldLabel>Region</FieldLabel>
+                    <div className="flex flex-wrap gap-1">
+                      {REGION_OPTIONS.map((opt) => (
+                        <ChipButton
+                          key={opt.key}
+                          selected={row.region === opt.key}
+                          disabled={readOnly}
+                          onClick={() =>
+                            patchRow({ region: row.region === opt.key ? undefined : opt.key })
+                          }
+                        >
+                          {opt.label}
+                        </ChipButton>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-4">
+                    <div>
+                      <FieldLabel>Side</FieldLabel>
+                      <SegmentedChoice
+                        ariaLabel={`Secondary complaint ${idx + 1} side`}
+                        disabled={readOnly}
+                        value={row.side}
+                        options={SIDE_OPTIONS.map((s) => ({ key: s, label: s }))}
+                        onChange={(side) => patchRow({ side })}
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel>Since</FieldLabel>
+                      <div className="flex flex-wrap gap-1">
+                        {SINCE_BANDS.map((b) => (
+                          <ChipButton
+                            key={b.key}
+                            selected={row.since === b.key}
+                            disabled={readOnly}
+                            onClick={() =>
+                              patchRow({ since: row.since === b.key ? undefined : b.key })
+                            }
+                          >
+                            {b.label}
+                          </ChipButton>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <FieldLabel>Symptoms</FieldLabel>
+                    <div className="flex flex-wrap gap-1">
+                      {SYMPTOM_OPTIONS.map((opt) => (
+                        <ChipButton
+                          key={opt.key}
+                          selected={Boolean(row.symptoms?.includes(opt.key))}
+                          disabled={readOnly}
+                          onClick={() => {
+                            const next = toggleInList(row.symptoms, opt.key);
+                            patchRow({ symptoms: next.length ? next : undefined });
+                          }}
+                        >
+                          {opt.label}
+                        </ChipButton>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    {!readOnly && (
+                      <InlinePlusToggle
+                        open={moreOpen}
+                        label="More about this complaint"
+                        onToggle={() =>
+                          setOpenSecMoreIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(row.id)) next.delete(row.id);
+                            else next.add(row.id);
+                            return next;
+                          })
+                        }
+                      />
+                    )}
+
+                    {moreOpen && (
+                      <div className="mt-2.5 space-y-2.5 border-t border-[var(--border)] pt-2.5">
+                        <div className="flex flex-wrap gap-4">
+                          <div>
+                            <FieldLabel>Onset</FieldLabel>
+                            <SegmentedChoice
+                              ariaLabel={`Secondary complaint ${idx + 1} onset`}
+                              disabled={readOnly}
+                              value={row.onset as ChiefComplaintV14['onset']}
+                              options={ONSET_OPTIONS}
+                              onChange={(onset) => patchRow({ onset })}
+                            />
+                          </div>
+                          <div>
+                            <FieldLabel>Severity</FieldLabel>
+                            <SegmentedChoice
+                              ariaLabel={`Secondary complaint ${idx + 1} severity`}
+                              disabled={readOnly}
+                              value={row.severity}
+                              options={SECONDARY_SEVERITY}
+                              onChange={(severity) => patchRow({ severity })}
+                            />
+                          </div>
+                          <div>
+                            <FieldLabel>Relation to primary</FieldLabel>
+                            <SegmentedChoice
+                              ariaLabel={`Secondary complaint ${idx + 1} relation`}
+                              disabled={readOnly}
+                              value={row.relation}
+                              options={SECONDARY_RELATION}
+                              onChange={(relation) => patchRow({ relation })}
+                            />
+                          </div>
+                        </div>
+
+                        {secAgg.length > 0 && (
+                          <div>
+                            <FieldLabel>Aggravating</FieldLabel>
+                            <div className="flex flex-wrap gap-1">
+                              {secAgg.map((m) => (
+                                <ChipButton
+                                  key={m}
+                                  selected={Boolean(row.aggravating?.includes(m))}
+                                  disabled={readOnly}
+                                  onClick={() => {
+                                    const next = toggleInList(row.aggravating, m);
+                                    patchRow({ aggravating: next.length ? next : undefined });
+                                  }}
+                                >
+                                  {m}
+                                </ChipButton>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap gap-4">
+                          <div>
+                            <FieldLabel>Easing</FieldLabel>
+                            <div className="flex flex-wrap gap-1">
+                              {EASING_OPTIONS.map((e) => (
+                                <ChipButton
+                                  key={e}
+                                  selected={Boolean(row.easing?.includes(e))}
+                                  disabled={readOnly}
+                                  onClick={() => {
+                                    const next = toggleInList(row.easing, e);
+                                    patchRow({ easing: next.length ? next : undefined });
+                                  }}
+                                >
+                                  {e}
+                                </ChipButton>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <FieldLabel>Trend</FieldLabel>
+                            <SegmentedChoice
+                              ariaLabel={`Secondary complaint ${idx + 1} trend`}
+                              disabled={readOnly}
+                              value={row.trend}
+                              options={TREND_OPTIONS}
+                              onChange={(trend) => patchRow({ trend })}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Psychosocial (yellow flags) */}
+        {psychOpen && (
+          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                Psychosocial (yellow flags)
+              </span>
+              <ChipButton
+                selected={Boolean(payload.statements?.noPsychosocialConcerns)}
+                disabled={readOnly}
+                onClick={() =>
+                  onChange((prev) => {
+                    const nextOn = !prev.statements?.noPsychosocialConcerns;
+                    return {
+                      ...prev,
+                      chiefComplaint: {
+                        ...prev.chiefComplaint,
+                        ...(nextOn ? { psychosocial: undefined } : {}),
+                      },
+                      statements: {
+                        ...prev.statements,
+                        noPsychosocialConcerns: nextOn ? true : undefined,
+                      },
+                    };
+                  })
+                }
+              >
+                ✓ No psychosocial concerns
+              </ChipButton>
+            </div>
+
+            <div className="space-y-1.5">
+              {PSYCHOSOCIAL_ITEMS.map((label) => {
+                const cur = (cc.psychosocial ?? []).find((x) => x.label === label);
+                return (
+                  <div
+                    key={label}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5"
+                  >
+                    <span className="text-xs font-medium text-[var(--ink)]">{label}</span>
+                    <SegmentedChoice
+                      ariaLabel={label}
+                      disabled={readOnly}
+                      value={cur?.level}
+                      options={[
+                        { key: 'Some concern', label: 'Some concern' },
+                        { key: 'Significant', label: 'Significant' },
+                      ]}
+                      onChange={(level) => {
+                        onChange((prev) => {
+                          const rest = (prev.chiefComplaint.psychosocial ?? []).filter(
+                            (x) => x.label !== label,
+                          );
+                          const next = level ? [...rest, { label, level }] : rest;
+                          return {
+                            ...prev,
+                            chiefComplaint: {
+                              ...prev.chiefComplaint,
+                              psychosocial: next.length ? next : undefined,
+                            },
+                            statements: next.length
+                              ? { ...prev.statements, noPsychosocialConcerns: undefined }
+                              : prev.statements,
+                          };
+                        });
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Work & sport */}
+        {workOpen && (
+          <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
+            <div className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+              Work &amp; sport
+            </div>
+            <div>
+              <FieldLabel>Occupation</FieldLabel>
+              <div className="flex flex-wrap gap-1.5">
+                {OCCUPATION_OPTIONS.map((o) => (
+                  <ChipButton
+                    key={o.key}
+                    selected={cc.occupation === o.key}
+                    disabled={readOnly}
+                    onClick={() =>
+                      updateCC({ occupation: cc.occupation === o.key ? undefined : o.key })
+                    }
+                  >
+                    {o.label}
+                  </ChipButton>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
+              <div>
+                <FieldLabel htmlFor="cc-activity">Activity / sport</FieldLabel>
+                <select
+                  id="cc-activity"
+                  disabled={readOnly}
+                  value={cc.activity ?? ''}
+                  onChange={(e) => updateCC({ activity: e.target.value || undefined })}
+                  className={`${assessmentSelectCls} w-full`}
+                >
+                  <option value="">Select…</option>
+                  <option value="None / not active">None / not active</option>
+                  {ACTIVITY_GROUPS.map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <FieldLabel htmlFor="cc-demands">Specific demands</FieldLabel>
+                <input
+                  id="cc-demands"
+                  type="text"
+                  disabled={readOnly}
+                  value={cc.specificDemands ?? ''}
+                  onChange={(e) => updateCC({ specificDemands: e.target.value || undefined })}
+                  placeholder="e.g. prolonged sitting, heavy lifting"
+                  className={assessmentInputCls}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Subjective notes */}
+        {subjNotesOpen && (
+          <div>
+            <FieldLabel htmlFor="cc-subjective-notes">Subjective notes</FieldLabel>
+            <textarea
+              id="cc-subjective-notes"
+              rows={2}
+              disabled={readOnly}
+              value={payload.notes?.subjective ?? ''}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  notes: { ...prev.notes, subjective: e.target.value || undefined },
+                }))
+              }
+              placeholder="Anything the chips did not capture (dictation works here)"
+              className={assessmentInputCls}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -9,6 +9,9 @@ import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
+import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
+import { upcastToV14 } from '@/domain/assessment/upcast';
+import { AssessmentPrintBody } from './assessment/AssessmentPrintBody';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import type { Clinic, ConsultationNote, Patient, Therapist } from '@/domain/types';
@@ -72,9 +75,12 @@ export function NoteContent({
   partnerLogoUrl: string | null;
   signatureUrl: string | null;
 }) {
-  const payload: CoreAssessmentPayload | null = note.assessmentPayload
-    ? upcastPayload(note.assessmentPayload)
-    : null;
+  // A v1.4 Assessment prints through its own sentence writers; the legacy layout below reads
+  // v1.3 fields (screening.yellowFlags, history.anticoagulant …) that a v1.4 note does not have.
+  const v14 =
+    note.assessmentPayload?.version === PAYLOAD_VERSION_V14 ? upcastToV14(note.assessmentPayload) : null;
+  const payload: CoreAssessmentPayload | null =
+    note.assessmentPayload && !v14 ? upcastPayload(note.assessmentPayload) : null;
   const cc = payload?.chiefComplaint;
   const h = payload?.history;
   const redFlagsPresent = payload
@@ -106,7 +112,7 @@ export function NoteContent({
           )}
         </div>
         <div className="text-right">
-          <p className="text-lg font-bold text-[var(--ink)]">CLINICAL NOTE</p>
+          <p className="text-lg font-bold text-[var(--ink)]">{v14 ? 'ASSESSMENT' : 'CLINICAL NOTE'}</p>
           <p className="text-[var(--muted)]">{formatDateDMY(note.updatedAt)}</p>
           {note.noteMode && (
             <p className="text-[var(--muted)]">
@@ -125,6 +131,8 @@ export function NoteContent({
           </p>
         </div>
       </section>
+
+      {v14 && <AssessmentPrintBody payload={v14} />}
 
       {payload?.referral && (payload.referral.referringPhysician || payload.referral.diagnosis) && (
         <Section title="Referral & Diagnosis">

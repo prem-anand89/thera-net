@@ -33,6 +33,8 @@ import { DEPARTMENT_LABELS, departmentOf, inDepartment, invoiceDepartment } from
 import { canBillInpatientStay, inpatientVisitBillingMode, isInpatientVisit } from '@/domain/departmentMoney';
 import { advancesForDepartment } from '@/domain/departmentMoney';
 import { upcastPayload } from '@/domain/coreAssessment';
+import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
+import { upcastToV14 } from '@/domain/assessment/upcast';
 import { computeVisitPaymentState, isCollected } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -522,8 +524,20 @@ export function PatientProfilePage() {
   const safetyFlags = useMemo(() => {
     const latest = (notes ?? []).find((n) => n.assessmentPayload);
     if (!latest?.assessmentPayload) return [];
-    const payload = upcastPayload(latest.assessmentPayload);
     const flags: string[] = [];
+    if (latest.assessmentPayload.version === PAYLOAD_VERSION_V14) {
+      // v1.4 keeps these in Safety (screening), not in History
+      const s = upcastToV14(latest.assessmentPayload).screening;
+      if (s.bloodThinner?.yes) {
+        flags.push('On blood thinner — caution with dry needling and manual therapy (bleeding risk)');
+      }
+      if (s.implants?.yes) {
+        flags.push('Implants/pacemaker — avoid electrotherapy modalities (TENS, IFC, ultrasound over the site)');
+      }
+      if (s.pregnancy === 'Yes') flags.push('Pregnant — avoid contraindicated modalities and positions');
+      return flags;
+    }
+    const payload = upcastPayload(latest.assessmentPayload);
     if (payload.history.anticoagulant.onBloodThinner) {
       flags.push('On blood thinner — caution with dry needling and manual therapy (bleeding risk)');
     }

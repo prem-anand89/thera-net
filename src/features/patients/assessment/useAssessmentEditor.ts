@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useBlocker } from '@tanstack/react-router';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
+import {
+  computeDerivedFieldsV14,
+  emptyPayloadV14,
+} from '@/domain/assessment/catalogs';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { upcastToV14 } from '@/domain/assessment/upcast';
+import type { Patient, Therapist } from '@/domain/types';
+import { toFriendlyMessage } from '@/lib/errors';
+import { askConfirm } from '@/lib/notify';
+import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
+import { consultationNoteService, repos } from '@/services';
+
+export type AssessmentSectionKey =
+  | 'chiefComplaint'
+  | 'history'
+  | 'safety'
+  | 'objective'
+  | 'impression'
+  | 'intervention'
+  | 'plan';
+
+export interface UseAssessmentEditorArgs {
+  patientId: string;
+  noteId?: string;
+  visitId: string | null;
+  appointmentId: string | null;
+  onNoteIdResolved?: (id: string) => void;
+  onSaved: () => void;
+}
+
+export interface AssessmentEditorState {
+  ready: boolean;
+  patient: Patient | undefined;
+  therapists: Therapist[] | undefined;
+  canViewClinicalNotes: boolean;
+  canPrintNotes: boolean;
+  therapistId: string;
+  setTherapistId: (id: string) => void;
+  noteMode: 'initial' | 'followup';
+  payload: AssessmentPayloadV14;
+  setPayload: React.Dispatch<React.SetStateAction<AssessmentPayloadV14>>;
+  updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
+  status: 'draft' | 'completed';
+  readOnly: boolean;
+  persistedNoteId: string | undefined;
+  visitDate: string | null;
+  busy: boolean;
+  error: string | null;
+  setError: (e: string | null) => void;
+  saveIndicator: 'saved' | 'saving' | 'unsaved';
+  save: (nextStatus: 'draft' | 'completed') => Promise<void>;
+}
+
+/**
+ * State, Dexie hydration, carry-forward (history only — never red flags),
+ * debounced autosave, unsaved-changes guard, and explicit save/complete for
+ * the v1.4 Assessment editor.
+ */
+export function useAssessmentEditor({
+  patientId,
+  noteId,
+  visitId,
+  appointmentId,
+  onNoteIdResolved,
+  onSaved,
+}: UseAssessmentEditorArgs): AssessmentEditorState {
+  const clinic = useClinic();
+  const { canViewClinicalNotes, canPrintNotes } = usePermissions();
+  const confirmingRedFlagsRef = useRef(false);
+
+  const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
+  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
+  const existingNote = useLiveQuery(
+    () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
+    [noteId],
+  );
+
+  const linkedVisitId = existingNote?.visitId ?? visitId ?? null;
+  const linkedVisit = useLiveQuery(
+    () => (linkedVisitId ? repos.visits.get(linkedVisitId) : undefined),
+    [linkedVisitId],
+  );
+
+  const [therapistId, setTherapistId] = useState('');
+  const [noteMode, setNoteMode] = useState<'initial' | 'followup'>('initial');
+  const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
+  const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
+  const [status, setStatus] = useState<'draft' | 'completed'>('draft');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [persistedNoteId, setPersistedNoteId] = useState<string | undefined>(noteId);
+  const [saveIndicator, setSaveIndicator] = useState<'saved' | 'saving' | 'unsaved'>('saved');
+
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydratedNoteIdRef = useRef<string | null>(null);
+  const notifiedNoteIdRef = useRef<string | null>(noteId ?? null);
+
+  const notifyNoteId = useCallback(
+    (id: string) => {
+      if (notifiedNoteIdRef.current === id) return;
+      notifiedNoteIdRef.current = id;
+      onNoteIdResolved?.(id);
+    },
+    [onNoteIdResolved],
+  );
+
+  useEffect(() => {
+    if (noteId) setPersistedNoteId(noteId);
+  }, [noteId]);
+
+  useEffect(() => {
+    if (therapistId) return;
+    if (linkedVisitId) {
+      if (linkedVisit) setTherapistId(linkedVisit.therapistId);
+      return;
+    }
+    if (therapists && therapists.length > 0) setTherapistId(therapists[0].id);
+  }, [therapists, therapistId, linkedVisitId, linkedVisit]);
+
+  const savedSnapshotRef = useRef<string>(JSON.stringify(emptyPayloadV14()));
+  const isDirtyRef = useRef(false);
+  useUnsavedWorkProbe(() => isDirtyRef.current);
+
+  useEffect(() => {
+    isDirtyRef.current = JSON.stringify(payload) !== savedSnapshotRef.current;
+    if (ready && status !== 'completed' && isDirtyRef.current) {
+      setSaveIndicator((prev) => (prev === 'saving' ? prev : 'unsaved'));
+    }
+  }, [payload, ready, status]);
+
+  useBlocker({
+    shouldBlockFn: () => {
+      if (!isDirtyRef.current) return false;
+      return !confirm('You have unsaved changes on this assessment. Leave without saving?');
+    },
+    enableBeforeUnload: () => isDirtyRef.current,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    async function init() {
+      if (noteId) {
+        if (hydratedNoteIdRef.current === noteId) return;
+        if (!existingNote) return;
+        hydratedNoteIdRef.current = noteId;
+        setEnrollmentId(existingNote.enrollmentId);
+        const mode = existingNote.noteMode === 'followup' ? 'followup' : 'initial';
+        setNoteMode(mode);
+        setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
+        setTherapistId(existingNote.therapistId);
+        setPersistedNoteId(existingNote.id);
+        const hydrated = existingNote.assessmentPayload
+          ? upcastToV14(existingNote.assessmentPayload)
+          : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
+        setPayload(hydrated);
+        savedSnapshotRef.current = JSON.stringify(hydrated);
+        setSaveIndicator('saved');
+        setReady(true);
+        return;
+      }
+
+      const openDraft = await repos.consultationNotes.getOpenDraft(clinic.id, patientId, [
+        'initial',
+        'followup',
+      ]);
+      if (openDraft) {
+        if (cancelled) return;
+        hydratedNoteIdRef.current = openDraft.id;
+        setEnrollmentId(openDraft.enrollmentId);
+        const mode = openDraft.noteMode === 'followup' ? 'followup' : 'initial';
+        setNoteMode(mode);
+        setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
+        setTherapistId(openDraft.therapistId);
+        setPersistedNoteId(openDraft.id);
+        const hydrated = openDraft.assessmentPayload
+          ? upcastToV14(openDraft.assessmentPayload)
+          : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
+        setPayload(hydrated);
+        savedSnapshotRef.current = JSON.stringify(hydrated);
+        setSaveIndicator('saved');
+        setReady(true);
+        notifyNoteId(openDraft.id);
+        return;
+      }
+
+      const enrollment = await consultationNoteService.getOrCreateActiveEnrollment(
+        clinic.id,
+        patientId,
+      );
+      const mode = await consultationNoteService.heavyModeFor(enrollment.id);
+      if (cancelled) return;
+      setEnrollmentId(enrollment.id);
+      setNoteMode(mode);
+
+      // Carry forward History only from the patient's latest signed assessment.
+      // Red flags are NEVER carried forward (plan section 0 / spec rule 3).
+      const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+      const latestSigned = [...priorAll]
+        .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+
+      const fresh = emptyPayloadV14(enrollment.id, mode);
+      if (latestSigned?.assessmentPayload) {
+        const prev = upcastToV14(latestSigned.assessmentPayload);
+        const hasHistory = Boolean(
+          prev.history.surgeries?.length ||
+            prev.history.traumas?.length ||
+            prev.history.previousPainHistory?.length ||
+            prev.history.medicalConditions?.length ||
+            prev.history.medications?.trim() ||
+            prev.history.allergies?.trim() ||
+            prev.history.family?.length,
+        );
+        if (hasHistory) {
+          fresh.history = prev.history;
+          fresh.historyCarried = {
+            from: latestSigned.updatedAt.slice(0, 10),
+            confirmed: false,
+          };
+        }
+      }
+      if (cancelled) return;
+      setPayload(fresh);
+      savedSnapshotRef.current = JSON.stringify(fresh);
+      setSaveIndicator('saved');
+      setReady(true);
+    }
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [noteId, existingNote, clinic.id, patientId, notifyNoteId]);
+
+  const derived = computeDerivedFieldsV14(payload);
+
+  const persistDraft = useCallback(
+    async (options: { nextStatus: 'draft' | 'completed'; explicit: boolean }) => {
+      const { nextStatus, explicit } = options;
+      if (!enrollmentId || !therapistId) return false;
+
+      if (explicit && nextStatus === 'completed') {
+        const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion);
+        const hasSystemic = Boolean(payload.chiefComplaint.systemicSymptoms?.length);
+        if (!hasRegion && !hasSystemic) {
+          setError('Select an anatomical region (or a systemic complaint) before completing.');
+          return false;
+        }
+        if (derived.redFlagCount > 0) {
+          if (confirmingRedFlagsRef.current) return false;
+          confirmingRedFlagsRef.current = true;
+          const proceed = await askConfirm({
+            title: 'Complete assessment with red flags?',
+            message: `This assessment has ${derived.redFlagCount} red flag${derived.redFlagCount > 1 ? 's' : ''} marked Yes in Safety.`,
+            confirmLabel: 'Complete assessment',
+          }).finally(() => {
+            confirmingRedFlagsRef.current = false;
+          });
+          if (!proceed) return false;
+        }
+      }
+
+      if (explicit) setBusy(true);
+      else setSaveIndicator('saving');
+      setError(null);
+
+      try {
+        const saved = await consultationNoteService.saveAssessmentV14(
+          {
+            id: persistedNoteId ?? existingNote?.id,
+            clinicId: clinic.id,
+            patientId,
+            therapistId,
+            visitId: existingNote?.visitId ?? visitId ?? null,
+            appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
+            enrollmentId,
+            noteMode,
+            authorizedSessionCount: null,
+          },
+          payload,
+          nextStatus,
+        );
+        setPersistedNoteId(saved.id);
+        hydratedNoteIdRef.current = saved.id;
+        savedSnapshotRef.current = JSON.stringify(payload);
+        isDirtyRef.current = false;
+        setStatus(nextStatus);
+        setSaveIndicator('saved');
+        notifyNoteId(saved.id);
+        if (explicit) onSaved();
+        return true;
+      } catch (e) {
+        if (explicit) setError(toFriendlyMessage(e));
+        else setSaveIndicator('unsaved');
+        return false;
+      } finally {
+        if (explicit) setBusy(false);
+      }
+    },
+    [
+      enrollmentId,
+      therapistId,
+      payload,
+      derived.redFlagCount,
+      persistedNoteId,
+      existingNote?.id,
+      existingNote?.visitId,
+      existingNote?.appointmentId,
+      clinic.id,
+      patientId,
+      visitId,
+      appointmentId,
+      noteMode,
+      notifyNoteId,
+      onSaved,
+    ],
+  );
+
+  useEffect(() => {
+    if (!ready || status === 'completed' || !enrollmentId || !therapistId) return;
+    if (!isDirtyRef.current) return;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    autosaveTimerRef.current = setTimeout(() => {
+      void persistDraft({ nextStatus: 'draft', explicit: false });
+    }, 2500);
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    };
+  }, [payload, ready, status, enrollmentId, therapistId, persistDraft]);
+
+  const updatePayload = useCallback(
+    (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
+      setPayload((prev) => updater(prev));
+    },
+    [],
+  );
+
+  const save = useCallback(
+    async (nextStatus: 'draft' | 'completed') => {
+      await persistDraft({ nextStatus, explicit: true });
+    },
+    [persistDraft],
+  );
+
+  return {
+    ready,
+    patient,
+    therapists,
+    canViewClinicalNotes,
+    canPrintNotes,
+    therapistId,
+    setTherapistId,
+    noteMode,
+    payload,
+    setPayload,
+    updatePayload,
+    status,
+    readOnly: status === 'completed',
+    persistedNoteId,
+    visitDate: linkedVisit?.visitDate ?? null,
+    busy,
+    error,
+    setError,
+    saveIndicator,
+    save,
+  };
+}

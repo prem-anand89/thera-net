@@ -4,6 +4,8 @@ import type { ConsultationNote, PatientModuleEnrollment, Visit } from '@/domain/
 import type { Repos } from '@/repositories/types';
 import type { CoreAssessmentPayload } from '@/domain/coreAssessment';
 import { emptyPayload } from '@/domain/coreAssessment';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import type { SessionNotePayload } from '@/domain/sessionNote';
 import { emptySessionPayload } from '@/domain/sessionNote';
 
@@ -438,5 +440,56 @@ describe('consultationNoteService', () => {
     expect(fake.visits.get('visit-1')).toMatchObject({ clinicalStatus: 'documented', consultationNoteId: fromWalkIn.id });
     // Running it again does nothing (already linked).
     expect(await svc.linkAppointmentNotesToVisit('clinic-1', 'pat-1', 'appt-1', 'visit-1')).toBe(0);
+  });
+
+  describe('saveAssessmentV14: v1.4 Assessment editor', () => {
+    it('persists v1.4 payload, derived NRS / redFlagCount, summary notesText, and marks linked visit on complete', async () => {
+      seedVisit(fake.visits, 'visit-v14');
+      const svc = createConsultationNoteService(fake.repos);
+      const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
+      const payload = emptyPayloadV14(enrollment.id, 'initial');
+      payload.chiefComplaint.anatomicalRegion = 'Knee';
+      payload.chiefComplaint.side = 'Right';
+      payload.chiefComplaint.primaryComplaint = ['Pain'];
+      payload.chiefComplaint.painProfile = { nrs: { current: 5 }, aggravating: [], easing: [] };
+      payload.screening.redFlags = { 'constant-night-pain': 'Yes', 'cancer-weight': 'No' };
+
+      const draft = await svc.saveAssessmentV14(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: 'visit-v14',
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        payload,
+        'draft',
+      );
+      expect(draft.assessmentPayload?.version).toBe(PAYLOAD_VERSION_V14);
+      expect(draft.nrsScore).toBe(5);
+      expect(draft.redFlagCount).toBe(1);
+      expect(draft.notesText).toBe('Right knee pain. Pain is 5/10.');
+      expect(fake.visits.get('visit-v14')?.clinicalStatus).toBe('pending');
+
+      const done = await svc.saveAssessmentV14(
+        {
+          id: draft.id,
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: 'visit-v14',
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        payload,
+        'completed',
+      );
+      expect(done.status).toBe('completed');
+      expect(fake.visits.get('visit-v14')?.clinicalStatus).toBe('documented');
+      expect(fake.visits.get('visit-v14')?.consultationNoteId).toBe(done.id);
+    });
   });
 });
