@@ -1,0 +1,390 @@
+// @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import { keyFindings } from '@/domain/assessment/keyFindings';
+import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
+import { objectiveSentence } from '@/domain/assessment/sentences/objective';
+import { ObjectiveSection } from './ObjectiveSection';
+
+afterEach(cleanup);
+
+function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+  const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="switch-to-shoulder"
+        onClick={() =>
+          setPayload((prev) => ({
+            ...prev,
+            chiefComplaint: { ...prev.chiefComplaint, anatomicalRegion: 'Shoulder' as RegionKey },
+          }))
+        }
+      >
+        Switch to Shoulder
+      </button>
+      <ObjectiveSection
+        payload={payload}
+        onChange={(updater) => setPayload(updater)}
+        readOnly={false}
+      />
+      <output data-testid="obj-fold">{objectiveSentence(payload, 'fold')}</output>
+      <output data-testid="obj-print">{objectiveSentence(payload, 'print')}</output>
+      <pre data-testid="kf-json">{JSON.stringify(keyFindings(payload))}</pre>
+      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+    </div>
+  );
+}
+
+/** Fast button click helpers (avoids full-tree ARIA role traversal over large jsdom trees). */
+function clickTextBtn(container: HTMLElement, text: string, index = 0) {
+  const matches = Array.from(container.querySelectorAll('button')).filter(
+    (b) => b.textContent?.trim() === text,
+  );
+  const btn = index < 0 ? matches[matches.length + index] : matches[index];
+  if (!btn) throw new Error(`Button with text "${text}" not found`);
+  fireEvent.click(btn);
+}
+
+function clickAriaBtn(container: HTMLElement, ariaLabel: string) {
+  const btn = container.querySelector(`button[aria-label="${CSS.escape(ariaLabel)}"]`);
+  if (!btn) throw new Error(`Button with aria-label "${ariaLabel}" not found`);
+  fireEvent.click(btn);
+}
+
+function clickGroupBtn(container: HTMLElement, groupLabel: string, btnText: string) {
+  const group = container.querySelector(`[role="group"][aria-label="${CSS.escape(groupLabel)}"]`);
+  if (!group) throw new Error(`Group "${groupLabel}" not found`);
+  const btn = Array.from(group.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === btnText,
+  );
+  if (!btn) throw new Error(`Button "${btnText}" not found in group "${groupLabel}"`);
+  fireEvent.click(btn);
+}
+
+// These tests drive the whole section through a golden case: slow by design, so a longer limit than the default 15 s.
+describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
+  it('rebuilds golden Case N through the UI and matches sec-objective fold, print, keyFindings, and hint', () => {
+    const expectedN = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, '../../../domain/assessment/golden/expected/N-objective-wide.json'),
+        'utf8',
+      ),
+    ) as {
+      export: {
+        sections: { 'sec-objective': { fold: string; print: string } };
+        keyFindings: { kind: string; text: string }[];
+        hints: string;
+      };
+    };
+
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    initial.chiefComplaint.primaryComplaint = ['Numbness/tingling'];
+    initial.chiefComplaint.onset = 'Insidious';
+
+    const { container } = render(<Harness initial={initial} />);
+
+    // Observation: Joint effusion Moderate, Muscle bulk Mild atrophy, Bruising (one-tap)
+    clickTextBtn(container, 'Joint effusion');
+    clickGroupBtn(container, 'Joint effusion grade', 'Moderate');
+    clickTextBtn(container, 'Muscle bulk');
+    clickGroupBtn(container, 'Muscle bulk grade', 'Mild atrophy');
+    clickTextBtn(container, 'Bruising');
+
+    // Palpation: Tenderness Localised -> Joint line, Warmth, Trigger points
+    clickTextBtn(container, 'Tenderness');
+    clickGroupBtn(container, 'Tenderness grade', 'Localised');
+    clickTextBtn(container, 'Joint line');
+    clickTextBtn(container, 'Warmth');
+    clickTextBtn(container, 'Trigger points');
+
+    // ROM: Flexion R 110° active, 120° passive, Capsular end-feel, Pain; L Full; pinned
+    clickTextBtn(container, '+ Flexion');
+    fireEvent.change(screen.getByLabelText('Flexion R active degrees'), {
+      target: { value: '110' },
+    });
+    clickAriaBtn(container, 'Flexion R Passive');
+    fireEvent.change(screen.getByLabelText('Flexion R passive degrees'), {
+      target: { value: '120' },
+    });
+    fireEvent.change(screen.getByLabelText('Flexion R end-feel'), {
+      target: { value: 'Capsular' },
+    });
+    clickAriaBtn(container, 'Flexion R Pain');
+    clickAriaBtn(container, 'Flexion L Full');
+    clickAriaBtn(container, 'Pin Flexion for follow-up');
+
+    // ROM difference text for one side Full -> "R limited" / "L full"
+    expect(screen.getByTestId('rom-diff-Flexion').textContent).toContain('R limited');
+    expect(screen.getByTestId('rom-diff-Flexion').textContent).toContain('L full');
+
+    // ROM: Extension R -15°, L 0°
+    clickTextBtn(container, '+ Extension');
+    fireEvent.change(screen.getByLabelText('Extension R active degrees'), {
+      target: { value: '-15' },
+    });
+    fireEvent.change(screen.getByLabelText('Extension L active degrees'), {
+      target: { value: '0' },
+    });
+
+    // Strength 1: Quadriceps (MMT only) R 4-, L 5
+    clickTextBtn(container, '+ Quadriceps');
+    clickGroupBtn(container, 'Quadriceps R manual grade', '4');
+    clickAriaBtn(container, 'Quadriceps R grade modifier -');
+    clickGroupBtn(container, 'Quadriceps L manual grade', '5');
+
+    // Strength 2: Hamstrings (Dynamometer only in kg, trials R [18, 20, 19], L [26, 25, 27])
+    clickTextBtn(container, '+ Hamstrings');
+    clickAriaBtn(container, 'More options for Hamstrings');
+    clickGroupBtn(container, 'Measures for Hamstrings', 'Dynamometer');
+    clickGroupBtn(container, 'Measures for Hamstrings', 'MMT');
+    fireEvent.change(screen.getByLabelText('Hamstrings unit'), { target: { value: 'kg' } });
+    fireEvent.change(screen.getByLabelText('Hamstrings R trial 1'), { target: { value: '18' } });
+    fireEvent.change(screen.getByLabelText('Hamstrings R trial 2'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Hamstrings R trial 3'), { target: { value: '19' } });
+    fireEvent.change(screen.getByLabelText('Hamstrings L trial 1'), { target: { value: '26' } });
+    fireEvent.change(screen.getByLabelText('Hamstrings L trial 2'), { target: { value: '25' } });
+    fireEvent.change(screen.getByLabelText('Hamstrings L trial 3'), { target: { value: '27' } });
+
+    // Strength 3: Hip abductors (both MMT + Dynamometer in N: R 4 / 140, L 5 / 180)
+    clickTextBtn(container, '+ Hip abductors');
+    clickAriaBtn(container, 'More options for Hip abductors');
+    clickGroupBtn(container, 'Measures for Hip abductors', 'Dynamometer');
+    clickGroupBtn(container, 'Hip abductors R manual grade', '4');
+    clickGroupBtn(container, 'Hip abductors L manual grade', '5');
+    fireEvent.change(screen.getByLabelText('Hip abductors R peak force'), {
+      target: { value: '140' },
+    });
+    fireEvent.change(screen.getByLabelText('Hip abductors L peak force'), {
+      target: { value: '180' },
+    });
+
+    // Special tests: McMurray's Positive, Lachman's Equivocal
+    clickTextBtn(container, "+ McMurray's");
+    clickGroupBtn(container, "McMurray's result", 'Positive');
+    clickTextBtn(container, "+ Lachman's");
+    clickGroupBtn(container, "Lachman's result", 'Equivocal');
+
+    // + Joint mobility: Tibiofemoral R II, L III
+    clickTextBtn(container, '+ Joint mobility');
+    clickTextBtn(container, '+ Tibiofemoral');
+    clickGroupBtn(container, 'Joint mobility Tibiofemoral R', 'II');
+    clickGroupBtn(container, 'Joint mobility Tibiofemoral L', 'III');
+
+    // + Muscle length: Hamstrings R Very tight, L WNL
+    clickTextBtn(container, '+ Muscle length');
+    clickTextBtn(container, '+ Hamstrings', -1);
+    clickGroupBtn(container, 'Muscle length Hamstrings R', 'Very tight');
+    clickGroupBtn(container, 'Muscle length Hamstrings L', 'WNL');
+
+    // + Functional screening: Single-leg squat quality Poor
+    clickTextBtn(container, '+ Functional screening');
+    clickTextBtn(container, '+ Single-leg squat quality');
+    clickGroupBtn(container, 'Single-leg squat quality quality', 'Poor');
+
+    // + Neuro screen: L4 dermatome R Reduced / L Normal, L4 myotome R 4 / L 5, Patellar reflex R 1+ / L 2+
+    clickTextBtn(container, '+ Neuro screen');
+    clickGroupBtn(container, 'Dermatomes L4 R', 'Reduced');
+    clickGroupBtn(container, 'Dermatomes L4 L', 'Normal');
+    clickGroupBtn(container, 'Myotomes L4 — Ankle dorsiflexors R', '4');
+    clickGroupBtn(container, 'Myotomes L4 — Ankle dorsiflexors L', '5');
+    clickGroupBtn(container, 'Reflexes Patellar (L3–4) R', '1+');
+    clickGroupBtn(container, 'Reflexes Patellar (L3–4) L', '2+');
+
+    // Screened — no other deficits + Examination notes
+    clickTextBtn(container, 'Screened — no other deficits');
+    fireEvent.change(screen.getByLabelText(/Examination notes/), {
+      target: { value: 'Patient guarded on right knee flexion.' },
+    });
+
+    // Assertions against golden Case N
+    expect(screen.getByTestId('obj-fold').textContent).toBe(
+      expectedN.export.sections['sec-objective'].fold,
+    );
+    expect(screen.getByTestId('obj-print').textContent).toBe(
+      expectedN.export.sections['sec-objective'].print,
+    );
+    expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
+      expectedN.export.keyFindings,
+    );
+    expect(screen.getByTestId('objective-hint-line').textContent).toBe(expectedN.export.hints);
+
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.pinnedFindingIds).toEqual(['rom:knee:flexion']);
+  });
+
+  it('rebuilds golden Case J (dynamometer + MMT with trials, make test, position, pain) and matches fold, print, and keyFindings', () => {
+    const expectedJ = JSON.parse(
+      fs.readFileSync(
+        path.resolve(
+          __dirname,
+          '../../../domain/assessment/golden/expected/J-strength-dynamometer.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      export: {
+        sections: { 'sec-objective': { fold: string; print: string } };
+        keyFindings: { kind: string; text: string }[];
+      };
+    };
+
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+
+    const { container } = render(<Harness initial={initial} />);
+
+    // Turn on Dynamometer alongside Manual grade via Measure strip + select Make
+    clickGroupBtn(container, 'Strength measure strip', 'Dynamometer');
+    clickGroupBtn(container, 'Dynamometer test method', 'Make');
+
+    // Add Quadriceps
+    clickTextBtn(container, '+ Quadriceps');
+
+    // Grades: R 4 + Pain, L 5
+    clickGroupBtn(container, 'Quadriceps R manual grade', '4');
+    clickAriaBtn(container, 'Quadriceps R Pain');
+    clickGroupBtn(container, 'Quadriceps L manual grade', '5');
+
+    // Open More (⋯): enter 3 trials on R [180, 182, 178], 2 trials on L [240, 241], position "seated, knee 90°"
+    clickAriaBtn(container, 'More options for Quadriceps');
+    fireEvent.change(screen.getByLabelText('Quadriceps R trial 1'), { target: { value: '180' } });
+    fireEvent.change(screen.getByLabelText('Quadriceps R trial 2'), { target: { value: '182' } });
+    fireEvent.change(screen.getByLabelText('Quadriceps R trial 3'), { target: { value: '178' } });
+    fireEvent.change(screen.getByLabelText('Quadriceps L trial 1'), { target: { value: '240' } });
+    fireEvent.change(screen.getByLabelText('Quadriceps L trial 2'), { target: { value: '241' } });
+    fireEvent.change(screen.getByLabelText('Quadriceps test position'), {
+      target: { value: 'seated, knee 90°' },
+    });
+
+    // Boxed mean readouts appear on the row
+    expect(screen.getByLabelText('Quadriceps R mean force').textContent).toBe('180 N');
+    expect(screen.getByLabelText('Quadriceps L mean force').textContent).toBe('240.5 N');
+
+    // Matches golden Case J
+    expect(screen.getByTestId('obj-fold').textContent).toBe(
+      expectedJ.export.sections['sec-objective'].fold,
+    );
+    expect(screen.getByTestId('obj-print').textContent).toBe(
+      expectedJ.export.sections['sec-objective'].print,
+    );
+    expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
+      expectedJ.export.keyFindings,
+    );
+
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.strength?.[0]).toMatchObject({
+      muscle: 'Quadriceps',
+      side: 'R',
+      grade: '4',
+      painful: true,
+      peak: 182,
+      trials: [180, 182, 178],
+      unit: 'N',
+      method: 'make',
+      position: 'seated, knee 90°',
+    });
+  });
+
+  it('keeps entered rows when region changes, enforces pin cap of 6, and prints empty string when untouched', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+
+    const { container } = render(<Harness initial={initial} />);
+
+    // Untouched Objective prints ''
+    expect(screen.getByTestId('obj-fold').textContent).toBe('');
+    expect(screen.getByTestId('obj-print').textContent).toBe('');
+
+    // Opening optional panels without entering values still keeps print ''
+    clickTextBtn(container, '+ Neuro screen');
+    clickTextBtn(container, '+ Questionnaire');
+    expect(screen.getByText(/coming in the modules slice/i)).toBeTruthy();
+    expect(screen.getByTestId('obj-print').textContent).toBe('');
+
+    // Enter 3 Knee ROM rows + 4 Knee Strength rows = 7 pinnable rows
+    clickTextBtn(container, '+ Flexion');
+    fireEvent.change(screen.getByLabelText('Flexion R active degrees'), {
+      target: { value: '100' },
+    });
+    // Down stepper from empty reaches -1
+    clickTextBtn(container, '+ Extension');
+    clickAriaBtn(container, 'Extension R active degrees down one degree');
+    expect((screen.getByLabelText('Extension R active degrees') as HTMLInputElement).value).toBe(
+      '-1',
+    );
+    clickTextBtn(container, '+ Extensor lag');
+
+    clickTextBtn(container, '+ Quadriceps');
+    clickTextBtn(container, '+ Hamstrings');
+    clickTextBtn(container, '+ Hip abductors');
+    clickTextBtn(container, '+ Calves');
+
+    // Pin 6 items
+    clickAriaBtn(container, 'Pin Flexion for follow-up');
+    clickAriaBtn(container, 'Pin Extension for follow-up');
+    clickAriaBtn(container, 'Pin Extensor lag for follow-up');
+    clickAriaBtn(container, 'Pin Quadriceps for follow-up');
+    clickAriaBtn(container, 'Pin Hamstrings for follow-up');
+    clickAriaBtn(container, 'Pin Hip abductors for follow-up');
+
+    // Attempting 7th pin hits cap of 6
+    clickAriaBtn(container, 'Pin Calves for follow-up');
+    expect(screen.getByTestId('pin-summary').textContent).toContain('Max 6 pins');
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.pinnedFindingIds).toHaveLength(6);
+
+    // Changing region to Shoulder keeps all entered Knee rows intact
+    fireEvent.click(screen.getByTestId('switch-to-shoulder'));
+    expect(screen.getByTestId('rom-row-Flexion')).toBeTruthy();
+    expect(screen.getByTestId('rom-row-Extension')).toBeTruthy();
+    expect(screen.getByTestId('strength-row-Quadriceps')).toBeTruthy();
+    // New Shoulder suggestions appear
+    expect(
+      Array.from(container.querySelectorAll('button')).some(
+        (b) => b.textContent?.trim() === '+ Abduction',
+      ),
+    ).toBe(true);
+
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.rom?.some((r) => r.movement === 'Flexion' && r.active === 100)).toBe(true);
+    expect(p.objective.rom?.some((r) => r.movement === 'Extension' && r.active === -1)).toBe(true);
+  });
+
+  it('handles Grip strength (dynamometer-only in kg), implausible value outline, and Neurodynamics', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Wrist / Hand';
+    initial.chiefComplaint.side = 'Right';
+
+    const { container } = render(<Harness initial={initial} />);
+
+    // Grip strength opens dynamometer-only in kg (no manual grade group)
+    clickTextBtn(container, '+ Grip strength');
+    expect(
+      container.querySelector('[role="group"][aria-label="Grip strength R manual grade"]'),
+    ).toBeNull();
+    const peakInput = screen.getByLabelText('Grip strength R peak force') as HTMLInputElement;
+    fireEvent.change(peakInput, { target: { value: '250' } }); // > 200 kg -> implausible outline
+    expect(peakInput.getAttribute('data-implausible')).toBe('true');
+
+    // Neurodynamics writes objective.neurodynamics and surfaces Positive in keyFindings
+    clickTextBtn(container, '+ Neurodynamics');
+    clickTextBtn(container, '+ Add neurodynamic test');
+    clickGroupBtn(container, 'Neurodynamic test 1 result', 'Positive');
+
+    const kf = JSON.parse(screen.getByTestId('kf-json').textContent!) as {
+      kind: string;
+      text: string;
+    }[];
+    expect(kf.some((k) => k.kind === 'test' && /M-NDT.*positive/i.test(k.text))).toBe(true);
+  });
+});

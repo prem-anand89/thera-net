@@ -362,7 +362,7 @@ export function SafetySection({
       {/* Medical precautions: Blood thinner, Implants / pacemaker, Pregnancy */}
       <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-3 tab:grid-cols-3">
         <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--ink)]">On blood thinner</span>
             <SegmentedChoice
               ariaLabel="On blood thinner"
@@ -407,7 +407,7 @@ export function SafetySection({
         </div>
 
         <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--ink)]">Implants / pacemaker</span>
             <SegmentedChoice
               ariaLabel="Implants or pacemaker"
@@ -452,7 +452,7 @@ export function SafetySection({
         </div>
 
         <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--ink)]">Pregnancy status</span>
             <SegmentedChoice
               ariaLabel="Pregnancy status"

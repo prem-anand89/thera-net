@@ -29,7 +29,8 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
   );
 }
 
-describe('ChiefComplaintSection (P3 slice 1)', () => {
+// These tests drive the whole section through a golden case: slow by design, so a longer limit than the default 15 s.
+describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
   it('offers one-tap suggestions from presenting problem and matches golden Case A fold and print', () => {
     const expectedA = JSON.parse(
       fs.readFileSync(

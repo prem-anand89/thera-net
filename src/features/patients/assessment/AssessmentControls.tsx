@@ -61,7 +61,7 @@ export function SegmentedChoice<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex flex-wrap overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+      className="inline-flex max-w-full flex-wrap overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
     >
       {options.map((opt, idx) => {
         const active = value === opt.key;

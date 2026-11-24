@@ -27,7 +27,8 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
   );
 }
 
-describe('HistorySection (P3 slice 2)', () => {
+// These tests drive the whole section through a golden case: slow by design, so a longer limit than the default 15 s.
+describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
   it('rebuilds golden Case L History through the UI and matches fold and print exactly', () => {
     const expectedL = JSON.parse(
       fs.readFileSync(

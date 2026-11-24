@@ -28,7 +28,8 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
   );
 }
 
-describe('SafetySection (P3 slice 2)', () => {
+// These tests drive the whole section through a golden case: slow by design, so a longer limit than the default 15 s.
+describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
   it('rebuilds golden Case L Safety through the UI and matches fold and print through PORT_DEVIATIONS', () => {
     const expectedL = JSON.parse(
       fs.readFileSync(

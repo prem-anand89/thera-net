@@ -705,7 +705,7 @@ export function HistorySection({
                           })
                         }
                         placeholder={meta.detailPlaceholder}
-                        className={`${assessmentInputCls} min-w-[160px] flex-1 text-xs`}
+                        className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[160px]`}
                       />
                     )}
 
@@ -1038,7 +1038,7 @@ export function HistorySection({
                     }))
                   }
                   placeholder="e.g. Osteoarthritis"
-                  className={`${assessmentInputCls} min-w-[180px] flex-1 text-xs`}
+                  className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[180px]`}
                 />
                 {!readOnly && (
                   <Button
@@ -1063,7 +1063,7 @@ export function HistorySection({
 
         {/* Lifestyle */}
         {lifestyleOpen && (
-          <div className="flex flex-wrap gap-x-6 gap-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
+          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5 tab:flex-row tab:flex-wrap tab:gap-x-6">
             <div>
               <FieldLabel>Smoking status</FieldLabel>
               <SegmentedChoice

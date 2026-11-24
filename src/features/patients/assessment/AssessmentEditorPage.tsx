@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
 import { ErrorNote } from '@/components/ui';
-import { hintLine, type SchoolKey } from '@/domain/assessment/hints';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { historySentence } from '@/domain/assessment/sentences/history';
 import { impressionSentence } from '@/domain/assessment/sentences/impression';
@@ -18,49 +17,69 @@ import { assessmentSelectCls, SectionShell } from './AssessmentControls';
 import { AssessmentRightRail, collectActivePrecautions } from './AssessmentRightRail';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { HistorySection } from './HistorySection';
+import { ObjectiveSection } from './ObjectiveSection';
 import { SafetySection } from './SafetySection';
 import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentEditor';
 
 const RAIL_STORAGE_KEY = 'theranet.assessment.railOpen';
+const PHONE_MAX_WIDTH = 743;
 
-const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
-  fm: false,
-  vm: false,
-  cst: false,
-  nkt: false,
-  dns: false,
-};
-
-interface NavGroup {
+interface StripItem {
+  key: AssessmentSectionKey;
   label: string;
-  items: readonly { key: AssessmentSectionKey; label: string }[];
+  sectionKeys: readonly AssessmentSectionKey[];
 }
 
-const SOAP_NAV: readonly NavGroup[] = [
-  {
-    label: 'Subjective',
-    items: [
-      { key: 'chiefComplaint', label: 'Chief complaint' },
-      { key: 'history', label: 'History' },
-      { key: 'safety', label: 'Safety' },
-    ],
-  },
-  {
-    label: 'Objective',
-    items: [{ key: 'objective', label: 'Objective' }],
-  },
-  {
-    label: 'Assessment',
-    items: [{ key: 'impression', label: 'Impression' }],
-  },
-  {
-    label: 'Treatment & plan',
-    items: [
-      { key: 'intervention', label: 'Intervention' },
-      { key: 'plan', label: 'Plan & goals' },
-    ],
-  },
+const SECTION_STRIP: readonly StripItem[] = [
+  { key: 'chiefComplaint', label: 'Chief complaint', sectionKeys: ['chiefComplaint'] },
+  { key: 'history', label: 'History', sectionKeys: ['history'] },
+  { key: 'safety', label: 'Safety', sectionKeys: ['safety'] },
+  { key: 'objective', label: 'Objective', sectionKeys: ['objective'] },
+  { key: 'impression', label: 'Impression', sectionKeys: ['impression'] },
+  { key: 'intervention', label: 'Treatment & plan', sectionKeys: ['intervention', 'plan'] },
 ];
+
+const ALL_SECTION_KEYS: readonly AssessmentSectionKey[] = [
+  'chiefComplaint',
+  'history',
+  'safety',
+  'objective',
+  'impression',
+  'intervention',
+  'plan',
+];
+
+function readIsPhone(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    const mq = window.matchMedia(`(max-width: ${PHONE_MAX_WIDTH}px)`);
+    if (mq && typeof mq.matches === 'boolean') {
+      return mq.matches || (window.innerWidth > 0 && window.innerWidth <= PHONE_MAX_WIDTH);
+    }
+  }
+  return window.innerWidth > 0 && window.innerWidth <= PHONE_MAX_WIDTH;
+}
+
+function useIsPhone(): boolean {
+  const [isPhone, setIsPhone] = useState<boolean>(readIsPhone);
+
+  useEffect(() => {
+    const update = () => setIsPhone(readIsPhone());
+    update();
+    window.addEventListener('resize', update);
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia(`(max-width: ${PHONE_MAX_WIDTH}px)`)
+        : null;
+    mq?.addEventListener?.('change', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      mq?.removeEventListener?.('change', update);
+    };
+  }, []);
+
+  return isPhone;
+}
 
 function readInitialRailOpen(): boolean {
   if (typeof window === 'undefined') return true;
@@ -80,6 +99,7 @@ function readInitialRailOpen(): boolean {
  */
 export function AssessmentEditorPage() {
   const navigate = useNavigate();
+  const isPhone = useIsPhone();
   const { patientId, noteId } = useParams({ strict: false }) as {
     patientId: string;
     noteId?: string;
@@ -125,7 +145,12 @@ export function AssessmentEditorPage() {
   });
 
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<AssessmentSectionKey>('chiefComplaint');
+  const [stripHasRightOverflow, setStripHasRightOverflow] = useState(false);
+  const skipSpyUntilRef = useRef<number>(0);
+  const stripNavRef = useRef<HTMLElement | null>(null);
+  const pillRefs = useRef<Map<AssessmentSectionKey, HTMLSpanElement>>(new Map());
   const [folded, setFolded] = useState<Record<AssessmentSectionKey, boolean>>({
     chiefComplaint: false,
     history: true,
@@ -136,12 +161,15 @@ export function AssessmentEditorPage() {
     plan: true,
   });
 
-  // The v1.4 editor's three zones need a wider page than the app's 1280 px. Only this page widens it
-  // (Shell reads the flag), so the legacy editor, print pages and other clinics are unchanged.
+  // The v1.4 editor widens the desktop canvas (`wideMain`) and hides Shell's phone bottom nav
+  // (`editorFocus`, replaced by this page's own bottom action bar). Both flags are scoped strictly
+  // to this page and cleaned up on unmount.
   useEffect(() => {
     document.documentElement.dataset.wideMain = '1';
+    document.documentElement.dataset.editorFocus = '1';
     return () => {
       delete document.documentElement.dataset.wideMain;
+      delete document.documentElement.dataset.editorFocus;
     };
   }, []);
 
@@ -152,6 +180,68 @@ export function AssessmentEditorPage() {
       // ignore storage errors
     }
   }, [railOpen]);
+
+  // Close the phone ⋯ menu on Escape or when crossing above 744px.
+  useEffect(() => {
+    if (!isPhone && phoneMenuOpen) setPhoneMenuOpen(false);
+    if (!phoneMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPhoneMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPhone, phoneMenuOpen]);
+
+  // Scroll-spy: highlight the pill for whichever section is currently in view.
+  useEffect(() => {
+    if (!editor.ready || !editor.patient || typeof IntersectionObserver === 'undefined') return;
+    const visible = new Set<AssessmentSectionKey>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const key = entry.target.id.replace(/^sec-/, '') as AssessmentSectionKey;
+          if (!ALL_SECTION_KEYS.includes(key)) continue;
+          if (entry.isIntersecting) visible.add(key);
+          else visible.delete(key);
+        }
+        if (Date.now() < skipSpyUntilRef.current) return;
+        const firstVisible = ALL_SECTION_KEYS.find((k) => visible.has(k));
+        if (firstVisible) setActiveSection(firstVisible);
+      },
+      { rootMargin: '-120px 0px -55% 0px', threshold: 0 },
+    );
+
+    for (const key of ALL_SECTION_KEYS) {
+      const el = document.getElementById(`sec-${key}`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [editor.ready, editor.patient]);
+
+  // Right-edge fade on the section strip whenever more pills sit off-screen to the right.
+  const updateStripFade = useCallback(() => {
+    const el = stripNavRef.current;
+    if (!el) return;
+    setStripHasRightOverflow(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  }, []);
+
+  useEffect(() => {
+    updateStripFade();
+    window.addEventListener('resize', updateStripFade);
+    return () => window.removeEventListener('resize', updateStripFade);
+  }, [updateStripFade, isPhone, editor.ready]);
+
+  // Keep the active section pill scrolled into view on narrow screens.
+  useEffect(() => {
+    if (!isPhone) return;
+    const activeStripKey =
+      SECTION_STRIP.find((item) => item.sectionKeys.includes(activeSection))?.key ?? activeSection;
+    const pillWrap = pillRefs.current.get(activeStripKey);
+    pillWrap?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  }, [activeSection, isPhone]);
 
   const summaries = useMemo(
     () => ({
@@ -168,7 +258,6 @@ export function AssessmentEditorPage() {
   );
 
   const precautions = useMemo(() => collectActivePrecautions(editor.payload), [editor.payload]);
-  const objectiveHints = useMemo(() => hintLine(editor.payload, SCHOOLS_OFF), [editor.payload]);
 
   const touchedCount = useMemo(() => {
     const keys: AssessmentSectionKey[] = [
@@ -188,11 +277,10 @@ export function AssessmentEditorPage() {
   }
 
   function jumpTo(key: AssessmentSectionKey) {
+    skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
     setFolded((prev) => ({ ...prev, [key]: false }));
-    requestAnimationFrame(() => {
-      document.getElementById(`sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    document.getElementById(`sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   if (!editor.canViewClinicalNotes) {
@@ -212,189 +300,383 @@ export function AssessmentEditorPage() {
   }
 
   const lenses = editor.payload.lenses ?? { msk: true, neuro: false, cardio: false, internal: false };
+  const saveLabel =
+    editor.saveIndicator === 'saving'
+      ? 'Saving…'
+      : editor.saveIndicator === 'unsaved'
+        ? 'Unsaved'
+        : 'Saved';
 
   return (
-    <div className="pb-16">
-      {/* Sticky assessment sub-bar — sits cleanly below Shell's sticky app header */}
-      <header className="sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)]/95 px-4 py-2 backdrop-blur-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            to="/patients/$patientId"
-            params={{ patientId }}
-            search={backTo ? { from: backTo } : undefined}
-            className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
-          >
-            ← {editor.patient.name}
-          </Link>
-
-          <div className="flex min-w-0 items-center gap-2">
-            <h1 className="font-display text-sm font-semibold text-[var(--ink)]">Assessment</h1>
-            {editor.patient.mrno && (
-              <span className="font-num rounded bg-[var(--paper)] px-1.5 py-0.5 text-xs text-[var(--muted)] tabular-nums">
-                {editor.patient.mrno}
-              </span>
-            )}
-            {editor.visitDate && (
-              <span className="font-num hidden text-xs text-[var(--muted)] tabular-nums sm:inline">
-                · {formatDateDM(editor.visitDate)}
-              </span>
-            )}
-            {editor.status === 'completed' && (
-              <span className="rounded-full bg-[var(--moss-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--moss-strong)]">
-                Completed
-              </span>
-            )}
-          </div>
-
-          <div className="hidden text-xs desktop:block">
-            <PatientFollowUpLine patient={editor.patient} />
-          </div>
-
-          {/* Quiet read-only Precautions pill */}
-          {precautions.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">
-              Precaution: {precautions[0]}
-              {precautions.length > 1 ? ` +${precautions.length - 1}` : ''}
-            </span>
-          )}
-
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Attending therapist"
-              disabled={editor.readOnly}
-              value={editor.therapistId}
-              onChange={(e) => editor.setTherapistId(e.target.value)}
-              className={`${assessmentSelectCls} max-w-[170px] text-xs`}
+    <div className={isPhone ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))]' : 'pb-16'}>
+      {/* Sticky assessment sub-bar + single-row section strip (opaque surface so scrolled text never bleeds behind buttons) */}
+      <header className="sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 pt-1 tab:pt-2">
+        {isPhone ? (
+          /* Phone (< 744 px): one compact 44px row: ← | truncated name + Assessment | ⋯ menu */
+          <div className="flex items-center gap-2 pb-1">
+            <Link
+              to="/patients/$patientId"
+              params={{ patientId }}
+              search={backTo ? { from: backTo } : undefined}
+              aria-label={`Back to ${editor.patient.name}`}
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base font-medium text-[var(--ink)] hover:border-[var(--teal)]"
             >
-              {(editor.therapists ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+              ←
+            </Link>
 
-            {!editor.readOnly && (
-              <span className="text-xs text-[var(--muted)]" role="status">
-                {editor.saveIndicator === 'saving'
-                  ? 'Saving…'
-                  : editor.saveIndicator === 'unsaved'
-                    ? 'Unsaved'
-                    : 'Saved'}
-              </span>
-            )}
+            <div className="min-w-0 flex-1">
+              <div className="font-display truncate text-sm font-semibold leading-tight text-[var(--ink)]">
+                {editor.patient.name}
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] leading-tight text-[var(--muted)]">
+                <span>Assessment</span>
+                {editor.status === 'completed' && (
+                  <span className="rounded-full bg-[var(--moss-light)] px-1.5 py-0.25 text-[10px] font-semibold text-[var(--moss-strong)]">
+                    Completed
+                  </span>
+                )}
+              </div>
+            </div>
 
             <Button
               type="button"
-              onClick={() => setRailOpen((v) => !v)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${railOpen
-                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                }`}
+              data-testid="phone-header-menu-btn"
+              aria-label="More options"
+              aria-haspopup="menu"
+              aria-expanded={phoneMenuOpen}
+              onClick={() => setPhoneMenuOpen((v) => !v)}
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-lg font-bold text-[var(--ink)] hover:border-[var(--teal)]"
             >
-              Body chart
+              ⋯
             </Button>
-
-            {editor.persistedNoteId && editor.canPrintNotes && (
-              <Link
-                to="/patients/$patientId/notes/$noteId/print"
-                params={{ patientId, noteId: editor.persistedNoteId }}
-                search={backTo ? { from: backTo } : undefined}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
-              >
-                Print
-              </Link>
-            )}
-
-            {!editor.readOnly && (
-              <>
-                <Button
-                  type="button"
-                  disabled={editor.busy}
-                  onClick={() => void editor.save('draft')}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
-                >
-                  Save draft
-                </Button>
-                <Button
-                  type="button"
-                  disabled={editor.busy}
-                  onClick={() => void editor.save('completed')}
-                  className="rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
-                >
-                  Complete
-                </Button>
-              </>
-            )}
           </div>
+        ) : (
+          /* Tablet & desktop (>= 744 px): identical to slice 3 */
+          <div className="flex flex-wrap items-center gap-2.5 pb-2">
+            <Link
+              to="/patients/$patientId"
+              params={{ patientId }}
+              search={backTo ? { from: backTo } : undefined}
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
+            >
+              ← {editor.patient.name}
+            </Link>
+
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="font-display text-sm font-semibold text-[var(--ink)]">Assessment</h1>
+              {editor.patient.mrno && (
+                <span className="font-num rounded bg-[var(--paper)] px-1.5 py-0.5 text-xs text-[var(--muted)] tabular-nums">
+                  {editor.patient.mrno}
+                </span>
+              )}
+              {editor.visitDate && (
+                <span className="font-num hidden text-xs text-[var(--muted)] tabular-nums sm:inline">
+                  · {formatDateDM(editor.visitDate)}
+                </span>
+              )}
+              {editor.status === 'completed' && (
+                <span className="rounded-full bg-[var(--moss-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--moss-strong)]">
+                  Completed
+                </span>
+              )}
+            </div>
+
+            <div className="hidden text-xs desktop:block">
+              <PatientFollowUpLine patient={editor.patient} />
+            </div>
+
+            {/* Quiet read-only Precautions pill */}
+            {precautions.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">
+                Precaution: {precautions[0]}
+                {precautions.length > 1 ? ` +${precautions.length - 1}` : ''}
+              </span>
+            )}
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Attending therapist"
+                disabled={editor.readOnly}
+                value={editor.therapistId}
+                onChange={(e) => editor.setTherapistId(e.target.value)}
+                className={`${assessmentSelectCls} max-w-[170px] text-xs`}
+              >
+                {(editor.therapists ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+
+              {!editor.readOnly && (
+                <span className="text-xs text-[var(--muted)]" role="status">
+                  {saveLabel}
+                </span>
+              )}
+
+              <Button
+                type="button"
+                onClick={() => setRailOpen((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${railOpen
+                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  }`}
+              >
+                Body chart
+              </Button>
+
+              {editor.persistedNoteId && editor.canPrintNotes && (
+                <Link
+                  to="/patients/$patientId/notes/$noteId/print"
+                  params={{ patientId, noteId: editor.persistedNoteId }}
+                  search={backTo ? { from: backTo } : undefined}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
+                >
+                  Print
+                </Link>
+              )}
+
+              {!editor.readOnly && (
+                <>
+                  <Button
+                    type="button"
+                    disabled={editor.busy}
+                    onClick={() => void editor.save('draft')}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
+                  >
+                    Save draft
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={editor.busy}
+                    onClick={() => void editor.save('completed')}
+                    className="rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
+                  >
+                    Complete
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Sticky single-row section strip at every width */}
+        <div className="relative border-t border-[var(--border)]/70">
+          <nav
+            ref={stripNavRef}
+            onScroll={updateStripFade}
+            aria-label="Assessment sections"
+            data-testid="section-strip"
+            className={`flex items-center gap-1.5 overflow-x-auto ${isPhone ? 'py-0.5 pr-6' : 'py-1.5'}`}
+          >
+            {isPhone && (
+              <span
+                data-testid="phone-strip-progress"
+                aria-label={`${touchedCount} of 7 sections recorded`}
+                className="font-num shrink-0 rounded-full bg-[var(--paper)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--muted)]"
+              >
+                {touchedCount}/7
+              </span>
+            )}
+            {SECTION_STRIP.map((item) => {
+              const hasContent = item.sectionKeys.some((k) =>
+                k === 'chiefComplaint'
+                  ? Boolean(summaries.chiefComplaint || summaries.secondary)
+                  : Boolean(summaries[k]),
+              );
+              const isDone = hasContent && item.sectionKeys.every((k) => folded[k]);
+              const state: 'done' | 'started' | 'empty' = isDone
+                ? 'done'
+                : hasContent
+                  ? 'started'
+                  : 'empty';
+              const isActive = item.sectionKeys.includes(activeSection);
+
+              return (
+                <span
+                  key={item.key}
+                  ref={(el) => {
+                    if (el) pillRefs.current.set(item.key, el);
+                    else pillRefs.current.delete(item.key);
+                  }}
+                  className="shrink-0"
+                >
+                  <Button
+                    type="button"
+                    data-state={state}
+                    aria-current={isActive ? 'location' : undefined}
+                    onClick={() => jumpTo(item.key)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${isPhone ? 'min-h-11 py-2' : 'py-1'} ${isActive
+                        ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
+                        : state === 'done'
+                          ? 'border-[var(--moss)]/35 bg-[var(--moss-light)]/50 text-[var(--ink)] hover:border-[var(--teal)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                      }`}
+                  >
+                    {state === 'done' ? (
+                      <span
+                        aria-hidden="true"
+                        className="text-[11px] font-bold text-[var(--moss-strong)]"
+                      >
+                        ✓
+                      </span>
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${state === 'started' ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
+                          }`}
+                      />
+                    )}
+                    <span>{item.label}</span>
+                  </Button>
+                </span>
+              );
+            })}
+          </nav>
+
+          {/* Right-edge fade while more pills sit off-screen */}
+          {isPhone && stripHasRightOverflow && (
+            <div
+              aria-hidden="true"
+              data-testid="strip-right-fade"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--surface)] to-transparent"
+            />
+          )}
         </div>
       </header>
 
-      <div className="pt-2 desktop:hidden">
-        <PatientFollowUpLine patient={editor.patient} />
-      </div>
+      {/* Phone ⋯ menu: Patient ID header + Therapist, Body chart, Print, Save draft */}
+      {isPhone && phoneMenuOpen && (
+        <div
+          className="fixed inset-0 z-40"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Assessment actions"
+          data-testid="phone-header-menu"
+        >
+          <div className="absolute inset-0 bg-black/30" onClick={() => setPhoneMenuOpen(false)} />
+          <div
+            role="menu"
+            className="absolute right-3 top-[calc(var(--app-header-h,3.5rem)+3.25rem)] w-[min(19rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+          >
+            {/* Menu header with Patient ID */}
+            <div className="border-b border-[var(--border)] bg-[var(--paper)] px-4 py-3">
+              <div className="font-display text-sm font-semibold text-[var(--ink)]">
+                {editor.patient.name}
+              </div>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
+                {editor.patient.mrno && (
+                  <span className="font-num tabular-nums">
+                    Patient ID: {editor.patient.mrno}
+                  </span>
+                )}
+                {editor.visitDate && (
+                  <span className="font-num tabular-nums">· {formatDateDM(editor.visitDate)}</span>
+                )}
+              </div>
+              <div className="mt-1 text-xs">
+                <PatientFollowUpLine patient={editor.patient} />
+              </div>
+              {precautions.length > 0 && (
+                <div className="mt-2 rounded-lg border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-1 text-xs font-semibold text-[var(--amber-strong)]">
+                  Precaution: {precautions.join(' · ')}
+                </div>
+              )}
+            </div>
+
+            {/* Menu items: Therapist, Body chart, Print, Save draft (each >= 44px tall) */}
+            <div className="divide-y divide-[var(--border)]/70 p-2">
+              <div className="px-2 py-2">
+                <label
+                  htmlFor="phone-therapist-select"
+                  className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]"
+                >
+                  Therapist
+                </label>
+                <select
+                  id="phone-therapist-select"
+                  aria-label="Attending therapist"
+                  disabled={editor.readOnly}
+                  value={editor.therapistId}
+                  onChange={(e) => editor.setTherapistId(e.target.value)}
+                  className={`${assessmentSelectCls} min-h-11 w-full text-sm`}
+                >
+                  {(editor.therapists ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <Button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setPhoneMenuOpen(false);
+                  setRailOpen((v) => !v);
+                }}
+                className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+              >
+                <span>Body chart</span>
+                <span className="text-xs text-[var(--muted)]">{railOpen ? 'Shown' : 'Open'}</span>
+              </Button>
+
+              {editor.persistedNoteId && editor.canPrintNotes ? (
+                <Link
+                  to="/patients/$patientId/notes/$noteId/print"
+                  params={{ patientId, noteId: editor.persistedNoteId }}
+                  search={backTo ? { from: backTo } : undefined}
+                  role="menuitem"
+                  onClick={() => setPhoneMenuOpen(false)}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+                >
+                  Print
+                </Link>
+              ) : (
+                <Button
+                  type="button"
+                  role="menuitem"
+                  disabled
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--muted)] opacity-50"
+                >
+                  Print
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                role="menuitem"
+                disabled={editor.busy || editor.readOnly}
+                onClick={() => {
+                  setPhoneMenuOpen(false);
+                  void editor.save('draft');
+                }}
+                className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-50"
+              >
+                Save draft
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isPhone && (
+        <div className="pt-2 desktop:hidden">
+          <PatientFollowUpLine patient={editor.patient} />
+        </div>
+      )}
       {editor.error && (
         <div className="mt-3">
           <ErrorNote message={editor.error} />
         </div>
       )}
 
-      {/* 3-zone shell: Left SOAP rail · Center continuous sheet · Right collapsible rail */}
+      {/* 2-zone shell: Center continuous sheet · Right collapsible rail */}
       <div className="flex items-start gap-5 pt-4">
-        {/* Left SOAP navigation rail (desktop) */}
-        <nav
-          aria-label="Assessment sections"
-          className="sticky top-[calc(var(--app-header-h,3.5rem)+4.25rem)] hidden w-[180px] shrink-0 desktop:block"
-        >
-          {SOAP_NAV.map((group) => (
-            <div key={group.label} className="mb-4">
-              <div className="font-display px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                {group.label}
-              </div>
-              {group.items.map((item) => {
-                const isDone = Boolean(summaries[item.key]);
-                const isActive = activeSection === item.key;
-                return (
-                  <Button
-                    key={item.key}
-                    type="button"
-                    onClick={() => jumpTo(item.key)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${isActive
-                        ? 'bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
-                        : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'
-                      }`}
-                  >
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${isDone ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
-                        }`}
-                    />
-                    {item.label}
-                  </Button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
         {/* Center canvas */}
         <main className="min-w-0 flex-1">
-          {/* Mobile/tablet horizontal section bar */}
-          <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 desktop:hidden">
-            {SOAP_NAV.flatMap((g) => g.items).map((item) => (
-              <Button
-                key={item.key}
-                type="button"
-                onClick={() => jumpTo(item.key)}
-                className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${activeSection === item.key
-                    ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                  }`}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </div>
-
-          {/* Focus bar + Progress strip */}
+          {/* Focus bar + Progress strip (progress sits inside strip on phone) */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
@@ -438,9 +720,11 @@ export function AssessmentEditorPage() {
               })}
             </div>
 
-            <div className="font-num text-xs text-[var(--muted)] tabular-nums">
-              {touchedCount} of 7 sections recorded
-            </div>
+            {!isPhone && (
+              <div className="font-num text-xs text-[var(--muted)] tabular-nums">
+                {touchedCount} of 7 sections recorded
+              </div>
+            )}
           </div>
 
           {/* Single continuous document sheet */}
@@ -497,10 +781,26 @@ export function AssessmentEditorPage() {
               />
             </SectionShell>
 
-            {/* 4–7: Upcoming P3 slices (live sentence fold works immediately for any loaded v1.4 data) */}
+            {/* 4. Objective */}
+            <SectionShell
+              id="sec-objective"
+              number={4}
+              title="Objective"
+              folded={folded.objective}
+              summary={summaries.objective}
+              emptyText="Nothing recorded yet"
+              onToggleFold={() => toggleFold('objective')}
+            >
+              <ObjectiveSection
+                payload={editor.payload}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+              />
+            </SectionShell>
+
+            {/* 5–7: Upcoming P3 slices (live sentence fold works immediately for any loaded v1.4 data) */}
             {(
               [
-                ['objective', 4, 'Objective', 'Nothing recorded yet'],
                 ['impression', 5, 'Clinical impression', 'Nothing recorded yet'],
                 ['intervention', 6, 'Intervention', 'Nothing recorded yet'],
                 ['plan', 7, 'Plan & goals', 'Nothing recorded yet'],
@@ -521,11 +821,6 @@ export function AssessmentEditorPage() {
                   <p className="text-xs">
                     {title} controls are being built in the next P3 slice.
                   </p>
-                  {key === 'objective' && objectiveHints && (
-                    <div className="mt-3 border-t border-[var(--border)] pt-2.5 text-xs text-[var(--muted)]">
-                      {objectiveHints}
-                    </div>
-                  )}
                 </div>
               </SectionShell>
             ))}
@@ -551,6 +846,32 @@ export function AssessmentEditorPage() {
           }
         />
       </div>
+
+      {/* Phone (< 744 px) sticky bottom action bar */}
+      {isPhone && (
+        <div
+          data-testid="phone-bottom-bar"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-sm"
+        >
+          <span className="text-xs font-medium text-[var(--muted)]" role="status">
+            {editor.readOnly ? 'Read-only' : saveLabel}
+          </span>
+          {editor.readOnly ? (
+            <span className="inline-flex min-h-11 items-center rounded-full bg-[var(--moss-light)] px-4 text-xs font-semibold text-[var(--moss-strong)]">
+              Completed
+            </span>
+          ) : (
+            <Button
+              type="button"
+              disabled={editor.busy}
+              onClick={() => void editor.save('completed')}
+              className="min-h-11 rounded-lg bg-[var(--teal)] px-5 text-sm font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
+            >
+              Complete
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,894 @@
+import { useMemo, useState } from 'react';
+import { Button } from '@/components/Button';
+import { hintLine, type SchoolKey } from '@/domain/assessment/hints';
+import type {
+  AssessmentPayloadV14,
+  NamedFindingV14,
+  ObjectiveV14,
+  RegionKey,
+  RomRowV14,
+  StrengthRowV14,
+} from '@/domain/assessment/payload';
+import { regionLabel } from '@/domain/assessment/regions';
+import {
+  assessmentInputCls,
+  ChipButton,
+  FieldLabel,
+  InlinePlusToggle,
+  SegmentedChoice,
+} from './AssessmentControls';
+import {
+  ObjectiveFuncScreenCard,
+  ObjectiveNeurodynamicsCard,
+  ObjectiveNeuroScreenCard,
+  ObjectiveSideScaleCard,
+  ObjectiveSpecialTestsCard,
+} from './ObjectiveAuxCards';
+import {
+  DEFORMITY_BY_REGION,
+  EDEMA_GRADES,
+  EFFUSION_GRADES,
+  JOINT_MOBILITY_BY_REGION,
+  JOINT_MOBILITY_GRADES,
+  MUSCLE_BULK_GRADES,
+  MUSCLE_LENGTH_BY_REGION,
+  MUSCLE_LENGTH_GRADES,
+  OBS_SKIN_CHIPS,
+  PALP_OTHER_CHIPS,
+  PALP_TEXTURE_CHIPS,
+  PIN_CAP,
+  SCAR_MOBILITY_GRADES,
+  SECONDARY_REGION_OPTIONS,
+  TENDER_SITES_BY_REGION,
+  TENDERNESS_GRADES,
+} from './objectiveCatalogs';
+import { ObjectiveRomCard } from './ObjectiveRomCard';
+import { ObjectiveStrengthCard } from './ObjectiveStrengthCard';
+
+const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
+  fm: false,
+  vm: false,
+  cst: false,
+  nkt: false,
+  dns: false,
+};
+
+type GradedObsKey = 'Joint effusion' | 'Muscle bulk' | 'Pitting edema' | 'Deformity';
+
+function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
+  if (!ns) return false;
+  return Boolean(
+    (ns.dermatomes && Object.keys(ns.dermatomes as Record<string, unknown>).length) ||
+      (ns.myotomes && Object.keys(ns.myotomes as Record<string, unknown>).length) ||
+      (ns.reflexes && Object.keys(ns.reflexes as Record<string, unknown>).length),
+  );
+}
+
+/**
+ * Section 4 — Objective (v1.4).
+ *
+ * Faithful port of `clinical-note.html` (`sec-objective` after the 23 Nov prune):
+ * - Observation & Palpation as two labelled finding rows (graded opens only its own grade;
+ *   one-tap records on tap; scar mobility is the grade on Scarring; untouched stays absent)
+ * - Range of motion & Strength / MMT (lean chip-to-row; region changes never delete rows)
+ * - Special tests
+ * - Expandable `+` blocks: Joint mobility, Muscle length, Functional screening,
+ *   Neurodynamics, Neuro screen, Another region, Questionnaire placeholder
+ * - ⭐ Pins (max 6), "Screened — no other deficits", Examination notes, and hint line.
+ */
+export function ObjectiveSection({
+  payload,
+  onChange,
+  readOnly,
+}: {
+  payload: AssessmentPayloadV14;
+  onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
+  readOnly: boolean;
+}) {
+  const primaryRegion = payload.chiefComplaint.anatomicalRegion || '';
+  const complaintSide = payload.chiefComplaint.side;
+  const obj = payload.objective;
+
+  // Shared region preview when Chief Complaint region is unset (never mutates Chief Complaint)
+  const [previewRegion, setPreviewRegion] = useState<string>('');
+  const effectiveRegion = primaryRegion || previewRegion;
+
+  // Which graded chip in Observation / Palpation currently has its grade strip open
+  const [openObsGrade, setOpenObsGrade] = useState<GradedObsKey | null>(null);
+  const [openTenderGrade, setOpenTenderGrade] = useState(false);
+
+  // Pin cap / validation message
+  const [pinWarning, setPinWarning] = useState<string>('');
+
+  // Expandable optional cards (auto-open if payload already contains data)
+  const [openJointMob, setOpenJointMob] = useState(() => Boolean(obj.jointMobility?.length));
+  const [openMuscleLen, setOpenMuscleLen] = useState(() => Boolean(obj.muscleLength?.length));
+  const [openFuncScreen, setOpenFuncScreen] = useState(() => Boolean(obj.functionalScreen?.length));
+  const [openNeurodyn, setOpenNeurodyn] = useState(() => Boolean(obj.neurodynamics?.length));
+  const [openNeuroScreen, setOpenNeuroScreen] = useState(() => hasNeuroScreenData(obj.neuroScreen));
+  const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
+  const [openQuestionnaire, setOpenQuestionnaire] = useState(false);
+
+  // Secondary assessed regions (e.g. ['Hip'])
+  const [secondaryRegions, setSecondaryRegions] = useState<RegionKey[]>(() => {
+    const found = new Set<RegionKey>();
+    const extract = (label: string) => {
+      const idx = label.indexOf(' — ');
+      if (idx <= 0) return;
+      const prefix = label.slice(0, idx) as RegionKey;
+      if (SECONDARY_REGION_OPTIONS.includes(prefix)) found.add(prefix);
+    };
+    obj.rom?.forEach((r) => extract(r.movement));
+    obj.strength?.forEach((r) => extract(r.muscle));
+    obj.specialTests?.forEach((r) => extract(r.test));
+    return [...found];
+  });
+
+  const hints = useMemo(() => hintLine(payload, SCHOOLS_OFF), [payload]);
+  const pinnedIds = payload.pinnedFindingIds ?? [];
+
+  function patchObjective(updater: (cur: ObjectiveV14) => ObjectiveV14) {
+    onChange((prev) => {
+      const nextObj = updater({ ...prev.objective });
+      // Clean empty arrays/keys so untouched stays absent
+      if (nextObj.observation && nextObj.observation.length === 0) delete nextObj.observation;
+      if (nextObj.palpation && nextObj.palpation.length === 0) delete nextObj.palpation;
+      if (nextObj.rom && nextObj.rom.length === 0) delete nextObj.rom;
+      if (nextObj.strength && nextObj.strength.length === 0) delete nextObj.strength;
+      if (nextObj.specialTests && nextObj.specialTests.length === 0) delete nextObj.specialTests;
+      if (nextObj.jointMobility && nextObj.jointMobility.length === 0) delete nextObj.jointMobility;
+      if (nextObj.muscleLength && nextObj.muscleLength.length === 0) delete nextObj.muscleLength;
+      if (nextObj.functionalScreen && nextObj.functionalScreen.length === 0) {
+        delete nextObj.functionalScreen;
+      }
+      if (nextObj.neurodynamics && nextObj.neurodynamics.length === 0) delete nextObj.neurodynamics;
+      if (nextObj.neuroScreen && !hasNeuroScreenData(nextObj.neuroScreen)) {
+        delete nextObj.neuroScreen;
+      }
+      return { ...prev, objective: nextObj };
+    });
+  }
+
+  /* ---- Observation helpers ---- */
+  const obsList = obj.observation ?? [];
+  const findObs = (finding: string) =>
+    obsList.find((o) => o.finding.toLowerCase() === finding.toLowerCase());
+
+  function setObsGrade(finding: string, grade: string | undefined) {
+    patchObjective((cur) => {
+      const list = (cur.observation ?? []).filter(
+        (o) => o.finding.toLowerCase() !== finding.toLowerCase(),
+      );
+      if (grade) list.push({ finding, grade });
+      return { ...cur, observation: list };
+    });
+  }
+
+  function toggleOneTapObs(finding: string) {
+    patchObjective((cur) => {
+      const existing = cur.observation ?? [];
+      const has = existing.some((o) => o.finding.toLowerCase() === finding.toLowerCase());
+      const next = has
+        ? existing.filter((o) => o.finding.toLowerCase() !== finding.toLowerCase())
+        : [...existing, { finding }];
+      return { ...cur, observation: next };
+    });
+  }
+
+  const effusionItem = findObs('Joint effusion');
+  const bulkItem = findObs('Muscle bulk');
+  const edemaItem = findObs('Pitting edema');
+  const scarringItem = findObs('Scarring');
+  const deformityOptions = effectiveRegion ? (DEFORMITY_BY_REGION[effectiveRegion] ?? []) : [];
+  const selectedDeformities = obsList
+    .filter(
+      (o) =>
+        !['joint effusion', 'muscle bulk', 'pitting edema', ...OBS_SKIN_CHIPS.map((s) => s.toLowerCase())].includes(
+          o.finding.toLowerCase(),
+        ),
+    )
+    .map((o) => o.finding);
+
+  /* ---- Palpation helpers ---- */
+  const palpList = obj.palpation ?? [];
+  const findPalp = (finding: string) =>
+    palpList.find((p) => p.finding.toLowerCase() === finding.toLowerCase());
+  const tendernessItem = findPalp('Tenderness');
+  const tenderSites = effectiveRegion ? (TENDER_SITES_BY_REGION[effectiveRegion] ?? []) : [];
+
+  function setTendernessGrade(grade: string | undefined) {
+    patchObjective((cur) => {
+      const rest = (cur.palpation ?? []).filter((p) => p.finding.toLowerCase() !== 'tenderness');
+      if (grade) {
+        const prevSites =
+          grade === 'Localised' ? (tendernessItem?.site?.length ? tendernessItem.site : undefined) : undefined;
+        rest.push({
+          finding: 'Tenderness',
+          grade,
+          ...(prevSites ? { site: prevSites } : {}),
+        });
+      }
+      return { ...cur, palpation: rest };
+    });
+  }
+
+  function toggleTenderSite(siteName: string) {
+    patchObjective((cur) => {
+      const existing = (cur.palpation ?? []).find(
+        (p) => p.finding.toLowerCase() === 'tenderness',
+      );
+      if (!existing || existing.grade !== 'Localised') return cur;
+      const curSites = existing.site ?? [];
+      const nextSites = curSites.includes(siteName)
+        ? curSites.filter((s) => s !== siteName)
+        : [...curSites, siteName];
+      const rest = (cur.palpation ?? []).filter((p) => p.finding.toLowerCase() !== 'tenderness');
+      rest.push({
+        finding: 'Tenderness',
+        grade: 'Localised',
+        ...(nextSites.length ? { site: nextSites } : {}),
+      });
+      return { ...cur, palpation: rest };
+    });
+  }
+
+  function toggleOneTapPalp(finding: string) {
+    patchObjective((cur) => {
+      const existing = cur.palpation ?? [];
+      const has = existing.some((p) => p.finding.toLowerCase() === finding.toLowerCase());
+      const next = has
+        ? existing.filter((p) => p.finding.toLowerCase() !== finding.toLowerCase())
+        : [...existing, { finding }];
+      return { ...cur, palpation: next };
+    });
+  }
+
+  /* ---- Pin toggle (cap = 6) ---- */
+  function handleTogglePin(pinId: string, hasName: boolean) {
+    if (pinnedIds.includes(pinId)) {
+      setPinWarning('');
+      onChange((prev) => {
+        const next = (prev.pinnedFindingIds ?? []).filter((id) => id !== pinId);
+        if (next.length === 0) {
+          const copy = { ...prev };
+          delete copy.pinnedFindingIds;
+          return copy;
+        }
+        return { ...prev, pinnedFindingIds: next };
+      });
+      return;
+    }
+    if (!hasName) {
+      setPinWarning('Name the finding before pinning it');
+      return;
+    }
+    if (pinnedIds.length >= PIN_CAP) {
+      setPinWarning(`Max ${PIN_CAP} pins — unpin one first`);
+      return;
+    }
+    setPinWarning('');
+    onChange((prev) => ({
+      ...prev,
+      pinnedFindingIds: [...(prev.pinnedFindingIds ?? []), pinId],
+    }));
+  }
+
+  /* ---- Secondary region helpers ---- */
+  function addSecondaryRegion(reg: RegionKey) {
+    if (reg === primaryRegion || secondaryRegions.includes(reg)) return;
+    setSecondaryRegions((prev) => [...prev, reg]);
+  }
+
+  function removeSecondaryRegion(reg: RegionKey) {
+    const prefix = `${reg} — `;
+    setSecondaryRegions((prev) => prev.filter((r) => r !== reg));
+    patchObjective((cur) => ({
+      ...cur,
+      rom: cur.rom?.filter((r) => !r.movement.startsWith(prefix)),
+      strength: cur.strength?.filter((r) => !r.muscle.startsWith(prefix)),
+      specialTests: cur.specialTests?.filter((r) => !r.test.startsWith(prefix)),
+    }));
+  }
+
+  const screened = Boolean(payload.statements?.screenedNoOtherDeficits);
+
+  return (
+    <div className="space-y-4">
+      {/* Shared region preview when Chief complaint region is unset */}
+      {!primaryRegion && (
+        <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--paper)]/50 p-3">
+          <div className="mb-1.5 text-xs text-[var(--muted)]">
+            No region selected in Chief complaint yet — pick one below to preview suggested exam
+            items (does not change Chief complaint):
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {SECONDARY_REGION_OPTIONS.map((r) => (
+              <ChipButton
+                key={r}
+                selected={previewRegion === r}
+                disabled={readOnly}
+                onClick={() => setPreviewRegion(previewRegion === r ? '' : r)}
+              >
+                {regionLabel(r)}
+              </ChipButton>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Pin summary / cap warning */}
+      {(pinnedIds.length > 0 || pinWarning) && (
+        <div
+          role={pinWarning ? 'alert' : 'status'}
+          data-testid="pin-summary"
+          className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+            pinWarning
+              ? 'border-[var(--amber)]/50 bg-[var(--amber-light)] text-[var(--amber-strong)]'
+              : 'border-[var(--teal)]/30 bg-[var(--teal-light)]/50 text-[var(--teal-strong)]'
+          }`}
+        >
+          {pinWarning ||
+            `★ ${pinnedIds.length} pinned for follow-up (max ${PIN_CAP}) — re-measured at every visit`}
+        </div>
+      )}
+
+      {/* Observation & Palpation — two labelled finding rows */}
+      <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+          Observation &amp; palpation
+        </h3>
+
+        {/* Row 1: Observation */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 min-w-[78px] text-xs font-semibold text-[var(--muted)]">
+              Observation
+            </span>
+
+            {/* Graded findings */}
+            {(
+              [
+                ['Joint effusion', effusionItem?.grade],
+                ['Muscle bulk', bulkItem?.grade],
+                ['Pitting edema', edemaItem?.grade],
+                [
+                  'Deformity',
+                  selectedDeformities.length ? `${selectedDeformities.length}` : undefined,
+                ],
+              ] as readonly [GradedObsKey, string | undefined][]
+            ).map(([key, badge]) => {
+              const active = Boolean(badge);
+              const isOpen = openObsGrade === key;
+              return (
+                <Button
+                  key={key}
+                  type="button"
+                  disabled={readOnly}
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenObsGrade(isOpen ? null : key)}
+                  className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                    active
+                      ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                      : isOpen
+                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <span>{key}</span>
+                  {badge && <span className="text-[11px] opacity-90">· {badge}</span>}
+                </Button>
+              );
+            })}
+
+            {/* One-tap skin / soft tissue findings */}
+            {OBS_SKIN_CHIPS.map((chip) => {
+              const item = findObs(chip);
+              const selected = Boolean(item);
+              return (
+                <ChipButton
+                  key={chip}
+                  selected={selected}
+                  disabled={readOnly}
+                  onClick={() => toggleOneTapObs(chip)}
+                >
+                  {chip}
+                  {chip === 'Scarring' && item?.grade ? ` · ${item.grade}` : ''}
+                </ChipButton>
+              );
+            })}
+          </div>
+
+          {/* Open grade panel: ONLY the tapped graded finding */}
+          {openObsGrade === 'Joint effusion' && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+              <span className="text-xs font-semibold text-[var(--muted)]">
+                Joint effusion (sweep / stroke test)
+              </span>
+              <SegmentedChoice
+                ariaLabel="Joint effusion grade"
+                disabled={readOnly}
+                value={effusionItem?.grade as (typeof EFFUSION_GRADES)[number] | undefined}
+                options={EFFUSION_GRADES.map((g) => ({ key: g, label: g }))}
+                onChange={(g) => setObsGrade('Joint effusion', g)}
+              />
+            </div>
+          )}
+
+          {openObsGrade === 'Muscle bulk' && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+              <span className="text-xs font-semibold text-[var(--muted)]">
+                Muscle bulk (vs. unaffected side)
+              </span>
+              <SegmentedChoice
+                ariaLabel="Muscle bulk grade"
+                disabled={readOnly}
+                value={bulkItem?.grade as (typeof MUSCLE_BULK_GRADES)[number] | undefined}
+                options={MUSCLE_BULK_GRADES.map((g) => ({ key: g, label: g }))}
+                onChange={(g) => setObsGrade('Muscle bulk', g)}
+              />
+            </div>
+          )}
+
+          {openObsGrade === 'Pitting edema' && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+              <span className="text-xs font-semibold text-[var(--muted)]">
+                Pitting edema (local)
+              </span>
+              <SegmentedChoice
+                ariaLabel="Pitting edema grade"
+                disabled={readOnly}
+                value={edemaItem?.grade as (typeof EDEMA_GRADES)[number] | undefined}
+                options={EDEMA_GRADES.map((g) => ({ key: g, label: g }))}
+                onChange={(g) => setObsGrade('Pitting edema', g)}
+              />
+            </div>
+          )}
+
+          {openObsGrade === 'Deformity' && (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+              <div className="mb-1.5 text-xs font-semibold text-[var(--muted)]">
+                Deformity / alignment
+              </div>
+              {deformityOptions.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {deformityOptions.map((chip) => (
+                    <ChipButton
+                      key={chip}
+                      selected={Boolean(findObs(chip))}
+                      disabled={readOnly}
+                      onClick={() => toggleOneTapObs(chip)}
+                    >
+                      {chip}
+                    </ChipButton>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--muted)]">
+                  Select an anatomical region to see region-specific alignment options.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Scar mobility is the grade on Scarring — shown whenever Scarring is selected */}
+          {scarringItem && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+              <span className="text-xs font-semibold text-[var(--muted)]">Scar mobility</span>
+              <SegmentedChoice
+                ariaLabel="Scar mobility"
+                disabled={readOnly}
+                value={scarringItem.grade as (typeof SCAR_MOBILITY_GRADES)[number] | undefined}
+                options={SCAR_MOBILITY_GRADES.map((g) => ({ key: g, label: g }))}
+                onChange={(g) => {
+                  patchObjective((cur) => ({
+                    ...cur,
+                    observation: (cur.observation ?? []).map((o) =>
+                      o.finding.toLowerCase() === 'scarring'
+                        ? g
+                          ? { finding: 'Scarring', grade: g }
+                          : { finding: 'Scarring' }
+                        : o,
+                    ),
+                  }));
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Row 2: Palpation */}
+        <div className="space-y-2 border-t border-[var(--border)]/70 pt-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 min-w-[78px] text-xs font-semibold text-[var(--muted)]">
+              Palpation
+            </span>
+
+            {/* Graded: Tenderness */}
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-expanded={openTenderGrade || Boolean(tendernessItem)}
+              onClick={() => setOpenTenderGrade((v) => !v)}
+              className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                tendernessItem
+                  ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                  : openTenderGrade
+                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+              }`}
+            >
+              <span>Tenderness</span>
+              {tendernessItem?.grade && (
+                <span className="text-[11px] opacity-90">· {tendernessItem.grade}</span>
+              )}
+            </Button>
+
+            {/* One-tap texture chips */}
+            {PALP_TEXTURE_CHIPS.map((chip) => (
+              <ChipButton
+                key={chip}
+                selected={Boolean(findPalp(chip))}
+                disabled={readOnly}
+                onClick={() => toggleOneTapPalp(chip)}
+              >
+                {chip}
+              </ChipButton>
+            ))}
+
+            {/* One-tap other palpation findings */}
+            {PALP_OTHER_CHIPS.map((chip) => (
+              <ChipButton
+                key={chip}
+                selected={Boolean(findPalp(chip))}
+                disabled={readOnly}
+                onClick={() => toggleOneTapPalp(chip)}
+              >
+                {chip}
+              </ChipButton>
+            ))}
+          </div>
+
+          {(openTenderGrade || Boolean(tendernessItem)) && (
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-[var(--muted)]">Tenderness</span>
+                <SegmentedChoice
+                  ariaLabel="Tenderness grade"
+                  disabled={readOnly}
+                  value={tendernessItem?.grade as (typeof TENDERNESS_GRADES)[number] | undefined}
+                  options={TENDERNESS_GRADES.map((g) => ({ key: g, label: g }))}
+                  onChange={setTendernessGrade}
+                />
+              </div>
+
+              {tendernessItem?.grade === 'Localised' && tenderSites.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--muted)]">Site:</span>
+                  {tenderSites.map((site) => (
+                    <ChipButton
+                      key={site}
+                      selected={Boolean(tendernessItem.site?.includes(site))}
+                      disabled={readOnly}
+                      onClick={() => toggleTenderSite(site)}
+                    >
+                      {site}
+                    </ChipButton>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Range of motion */}
+      <ObjectiveRomCard
+        region={effectiveRegion}
+        complaintSide={complaintSide}
+        rows={obj.rom ?? []}
+        onChangeRows={(next: RomRowV14[]) => patchObjective((cur) => ({ ...cur, rom: next }))}
+        pinnedIds={pinnedIds}
+        onTogglePin={handleTogglePin}
+        readOnly={readOnly}
+      />
+
+      {/* Strength / MMT */}
+      <ObjectiveStrengthCard
+        region={effectiveRegion}
+        complaintSide={complaintSide}
+        rows={obj.strength ?? []}
+        onChangeRows={(next: StrengthRowV14[]) =>
+          patchObjective((cur) => ({ ...cur, strength: next }))
+        }
+        pinnedIds={pinnedIds}
+        onTogglePin={handleTogglePin}
+        readOnly={readOnly}
+      />
+
+      {/* Special tests */}
+      <ObjectiveSpecialTestsCard
+        region={effectiveRegion}
+        rows={obj.specialTests ?? []}
+        onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
+        readOnly={readOnly}
+      />
+
+      {/* Expandable "+" exam additions — each opens directly below */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <InlinePlusToggle
+            open={openJointMob}
+            label="Joint mobility"
+            onToggle={() => setOpenJointMob((v) => !v)}
+            disabled={readOnly}
+          />
+          <InlinePlusToggle
+            open={openMuscleLen}
+            label="Muscle length"
+            onToggle={() => setOpenMuscleLen((v) => !v)}
+            disabled={readOnly}
+          />
+          <InlinePlusToggle
+            open={openFuncScreen}
+            label="Functional screening"
+            onToggle={() => setOpenFuncScreen((v) => !v)}
+            disabled={readOnly}
+          />
+          <InlinePlusToggle
+            open={openNeurodyn}
+            label="Neurodynamics"
+            onToggle={() => setOpenNeurodyn((v) => !v)}
+            disabled={readOnly}
+          />
+          <InlinePlusToggle
+            open={openNeuroScreen}
+            label="Neuro screen"
+            onToggle={() => setOpenNeuroScreen((v) => !v)}
+            disabled={readOnly}
+          />
+          <InlinePlusToggle
+            open={openAnotherRegion || secondaryRegions.length > 0}
+            label="Another region"
+            onToggle={() => setOpenAnotherRegion((v) => !v)}
+            disabled={readOnly}
+          />
+          <InlinePlusToggle
+            open={openQuestionnaire}
+            label="Questionnaire"
+            onToggle={() => setOpenQuestionnaire((v) => !v)}
+            disabled={readOnly}
+          />
+        </div>
+
+        {openJointMob && (
+          <ObjectiveSideScaleCard
+            heading="Joint mobility"
+            hint="Maitland Grade I–IV, local accessory motion"
+            region={effectiveRegion}
+            complaintSide={complaintSide}
+            suggestions={effectiveRegion ? (JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? []) : []}
+            grades={JOINT_MOBILITY_GRADES}
+            rows={obj.jointMobility ?? []}
+            onChangeRows={(next: NamedFindingV14[]) =>
+              patchObjective((cur) => ({ ...cur, jointMobility: next }))
+            }
+            readOnly={readOnly}
+            placeholder="Joint…"
+          />
+        )}
+
+        {openMuscleLen && (
+          <ObjectiveSideScaleCard
+            heading="Muscle length"
+            hint="distinct from Strength / MMT — tests length not contraction"
+            region={effectiveRegion}
+            complaintSide={complaintSide}
+            suggestions={effectiveRegion ? (MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? []) : []}
+            grades={MUSCLE_LENGTH_GRADES}
+            rows={obj.muscleLength ?? []}
+            onChangeRows={(next: NamedFindingV14[]) =>
+              patchObjective((cur) => ({ ...cur, muscleLength: next }))
+            }
+            readOnly={readOnly}
+            placeholder="Muscle…"
+          />
+        )}
+
+        {openFuncScreen && (
+          <ObjectiveFuncScreenCard
+            region={effectiveRegion}
+            rows={obj.functionalScreen ?? []}
+            onChangeRows={(next: NamedFindingV14[]) =>
+              patchObjective((cur) => ({ ...cur, functionalScreen: next }))
+            }
+            pinnedIds={pinnedIds}
+            onTogglePin={handleTogglePin}
+            readOnly={readOnly}
+          />
+        )}
+
+        {openNeurodyn && (
+          <ObjectiveNeurodynamicsCard
+            region={effectiveRegion}
+            rows={obj.neurodynamics ?? []}
+            onChangeRows={(next: NamedFindingV14[]) =>
+              patchObjective((cur) => ({ ...cur, neurodynamics: next }))
+            }
+            readOnly={readOnly}
+          />
+        )}
+
+        {openNeuroScreen && (
+          <ObjectiveNeuroScreenCard
+            region={effectiveRegion}
+            neuroScreen={obj.neuroScreen}
+            onChangeNeuroScreen={(next) =>
+              patchObjective((cur) => ({ ...cur, neuroScreen: next }))
+            }
+            readOnly={readOnly}
+          />
+        )}
+
+        {(openAnotherRegion || secondaryRegions.length > 0) && (
+          <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                Another region
+                <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
+                  ROM, Strength &amp; Special tests for a secondary / compensatory check
+                </span>
+              </h3>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {SECONDARY_REGION_OPTIONS.filter((r) => r !== primaryRegion).map((r) => {
+                const added = secondaryRegions.includes(r);
+                return (
+                  <ChipButton
+                    key={r}
+                    selected={added}
+                    disabled={readOnly || added}
+                    onClick={() => addSecondaryRegion(r)}
+                  >
+                    {added ? `✓ ${regionLabel(r)}` : `+ ${regionLabel(r)}`}
+                  </ChipButton>
+                );
+              })}
+            </div>
+
+            {secondaryRegions.map((secReg) => {
+              const prefix = `${secReg} — `;
+              return (
+                <div
+                  key={secReg}
+                  className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[var(--ink)]">
+                      {regionLabel(secReg)} (secondary check)
+                    </span>
+                    <Button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => removeSecondaryRegion(secReg)}
+                      className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                    >
+                      Remove region
+                    </Button>
+                  </div>
+                  <ObjectiveRomCard
+                    region={secReg}
+                    complaintSide={complaintSide}
+                    rows={obj.rom ?? []}
+                    onChangeRows={(next) => patchObjective((cur) => ({ ...cur, rom: next }))}
+                    readOnly={readOnly}
+                    namePrefix={prefix}
+                    heading={`${regionLabel(secReg)} — Range of motion`}
+                    allowPin={false}
+                  />
+                  <ObjectiveStrengthCard
+                    region={secReg}
+                    complaintSide={complaintSide}
+                    rows={obj.strength ?? []}
+                    onChangeRows={(next) => patchObjective((cur) => ({ ...cur, strength: next }))}
+                    readOnly={readOnly}
+                    namePrefix={prefix}
+                    heading={`${regionLabel(secReg)} — Strength / MMT`}
+                    allowPin={false}
+                  />
+                  <ObjectiveSpecialTestsCard
+                    region={secReg}
+                    rows={obj.specialTests ?? []}
+                    onChangeRows={(next) =>
+                      patchObjective((cur) => ({ ...cur, specialTests: next }))
+                    }
+                    readOnly={readOnly}
+                    namePrefix={prefix}
+                    heading={`${regionLabel(secReg)} — Special tests`}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {openQuestionnaire && (
+          <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--paper)]/50 px-3.5 py-2.5 text-xs text-[var(--muted)]">
+            Outcome questionnaires (NDI, ODI, DASH, KOOS, LEFS…) — coming in the modules slice.
+          </div>
+        )}
+      </div>
+
+      {/* Screened — no other deficits */}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Button
+          type="button"
+          disabled={readOnly}
+          aria-pressed={screened}
+          onClick={() =>
+            onChange((prev) => {
+              const nextStmt = { ...(prev.statements ?? {}) };
+              if (screened) delete nextStmt.screenedNoOtherDeficits;
+              else nextStmt.screenedNoOtherDeficits = true;
+              if (Object.keys(nextStmt).length === 0) {
+                const copy = { ...prev };
+                delete copy.statements;
+                return copy;
+              }
+              return { ...prev, statements: nextStmt };
+            })
+          }
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+            screened
+              ? 'border-[var(--moss)] bg-[var(--moss-light)] font-semibold text-[var(--moss-strong)]'
+              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+          }`}
+        >
+          {screened ? '✓ ' : ''}Screened — no other deficits
+        </Button>
+      </div>
+
+      {/* Examination notes */}
+      <div>
+        <FieldLabel
+          htmlFor="objective-notes"
+          hint="anything the chips did not capture (dictation works here)"
+        >
+          Examination notes
+        </FieldLabel>
+        <textarea
+          id="objective-notes"
+          rows={2}
+          disabled={readOnly}
+          placeholder="e.g. Patient guarded on right knee flexion."
+          value={payload.notes?.objective ?? ''}
+          onChange={(e) => {
+            const val = e.target.value;
+            onChange((prev) => {
+              const nextNotes = { ...(prev.notes ?? {}) };
+              if (val.trim()) nextNotes.objective = val;
+              else delete nextNotes.objective;
+              if (Object.keys(nextNotes).length === 0) {
+                const copy = { ...prev };
+                delete copy.notes;
+                return copy;
+              }
+              return { ...prev, notes: nextNotes };
+            });
+          }}
+          className={assessmentInputCls}
+        />
+      </div>
+
+      {/* Hint line ("Also worth considering…") from hintLine(p, schools) */}
+      {hints && (
+        <div
+          data-testid="objective-hint-line"
+          className="border-t border-[var(--border)] pt-2.5 text-xs text-[var(--muted)]"
+        >
+          {hints}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import {
   ACTIVITY_GROUPS,
@@ -104,6 +104,17 @@ export function ChiefComplaintSection({
   const [showPsych, setShowPsych] = useState(false);
   const [showWork, setShowWork] = useState(false);
   const [showSubjNotes, setShowSubjNotes] = useState(false);
+  const presentingRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-grow the Presenting problem textarea with its content (minimum 2 rows).
+  useEffect(() => {
+    const el = presentingRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [cc.presentingProblem]);
 
   function updateCC(patch: Partial<ChiefComplaintV14>) {
     onChange((prev) => ({
@@ -409,8 +420,9 @@ export function ChiefComplaintSection({
         <div>
           <FieldLabel htmlFor="cc-presenting-problem">Presenting problem</FieldLabel>
           <textarea
+            ref={presentingRef}
             id="cc-presenting-problem"
-            rows={1}
+            rows={2}
             disabled={readOnly}
             value={cc.presentingProblem ?? ''}
             onChange={(e) => updateCC({ presentingProblem: e.target.value || undefined })}
@@ -421,7 +433,7 @@ export function ChiefComplaintSection({
               }
             }}
             placeholder="e.g. Right knee pain on stairs for 3 months after a fall"
-            className={`${assessmentInputCls} resize-none leading-snug`}
+            className={`${assessmentInputCls} min-h-[3.5rem] resize-none overflow-hidden leading-snug`}
           />
           {!readOnly && suggestions.length > 0 && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
@@ -544,9 +556,12 @@ export function ChiefComplaintSection({
         )}
       </div>
 
-      {/* Row 3: Side | Primary symptoms */}
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div>
+      {/* Row 3: Side | Primary symptoms (stacked below 744px, side-by-side from tab:) */}
+      <div
+        data-testid="cc-side-symptoms-row"
+        className="flex flex-col gap-y-3 tab:flex-row tab:flex-wrap tab:items-start tab:gap-x-6"
+      >
+        <div data-testid="cc-side-col">
           <FieldLabel>Side</FieldLabel>
           <SegmentedChoice
             ariaLabel="Side"
@@ -557,7 +572,7 @@ export function ChiefComplaintSection({
           />
         </div>
 
-        <div className="min-w-0 flex-1">
+        <div data-testid="cc-symptoms-col" className="min-w-0 flex-1">
           <FieldLabel>Primary symptoms</FieldLabel>
           <div className="flex flex-wrap gap-1.5">
             {SYMPTOM_OPTIONS.map((opt) => (
@@ -823,9 +838,9 @@ export function ChiefComplaintSection({
       {/* Row 6: Course (Episode + Trend) */}
       <div>
         <FieldLabel>Course</FieldLabel>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="flex flex-col gap-2.5 tab:flex-row tab:flex-wrap tab:items-center tab:gap-x-5 tab:gap-y-2">
           {!postOpAtSite && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col items-start gap-1 tab:flex-row tab:items-center tab:gap-2">
               <span className="text-xs text-[var(--muted)]">Episode</span>
               <SegmentedChoice
                 ariaLabel="Episode"
@@ -836,7 +851,7 @@ export function ChiefComplaintSection({
               />
             </div>
           )}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col items-start gap-1 tab:flex-row tab:items-center tab:gap-2">
             <span className="text-xs text-[var(--muted)]">Trend</span>
             <SegmentedChoice
               ariaLabel="Trend"
@@ -978,7 +993,7 @@ export function ChiefComplaintSection({
             )}
             {painMoreOpen && (
               <div className="mt-2.5 space-y-3 border-t border-[var(--border)] pt-2.5">
-                <div className="flex flex-wrap gap-4">
+                <div className="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:gap-4">
                   <div>
                     <FieldLabel>Pattern</FieldLabel>
                     <SegmentedChoice
@@ -1438,7 +1453,7 @@ export function ChiefComplaintSection({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-4">
+                  <div className="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:gap-4">
                     <div>
                       <FieldLabel>Side</FieldLabel>
                       <SegmentedChoice
@@ -1505,7 +1520,7 @@ export function ChiefComplaintSection({
 
                     {moreOpen && (
                       <div className="mt-2.5 space-y-2.5 border-t border-[var(--border)] pt-2.5">
-                        <div className="flex flex-wrap gap-4">
+                        <div className="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:gap-4">
                           <div>
                             <FieldLabel>Onset</FieldLabel>
                             <SegmentedChoice
@@ -1559,7 +1574,7 @@ export function ChiefComplaintSection({
                           </div>
                         )}
 
-                        <div className="flex flex-wrap gap-4">
+                        <div className="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:gap-4">
                           <div>
                             <FieldLabel>Easing</FieldLabel>
                             <div className="flex flex-wrap gap-1">
