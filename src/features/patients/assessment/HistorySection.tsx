@@ -13,6 +13,7 @@ import {
   noSpinnerCls,
   SegmentedChoice,
 } from './AssessmentControls';
+import { toneClasses } from './assessmentColours';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
 type RecoveryValue = 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
@@ -54,6 +55,12 @@ const CONDITION_GROUPS: readonly { label: string; items: readonly string[] }[] =
     items: ['Neurological', 'Seizure/epilepsy disorder', 'Mental health'],
   },
 ];
+
+const CAUTION_CONDITIONS: ReadonlySet<string> = new Set([
+  'Osteoporosis',
+  'Blood disorder',
+  'Cancer (Active/History)',
+]);
 
 const CONDITION_WARNINGS: Readonly<Record<string, string>> = {
   Osteoporosis:
@@ -578,12 +585,13 @@ export function HistorySection({
 
       {showEditors && (
         <>
-          {/* Compact one-line History entry bar: each "+" opens directly below */}
+          {/* Compact one-line History entry bar: each "+" opens directly below and shows a count when populated */}
           <div className="flex flex-wrap items-center gap-1.5" data-testid="history-compact-bar">
             <Button
               type="button"
               disabled={readOnly || hasHistory}
               aria-pressed={noRelevantOn}
+              data-tone={noRelevantOn ? 'clear' : undefined}
               onClick={() =>
                 onChange((prev) => ({
                   ...prev,
@@ -593,35 +601,38 @@ export function HistorySection({
                   },
                 }))
               }
-              className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                noRelevantOn
-                  ? 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-              }`}
+              className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
+                'clear',
+                noRelevantOn,
+              )}`}
             >
               ✓ No relevant history
             </Button>
             <InlinePlusToggle
               open={timelineOpen}
               label="Surgery / injury / pain"
+              count={unifiedRows.length}
               disabled={readOnly}
               onToggle={() => setShowTimeline((v) => !v)}
             />
             <InlinePlusToggle
               open={conditionsOpen}
               label="Conditions"
+              count={condUnremarkable ? 1 : conditions.length}
               disabled={readOnly}
               onToggle={() => setShowConditions((v) => !v)}
             />
             <InlinePlusToggle
               open={medsAllergiesOpen}
               label="Medications & allergies"
+              count={(h.medications?.trim() ? 1 : 0) + (h.allergies?.trim() ? 1 : 0)}
               disabled={readOnly}
               onToggle={() => setShowMedsAllergies((v) => !v)}
             />
             <InlinePlusToggle
               open={familyOpen}
               label="Family"
+              count={familyRows.filter((r) => r.relation || r.condition).length}
               disabled={readOnly}
               onToggle={() => {
                 if (!familyOpen && familyRows.length === 0) {
@@ -636,6 +647,11 @@ export function HistorySection({
             <InlinePlusToggle
               open={lifestyleOpen}
               label="Lifestyle"
+              count={
+                (h.smoking ? 1 : 0) +
+                (h.alcohol ? 1 : 0) +
+                (typeof h.activityLevel === 'string' && h.activityLevel ? 1 : 0)
+              }
               disabled={readOnly}
               onToggle={() => setShowLifestyle((v) => !v)}
             />
@@ -664,7 +680,7 @@ export function HistorySection({
                       <div key={key} className="py-2 first:pt-2.5 last:pb-0.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
+                            className={`w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
                           >
                             {meta.label}
                           </span>
@@ -889,38 +905,41 @@ export function HistorySection({
                   )}
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {CONDITION_GROUPS.map((grp) => (
-                    <div key={grp.label}>
-                      <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
-                        {grp.label}
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
+                    {CONDITION_GROUPS.map((grp) => (
+                      <div key={grp.label}>
+                        <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
+                          {grp.label}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {grp.items.map((item) => {
+                            const active = conditions.includes(item);
+                            return (
+                              <ChipButton
+                                key={item}
+                                tone={CAUTION_CONDITIONS.has(item) ? 'caution' : 'neutral'}
+                                selected={active}
+                                disabled={readOnly}
+                                onClick={() => {
+                                  const next = active
+                                    ? conditions.filter((c) => c !== item)
+                                    : [...conditions, item];
+                                  updateHistory((cur) => ({
+                                    ...cur,
+                                    medicalConditions: next.length ? next : undefined,
+                                    medicalConditionsUnremarkable: undefined,
+                                  }));
+                                }}
+                              >
+                                {item}
+                              </ChipButton>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {grp.items.map((item) => {
-                          const active = conditions.includes(item);
-                          return (
-                            <ChipButton
-                              key={item}
-                              selected={active}
-                              disabled={readOnly}
-                              onClick={() => {
-                                const next = active
-                                  ? conditions.filter((c) => c !== item)
-                                  : [...conditions, item];
-                                updateHistory((cur) => ({
-                                  ...cur,
-                                  medicalConditions: next.length ? next : undefined,
-                                  medicalConditionsUnremarkable: undefined,
-                                }));
-                              }}
-                            >
-                              {item}
-                            </ChipButton>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
 
                   {activeCondWarnings.length > 0 && (
                     <div className="space-y-1 rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light)] px-2.5 py-2 text-xs text-[var(--amber-strong)]">
@@ -943,6 +962,7 @@ export function HistorySection({
                   {MED_CHIPS.map((c) => (
                     <ChipButton
                       key={c.key}
+                      tone={c.key === 'None' ? 'clear' : 'neutral'}
                       selected={medParsed.chips.includes(c.key)}
                       disabled={readOnly}
                       onClick={() => toggleMedChip(c.key)}
@@ -976,6 +996,7 @@ export function HistorySection({
                   {ALLERGY_CHIPS.map((c) => (
                     <ChipButton
                       key={c.key}
+                      tone={c.key === 'NKDA' ? 'clear' : 'caution'}
                       selected={allergyParsed.chips.includes(c.key)}
                       disabled={readOnly}
                       onClick={() => toggleAllergyChip(c.key)}

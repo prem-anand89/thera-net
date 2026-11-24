@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { toneClasses, type Tone } from './assessmentColours';
+import { painScoreTone, toneClasses, type Tone } from './assessmentColours';
 import { Button } from '@/components/Button';
 
 export const assessmentInputCls =
@@ -25,8 +25,8 @@ export function FieldLabel({
 }) {
   const inner = (
     <>
-      <span className="text-xs font-semibold text-[var(--muted)]">{children}</span>
-      {hint && <span className="ml-1.5 text-hint font-normal text-[var(--muted)]/80">{hint}</span>}
+      <span className="text-[13px] font-semibold text-[var(--ink)]">{children}</span>
+      {hint && <span className="ml-1.5 text-[11px] font-normal text-[var(--muted)]/70">{hint}</span>}
     </>
   );
   return (
@@ -43,6 +43,14 @@ export function FieldLabel({
   );
 }
 
+const SEG_ACTIVE_TONE: Record<Tone | 'quiet', string> = {
+  neutral: 'bg-[var(--teal)] text-white',
+  caution: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
+  concern: 'bg-[var(--rust-light)] text-[var(--rust)]',
+  clear: 'bg-[var(--moss-light)] text-[var(--moss-strong)]',
+  quiet: 'bg-[var(--slate-light)] text-[var(--ink)]',
+};
+
 /**
  * Joined segmented control for mutually exclusive choices (Side, Onset, Episode, Trend, Pattern).
  * Clicking the selected option clears it (`onChange(undefined)`), preserving the "untouched means absent" rule.
@@ -55,7 +63,7 @@ export function SegmentedChoice<T extends string>({
   ariaLabel,
   allowDeselect = true,
 }: {
-  options: readonly { key: T; label: string }[];
+  options: readonly { key: T; label: string; tone?: Tone | 'quiet' }[];
   value?: T;
   onChange: (next: T | undefined) => void;
   disabled?: boolean;
@@ -70,18 +78,20 @@ export function SegmentedChoice<T extends string>({
     >
       {options.map((opt, idx) => {
         const active = value === opt.key;
+        const activeTone = opt.tone ?? 'neutral';
         return (
           <Button
             key={opt.key}
             type="button"
             disabled={disabled}
             aria-pressed={active}
+            data-tone={active ? activeTone : undefined}
             onClick={() => onChange(active && allowDeselect ? undefined : opt.key)}
             className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
               idx > 0 ? 'border-l border-[var(--border)]' : ''
             } ${
               active
-                ? 'bg-[var(--teal)] text-white'
+                ? SEG_ACTIVE_TONE[activeTone]
                 : 'bg-transparent text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
             }`}
           >
@@ -93,7 +103,7 @@ export function SegmentedChoice<T extends string>({
   );
 }
 
-/** Pill chip for single- or multi-select clinical options. Uses `--teal` fill when selected. */
+/** Pill chip for single- or multi-select clinical options. Uses tone from `assessmentColours.ts` when selected. */
 export function ChipButton({
   selected,
   onClick,
@@ -117,6 +127,7 @@ export function ChipButton({
       type="button"
       disabled={disabled}
       aria-pressed={selected}
+      data-tone={selected ? tone : undefined}
       onClick={onClick}
       className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
         dashed ? 'border-dashed' : ''
@@ -136,20 +147,24 @@ export function ChipButton({
   );
 }
 
-/** Quiet "+" chip that reveals optional sub-fields directly below itself. */
+/** Quiet "+" chip that reveals optional sub-fields directly below itself. Shows `· count` when populated. */
 export function InlinePlusToggle({
   open,
   label,
   openLabel,
+  count,
   onToggle,
   disabled,
 }: {
   open: boolean;
   label: string;
   openLabel?: string;
+  count?: number;
   onToggle: () => void;
   disabled?: boolean;
 }) {
+  const hasCount = typeof count === 'number' && count > 0;
+  const text = open ? (openLabel ?? `− ${label}`) : `+ ${label}`;
   return (
     <Button
       type="button"
@@ -157,17 +172,17 @@ export function InlinePlusToggle({
       aria-expanded={open}
       onClick={onToggle}
       className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-        open
+        open || hasCount
           ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
           : 'border-dashed border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
       }`}
     >
-      {open ? (openLabel ?? `− ${label}`) : `+ ${label}`}
+      {hasCount ? `${text} · ${count}` : text}
     </Button>
   );
 }
 
-/** 0–10 tabular-nums NRS strip with keyboard digit shortcuts (`0`–`9`). */
+/** 0–10 tabular-nums NRS strip with keyboard digit shortcuts (`0`–`9`) and severity-toned selection. */
 export function NrsStrip({
   label,
   value,
@@ -195,18 +210,19 @@ export function NrsStrip({
     >
       {Array.from({ length: 11 }, (_, n) => {
         const active = value === n;
+        const tone = painScoreTone(n);
         return (
           <Button
             key={n}
             type="button"
             disabled={disabled}
             aria-pressed={active}
+            data-tone={active ? tone : undefined}
             onClick={() => onChange(active ? undefined : n)}
-            className={`font-num h-7 w-7 rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${
-              active
-                ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-            }`}
+            className={`font-num h-7 w-7 rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${toneClasses(
+              tone,
+              active,
+            )}`}
           >
             {n}
           </Button>
@@ -228,6 +244,7 @@ export function SectionShell({
   summary,
   secondarySummary,
   emptyText,
+  headerState,
   onToggleFold,
   children,
 }: {
@@ -238,23 +255,42 @@ export function SectionShell({
   summary: string;
   secondarySummary?: string;
   emptyText: string;
+  /** Optional semantic header state (Safety: rust when any flag is Yes, moss once cleared). */
+  headerState?: 'concern' | 'clear';
   onToggleFold: () => void;
   children: ReactNode;
 }) {
   const hasSummary = Boolean(summary || secondarySummary);
+  const headerBg =
+    headerState === 'concern'
+      ? 'bg-[var(--rust-light)]/55'
+      : headerState === 'clear'
+        ? 'bg-[var(--moss-light)]/55'
+        : '';
+  const badgeCls =
+    headerState === 'concern'
+      ? 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]/30'
+      : headerState === 'clear'
+        ? 'bg-[var(--moss-light)] text-[var(--moss-strong)] border border-[var(--moss)]/30'
+        : 'bg-[var(--teal-light)] text-[var(--teal-strong)]';
   return (
     <section
       id={id}
       className="scroll-mt-[calc(var(--app-header-h,3.5rem)+5.25rem)] border-b border-[var(--border)] last:border-b-0"
     >
-      <div className="flex items-center gap-2.5 px-4 py-3 sm:px-6">
+      <div
+        data-header-state={headerState ?? 'none'}
+        className={`flex items-center gap-2.5 px-4 py-3 transition-colors sm:px-6 ${headerBg}`}
+      >
         <Button
           type="button"
           onClick={onToggleFold}
           aria-expanded={!folded}
           className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
         >
-          <span className="font-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--teal-light)] text-[11px] font-semibold tabular-nums text-[var(--teal-strong)]">
+          <span
+            className={`font-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold tabular-nums ${badgeCls}`}
+          >
             {number}
           </span>
           <h2 className="font-display shrink-0 text-sm font-semibold text-[var(--ink)]">

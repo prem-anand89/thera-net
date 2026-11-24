@@ -4,6 +4,7 @@ import { SYSTEMIC_GROUPS } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, ScreeningV14 } from '@/domain/assessment/payload';
 import { isRedFlagActive, RED_FLAGS } from '@/domain/assessment/sentences/safety';
 import { assessmentInputCls, FieldLabel, SegmentedChoice } from './AssessmentControls';
+import { toneClasses } from './assessmentColours';
 
 type DispositionAction = NonNullable<NonNullable<ScreeningV14['disposition']>['action']>;
 
@@ -17,14 +18,14 @@ const DISPOSITION_ACTIONS: readonly { key: DispositionAction; label: string }[] 
 ];
 
 const YES_NO_OPTIONS = [
-  { key: 'yes', label: 'Yes' },
-  { key: 'no', label: 'No' },
+  { key: 'yes', label: 'Yes', tone: 'caution' as const },
+  { key: 'no', label: 'No', tone: 'quiet' as const },
 ] as const;
 
 const PREGNANCY_OPTIONS = [
-  { key: 'No' as const, label: 'No' },
-  { key: 'Yes' as const, label: 'Yes' },
-  { key: 'N/A' as const, label: 'N/A' },
+  { key: 'No' as const, label: 'No', tone: 'quiet' as const },
+  { key: 'Yes' as const, label: 'Yes', tone: 'caution' as const },
+  { key: 'N/A' as const, label: 'N/A', tone: 'quiet' as const },
 ] as const;
 
 const RED_FLAG_SYSTEMIC_LABELS: ReadonlySet<string> = new Set(
@@ -185,19 +186,27 @@ export function SafetySection({
         </div>
       )}
 
-      {/* Gate button + active Red-Flag pills (folds to one summary line once gate is confirmed) */}
+      {/* Gate button + active Red-Flag pills (folds to a clear summary strip once gate is confirmed) */}
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          data-testid="safety-gate-bar"
+          data-tone={gateOn && !reopenedPills ? 'clear' : undefined}
+          className={`flex flex-wrap items-center gap-2 transition-colors ${
+            gateOn && !reopenedPills
+              ? 'rounded-lg border border-[var(--moss)]/50 bg-[var(--moss-light)] px-3 py-2 text-[var(--moss-strong)]'
+              : ''
+          }`}
+        >
           <Button
             type="button"
             disabled={readOnly || hasYes}
             aria-pressed={gateOn}
+            data-tone={gateOn ? 'clear' : undefined}
             onClick={handleGateToggle}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-              gateOn
-                ? 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-            }`}
+            className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
+              'clear',
+              gateOn,
+            )}`}
           >
             ✓ No red flags — reviewed with patient
           </Button>
@@ -205,7 +214,7 @@ export function SafetySection({
             <Button
               type="button"
               onClick={() => setReopenedPills(true)}
-              className="text-xs font-medium text-[var(--teal)] hover:underline"
+              className="text-xs font-medium text-[var(--moss-strong)] underline hover:text-[var(--ink)]"
             >
               Show red-flag pills
             </Button>
@@ -224,13 +233,13 @@ export function SafetySection({
                   type="button"
                   disabled={readOnly}
                   aria-pressed={isYes}
+                  data-tone={isYes ? 'concern' : undefined}
                   title={def.label}
                   onClick={() => handlePillClick(def.id)}
-                  className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                    isYes
-                      ? 'border-[var(--rust)] bg-[var(--rust)] text-white'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--ink)]'
-                  }`}
+                  className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
+                    'concern',
+                    isYes,
+                  )}`}
                 >
                   {isYes && <span aria-hidden="true">⚠</span>}
                   {def.short}
@@ -312,10 +321,10 @@ export function SafetySection({
       {/* Medical precautions in one compact row (wraps cleanly on phones; Pregnancy hidden for male patients) */}
       <div
         data-testid="safety-precautions-row"
-        className="flex flex-wrap items-center gap-x-5 gap-y-2.5 border-t border-[var(--border)] pt-3"
+        className="flex flex-wrap items-center gap-x-5 gap-y-2.5 border-t border-[var(--border)]/60 pt-3"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--ink)]">Blood thinner</span>
+          <span className="text-[13px] font-semibold text-[var(--ink)]">Blood thinner</span>
           <SegmentedChoice
             ariaLabel="On blood thinner"
             disabled={readOnly}
@@ -358,7 +367,7 @@ export function SafetySection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--ink)]">Implants / pacemaker</span>
+          <span className="text-[13px] font-semibold text-[var(--ink)]">Implants / pacemaker</span>
           <SegmentedChoice
             ariaLabel="Implants or pacemaker"
             disabled={readOnly}
@@ -402,7 +411,7 @@ export function SafetySection({
 
         {showPregnancy && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--ink)]">Pregnancy</span>
+            <span className="text-[13px] font-semibold text-[var(--ink)]">Pregnancy</span>
             <SegmentedChoice
               ariaLabel="Pregnancy status"
               disabled={readOnly}

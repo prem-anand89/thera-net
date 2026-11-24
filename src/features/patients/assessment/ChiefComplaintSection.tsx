@@ -514,8 +514,8 @@ export function ChiefComplaintSection({
       </div>
 
       {/* Row 2: Anatomical region + Head / Face sub-row */}
-      <div>
-        <FieldLabel hint="suggests exam items">Anatomical region</FieldLabel>
+      <div className="border-t border-[var(--border)]/60 pt-3">
+        <FieldLabel>Anatomical region</FieldLabel>
         <div className="flex flex-wrap gap-1.5">
           {REGION_OPTIONS.map((opt) => (
             <ChipButton
@@ -559,7 +559,7 @@ export function ChiefComplaintSection({
       {/* Row 3: Side | Primary symptoms (stacked below 744px, side-by-side from tab:) */}
       <div
         data-testid="cc-side-symptoms-row"
-        className="flex flex-col gap-y-3 tab:flex-row tab:flex-wrap tab:items-start tab:gap-x-6"
+        className="flex flex-col gap-y-3 border-t border-[var(--border)]/60 pt-3 tab:flex-row tab:flex-wrap tab:items-start tab:gap-x-6"
       >
         <div data-testid="cc-side-col">
           <FieldLabel>Side</FieldLabel>
@@ -606,9 +606,15 @@ export function ChiefComplaintSection({
         </div>
       </div>
 
-      {/* Row 4: Onset + inline reveal */}
-      <div>
-        <FieldLabel>Onset</FieldLabel>
+      {/* Timeline: Onset, Since & Course grouped under a small label with a divider (no tinted box) */}
+      <div className="space-y-3 border-t border-[var(--border)]/60 pt-3">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
+          Timeline
+        </div>
+
+        {/* Row 4: Onset + inline reveal */}
+        <div>
+          <FieldLabel>Onset</FieldLabel>
         <SegmentedChoice
           ariaLabel="Onset"
           disabled={readOnly}
@@ -863,6 +869,7 @@ export function ChiefComplaintSection({
           </div>
         </div>
       </div>
+      </div>
 
       {/* Pain Profile — tinted inset band inside Chief Complaint (only when Pain is selected) */}
       {hasPain && (
@@ -874,7 +881,7 @@ export function ChiefComplaintSection({
           {/* NRS 0–10 + Best & Worst toggle */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-xs font-semibold text-[var(--muted)]">
+              <span className="text-[13px] font-semibold text-[var(--ink)]">
                 Pain intensity (NRS 0–10)
               </span>
               <NrsStrip
@@ -917,13 +924,14 @@ export function ChiefComplaintSection({
           </div>
 
           {/* Aggravating movements */}
-          <div>
-            <FieldLabel hint="options follow the region">Aggravating movements</FieldLabel>
+          <div className="border-t border-[var(--border)]/60 pt-3">
+            <FieldLabel>Aggravating movements</FieldLabel>
             {cc.anatomicalRegion ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {AGGRAVATING_BY_REGION[cc.anatomicalRegion].map((mov) => (
                   <ChipButton
                     key={mov}
+                    tone="concern"
                     selected={Boolean(pain?.aggravating.includes(mov))}
                     disabled={readOnly}
                     onClick={() =>
@@ -964,12 +972,13 @@ export function ChiefComplaintSection({
           </div>
 
           {/* Easing factors */}
-          <div>
+          <div className="border-t border-[var(--border)]/60 pt-3">
             <FieldLabel>Easing factors</FieldLabel>
             <div className="flex flex-wrap gap-1.5">
               {EASING_OPTIONS.map((ease) => (
                 <ChipButton
                   key={ease}
+                  tone="clear"
                   selected={Boolean(pain?.easing.includes(ease))}
                   disabled={readOnly}
                   onClick={() =>
@@ -1054,13 +1063,12 @@ export function ChiefComplaintSection({
                 </div>
 
                 <div>
-                  <FieldLabel hint="things that change it without a movement">
-                    Non-mechanical triggers
-                  </FieldLabel>
+                  <FieldLabel>Non-mechanical triggers</FieldLabel>
                   <div className="flex flex-wrap gap-1.5">
                     {NON_MECHANICAL_TRIGGERS.map((tr) => (
                       <ChipButton
                         key={tr}
+                        tone="concern"
                         selected={Boolean(pain?.aggravatingNonMechanical?.includes(tr))}
                         disabled={readOnly}
                         onClick={() =>
@@ -1085,13 +1093,10 @@ export function ChiefComplaintSection({
       )}
 
       {/* Systemic & associated symptoms (one line until needed or tapped) */}
-      <div className="border-t border-[var(--border)] pt-3">
+      <div className="border-t border-[var(--border)]/60 pt-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--muted)]">
+          <span className="text-[13px] font-semibold text-[var(--ink)]">
             Systemic &amp; associated symptoms
-          </span>
-          <span className="text-hint text-[var(--muted)]/80">
-            anything beyond the main complaint
           </span>
           {!readOnly && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1104,6 +1109,7 @@ export function ChiefComplaintSection({
                 />
               )}
               <ChipButton
+                tone="clear"
                 selected={Boolean(cc.systemicNoneReported)}
                 disabled={readOnly}
                 onClick={() =>
@@ -1147,8 +1153,8 @@ export function ChiefComplaintSection({
               </div>
             )}
 
-            {/* 5 Symptom groups */}
-            <div className="space-y-2.5">
+            {/* 5 Symptom groups — 2-column grid from tablet up */}
+            <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
               {SYSTEMIC_GROUPS.map((grp) => (
                 <div key={grp.id}>
                   <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
@@ -1158,6 +1164,7 @@ export function ChiefComplaintSection({
                     {grp.items.map((item) => (
                       <ChipButton
                         key={item.label}
+                        tone={item.redFlag ? 'caution' : 'neutral'}
                         selected={sysSymptoms.includes(item.label)}
                         warningMark={item.redFlag}
                         disabled={readOnly}

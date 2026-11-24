@@ -132,4 +132,29 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
       'Secondary complaint: left hip stiffness.',
     );
   });
+
+  it('applies semantic tones: aggravating = concern, easing = clear, and NRS 8 = concern', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Knee' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+
+    const agg = screen.getByRole('button', { name: 'Stairs ↓' });
+    fireEvent.click(agg);
+    expect(agg.getAttribute('data-tone')).toBe('concern');
+    expect(agg.className).toContain('--rust');
+
+    const ease = screen.getByRole('button', { name: 'Rest' });
+    fireEvent.click(ease);
+    expect(ease.getAttribute('data-tone')).toBe('clear');
+    expect(ease.className).toContain('--moss');
+
+    const nrs8 = within(screen.getByRole('group', { name: 'Current pain NRS' })).getByRole(
+      'button',
+      { name: '8' },
+    );
+    fireEvent.click(nrs8);
+    expect(nrs8.getAttribute('data-tone')).toBe('concern');
+    expect(nrs8.className).toContain('--rust');
+  });
 });

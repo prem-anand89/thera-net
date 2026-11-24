@@ -169,4 +169,40 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     render(<Harness initial={knee} patientSex="F" />);
     expect(screen.getByRole('group', { name: 'Pregnancy status' })).toBeTruthy();
   });
+
+  it('uses concern tone for Yes red flags, neutral for unanswered, clear for gate strip, and caution for precaution Yes', () => {
+    const knee = emptyPayloadV14();
+    knee.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<Harness initial={knee} patientSex="F" />);
+
+    const nightPain = screen.getByRole('button', { name: 'Constant or night pain' });
+    // Unanswered pill stays neutral (never red)
+    expect(nightPain.getAttribute('data-tone')).toBeNull();
+    expect(nightPain.className).not.toContain('--rust');
+
+    // Flagging Yes applies concern tone
+    fireEvent.click(nightPain);
+    expect(nightPain.getAttribute('data-tone')).toBe('concern');
+    expect(nightPain.className).toContain('--rust');
+
+    // Unflagging and confirming gate applies clear tone on folded strip
+    fireEvent.click(nightPain);
+    fireEvent.click(screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' }));
+    expect(screen.getByTestId('safety-gate-bar').getAttribute('data-tone')).toBe('clear');
+    expect(screen.getByTestId('safety-gate-bar').className).toContain('--moss');
+
+    // Precaution Yes uses caution, No uses quiet
+    const btGroup = screen.getByRole('group', { name: 'On blood thinner' });
+    const btYes = within(btGroup).getByRole('button', { name: 'Yes' });
+    fireEvent.click(btYes);
+    expect(btYes.getAttribute('data-tone')).toBe('caution');
+    expect(btYes.className).toContain('--amber');
+
+    const impNo = within(screen.getByRole('group', { name: 'Implants or pacemaker' })).getByRole(
+      'button',
+      { name: 'No' },
+    );
+    fireEvent.click(impNo);
+    expect(impNo.getAttribute('data-tone')).toBe('quiet');
+  });
 });

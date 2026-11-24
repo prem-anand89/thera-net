@@ -17,7 +17,10 @@ import { assessmentSelectCls, SectionShell } from './AssessmentControls';
 import { AssessmentRightRail, collectActivePrecautions } from './AssessmentRightRail';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { HistorySection } from './HistorySection';
+import { ImpressionSection } from './ImpressionSection';
+import { InterventionSection } from './InterventionSection';
 import { ObjectiveSection } from './ObjectiveSection';
+import { PlanSection } from './PlanSection';
 import { SafetySection } from './SafetySection';
 import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentEditor';
 
@@ -269,6 +272,18 @@ export function AssessmentEditorPage() {
   }, [activeSection, isPhone]);
 
   const precautions = useMemo(() => collectActivePrecautions(editor.payload), [editor.payload]);
+
+  const safetyHeaderState = useMemo<'concern' | 'clear' | undefined>(() => {
+    const rf = editor.payload.screening.redFlags;
+    if (rf && Object.values(rf).includes('Yes')) return 'concern';
+    if (
+      editor.payload.statements?.noRedFlagsReviewed ||
+      editor.payload.screening.redFlagBulkNegative
+    ) {
+      return 'clear';
+    }
+    return undefined;
+  }, [editor.payload.screening, editor.payload.statements]);
 
   const touchedCount = useMemo(
     () =>
@@ -804,6 +819,7 @@ export function AssessmentEditorPage() {
               folded={openSection !== 'safety'}
               summary={summaries.safety}
               emptyText="Tap to screen red flags and precautions"
+              headerState={safetyHeaderState}
               onToggleFold={() => toggleSection('safety')}
             >
               <SafetySection
@@ -831,32 +847,57 @@ export function AssessmentEditorPage() {
               />
             </SectionShell>
 
-            {/* 5–7: Upcoming P3 slices (live print sentence fold works immediately for any loaded v1.4 data) */}
-            {(
-              [
-                ['impression', 5, 'Clinical impression', 'Tap to record working impression and precautions'],
-                ['intervention', 6, 'Intervention', 'Tap to record treatment and dosage'],
-                ['plan', 7, 'Plan & goals', 'Tap to set goals and follow-up plan'],
-              ] as const
-            ).map(([key, num, title, emptyText]) => (
-              <SectionShell
-                key={key}
-                id={`sec-${key}`}
-                number={num}
-                title={title}
-                folded={openSection !== key}
-                summary={summaries[key]}
-                emptyText={emptyText}
-                onToggleFold={() => toggleSection(key)}
-              >
-                <div className="space-y-2 text-sm text-[var(--muted)]">
-                  {summaries[key] && <p className="text-[var(--ink)]">{summaries[key]}</p>}
-                  <p className="text-xs">
-                    {title} controls are being built in the next P3 slice.
-                  </p>
-                </div>
-              </SectionShell>
-            ))}
+            {/* 5. Clinical impression */}
+            <SectionShell
+              id="sec-impression"
+              number={5}
+              title="Clinical impression"
+              folded={openSection !== 'impression'}
+              summary={summaries.impression}
+              emptyText="Tap to record working impression and precautions"
+              onToggleFold={() => toggleSection('impression')}
+            >
+              <ImpressionSection
+                payload={editor.payload}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+                onJump={jumpTo}
+              />
+            </SectionShell>
+
+            {/* 6. Intervention */}
+            <SectionShell
+              id="sec-intervention"
+              number={6}
+              title="Intervention"
+              folded={openSection !== 'intervention'}
+              summary={summaries.intervention}
+              emptyText="Tap to record treatment and dosage"
+              onToggleFold={() => toggleSection('intervention')}
+            >
+              <InterventionSection
+                payload={editor.payload}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+              />
+            </SectionShell>
+
+            {/* 7. Plan & goals */}
+            <SectionShell
+              id="sec-plan"
+              number={7}
+              title="Plan & goals"
+              folded={openSection !== 'plan'}
+              summary={summaries.plan}
+              emptyText="Tap to set goals and follow-up plan"
+              onToggleFold={() => toggleSection('plan')}
+            >
+              <PlanSection
+                payload={editor.payload}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+              />
+            </SectionShell>
           </div>
         </main>
 

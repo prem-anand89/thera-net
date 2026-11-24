@@ -194,5 +194,24 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     const allergies = screen.getByLabelText(/Allergies/);
     expect(meds.tagName).toBe('INPUT');
     expect(allergies.tagName).toBe('INPUT');
+
+    // Colour rules: Adhesive = caution, None & NKDA = clear, and "+" toggle shows count when populated
+    const adhesive = screen.getByRole('button', { name: 'Adhesive' });
+    fireEvent.click(adhesive);
+    expect(adhesive.getAttribute('data-tone')).toBe('caution');
+    expect(adhesive.className).toContain('--amber');
+
+    const noneBtn = screen.getByRole('button', { name: 'None' });
+    fireEvent.click(noneBtn);
+    expect(noneBtn.getAttribute('data-tone')).toBe('clear');
+    expect(noneBtn.className).toContain('--moss');
+
+    expect(within(bar).getByRole('button', { name: /Medications & allergies · 2/ })).toBeTruthy();
+
+    fireEvent.click(within(bar).getByRole('button', { name: '+ Conditions' }));
+    const osteo = screen.getByRole('button', { name: 'Osteoporosis' });
+    fireEvent.click(osteo);
+    expect(osteo.getAttribute('data-tone')).toBe('caution');
+    expect(within(bar).getByRole('button', { name: /Conditions · 1/ })).toBeTruthy();
   });
 });
