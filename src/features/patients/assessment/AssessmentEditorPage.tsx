@@ -134,6 +134,15 @@ export function AssessmentEditorPage() {
     plan: true,
   });
 
+  // The v1.4 editor's three zones need a wider page than the app's 1280 px. Only this page widens it
+  // (Shell reads the flag), so the legacy editor, print pages and other clinics are unchanged.
+  useEffect(() => {
+    document.documentElement.dataset.wideMain = '1';
+    return () => {
+      delete document.documentElement.dataset.wideMain;
+    };
+  }, []);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(RAIL_STORAGE_KEY, railOpen ? '1' : '0');
