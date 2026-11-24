@@ -163,3 +163,16 @@ describe('Objective, keyFindings, and hints edge cases', () => {
     );
   });
 });
+
+describe('neurodynamic tests (owner, 2026-11-24)', () => {
+  it('are counted in the Objective sentence and a positive one is a key finding', () => {
+    const base = GOLDEN_CASES.A.payload;
+    const p = {
+      ...base,
+      objective: { ...base.objective, neurodynamics: [{ name: 'SLR', side: 'R', value: 'Positive' }, { name: 'Slump', value: 'Negative' }] },
+    };
+    expect(objectiveSentence(p, 'print')).toMatch(/2 neurodynamic tests/);
+    expect(keyFindings(p)).toContainEqual({ kind: 'test', text: 'SLR R positive' });
+    expect(keyFindings(p).some((k) => /Slump/.test(k.text))).toBe(false);
+  });
+});

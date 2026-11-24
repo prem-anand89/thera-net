@@ -133,6 +133,15 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
     }
   }
 
+  // Neurodynamic tests (owner, 2026-11-24): a positive one is a key finding, like a positive special test.
+  // Not in the prototype, which never exported neurodynamics.
+  for (const r of p.objective.neurodynamics ?? []) {
+    const name = (r.name ?? '').trim();
+    if (!name || !/^pos/i.test((r.value ?? '').trim())) continue;
+    const label = `${name}${r.side ? ` ${r.side}` : ''} positive`;
+    out.push({ kind: 'test', text: label, phrase: label });
+  }
+
   return out;
 }
 

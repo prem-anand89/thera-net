@@ -161,6 +161,11 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
     plural(romCount, 'movement', 'movements'),
     plural(mmtCount, 'muscle group', 'muscle groups'),
     plural(testCount, 'special test', 'special tests'),
+    plural(
+      countDistinctWithValue(obj.neurodynamics, (r) => r.name, namedHasValue),
+      'neurodynamic test',
+      'neurodynamic tests',
+    ),
     plural(otherCount, 'other item', 'other items'),
   ].filter(Boolean);
 
