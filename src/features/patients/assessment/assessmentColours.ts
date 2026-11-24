@@ -7,7 +7,10 @@
  *   clear   (moss)  — clear or relieving: "No red flags" confirmed, easing factors, None / NKDA
  *   neutral (teal)  — selected, with no clinical meaning (everything else)
  *
- * Selected and unselected chips keep the same size and border width, so toggling never moves anything.
+ * Selected states (owner, 2026-11-24): rust, amber and moss are light tints with a coloured border and dark text of the
+ * same hue; neutral is a mid teal (`--teal-mid`) with white text, because a pale teal blended into the page. Deep solid
+ * colour (`--teal`) stays for primary action buttons only. Selected and unselected chips keep the same
+ * size and border width, so toggling never moves anything.
  */
 import type { ChartSymptom } from '@/domain/assessment/payload';
 import type { FillStrength } from '@/domain/assessment/chartLayers';
@@ -15,7 +18,7 @@ import type { FillStrength } from '@/domain/assessment/chartLayers';
 export type Tone = 'neutral' | 'caution' | 'concern' | 'clear';
 
 const SELECTED: Record<Tone, string> = {
-  neutral: 'border-[var(--teal)] bg-[var(--teal)] text-white',
+  neutral: 'border-[var(--teal)] bg-[var(--teal-mid)] text-white',
   caution: 'border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)]',
   concern: 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]',
   clear: 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]',

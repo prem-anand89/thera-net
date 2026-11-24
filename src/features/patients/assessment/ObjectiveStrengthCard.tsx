@@ -470,7 +470,7 @@ export function ObjectiveStrengthCard({
               onClick={() => toggleStrip('mmt')}
               className={`px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                 stripMmt
-                  ? 'bg-[var(--teal)] text-white'
+                  ? 'bg-[var(--teal-mid)] text-white'
                   : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
               }`}
             >
@@ -483,7 +483,7 @@ export function ObjectiveStrengthCard({
               onClick={() => toggleStrip('hhd')}
               className={`border-l border-[var(--border)] px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                 stripHhd
-                  ? 'bg-[var(--teal)] text-white'
+                  ? 'bg-[var(--teal-mid)] text-white'
                   : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
               }`}
             >
@@ -509,7 +509,7 @@ export function ObjectiveStrengthCard({
                       idx > 0 ? 'border-l border-[var(--border)]' : ''
                     } ${
                       stripUnit === u
-                        ? 'bg-[var(--teal)] text-white'
+                        ? 'bg-[var(--teal-mid)] text-white'
                         : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                     }`}
                   >
@@ -534,7 +534,7 @@ export function ObjectiveStrengthCard({
                       idx > 0 ? 'border-l border-[var(--border)]' : ''
                     } ${
                       stripMethod === m
-                        ? 'bg-[var(--teal)] text-white'
+                        ? 'bg-[var(--teal-mid)] text-white'
                         : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                     }`}
                   >
@@ -632,7 +632,7 @@ export function ObjectiveStrengthCard({
                   }
                   className={`inline-flex h-6 items-center justify-center rounded border px-1.5 text-xs font-bold leading-none transition-colors disabled:opacity-40 ${
                     isDetailOpen
-                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -746,7 +746,7 @@ export function ObjectiveStrengthCard({
                           }
                           className={`rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                             sideRow?.painful
-                              ? 'border-[var(--rust)] bg-[var(--rust)] text-white'
+                              ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]'
                               : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
                           }`}
                         >
@@ -774,7 +774,7 @@ export function ObjectiveStrengthCard({
                                   <span
                                     className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                                       affected
-                                        ? 'bg-[var(--teal)] text-white'
+                                        ? 'bg-[var(--teal-mid)] text-white'
                                         : 'bg-[var(--surface)] text-[var(--muted)]'
                                     }`}
                                   >
@@ -805,7 +805,7 @@ export function ObjectiveStrengthCard({
                                         idx > 0 ? 'border-l border-[var(--border)]' : ''
                                       } ${
                                         num === n
-                                          ? 'bg-[var(--teal)] text-white'
+                                          ? 'bg-[var(--teal-mid)] text-white'
                                           : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                                       }`}
                                     >
@@ -843,7 +843,7 @@ export function ObjectiveStrengthCard({
                                         idx > 0 ? 'border-l border-[var(--border)]' : ''
                                       } ${
                                         mod === val
-                                          ? 'bg-[var(--teal)] text-white'
+                                          ? 'bg-[var(--teal-mid)] text-white'
                                           : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                                       }`}
                                     >
@@ -874,7 +874,7 @@ export function ObjectiveStrengthCard({
                                 <span
                                   className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                                     affected
-                                      ? 'bg-[var(--teal)] text-white'
+                                      ? 'bg-[var(--teal-mid)] text-white'
                                       : 'bg-[var(--surface)] text-[var(--muted)]'
                                   }`}
                                 >
@@ -1061,7 +1061,7 @@ export function ObjectiveStrengthCard({
                           }}
                           className={`px-2 py-0.5 text-[11px] font-medium transition-colors ${
                             cfg.showMmt
-                              ? 'bg-[var(--teal)] text-white'
+                              ? 'bg-[var(--teal-mid)] text-white'
                               : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                           }`}
                         >
@@ -1081,7 +1081,7 @@ export function ObjectiveStrengthCard({
                           }}
                           className={`border-l border-[var(--border)] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                             cfg.showHhd
-                              ? 'bg-[var(--teal)] text-white'
+                              ? 'bg-[var(--teal-mid)] text-white'
                               : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                           }`}
                         >
@@ -1136,7 +1136,7 @@ export function ObjectiveStrengthCard({
                                     idx > 0 ? 'border-l border-[var(--border)]' : ''
                                   } ${
                                     rowMethod === m
-                                      ? 'bg-[var(--teal)] text-white'
+                                      ? 'bg-[var(--teal-mid)] text-white'
                                       : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                                   }`}
                                 >

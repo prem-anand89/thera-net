@@ -228,7 +228,7 @@ export function ObjectiveSpecialTestsCard({
                         idx > 0 ? 'border-l border-[var(--border)]' : ''
                       } ${
                         (row?.side ?? entry.side) === s
-                          ? 'bg-[var(--teal)] text-white'
+                          ? 'bg-[var(--teal-mid)] text-white'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
                       }`}
                     >
@@ -257,10 +257,10 @@ export function ObjectiveSpecialTestsCard({
                         } ${
                           active
                             ? res === 'Positive'
-                              ? 'bg-[var(--rust)] font-semibold text-white'
+                              ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
                               : res === 'Equivocal'
-                                ? 'bg-[var(--amber)] font-semibold text-white'
-                                : 'bg-[var(--teal)] font-semibold text-white'
+                                ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
+                                : 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                         }`}
                       >
@@ -476,7 +476,7 @@ export function ObjectiveSideScaleCard({
                           <span
                             className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
                               affected
-                                ? 'bg-[var(--teal)] text-white'
+                                ? 'bg-[var(--teal-mid)] text-white'
                                 : 'bg-[var(--paper)] text-[var(--muted)]'
                             }`}
                           >
@@ -499,7 +499,7 @@ export function ObjectiveSideScaleCard({
                                 idx > 0 ? 'border-l border-[var(--border)]' : ''
                               } ${
                                 cur?.value === g
-                                  ? 'bg-[var(--teal)] font-semibold text-white'
+                                  ? 'bg-[var(--teal-mid)] font-semibold text-white'
                                   : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                               }`}
                             >
@@ -689,7 +689,7 @@ export function ObjectiveFuncScreenCard({
                         idx > 0 ? 'border-l border-[var(--border)]' : ''
                       } ${
                         cur?.value === g
-                          ? 'bg-[var(--teal)] font-semibold text-white'
+                          ? 'bg-[var(--teal-mid)] font-semibold text-white'
                           : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                       }`}
                     >
@@ -873,7 +873,7 @@ export function ObjectiveNeurodynamicsCard({
                           sIdx > 0 ? 'border-l border-[var(--border)]' : ''
                         } ${
                           d.side === s
-                            ? 'bg-[var(--teal)] text-white'
+                            ? 'bg-[var(--teal-mid)] text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
@@ -901,10 +901,10 @@ export function ObjectiveNeurodynamicsCard({
                         } ${
                           d.value === res
                             ? res === 'Positive'
-                              ? 'bg-[var(--rust)] font-semibold text-white'
+                              ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
                               : res === 'Equivocal'
-                                ? 'bg-[var(--amber)] font-semibold text-white'
-                                : 'bg-[var(--teal)] font-semibold text-white'
+                                ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
+                                : 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                         }`}
                       >
@@ -991,7 +991,7 @@ export function ObjectiveNeurodynamicsCard({
                                   oIdx > 0 ? 'border-l border-[var(--border)]' : ''
                                 } ${
                                   d.diffResult === opt
-                                    ? 'bg-[var(--teal)] font-semibold text-white'
+                                    ? 'bg-[var(--teal-mid)] font-semibold text-white'
                                     : 'text-[var(--muted)] hover:bg-[var(--paper)]'
                                 }`}
                               >
@@ -1201,7 +1201,7 @@ export function ObjectiveNeuroScreenCard({
                             oIdx > 0 ? 'border-l border-[var(--border)]' : ''
                           } ${
                             vals[side] === opt
-                              ? 'bg-[var(--teal)] font-semibold text-white'
+                              ? 'bg-[var(--teal-mid)] font-semibold text-white'
                               : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                           }`}
                         >

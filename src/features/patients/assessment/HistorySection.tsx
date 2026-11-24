@@ -223,7 +223,7 @@ function PartialDatePanel({
               onClick={() => commit(y, monthDraft, dayDraft)}
               className={`font-num rounded-md border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
                 yearDraft === y
-                  ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                  ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                   : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
               }`}
             >
@@ -249,7 +249,7 @@ function PartialDatePanel({
                   onClick={() => commit(yearDraft, active ? '' : mm, active ? '' : dayDraft)}
                   className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
                     active
-                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
                   }`}
                 >
@@ -324,7 +324,7 @@ const KIND_META: Readonly<
 > = {
   surgery: {
     label: 'Surgery',
-    badgeCls: 'bg-[var(--teal-light)] text-[var(--teal-strong)]',
+    badgeCls: 'bg-[var(--teal-mid)] text-white',
     detailPlaceholder: 'e.g. Appendectomy',
   },
   trauma: {
@@ -700,7 +700,7 @@ export function HistorySection({
                             }}
                             className={`font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
                               dateOpen
-                                ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                                ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                                 : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
                             }`}
                           >

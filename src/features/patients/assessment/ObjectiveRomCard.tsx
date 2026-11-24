@@ -442,7 +442,7 @@ export function ObjectiveRomCard({
                                 <span
                                   className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                                     affected
-                                      ? 'bg-[var(--teal)] text-white'
+                                      ? 'bg-[var(--teal-mid)] text-white'
                                       : 'bg-[var(--surface)] text-[var(--muted)]'
                                   }`}
                                 >
@@ -488,7 +488,7 @@ export function ObjectiveRomCard({
                                 }
                                 className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                                   isFull
-                                    ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                                 }`}
                               >
@@ -509,7 +509,7 @@ export function ObjectiveRomCard({
                                 }}
                                 className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                                   isPassiveOpen
-                                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                                 }`}
                               >
@@ -530,7 +530,7 @@ export function ObjectiveRomCard({
                                 }
                                 className={`rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                                   isPainful
-                                    ? 'border-[var(--rust)] bg-[var(--rust)] text-white'
+                                    ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]'
                                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
                                 }`}
                               >

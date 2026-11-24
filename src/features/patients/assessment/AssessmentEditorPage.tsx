@@ -388,7 +388,7 @@ export function AssessmentEditorPage() {
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => jumpTo(item.key)}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${isPhone ? 'min-h-11 py-2' : 'py-1'} ${isActive
-                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                     }`}
                 >
@@ -543,7 +543,7 @@ export function AssessmentEditorPage() {
                 type="button"
                 onClick={() => setRailOpen((v) => !v)}
                 className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${railOpen
-                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
               >
@@ -757,7 +757,7 @@ export function AssessmentEditorPage() {
                       }))
                     }
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active
-                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                        ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
                       }`}
                   >

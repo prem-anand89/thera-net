@@ -44,7 +44,7 @@ export function FieldLabel({
 }
 
 const SEG_ACTIVE_TONE: Record<Tone | 'quiet', string> = {
-  neutral: 'bg-[var(--teal)] text-white',
+  neutral: 'bg-[var(--teal-mid)] text-white',
   caution: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
   concern: 'bg-[var(--rust-light)] text-[var(--rust)]',
   clear: 'bg-[var(--moss-light)] text-[var(--moss-strong)]',
@@ -136,7 +136,7 @@ export function ChipButton({
       {warningMark && (
         <span
           aria-hidden="true"
-          className={selected && tone === 'neutral' ? 'text-white' : 'text-[var(--amber-strong)]'}
+          className="text-[var(--amber-strong)]"
           title="Also a medical red-flag symptom"
         >
           ⚠
@@ -173,7 +173,7 @@ export function InlinePlusToggle({
       onClick={onToggle}
       className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
         open || hasCount
-          ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+          ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
           : 'border-dashed border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
       }`}
     >
@@ -272,7 +272,7 @@ export function SectionShell({
       ? 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]/30'
       : headerState === 'clear'
         ? 'bg-[var(--moss-light)] text-[var(--moss-strong)] border border-[var(--moss)]/30'
-        : 'bg-[var(--teal-light)] text-[var(--teal-strong)]';
+        : 'bg-[var(--teal-mid)] text-white';
   return (
     <section
       id={id}

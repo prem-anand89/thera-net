@@ -379,9 +379,9 @@ export function ObjectiveSection({
                   onClick={() => setOpenObsGrade(isOpen ? null : key)}
                   className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                     active
-                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : isOpen
-                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                        ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -412,7 +412,7 @@ export function ObjectiveSection({
                   onClick={() => toggleOneTapObs(chip)}
                   className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                     selected
-                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -536,9 +536,9 @@ export function ObjectiveSection({
               onClick={() => setOpenTenderGrade((v) => !v)}
               className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                 tendernessItem
-                  ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                  ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                   : openTenderGrade
-                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
               }`}
             >
@@ -560,7 +560,7 @@ export function ObjectiveSection({
                   onClick={() => toggleOneTapPalp(chip)}
                   className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                     selected
-                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
                 >
@@ -582,7 +582,7 @@ export function ObjectiveSection({
                   onClick={() => toggleOneTapPalp(chip)}
                   className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                     selected
-                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
                 >
