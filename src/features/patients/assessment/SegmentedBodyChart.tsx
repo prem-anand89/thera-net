@@ -10,91 +10,108 @@ import {
   SEGMENT_TO_REGION,
   segmentKeysForRegion,
 } from '@/domain/assessment/bodyChartSegments';
-import type { AssessmentPayloadV14, RegionKey, Side } from '@/domain/assessment/payload';
+import { chartLayers, type SegmentLayer } from '@/domain/assessment/chartLayers';
+import {
+  CHART_SYMPTOMS,
+  type AssessmentPayloadV14,
+  type BodyChartMarkV14,
+  type ChartSymptom,
+  type RegionKey,
+  type Side,
+} from '@/domain/assessment/payload';
+import { clinicToday } from '@/features/hep/useHepData';
+import {
+  CHART_FINDING_DOT,
+  CHART_HISTORY,
+  CHART_PRIMARY_OUTLINE,
+  chartFill,
+} from './assessmentColours';
+import { assessmentInputCls } from './AssessmentControls';
 
-type SymptomTone = 'pain' | 'stiffness' | 'weakness' | 'numbness' | 'swelling';
+const PHONE_MAX_WIDTH = 743;
 
-// Semi-transparent multiply fills matching the owner-approved redesign mockup.
-const SYM_FILL: Readonly<Record<SymptomTone, string>> = {
-  pain: 'rgba(244, 63, 94, 0.36)',
-  stiffness: 'rgba(245, 158, 11, 0.34)',
-  weakness: 'rgba(20, 184, 166, 0.34)',
-  numbness: 'rgba(99, 102, 241, 0.34)',
-  swelling: 'rgba(100, 116, 139, 0.30)',
-};
-
-const LEGEND_ITEMS: readonly { key: SymptomTone; label: string }[] = [
-  { key: 'pain', label: 'Pain' },
-  { key: 'stiffness', label: 'Stiffness' },
-  { key: 'weakness', label: 'Weakness' },
-  { key: 'numbness', label: 'Numbness' },
-  { key: 'swelling', label: 'Swelling' },
+const LEGEND_ITEMS: readonly { key: ChartSymptom; label: string }[] = [
+  { key: 'Pain', label: 'Pain' },
+  { key: 'Stiffness', label: 'Stiffness' },
+  { key: 'Weakness', label: 'Weakness' },
+  { key: 'Numbness/tingling', label: 'Numbness' },
+  { key: 'Swelling', label: 'Swelling' },
 ];
 
-/**
- * Expanded invisible tap targets (in SVG viewBox coordinates) for small
- * anatomical regions — head/jaw, neck, wrists, hands, and feet — rendered
- * outside the silhouette clip path so tapping them is effortless on touch
- * screens without distorting the drawn shading.
- */
 interface HitBox {
+  readonly view: 'front' | 'back';
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
 }
 
+/** Expanded invisible tap targets for small regions (head/jaw, neck, wrists, hands, feet). */
 const SMALL_SEGMENT_HIT_BOXES: Readonly<Record<string, readonly HitBox[]>> = {
   'CP|N/A': [
-    { x: 158, y: 36, width: 63, height: 60 },
-    { x: 470, y: 36, width: 62, height: 59 },
+    { view: 'front', x: 158, y: 36, width: 63, height: 60 },
+    { view: 'back', x: 470, y: 36, width: 62, height: 59 },
   ],
   'CL|N/A': [
-    { x: 165, y: 92, width: 49, height: 35 },
-    { x: 476, y: 92, width: 49, height: 35 },
+    { view: 'front', x: 165, y: 92, width: 49, height: 35 },
+    { view: 'back', x: 476, y: 92, width: 49, height: 35 },
   ],
   'CA|Right': [
-    { x: 86, y: 242, width: 38, height: 32 },
-    { x: 566, y: 242, width: 38, height: 32 },
+    { view: 'front', x: 86, y: 242, width: 38, height: 32 },
+    { view: 'back', x: 566, y: 242, width: 38, height: 32 },
   ],
   'CA|Left': [
-    { x: 254, y: 242, width: 38, height: 32 },
-    { x: 396, y: 242, width: 38, height: 32 },
+    { view: 'front', x: 254, y: 242, width: 38, height: 32 },
+    { view: 'back', x: 396, y: 242, width: 38, height: 32 },
   ],
   'DI|Right': [
-    { x: 66, y: 268, width: 54, height: 54 },
-    { x: 570, y: 268, width: 54, height: 54 },
+    { view: 'front', x: 66, y: 268, width: 54, height: 54 },
+    { view: 'back', x: 570, y: 268, width: 54, height: 54 },
   ],
   'DI|Left': [
-    { x: 260, y: 268, width: 54, height: 54 },
-    { x: 376, y: 268, width: 54, height: 54 },
+    { view: 'front', x: 260, y: 268, width: 54, height: 54 },
+    { view: 'back', x: 376, y: 268, width: 54, height: 54 },
   ],
   'PE|Right': [
-    { x: 136, y: 472, width: 48, height: 38 },
-    { x: 504, y: 472, width: 48, height: 38 },
+    { view: 'front', x: 136, y: 472, width: 48, height: 38 },
+    { view: 'back', x: 504, y: 472, width: 48, height: 38 },
   ],
   'PE|Left': [
-    { x: 196, y: 472, width: 48, height: 38 },
-    { x: 450, y: 472, width: 48, height: 38 },
+    { view: 'front', x: 196, y: 472, width: 48, height: 38 },
+    { view: 'back', x: 450, y: 472, width: 48, height: 38 },
   ],
 };
 
-function toneForSymptoms(symptoms?: readonly string[]): SymptomTone {
-  const list = symptoms ?? [];
-  if (list.includes('Pain')) return 'pain';
-  if (list.includes('Numbness/tingling')) return 'numbness';
-  if (list.includes('Stiffness')) return 'stiffness';
-  if (list.includes('Weakness')) return 'weakness';
-  if (list.includes('Swelling')) return 'swelling';
-  return 'pain';
-}
-
-interface SegmentHighlight {
-  key: string;
-  fill?: string;
-  history: boolean;
-  details: string[];
-}
+/**
+ * Verified centre points inside `BC_CLIP_PATHS.front` for every Stecco segment
+ * (computed from polygon ∩ front silhouette). Limb polygons extend outside the
+ * silhouette into whitespace, so naive polygon centroids would miss the body.
+ */
+const FRONT_DOT_ANCHOR: Readonly<Record<string, readonly [number, number]>> = {
+  'CP|N/A': [189, 70],
+  'CL|N/A': [189, 113],
+  'SC|Right': [161, 119],
+  'SC|Left': [218, 119],
+  'TH|N/A': [189, 159],
+  'LU|N/A': [189, 217],
+  'PV|N/A': [190, 262],
+  'CX|Right': [162, 290],
+  'CX|Left': [217, 290],
+  'GE|Right': [166, 365],
+  'GE|Left': [213, 365],
+  'TA|Right': [166, 440],
+  'TA|Left': [212, 441],
+  'PE|Right': [162, 491],
+  'PE|Left': [216, 491],
+  'HU|Right': [135, 160],
+  'HU|Left': [244, 160],
+  'CU|Right': [120, 220],
+  'CU|Left': [258, 220],
+  'CA|Right': [108, 257],
+  'CA|Left': [271, 257],
+  'DI|Right': [97, 286],
+  'DI|Left': [282, 287],
+};
 
 function segmentTitle(segKey: string): string {
   const [code, side] = segKey.split('|');
@@ -103,33 +120,131 @@ function segmentTitle(segKey: string): string {
   return base;
 }
 
+function dotCoordinates(segKey: string, count: number): { cx: number; cy: number }[] {
+  const anchor = FRONT_DOT_ANCHOR[segKey];
+  if (!anchor || count <= 0) return [];
+  const [ax, ay] = anchor;
+  const gap = CHART_FINDING_DOT.gap;
+  const perRow = 3;
+  const rows = Math.ceil(count / perRow);
+  const out: { cx: number; cy: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / perRow);
+    const col = i % perRow;
+    const colsInRow = row === rows - 1 ? count - row * perRow : perRow;
+    const cx = ax + (col - (colsInRow - 1) / 2) * gap;
+    const cy = ay + (row - (rows - 1) / 2) * gap;
+    out.push({ cx, cy });
+  }
+  return out;
+}
+
+function useAutoPhone(explicit?: boolean): boolean {
+  const [detected, setDetected] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth > 0 && window.innerWidth <= PHONE_MAX_WIDTH
+      : false,
+  );
+  useEffect(() => {
+    if (explicit !== undefined) return;
+    const update = () =>
+      setDetected(window.innerWidth > 0 && window.innerWidth <= PHONE_MAX_WIDTH);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [explicit]);
+  return explicit ?? detected;
+}
+
+interface LayerFlags {
+  complaints: boolean;
+  history: boolean;
+  findings: boolean;
+}
+
 function BodyChartCanvas({
   uid,
-  highlights,
+  layers,
+  layerFlags,
   activeKey,
   onSelectSegment,
   enlarged,
+  singleView,
+  phoneCounts,
+  onChangePhoneView,
   onOpenEnlarge,
   enlargeBtnWrapRef,
 }: {
   uid: string;
-  highlights: Map<string, SegmentHighlight>;
+  layers: Map<string, SegmentLayer>;
+  layerFlags: LayerFlags;
   activeKey: string | null;
   onSelectSegment: (segKey: string) => void;
   enlarged: boolean;
+  /** On phones (< 744 px, non-enlarged), show one figure at a time. */
+  singleView?: 'front' | 'back';
+  phoneCounts?: { front: number; back: number };
+  onChangePhoneView?: (v: 'front' | 'back') => void;
   onOpenEnlarge?: () => void;
   enlargeBtnWrapRef?: RefObject<HTMLSpanElement>;
 }) {
   const clipId = `bc-clip-${uid}`;
-  const hatchId = `bc-hatch-${uid}`;
+  const frameClipId = `bc-frame-${uid}`;
+  const surgId = `bc-surg-${uid}`;
+  const injId = `bc-inj-${uid}`;
+  const views: readonly ('front' | 'back')[] = singleView ? [singleView] : ['front', 'back'];
+
+  // Clip the source PNG strictly to the active figure(s) so the 3rd side-view silhouette
+  // (x > 640 in body-chart.png) can never peek into wide-aspect containers.
+  const frameRect =
+    singleView === 'front'
+      ? { x: 45, y: 36, w: 300, h: 472 }
+      : singleView === 'back'
+        ? { x: 345, y: 36, w: 295, h: 472 }
+        : { x: 45, y: 36, w: 595, h: 472 };
+  const viewBox = `${frameRect.x} ${frameRect.y} ${frameRect.w} ${frameRect.h}`;
+  const tile = CHART_HISTORY.tile;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-      <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1">
-        <div className="grid flex-1 grid-cols-2 text-center text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-          <span>Front</span>
-          <span>Back</span>
-        </div>
+    <div className="flex min-h-[240px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1">
+        {singleView && onChangePhoneView ? (
+          <div
+            role="group"
+            aria-label="Body chart view"
+            className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+          >
+            {(['front', 'back'] as const).map((v, idx) => {
+              const active = singleView === v;
+              const otherCount =
+                v === 'front' ? (phoneCounts?.front ?? 0) : (phoneCounts?.back ?? 0);
+              const baseLabel = v === 'front' ? 'Front' : 'Back';
+              const label = !active && otherCount > 0 ? `${baseLabel} · ${otherCount}` : baseLabel;
+              return (
+                <Button
+                  key={v}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChangePhoneView(v)}
+                  className={`px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    idx > 0 ? 'border-l border-[var(--border)]' : ''
+                  } ${
+                    active
+                      ? 'bg-[var(--teal-mid)] text-white'
+                      : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {label}
+                </Button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid flex-1 grid-cols-2 text-center text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
+            <span>Front</span>
+            <span>Back</span>
+          </div>
+        )}
         {!enlarged && onOpenEnlarge && (
           <span ref={enlargeBtnWrapRef} className="shrink-0">
             <Button
@@ -142,97 +257,207 @@ function BodyChartCanvas({
           </span>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-1">
+
+      {/* Absolute-positioned SVG inside relative flex-1 guarantees head-to-toe fit with zero overflow in both Chrome & Firefox */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <svg
-          viewBox="45 36 595 472"
+          viewBox={viewBox}
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="Segmented anatomical body chart (front and back)"
-          className="block h-full max-h-full w-full min-h-[240px] select-none"
+          aria-label={
+            singleView
+              ? `Segmented anatomical body chart (${singleView})`
+              : 'Segmented anatomical body chart (front and back)'
+          }
+          data-chart-view={singleView ?? 'both'}
+          className="absolute inset-1 h-[calc(100%-0.5rem)] w-[calc(100%-0.5rem)] select-none"
         >
           <defs>
-            <clipPath id={clipId}>
-              <path d={BC_CLIP_PATHS.front} />
-              <path d={BC_CLIP_PATHS.back} />
+            <clipPath id={frameClipId}>
+              <rect x={frameRect.x} y={frameRect.y} width={frameRect.w} height={frameRect.h} />
             </clipPath>
+            <clipPath id={clipId}>
+              {views.includes('front') && <path d={BC_CLIP_PATHS.front} />}
+              {views.includes('back') && <path d={BC_CLIP_PATHS.back} />}
+            </clipPath>
+            {/* Surgery pattern: muted grey ground + single diagonal lines */}
             <pattern
-              id={hatchId}
-              width="7"
-              height="7"
+              id={surgId}
+              width={tile}
+              height={tile}
               patternTransform="rotate(45 0 0)"
               patternUnits="userSpaceOnUse"
             >
+              <rect width={tile} height={tile} fill={CHART_HISTORY.ground} />
               <line
                 x1="0"
                 y1="0"
                 x2="0"
-                y2="7"
-                stroke="var(--slate)"
-                strokeWidth="2.2"
-                strokeOpacity="0.5"
+                y2={tile}
+                stroke={CHART_HISTORY.line}
+                strokeWidth={CHART_HISTORY.surgeryLine}
+              />
+            </pattern>
+            {/* Injury pattern: muted grey ground + crossed diagonal lines */}
+            <pattern
+              id={injId}
+              width={tile}
+              height={tile}
+              patternTransform="rotate(45 0 0)"
+              patternUnits="userSpaceOnUse"
+            >
+              <rect width={tile} height={tile} fill={CHART_HISTORY.ground} />
+              <line
+                x1="0"
+                y1="0"
+                x2="0"
+                y2={tile}
+                stroke={CHART_HISTORY.line}
+                strokeWidth={CHART_HISTORY.injuryLine}
+              />
+              <line
+                x1="0"
+                y1="0"
+                x2={tile}
+                y2="0"
+                stroke={CHART_HISTORY.line}
+                strokeWidth={CHART_HISTORY.injuryLine}
               />
             </pattern>
           </defs>
 
-          <image href={bodyChartUrl} x="0" y="0" width="1000" height="512" />
+          <image
+            href={bodyChartUrl}
+            x="0"
+            y="0"
+            width="1000"
+            height="512"
+            clipPath={`url(#${frameClipId})`}
+          />
 
-          {/* Derived shading clipped cleanly to body silhouette */}
+          {/* Layer 1: Symptom fills (multiply blended, clipped to body silhouette) + primary outline */}
           <g clipPath={`url(#${clipId})`} style={{ mixBlendMode: 'multiply' }}>
             {Object.entries(BC_SEGMENTS).map(([segKey, polys]) => {
-              const hl = highlights.get(segKey);
+              const layer = layers.get(segKey);
+              const fill = layerFlags.complaints ? layer?.fill : undefined;
+              const isPrimary = layerFlags.complaints && Boolean(layer?.primary);
+              const history = layerFlags.history ? layer?.history : undefined;
+              const findingsCount = layerFlags.findings ? (layer?.findings.length ?? 0) : 0;
               const isSelected = activeKey === segKey;
               const label = segmentTitle(segKey);
-              return (['front', 'back'] as const).map((view) => {
+              return views.map((view) => {
                 const pts = polys[view];
                 if (!pts || pts.length < 3) return null;
                 const d = polygonPathD(pts);
                 return (
-                  <g key={`${segKey}-${view}`}>
-                    <path
-                      d={d}
-                      data-segment={segKey}
-                      fill={hl?.fill ?? 'transparent'}
-                      stroke={isSelected ? 'var(--teal)' : 'none'}
-                      strokeWidth={isSelected ? 2 : 0}
-                      className="cursor-pointer transition-opacity hover:fill-[var(--teal)]/20"
-                      onClick={() => onSelectSegment(segKey)}
-                    >
-                      <title>{label}</title>
-                    </path>
-                    {hl?.history && (
-                      <path
-                        d={d}
-                        fill={`url(#${hatchId})`}
-                        className="pointer-events-none"
-                      />
-                    )}
-                  </g>
+                  <path
+                    key={`${segKey}-${view}`}
+                    d={d}
+                    data-segment={segKey}
+                    data-view={view}
+                    data-fill-symptom={fill?.symptom}
+                    data-fill-strength={fill?.strength}
+                    data-primary={isPrimary ? 'true' : undefined}
+                    data-history={history ? `${history.pattern}:${history.strength}` : undefined}
+                    data-findings={
+                      view === 'front' && findingsCount > 0 ? String(findingsCount) : undefined
+                    }
+                    fill={fill ? chartFill(fill.symptom, fill.strength) : 'transparent'}
+                    stroke={
+                      isPrimary
+                        ? CHART_PRIMARY_OUTLINE.colour
+                        : isSelected
+                          ? 'var(--teal-mid)'
+                          : 'none'
+                    }
+                    strokeWidth={isPrimary ? CHART_PRIMARY_OUTLINE.width : isSelected ? 2 : 0}
+                    strokeDasharray={!isPrimary && isSelected ? '4 2' : undefined}
+                    className="cursor-pointer transition-opacity hover:fill-[var(--teal)]/20"
+                    onClick={() => onSelectSegment(segKey)}
+                  >
+                    <title>{label}</title>
+                  </path>
                 );
               });
             })}
           </g>
 
+          {/* Layer 2: Past surgery / injury patterns (drawn ABOVE fill, unblended, opacity by recency) */}
+          {layerFlags.history && (
+            <g clipPath={`url(#${clipId})`} data-testid="chart-history-layer">
+              {Object.entries(BC_SEGMENTS).map(([segKey, polys]) => {
+                const history = layers.get(segKey)?.history;
+                if (!history) return null;
+                const patUrl = history.pattern === 'surgery' ? `url(#${surgId})` : `url(#${injId})`;
+                const opacity = CHART_HISTORY.opacity[history.strength];
+                return views.map((view) => {
+                  const pts = polys[view];
+                  if (!pts || pts.length < 3) return null;
+                  return (
+                    <path
+                      key={`hist-${segKey}-${view}`}
+                      d={polygonPathD(pts)}
+                      data-history-overlay={segKey}
+                      data-history-pattern={history.pattern}
+                      data-history-strength={history.strength}
+                      fill={patUrl}
+                      opacity={opacity}
+                      className="pointer-events-none"
+                    />
+                  );
+                });
+              })}
+            </g>
+          )}
+
+          {/* Layer 3: Key-finding dots (front view only, anchored inside front silhouette) */}
+          {layerFlags.findings && views.includes('front') && (
+            <g data-testid="chart-findings-layer">
+              {Array.from(layers.entries()).map(([segKey, layer]) => {
+                if (layer.findings.length === 0) return null;
+                const coords = dotCoordinates(segKey, layer.findings.length);
+                return coords.map((pt, idx) => (
+                  <circle
+                    key={`dot-${segKey}-${idx}`}
+                    data-finding-dot={segKey}
+                    cx={pt.cx}
+                    cy={pt.cy}
+                    r={CHART_FINDING_DOT.radius}
+                    fill={CHART_FINDING_DOT.fill}
+                    stroke={CHART_FINDING_DOT.stroke}
+                    strokeWidth={CHART_FINDING_DOT.strokeWidth}
+                    className="pointer-events-none"
+                  >
+                    <title>{layer.findings[idx]}</title>
+                  </circle>
+                ));
+              })}
+            </g>
+          )}
+
           {/* Larger invisible hit areas for small segments (head/jaw, neck, wrists, hands, feet) */}
           <g data-testid="small-segment-hit-targets">
             {Object.entries(SMALL_SEGMENT_HIT_BOXES).map(([segKey, boxes]) => {
               const label = segmentTitle(segKey);
-              return boxes.map((box, idx) => (
-                <rect
-                  key={`${segKey}-hit-${idx}`}
-                  x={box.x}
-                  y={box.y}
-                  width={box.width}
-                  height={box.height}
-                  rx={6}
-                  fill="transparent"
-                  data-hit-segment={segKey}
-                  aria-label={label}
-                  className="cursor-pointer"
-                  onClick={() => onSelectSegment(segKey)}
-                >
-                  <title>{label}</title>
-                </rect>
-              ));
+              return boxes
+                .filter((b) => views.includes(b.view))
+                .map((box, idx) => (
+                  <rect
+                    key={`${segKey}-hit-${box.view}-${idx}`}
+                    x={box.x}
+                    y={box.y}
+                    width={box.width}
+                    height={box.height}
+                    rx={6}
+                    fill="transparent"
+                    data-hit-segment={segKey}
+                    aria-label={label}
+                    className="cursor-pointer"
+                    onClick={() => onSelectSegment(segKey)}
+                  >
+                    <title>{label}</title>
+                  </rect>
+                ));
             })}
           </g>
         </svg>
@@ -242,26 +467,54 @@ function BodyChartCanvas({
 }
 
 /**
- * Dynamic segmented Front + Back body chart (Stecco regions clipped to
- * `body-chart.png` silhouettes, `mix-blend-mode: multiply`).
+ * Dynamic segmented Front + Back body chart drawn strictly from `chartLayers`.
  *
- * Auto-shades from Chief Complaint, Secondary Complaints, and Past History
- * (diagonal hatch) — derived only, never stored in `payload`. Clicking any
- * segment inspects its name and details and offers a one-tap action to set it
- * as the primary complaint region/side.
+ * All shading, history patterns, and key-finding dots are derived on render and
+ * never written to `payload`. The only chart-owned stored data is
+ * `payload.bodyChart.segments` ("Mark symptom here").
  */
 export function SegmentedBodyChart({
   payload,
   readOnly,
+  today,
+  isPhone: isPhoneProp,
   onSelectRegion,
+  onAddSecondary,
+  onAddHistory,
+  onSetMark,
+  onRemoveMark,
 }: {
   payload: AssessmentPayloadV14;
   readOnly: boolean;
+  /** Clinic's YYYY-MM-DD today used by `chartLayers` for recency fading. */
+  today?: string;
+  /** Phone (< 744 px) shows Front / Back toggle; omit to auto-detect from viewport width. */
+  isPhone?: boolean;
   onSelectRegion?: (region: RegionKey, side?: Side) => void;
+  onAddSecondary?: (region: RegionKey, side?: Side) => void;
+  onAddHistory?: (kind: 'surgery' | 'injury', region: RegionKey, side?: Side) => void;
+  onSetMark?: (mark: BodyChartMarkV14) => void;
+  onRemoveMark?: (segment: string) => void;
 }) {
   const uid = useId().replace(/:/g, '');
+  const isPhone = useAutoPhone(isPhoneProp);
+  const effectiveToday = today ?? clinicToday({});
+
   const [inspectedKey, setInspectedKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
+  const [phoneView, setPhoneView] = useState<'front' | 'back'>('front');
+  const [layerFlags, setLayerFlags] = useState<LayerFlags>({
+    complaints: true,
+    history: true,
+    findings: true,
+  });
+
+  // Inline action sub-menus inside the fixed-height detail card
+  const [historyChooserOpen, setHistoryChooserOpen] = useState(false);
+  const [markMenuOpen, setMarkMenuOpen] = useState(false);
+  const [markSymptom, setMarkSymptom] = useState<ChartSymptom>('Pain');
+  const [markNote, setMarkNote] = useState('');
+
   const enlargeBtnWrapRef = useRef<HTMLSpanElement>(null);
   const closeBtnWrapRef = useRef<HTMLSpanElement>(null);
   const wasEnlargedRef = useRef(false);
@@ -286,72 +539,24 @@ export function SegmentedBodyChart({
     }
   }, [enlarged]);
 
-  const highlights = useMemo(() => {
-    const map = new Map<string, SegmentHighlight>();
-    const ensure = (key: string): SegmentHighlight => {
-      let cur = map.get(key);
-      if (!cur) {
-        cur = { key, history: false, details: [] };
-        map.set(key, cur);
-      }
-      return cur;
-    };
+  const layers = useMemo(
+    () => chartLayers(payload, effectiveToday),
+    [payload, effectiveToday],
+  );
 
-    // 1. Secondary complaints (drawn first so primary complaint tint takes priority)
-    for (const sc of payload.chiefComplaint.secondaryComplaints ?? []) {
-      if (!sc.region) continue;
-      const fill = SYM_FILL[toneForSymptoms(sc.symptoms)];
-      const symText = sc.symptoms?.length ? sc.symptoms.join(', ') : 'Secondary complaint';
-      for (const k of segmentKeysForRegion(sc.region, sc.side)) {
-        const h = ensure(k);
-        if (!h.fill) h.fill = fill;
-        h.details.push(`Secondary: ${symText}`);
-      }
+  // Active segments count per view (for phone Front / Back tab labels)
+  const phoneCounts = useMemo(() => {
+    let front = 0;
+    let back = 0;
+    for (const layer of layers.values()) {
+      const hasComplaint = layerFlags.complaints && Boolean(layer.fill || layer.primary);
+      const hasHist = layerFlags.history && Boolean(layer.history);
+      const hasFind = layerFlags.findings && layer.findings.length > 0;
+      if (hasComplaint || hasHist || hasFind) front++;
+      if (hasComplaint || hasHist) back++;
     }
-
-    // 2. Primary complaint
-    const cc = payload.chiefComplaint;
-    if (cc.anatomicalRegion) {
-      const fill = SYM_FILL[toneForSymptoms(cc.primaryComplaint)];
-      const nrs = cc.painProfile?.nrs.current;
-      const bits = [
-        cc.primaryComplaint?.length ? cc.primaryComplaint.join(', ') : 'Primary complaint',
-        nrs !== undefined ? `NRS ${nrs}/10` : '',
-        cc.since ?? '',
-      ].filter(Boolean);
-      for (const k of segmentKeysForRegion(cc.anatomicalRegion, cc.side)) {
-        const h = ensure(k);
-        h.fill = fill;
-        h.details.unshift(`Primary: ${bits.join(' · ')}`);
-      }
-    }
-
-    // 3. Past History (surgeries & traumas) -> diagonal hatch overlay
-    for (const s of payload.history.surgeries ?? []) {
-      if (!s.region || s.region === 'Other') continue;
-      const label = [s.detail || 'Past surgery', s.date ? `(${s.date.slice(0, 4)})` : '']
-        .filter(Boolean)
-        .join(' ');
-      for (const k of segmentKeysForRegion(s.region, s.side)) {
-        const h = ensure(k);
-        h.history = true;
-        h.details.push(`History: ${label}`);
-      }
-    }
-    for (const t of payload.history.traumas ?? []) {
-      if (!t.region || t.region === 'Other') continue;
-      const label = [t.detail || 'Past injury', t.date ? `(${t.date.slice(0, 4)})` : '']
-        .filter(Boolean)
-        .join(' ');
-      for (const k of segmentKeysForRegion(t.region, t.side)) {
-        const h = ensure(k);
-        h.history = true;
-        h.details.push(`History: ${label}`);
-      }
-    }
-
-    return map;
-  }, [payload.chiefComplaint, payload.history]);
+    return { front, back };
+  }, [layers, layerFlags]);
 
   // Default inspected segment: first primary segment, if any
   const primaryKeys = useMemo(
@@ -362,87 +567,314 @@ export function SegmentedBodyChart({
     [payload.chiefComplaint.anatomicalRegion, payload.chiefComplaint.side],
   );
   const activeKey = inspectedKey ?? primaryKeys[0] ?? null;
-  const activeHighlight = activeKey ? highlights.get(activeKey) : undefined;
+  const activeLayer = activeKey ? layers.get(activeKey) : undefined;
   const activeCode = activeKey ? activeKey.split('|')[0] : null;
-  const activeSide = activeKey ? activeKey.split('|')[1] : null;
+  const activeSideRaw = activeKey ? activeKey.split('|')[1] : null;
   const activeRegion = activeCode ? SEGMENT_TO_REGION[activeCode] : undefined;
+  const activeSide: Side | undefined =
+    activeSideRaw === 'Left' || activeSideRaw === 'Right' ? activeSideRaw : undefined;
+  const normalizedMarkSegment = activeKey
+    ? activeCode && MIDLINE_SEGMENTS.has(activeCode)
+      ? `${activeCode}|N/A`
+      : activeKey
+    : null;
 
-  const canApplyRegion =
-    !readOnly &&
-    Boolean(onSelectRegion) &&
-    Boolean(activeRegion) &&
-    (activeRegion !== payload.chiefComplaint.anatomicalRegion ||
-      (activeSide &&
-        activeSide !== 'N/A' &&
-        !MIDLINE_SEGMENTS.has(activeCode ?? '') &&
-        activeSide !== payload.chiefComplaint.side));
+  const existingMark = useMemo(
+    () =>
+      normalizedMarkSegment
+        ? (payload.bodyChart?.segments ?? []).find((m) => m.segment === normalizedMarkSegment)
+        : undefined,
+    [payload.bodyChart?.segments, normalizedMarkSegment],
+  );
 
-  const legend = (
+  const handleSelectSegment = (segKey: string) => {
+    setInspectedKey(segKey);
+    setHistoryChooserOpen(false);
+    setMarkMenuOpen(false);
+  };
+
+  const complaintItems = (activeLayer?.items ?? []).filter((i) => i.layer === 'complaint');
+  const historyItems = (activeLayer?.items ?? []).filter((i) => i.layer === 'history');
+  const findingItems = (activeLayer?.items ?? []).filter((i) => i.layer === 'finding');
+
+  const layerSwitches = (
     <div
-      data-testid="body-chart-legend"
-      className="flex shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto whitespace-nowrap text-[10px] text-[var(--muted)] min-[1440px]:text-[11px]"
+      data-testid="body-chart-layer-switches"
+      className="flex shrink-0 flex-wrap items-center gap-1"
+      role="group"
+      aria-label="Body chart layers"
     >
-      {LEGEND_ITEMS.map((item) => (
-        <span key={item.key} className="inline-flex shrink-0 items-center gap-1">
-          <span
-            className="inline-block h-2 w-2 shrink-0 rounded-xs min-[1440px]:h-2.5 min-[1440px]:w-2.5"
-            style={{ backgroundColor: SYM_FILL[item.key] }}
-          />
-          {item.label}
-        </span>
-      ))}
-      <span className="inline-flex shrink-0 items-center gap-1">
-        <span
-          className="inline-block h-2 w-2 shrink-0 rounded-xs border border-dashed border-[var(--slate)] min-[1440px]:h-2.5 min-[1440px]:w-2.5"
-          style={{
-            background:
-              'repeating-linear-gradient(-45deg, var(--slate) 0 1px, transparent 1px 4px)',
-          }}
-        />
-        History
-      </span>
+      {(
+        [
+          ['complaints', 'Complaints & past pain'],
+          ['history', 'Surgery & injury'],
+          ['findings', 'Key findings'],
+        ] as const
+      ).map(([key, label]) => {
+        const on = layerFlags[key];
+        return (
+          <Button
+            key={key}
+            type="button"
+            aria-pressed={on}
+            onClick={() => setLayerFlags((prev) => ({ ...prev, [key]: !prev[key] }))}
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+              on
+                ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+            }`}
+          >
+            {label}
+          </Button>
+        );
+      })}
     </div>
   );
+
+  const legend = (
+    <div data-testid="body-chart-legend" className="shrink-0 space-y-0.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-tight text-[var(--muted)]">
+        {LEGEND_ITEMS.map((item) => (
+          <span key={item.key} className="inline-flex shrink-0 items-center gap-1">
+            <span
+              className="inline-block h-2 w-2 shrink-0 rounded-xs"
+              style={{ backgroundColor: chartFill(item.key, 'primary') }}
+            />
+            {item.label}
+          </span>
+        ))}
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <span
+            className="inline-block h-2 w-2 shrink-0 rounded-xs border border-[var(--slate)]/50"
+            style={{
+              background:
+                'repeating-linear-gradient(-45deg, var(--slate) 0 1.2px, var(--slate-light) 1.2px 4px)',
+            }}
+          />
+          Surgery
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <span
+            className="inline-block h-2 w-2 shrink-0 rounded-xs border border-[var(--slate)]/50"
+            style={{
+              background:
+                'repeating-linear-gradient(-45deg, var(--slate) 0 1px, transparent 1px 4px), repeating-linear-gradient(45deg, var(--slate) 0 1px, var(--slate-light) 1px 4px)',
+            }}
+          />
+          Injury
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-[10px] leading-tight text-[var(--muted)]/85">
+        <span>Today strongest → older fainter</span>
+        {layerFlags.findings && (
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--ink)] ring-1 ring-white" />
+            Finding
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  const actionBtnCls =
+    'inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal-strong)] disabled:cursor-not-allowed disabled:opacity-50';
 
   const detailCard = (
     <div
       data-testid="body-chart-detail"
-      className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-xs"
+      className="h-[118px] shrink-0 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2 text-xs"
     >
       {activeKey ? (
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--ink)]">{segmentTitle(activeKey)}</span>
             <span className="font-num text-[10px] text-[var(--muted)] tabular-nums">
               {activeKey}
             </span>
           </div>
-          {activeHighlight?.details.length ? (
-            <ul className="space-y-0.5 text-[var(--muted)]">
-              {activeHighlight.details.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ul>
+
+          {complaintItems.length + historyItems.length + findingItems.length > 0 ? (
+            <div className="space-y-0.5 text-[11px] leading-snug">
+              {complaintItems.length > 0 && (
+                <div>
+                  <span className="font-semibold text-[var(--muted)]">Complaint: </span>
+                  <span className="text-[var(--ink)]">
+                    {complaintItems.map((i) => i.text).join('; ')}
+                  </span>
+                </div>
+              )}
+              {historyItems.length > 0 && (
+                <div>
+                  <span className="font-semibold text-[var(--muted)]">History: </span>
+                  <span className="text-[var(--ink)]">
+                    {historyItems.map((i) => i.text).join('; ')}
+                  </span>
+                </div>
+              )}
+              {findingItems.length > 0 && (
+                <div>
+                  <span className="font-semibold text-[var(--muted)]">Finding: </span>
+                  <span className="font-num text-[var(--ink)] tabular-nums">
+                    {findingItems.map((i) => i.text).join('; ')}
+                  </span>
+                </div>
+              )}
+            </div>
           ) : (
-            <p className="text-[var(--muted)]">No symptoms recorded on this segment.</p>
+            <p className="text-[11px] text-[var(--muted)]">No findings recorded on this segment.</p>
           )}
-          {canApplyRegion && activeRegion && (
-            <Button
-              type="button"
-              onClick={() =>
-                onSelectRegion?.(
-                  activeRegion,
-                  activeSide === 'Left' || activeSide === 'Right' ? activeSide : undefined,
-                )
-              }
-              className="mt-1 inline-flex items-center rounded-md border border-[var(--teal)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
-            >
-              Set as primary region
-            </Button>
+
+          {/* Four segment actions (disabled when readOnly) */}
+          {activeRegion && (
+            <div className="space-y-1.5 border-t border-[var(--border)]/70 pt-1.5">
+              <div className="flex flex-wrap gap-1">
+                <Button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => onSelectRegion?.(activeRegion, activeSide)}
+                  className={actionBtnCls}
+                >
+                  Set as primary
+                </Button>
+                <Button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => onAddSecondary?.(activeRegion, activeSide)}
+                  className={actionBtnCls}
+                >
+                  + Secondary complaint
+                </Button>
+                <Button
+                  type="button"
+                  disabled={readOnly}
+                  aria-expanded={historyChooserOpen}
+                  onClick={() => {
+                    setHistoryChooserOpen((v) => !v);
+                    setMarkMenuOpen(false);
+                  }}
+                  className={actionBtnCls}
+                >
+                  + Past surgery / injury
+                </Button>
+                <Button
+                  type="button"
+                  disabled={readOnly}
+                  aria-expanded={markMenuOpen}
+                  onClick={() => {
+                    if (!markMenuOpen) {
+                      setMarkSymptom(existingMark?.symptom ?? 'Pain');
+                      setMarkNote(existingMark?.note ?? '');
+                    }
+                    setMarkMenuOpen((v) => !v);
+                    setHistoryChooserOpen(false);
+                  }}
+                  className={actionBtnCls}
+                >
+                  Mark symptom here
+                </Button>
+                {existingMark && normalizedMarkSegment && (
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => {
+                      onRemoveMark?.(normalizedMarkSegment);
+                      setMarkMenuOpen(false);
+                    }}
+                    className="inline-flex items-center rounded-md border border-[var(--rust)]/40 bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--rust)] transition-colors hover:border-[var(--rust)] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Remove mark
+                  </Button>
+                )}
+              </div>
+
+              {/* Small Surgery / Injury chooser */}
+              {historyChooserOpen && !readOnly && (
+                <div
+                  data-testid="chart-history-chooser"
+                  className="flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+                >
+                  <span className="text-[11px] text-[var(--muted)]">Add to History:</span>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      onAddHistory?.('surgery', activeRegion, activeSide);
+                      setHistoryChooserOpen(false);
+                    }}
+                    className={actionBtnCls}
+                  >
+                    Surgery
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      onAddHistory?.('injury', activeRegion, activeSide);
+                      setHistoryChooserOpen(false);
+                    }}
+                    className={actionBtnCls}
+                  >
+                    Injury
+                  </Button>
+                </div>
+              )}
+
+              {/* Small "Mark symptom here" menu */}
+              {markMenuOpen && !readOnly && normalizedMarkSegment && (
+                <div
+                  data-testid="chart-mark-menu"
+                  className="space-y-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] p-1.5"
+                >
+                  <div className="flex flex-wrap gap-1" role="group" aria-label="Mark symptom">
+                    {CHART_SYMPTOMS.map((sym) => {
+                      const active = markSymptom === sym;
+                      return (
+                        <Button
+                          key={sym}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setMarkSymptom(sym)}
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                              : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          {sym}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Mark symptom note"
+                      value={markNote}
+                      onChange={(e) => setMarkNote(e.target.value)}
+                      placeholder="Optional note…"
+                      className={`${assessmentInputCls} !py-0.5 !text-[11px]`}
+                    />
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = markNote.trim();
+                        onSetMark?.({
+                          segment: normalizedMarkSegment,
+                          symptom: markSymptom,
+                          ...(trimmed ? { note: trimmed } : {}),
+                        });
+                        setMarkMenuOpen(false);
+                      }}
+                      className="shrink-0 rounded-md bg-[var(--teal)] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[var(--teal-strong)]"
+                    >
+                      Save
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
       ) : (
-        <p className="text-[var(--muted)]">
+        <p className="text-[11px] text-[var(--muted)]">
           Tap any body region on the map or pick an anatomical region in Chief complaint.
         </p>
       )}
@@ -451,21 +883,26 @@ export function SegmentedBodyChart({
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col gap-2">
+      <div className="flex h-full min-h-0 flex-col gap-1.5">
         <BodyChartCanvas
           uid={uid}
-          highlights={highlights}
+          layers={layers}
+          layerFlags={layerFlags}
           activeKey={activeKey}
-          onSelectSegment={setInspectedKey}
+          onSelectSegment={handleSelectSegment}
           enlarged={false}
+          singleView={isPhone ? phoneView : undefined}
+          phoneCounts={phoneCounts}
+          onChangePhoneView={setPhoneView}
           onOpenEnlarge={() => setEnlarged(true)}
           enlargeBtnWrapRef={enlargeBtnWrapRef}
         />
+        {layerSwitches}
         {legend}
         {detailCard}
       </div>
 
-      {/* Enlarged overlay: full screen on phone & iPad, ~80% viewport on desktop */}
+      {/* Enlarged overlay: full screen on phone & iPad, ~80% viewport on desktop (always shows both figures) */}
       {enlarged && (
         <div
           role="dialog"
@@ -474,7 +911,7 @@ export function SegmentedBodyChart({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 desktop:p-6"
         >
           <div className="absolute inset-0" onClick={() => setEnlarged(false)} />
-          <div className="relative z-10 flex h-full w-full flex-col gap-2.5 bg-[var(--surface)] p-3.5 shadow-2xl desktop:h-[82vh] desktop:w-[82vw] desktop:max-w-[1160px] desktop:rounded-2xl desktop:border desktop:border-[var(--border)] desktop:p-4">
+          <div className="relative z-10 flex h-full w-full flex-col gap-2 bg-[var(--surface)] p-3.5 shadow-2xl desktop:h-[82vh] desktop:w-[82vw] desktop:max-w-[1160px] desktop:rounded-2xl desktop:border desktop:border-[var(--border)] desktop:p-4">
             <div className="flex shrink-0 items-center justify-between gap-2">
               <h2 className="font-display text-sm font-semibold text-[var(--ink)]">Body chart</h2>
               <span ref={closeBtnWrapRef}>
@@ -489,11 +926,13 @@ export function SegmentedBodyChart({
             </div>
             <BodyChartCanvas
               uid={`${uid}-lg`}
-              highlights={highlights}
+              layers={layers}
+              layerFlags={layerFlags}
               activeKey={activeKey}
-              onSelectSegment={setInspectedKey}
+              onSelectSegment={handleSelectSegment}
               enlarged
             />
+            {layerSwitches}
             {legend}
             {detailCard}
           </div>

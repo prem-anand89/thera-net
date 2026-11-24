@@ -78,8 +78,8 @@
   --sky-light: #e3eef6;
   --plum: #6a4c86;
   --plum-light: #eee8f4;
-  /* Neutral selected state in the Assessment editor: a mid teal, lighter than --teal but clearly darker than the page. */
-  --teal-mid: #3f8084;
+  /* Neutral selected state in the Assessment editor: a muted dark slate-teal (less saturated than --teal, crisp with white text). */
+  --teal-mid: #46666b;
   /* Shift type chips (Team → Shifts): eight distinct palettes, one per shift type, picked by the type's id. */
   --shift-1-bg: #e6f4f1;
   --shift-1-ink: #1b5e54;

@@ -8,9 +8,9 @@
  *   neutral (teal)  — selected, with no clinical meaning (everything else)
  *
  * Selected states (owner, 2026-11-24): rust, amber and moss are light tints with a coloured border and dark text of the
- * same hue; neutral is a mid teal (`--teal-mid`) with white text, because a pale teal blended into the page. Deep solid
- * colour (`--teal`) stays for primary action buttons only. Selected and unselected chips keep the same
- * size and border width, so toggling never moves anything.
+ * same hue; neutral is a refined muted dark slate-teal (`--teal-mid`) with white text. Deep solid brand teal (`--teal`)
+ * stays for primary action buttons only. Selected and unselected chips keep the same size and border width, so toggling
+ * never moves anything.
  */
 import type { ChartSymptom } from '@/domain/assessment/payload';
 import type { FillStrength } from '@/domain/assessment/chartLayers';
@@ -18,7 +18,7 @@ import type { FillStrength } from '@/domain/assessment/chartLayers';
 export type Tone = 'neutral' | 'caution' | 'concern' | 'clear';
 
 const SELECTED: Record<Tone, string> = {
-  neutral: 'border-[var(--teal)] bg-[var(--teal-mid)] text-white',
+  neutral: 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white',
   caution: 'border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)]',
   concern: 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]',
   clear: 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]',
@@ -44,15 +44,17 @@ export const CHART_SYMPTOM_RGB: Readonly<Record<ChartSymptom, readonly [number, 
   Stiffness: [245, 158, 11],
   Weakness: [20, 184, 166],
   'Numbness/tingling': [99, 102, 241],
-  Swelling: [100, 116, 139],
+  // A steel blue rather than slate, so swelling never reads as the grey surgery / injury ground (owner review 2026-11-24).
+  Swelling: [71, 128, 168],
 };
 
 /** Fill opacity by recency: today's primary strongest, older past pain faintest. */
 export const CHART_STRENGTH_ALPHA: Readonly<Record<FillStrength, number>> = {
   primary: 0.42,
   current: 0.32,
-  recent: 0.2,
-  older: 0.11,
+  // Raised from 0.20 / 0.11 so older past pain stays visible on small segments (neck, wrist, ankle).
+  recent: 0.23,
+  older: 0.16,
 };
 
 /** The fill for a segment (drawn with `mix-blend-mode: multiply` over the chart). */

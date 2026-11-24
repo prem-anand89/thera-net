@@ -20,6 +20,6 @@ describe('assessment colour rules', () => {
   });
   it('chart fill keeps the chart colour and fades with recency', () => {
     expect(chartFill('Pain', 'primary')).toBe('rgba(244, 63, 94, 0.42)');
-    expect(chartFill('Pain', 'older')).toBe('rgba(244, 63, 94, 0.11)');
+    expect(chartFill('Pain', 'older')).toBe('rgba(244, 63, 94, 0.16)');
   });
 });

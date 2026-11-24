@@ -87,13 +87,11 @@ export function SegmentedChoice<T extends string>({
             aria-pressed={active}
             data-tone={active ? activeTone : undefined}
             onClick={() => onChange(active && allowDeselect ? undefined : opt.key)}
-            className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-              idx > 0 ? 'border-l border-[var(--border)]' : ''
-            } ${
-              active
+            className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+              } ${active
                 ? SEG_ACTIVE_TONE[activeTone]
                 : 'bg-transparent text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-            }`}
+              }`}
           >
             {opt.label}
           </Button>
@@ -129,14 +127,13 @@ export function ChipButton({
       aria-pressed={selected}
       data-tone={selected ? tone : undefined}
       onClick={onClick}
-      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-        dashed ? 'border-dashed' : ''
-      } ${toneClasses(tone, selected)}`}
+      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${dashed ? 'border-dashed' : ''
+        } ${toneClasses(tone, selected)}`}
     >
       {warningMark && (
         <span
           aria-hidden="true"
-          className="text-[var(--amber-strong)]"
+          className={selected && tone === 'neutral' ? 'text-white' : 'text-[var(--amber-strong)]'}
           title="Also a medical red-flag symptom"
         >
           ⚠
@@ -171,11 +168,10 @@ export function InlinePlusToggle({
       disabled={disabled}
       aria-expanded={open}
       onClick={onToggle}
-      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-        open || hasCount
-          ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${open || hasCount
+          ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
           : 'border-dashed border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
-      }`}
+        }`}
     >
       {hasCount ? `${text} · ${count}` : text}
     </Button>
@@ -272,7 +268,7 @@ export function SectionShell({
       ? 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]/30'
       : headerState === 'clear'
         ? 'bg-[var(--moss-light)] text-[var(--moss-strong)] border border-[var(--moss)]/30'
-        : 'bg-[var(--teal-mid)] text-white';
+        : 'bg-[var(--teal-light)] text-[var(--teal-strong)]';
   return (
     <section
       id={id}
@@ -300,11 +296,10 @@ export function SectionShell({
         <Button
           type="button"
           onClick={onToggleFold}
-          className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-            folded
+          className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${folded
               ? 'text-[var(--teal)] hover:bg-[var(--teal-light)]'
               : 'border border-[var(--border)] bg-[var(--paper)] text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
-          }`}
+            }`}
         >
           {folded ? 'Edit' : 'Done'}
         </Button>

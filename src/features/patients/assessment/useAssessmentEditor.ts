@@ -13,6 +13,7 @@ import type { Patient, Therapist } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
+import { clinicToday } from '@/features/hep/useHepData';
 import { consultationNoteService, repos } from '@/services';
 
 export type AssessmentSectionKey =
@@ -49,6 +50,7 @@ export interface AssessmentEditorState {
   readOnly: boolean;
   persistedNoteId: string | undefined;
   visitDate: string | null;
+  today: string;
   busy: boolean;
   error: string | null;
   setError: (e: string | null) => void;
@@ -363,6 +365,7 @@ export function useAssessmentEditor({
     readOnly: status === 'completed',
     persistedNoteId,
     visitDate: linkedVisit?.visitDate ?? null,
+    today: clinicToday(clinic ?? {}),
     busy,
     error,
     setError,

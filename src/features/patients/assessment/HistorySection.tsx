@@ -128,16 +128,16 @@ function histSortKey(date?: string): number {
 function hasAnyHistoryData(h: HistoryV14): boolean {
   return Boolean(
     h.surgeries?.length ||
-      h.traumas?.length ||
-      h.previousPainHistory?.length ||
-      h.medicalConditions?.length ||
-      h.medicalConditionsUnremarkable ||
-      h.medications?.trim() ||
-      h.allergies?.trim() ||
-      h.family?.length ||
-      h.smoking ||
-      h.alcohol ||
-      (typeof h.activityLevel === 'string' && h.activityLevel),
+    h.traumas?.length ||
+    h.previousPainHistory?.length ||
+    h.medicalConditions?.length ||
+    h.medicalConditionsUnremarkable ||
+    h.medications?.trim() ||
+    h.allergies?.trim() ||
+    h.family?.length ||
+    h.smoking ||
+    h.alcohol ||
+    (typeof h.activityLevel === 'string' && h.activityLevel),
   );
 }
 
@@ -221,11 +221,10 @@ function PartialDatePanel({
               key={y}
               type="button"
               onClick={() => commit(y, monthDraft, dayDraft)}
-              className={`font-num rounded-md border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
-                yearDraft === y
-                  ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+              className={`font-num rounded-md border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${yearDraft === y
+                  ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
                   : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
-              }`}
+                }`}
             >
               {y}
             </Button>
@@ -247,11 +246,10 @@ function PartialDatePanel({
                   key={mon}
                   type="button"
                   onClick={() => commit(yearDraft, active ? '' : mm, active ? '' : dayDraft)}
-                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                    active
-                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${active
+                      ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
-                  }`}
+                    }`}
                 >
                   {mon}
                 </Button>
@@ -324,7 +322,7 @@ const KIND_META: Readonly<
 > = {
   surgery: {
     label: 'Surgery',
-    badgeCls: 'bg-[var(--teal-mid)] text-white',
+    badgeCls: 'bg-[var(--teal-light)] text-[var(--teal-strong)]',
     detailPlaceholder: 'e.g. Appendectomy',
   },
   trauma: {
@@ -698,11 +696,10 @@ export function HistorySection({
                                 setOpenDateKey(key);
                               }
                             }}
-                            className={`font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
-                              dateOpen
-                                ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+                            className={`font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${dateOpen
+                                ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                                 : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                            }`}
+                              }`}
                           >
                             {row.date ? dmy(row.date) : 'Date…'}
                           </Button>

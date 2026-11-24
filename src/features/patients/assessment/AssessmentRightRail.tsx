@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { keyFindings } from '@/domain/assessment/keyFindings';
-import type { AssessmentPayloadV14, RegionKey, Side } from '@/domain/assessment/payload';
+import type {
+  AssessmentPayloadV14,
+  BodyChartMarkV14,
+  RegionKey,
+  Side,
+} from '@/domain/assessment/payload';
 import { SegmentedBodyChart } from './SegmentedBodyChart';
 import type { AssessmentSectionKey } from './useAssessmentEditor';
 
@@ -187,14 +192,26 @@ export function AssessmentRightRail({
   open,
   onClose,
   payload,
+  today,
+  isPhone,
   onSelectRegion,
+  onAddSecondary,
+  onAddHistory,
+  onSetMark,
+  onRemoveMark,
   readOnly,
   onJump,
 }: {
   open: boolean;
   onClose: () => void;
   payload: AssessmentPayloadV14;
+  today?: string;
+  isPhone?: boolean;
   onSelectRegion: (region: RegionKey, side?: Side) => void;
+  onAddSecondary?: (region: RegionKey, side?: Side) => void;
+  onAddHistory?: (kind: 'surgery' | 'injury', region: RegionKey, side?: Side) => void;
+  onSetMark?: (mark: BodyChartMarkV14) => void;
+  onRemoveMark?: (segment: string) => void;
   readOnly: boolean;
   onJump: (key: AssessmentSectionKey) => void;
 }) {
@@ -241,8 +258,14 @@ export function AssessmentRightRail({
         {tab === 'body' ? (
           <SegmentedBodyChart
             payload={payload}
+            today={today}
+            isPhone={isPhone}
             readOnly={readOnly}
             onSelectRegion={onSelectRegion}
+            onAddSecondary={onAddSecondary}
+            onAddHistory={onAddHistory}
+            onSetMark={onSetMark}
+            onRemoveMark={onRemoveMark}
           />
         ) : (
           <VisitSnapshotPane payload={payload} onJump={onJump} />
@@ -268,7 +291,7 @@ export function AssessmentRightRail({
         aria-label="Body chart and visit snapshot"
       >
         <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-        <div className="absolute inset-x-0 bottom-0 flex max-h-[85vh] flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] shadow-xl tab:inset-y-0 tab:left-auto tab:right-0 tab:max-h-none tab:w-[380px] tab:rounded-none tab:border-l tab:border-t-0">
+        <div className="absolute inset-x-0 bottom-0 flex h-[85vh] flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] shadow-xl tab:inset-y-0 tab:left-auto tab:right-0 tab:h-auto tab:w-[380px] tab:rounded-none tab:border-l tab:border-t-0">
           {content}
         </div>
       </div>

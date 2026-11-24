@@ -343,9 +343,8 @@ export function AssessmentEditorPage() {
   // away on short landscape screens (<= 500px tall) so >= 60% viewport height stays free for the form.
   const sectionStripEl = (
     <div
-      className={`relative flex items-center border-t border-[var(--border)]/70 ${
-        isShortLandscape ? '-mx-4 border-b bg-[var(--surface)] px-4' : ''
-      }`}
+      className={`relative flex items-center border-t border-[var(--border)]/70 ${isShortLandscape ? '-mx-4 border-b bg-[var(--surface)] px-4' : ''
+        }`}
     >
       {isPhone && (
         <span
@@ -388,15 +387,14 @@ export function AssessmentEditorPage() {
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => jumpTo(item.key)}
                   className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${isPhone ? 'min-h-11 py-2' : 'py-1'} ${isActive
-                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                    ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                     }`}
                 >
                   <span
                     aria-hidden="true"
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      hasContent ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
-                    }`}
+                    className={`h-2 w-2 shrink-0 rounded-full ${hasContent ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
+                      }`}
                   />
                   <span>{item.label}</span>
                 </Button>
@@ -421,9 +419,8 @@ export function AssessmentEditorPage() {
     <div className={isPhone ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))]' : 'pb-16'}>
       {/* Sticky assessment sub-bar (opaque surface so scrolled text never bleeds behind buttons) */}
       <header
-        className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${
-          isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
-        }`}
+        className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
+          }`}
       >
         {isPhone ? (
           /* Phone (< 744 px): one compact 44px row: ← | truncated name + Assessment | ⋯ menu */
@@ -467,9 +464,8 @@ export function AssessmentEditorPage() {
         ) : (
           /* Tablet & desktop (>= 744 px); single compact row on short landscape (<= 500px tall) */
           <div
-            className={`flex items-center gap-2 ${
-              isShortLandscape ? 'flex-nowrap overflow-x-auto py-0.5' : 'flex-wrap gap-2.5 pb-2'
-            }`}
+            className={`flex items-center gap-2 ${isShortLandscape ? 'flex-nowrap overflow-x-auto py-0.5' : 'flex-wrap gap-2.5 pb-2'
+              }`}
           >
             <Link
               to="/patients/$patientId"
@@ -512,9 +508,8 @@ export function AssessmentEditorPage() {
             )}
 
             <div
-              className={`ml-auto flex shrink-0 items-center gap-1.5 ${
-                isShortLandscape ? 'flex-nowrap' : 'flex-wrap gap-2'
-              }`}
+              className={`ml-auto flex shrink-0 items-center gap-1.5 ${isShortLandscape ? 'flex-nowrap' : 'flex-wrap gap-2'
+                }`}
             >
               <select
                 aria-label="Attending therapist"
@@ -543,8 +538,8 @@ export function AssessmentEditorPage() {
                 type="button"
                 onClick={() => setRailOpen((v) => !v)}
                 className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${railOpen
-                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
               >
                 Body chart
@@ -757,8 +752,8 @@ export function AssessmentEditorPage() {
                       }))
                     }
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active
-                        ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
+                      ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
                       }`}
                   >
                     {label}
@@ -906,6 +901,8 @@ export function AssessmentEditorPage() {
           open={railOpen}
           onClose={() => setRailOpen(false)}
           payload={editor.payload}
+          today={editor.today ?? editor.visitDate ?? undefined}
+          isPhone={isPhone}
           readOnly={editor.readOnly}
           onJump={jumpTo}
           onSelectRegion={(region, side) =>
@@ -917,6 +914,59 @@ export function AssessmentEditorPage() {
                 ...(side ? { side } : {}),
               },
             }))
+          }
+          onAddSecondary={(region, side) =>
+            editor.updatePayload((prev) => ({
+              ...prev,
+              chiefComplaint: {
+                ...prev.chiefComplaint,
+                secondaryComplaints: [
+                  ...(prev.chiefComplaint.secondaryComplaints ?? []),
+                  {
+                    id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    region,
+                    ...(side ? { side } : {}),
+                  },
+                ],
+              },
+            }))
+          }
+          onAddHistory={(kind, region, side) => {
+            editor.updatePayload((prev) => {
+              const row = { region, ...(side ? { side } : {}) };
+              const nextHistory =
+                kind === 'surgery'
+                  ? { ...prev.history, surgeries: [...(prev.history.surgeries ?? []), row] }
+                  : { ...prev.history, traumas: [...(prev.history.traumas ?? []), row] };
+              const nextStatements = prev.statements?.noRelevantHistory
+                ? { ...prev.statements, noRelevantHistory: undefined }
+                : prev.statements;
+              return { ...prev, history: nextHistory, statements: nextStatements };
+            });
+            jumpTo('history');
+          }}
+          onSetMark={(mark) =>
+            editor.updatePayload((prev) => {
+              const rest = (prev.bodyChart?.segments ?? []).filter(
+                (m) => m.segment !== mark.segment,
+              );
+              return {
+                ...prev,
+                bodyChart: {
+                  ...prev.bodyChart,
+                  segments: [...rest, mark],
+                },
+              };
+            })
+          }
+          onRemoveMark={(segment) =>
+            editor.updatePayload((prev) => {
+              const next = (prev.bodyChart?.segments ?? []).filter((m) => m.segment !== segment);
+              const restBodyChart = { ...prev.bodyChart };
+              if (next.length > 0) restBodyChart.segments = next;
+              else delete restBodyChart.segments;
+              return { ...prev, bodyChart: restBodyChart };
+            })
           }
         />
       </div>
