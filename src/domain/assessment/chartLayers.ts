@@ -26,6 +26,8 @@ export interface SegmentHistory {
   strength: 'recent' | 'older';
 }
 export interface SegmentLayer {
+  /** The primary complaint's region: drawn with the primary outline even before a symptom is chosen. */
+  primary?: boolean;
   fill?: SegmentFill;
   history?: SegmentHistory;
   /** Key-finding texts placed on this segment (one dot each). */
@@ -77,6 +79,9 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
 
   // 1. Primary complaint
   const primaryKeys = cc.anatomicalRegion ? segmentKeysForRegion(cc.anatomicalRegion, cc.side) : [];
+  // The outline shows as soon as a region is chosen, so "Set as primary" gives feedback before a symptom is picked;
+  // the colour comes only with a chart symptom (no symptom = no colour).
+  for (const k of primaryKeys) at(k).primary = true;
   const primarySymptom = firstChartSymptom(cc.primaryComplaint);
   if (primaryKeys.length && primarySymptom) {
     const nrs = cc.painProfile?.nrs.current;

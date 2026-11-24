@@ -33,7 +33,9 @@ describe('chartLayers', () => {
   it('a primary complaint with no chart symptom (e.g. instability only) is not coloured', () => {
     const p = base();
     p.chiefComplaint = { anatomicalRegion: 'Knee', side: 'Right', primaryComplaint: ['Instability'] };
-    expect(chartLayers(p, TODAY).get('GE|Right')?.fill).toBeUndefined();
+    const l = chartLayers(p, TODAY).get('GE|Right');
+    expect(l?.fill).toBeUndefined();
+    expect(l?.primary).toBe(true); // outline only
   });
 
   it('secondary complaints and marked areas are "current"; the strongest fill wins on a shared segment', () => {
