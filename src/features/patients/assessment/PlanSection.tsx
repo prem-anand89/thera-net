@@ -15,6 +15,7 @@ import {
   noSpinnerCls,
   SegmentedChoice,
 } from './AssessmentControls';
+import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
 const PHASE_OPTIONS = [
   { key: 'Acute' as const, label: 'Acute' },
@@ -135,6 +136,7 @@ export function PlanSection({
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const pl = payload.plan;
   const goals = useMemo(() => pl.goals ?? [], [pl.goals]);
   const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
@@ -239,10 +241,36 @@ export function PlanSection({
   }
 
   function removeGoal(idx: number) {
+    const removed = goals[idx];
     updatePlan((cur) => {
       const next = (cur.goals ?? []).filter((_, i) => i !== idx);
       return { ...cur, goals: next.length ? next : undefined };
     });
+    if (removed) {
+      const label = removed.description.trim() || `Goal ${idx + 1}`;
+      notifyRemove(label, () => {
+        updatePlan((cur) => {
+          const list = [...(cur.goals ?? [])];
+          list.splice(Math.min(idx, list.length), 0, removed);
+          return { ...cur, goals: list };
+        });
+      });
+    }
+  }
+
+  function removeHepRow(idx: number) {
+    const removed = hepExercises[idx];
+    updateHep((rows) => rows.filter((_, i) => i !== idx));
+    if (removed) {
+      const label = removed.name.trim() || `Exercise ${idx + 1}`;
+      notifyRemove(label, () => {
+        updateHep((rows) => {
+          const list = [...rows];
+          list.splice(Math.min(idx, list.length), 0, removed);
+          return list;
+        });
+      });
+    }
   }
 
   function patchHepRow(idx: number, patch: Partial<HepLineV14>) {
@@ -272,7 +300,7 @@ export function PlanSection({
     Boolean(pl.nextReview);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
       {/* 1. One-line fast Goal + expandable Goal detail & more goals */}
       <div className="space-y-2.5">
         <div>
@@ -721,7 +749,7 @@ export function PlanSection({
                       <Button
                         type="button"
                         aria-label={`Remove exercise ${idx + 1}`}
-                        onClick={() => updateHep((rows) => rows.filter((_, i) => i !== idx))}
+                        onClick={() => removeHepRow(idx)}
                         className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
                       >
                         ✕

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { NamedFindingV14, ObjectiveV14, Side } from '@/domain/assessment/payload';
 import { assessmentInputCls, assessmentSelectCls, ChipButton } from './AssessmentControls';
+import { useUndoRemove } from './AssessmentRefinements';
 import {
   ALL_NEURODYNAMIC_TESTS,
   DERMATOME_POOL,
@@ -48,7 +50,10 @@ export function ObjectiveSpecialTestsCard({
   namePrefix?: string;
   heading?: string;
 }) {
+  const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [entries, setEntries] = useState<SpecialEntry[]>(() =>
     rows
       .filter((r) => (namePrefix ? r.test.startsWith(namePrefix) : !r.test.includes(' — ')))
@@ -101,6 +106,7 @@ export function ObjectiveSpecialTestsCard({
     const nextRow: SpecialTestRow = {
       test: key,
       result,
+      ...(existing?.region ? { region: existing.region } : isRegionKey(region) ? { region } : {}),
       ...(entry.side ? { side: entry.side } : existing?.side ? { side: existing.side } : {}),
       ...(existing?.note ? { note: existing.note } : {}),
     };
@@ -144,9 +150,33 @@ export function ObjectiveSpecialTestsCard({
   }
 
   function removeEntry(entry: SpecialEntry) {
-    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    const entryIdx = entries.findIndex((e) => e.id === entry.id);
+    if (entryIdx < 0) return;
     const key = fullTestName(entry.test);
+    const removedRowsWithIdx = key
+      ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.test === key)
+      : [];
+    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
     if (key) onChangeRows(rows.filter((r) => r.test !== key));
+    notifyRemove(entry.test.trim() || 'special test', () => {
+      setEntries((prev) => {
+        if (prev.some((e) => e.id === entry.id || (entry.test && e.test === entry.test))) {
+          return prev;
+        }
+        const copy = [...prev];
+        copy.splice(Math.min(entryIdx, copy.length), 0, entry);
+        return copy;
+      });
+      if (removedRowsWithIdx.length > 0) {
+        const next = [...rowsRef.current];
+        for (const { row, idx } of removedRowsWithIdx) {
+          if (!next.some((r) => r.test === row.test)) {
+            next.splice(Math.min(idx, next.length), 0, row);
+          }
+        }
+        onChangeRows(next);
+      }
+    });
   }
 
   const suggestions = region ? (SPECIAL_TESTS_BY_REGION[region] ?? []) : [];
@@ -322,7 +352,10 @@ export function ObjectiveSideScaleCard({
   readOnly: boolean;
   placeholder: string;
 }) {
+  const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [entries, setEntries] = useState<NamedScaleEntry[]>(() => {
     const seen = new Map<string, ('R' | 'L' | 'Value')[]>();
     for (const r of rows) {
@@ -385,10 +418,36 @@ export function ObjectiveSideScaleCard({
   }
 
   function removeEntry(entry: NamedScaleEntry) {
+    const entryIdx = entries.findIndex((e) => e.id === entry.id);
+    if (entryIdx < 0) return;
+    const trimmed = entry.name.trim();
+    const removedRowsWithIdx = trimmed
+      ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.name === trimmed)
+      : [];
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
-    if (entry.name.trim()) {
-      onChangeRows(rows.filter((r) => r.name !== entry.name.trim()));
+    if (trimmed) {
+      onChangeRows(rows.filter((r) => r.name !== trimmed));
     }
+    notifyRemove(trimmed || heading.toLowerCase(), () => {
+      setEntries((prev) => {
+        if (prev.some((e) => e.id === entry.id || (entry.name && e.name === entry.name))) {
+          return prev;
+        }
+        const copy = [...prev];
+        copy.splice(Math.min(entryIdx, copy.length), 0, entry);
+        return copy;
+      });
+      if (removedRowsWithIdx.length > 0) {
+        const next = [...rowsRef.current];
+        for (const { row, idx } of removedRowsWithIdx) {
+          const exists = next.some(
+            (r) => r.name === row.name && (r.side ?? 'Value') === (row.side ?? 'Value'),
+          );
+          if (!exists) next.splice(Math.min(idx, next.length), 0, row);
+        }
+        onChangeRows(next);
+      }
+    });
   }
 
   function renameEntry(entry: NamedScaleEntry, nextName: string) {
@@ -555,7 +614,10 @@ export function ObjectiveFuncScreenCard({
   onTogglePin: (pinId: string, hasName: boolean) => void;
   readOnly: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [entries, setEntries] = useState<FuncEntry[]>(() =>
     rows.map((r) => ({ id: `fn-${nextIdRef.current++}`, name: r.name })),
   );
@@ -592,8 +654,33 @@ export function ObjectiveFuncScreenCard({
   }
 
   function removeEntry(entry: FuncEntry) {
+    const entryIdx = entries.findIndex((e) => e.id === entry.id);
+    if (entryIdx < 0) return;
+    const trimmed = entry.name.trim();
+    const removedRowsWithIdx = trimmed
+      ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.name === trimmed)
+      : [];
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
-    if (entry.name.trim()) onChangeRows(rows.filter((r) => r.name !== entry.name.trim()));
+    if (trimmed) onChangeRows(rows.filter((r) => r.name !== trimmed));
+    notifyRemove(trimmed || 'functional screen', () => {
+      setEntries((prev) => {
+        if (prev.some((e) => e.id === entry.id || (entry.name && e.name === entry.name))) {
+          return prev;
+        }
+        const copy = [...prev];
+        copy.splice(Math.min(entryIdx, copy.length), 0, entry);
+        return copy;
+      });
+      if (removedRowsWithIdx.length > 0) {
+        const next = [...rowsRef.current];
+        for (const { row, idx } of removedRowsWithIdx) {
+          if (!next.some((r) => r.name === row.name)) {
+            next.splice(Math.min(idx, next.length), 0, row);
+          }
+        }
+        onChangeRows(next);
+      }
+    });
   }
 
   function renameEntry(entry: FuncEntry, nextName: string) {
@@ -772,6 +859,7 @@ export function ObjectiveNeurodynamicsCard({
   onChangeRows: (next: NamedFindingV14[]) => void;
   readOnly: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
   const options = (region && NEURODYNAMICS_BY_REGION[region]) || ALL_NEURODYNAMIC_TESTS;
   const [drafts, setDrafts] = useState<NdtDraft[]>(() =>
@@ -783,6 +871,8 @@ export function ObjectiveNeurodynamicsCard({
       extraNote: r.note,
     })),
   );
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
 
   function commit(nextDrafts: NdtDraft[]) {
     setDrafts(nextDrafts);
@@ -813,7 +903,16 @@ export function ObjectiveNeurodynamicsCard({
   }
 
   function removeDraft(id: string) {
+    const removedIdx = drafts.findIndex((d) => d.id === id);
+    if (removedIdx < 0) return;
+    const removed = drafts[removedIdx];
     commit(drafts.filter((d) => d.id !== id));
+    notifyRemove(removed.name.trim() || 'neurodynamic test', () => {
+      const cur = [...draftsRef.current];
+      if (cur.some((d) => d.id === removed.id)) return;
+      cur.splice(Math.min(removedIdx, cur.length), 0, removed);
+      commit(cur);
+    });
   }
 
   return (
@@ -1045,6 +1144,9 @@ export function ObjectiveNeuroScreenCard({
   onChangeNeuroScreen: (next: ObjectiveV14['neuroScreen']) => void;
   readOnly: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
+  const neuroScreenRef = useRef(neuroScreen);
+  neuroScreenRef.current = neuroScreen;
   const dermMap = asLevelMap(neuroScreen?.dermatomes);
   const myoMap = asLevelMap(neuroScreen?.myotomes);
   const reflexMap = asLevelMap(neuroScreen?.reflexes);
@@ -1106,22 +1208,48 @@ export function ObjectiveNeuroScreenCard({
   }
 
   function removeLevel(group: 'dermatomes' | 'myotomes' | 'reflexes', level: string) {
+    const currentList =
+      group === 'dermatomes' ? dermRows : group === 'myotomes' ? myoRows : reflexRows;
+    const removedIdx = currentList.indexOf(level);
     if (group === 'dermatomes') setDermRows((p) => p.filter((x) => x !== level));
     if (group === 'myotomes') setMyoRows((p) => p.filter((x) => x !== level));
     if (group === 'reflexes') setReflexRows((p) => p.filter((x) => x !== level));
 
     const curMap = asLevelMap(neuroScreen?.[group]);
-    if (!curMap[level]) return;
-    const nextGroupMap = { ...curMap };
-    delete nextGroupMap[level];
-    const nextNs: NonNullable<ObjectiveV14['neuroScreen']> = { ...(neuroScreen ?? {}) };
-    if (Object.keys(nextGroupMap).length > 0) nextNs[group] = nextGroupMap;
-    else delete nextNs[group];
-    const hasAny =
-      Object.keys(asLevelMap(nextNs.dermatomes)).length > 0 ||
-      Object.keys(asLevelMap(nextNs.myotomes)).length > 0 ||
-      Object.keys(asLevelMap(nextNs.reflexes)).length > 0;
-    onChangeNeuroScreen(hasAny ? nextNs : undefined);
+    const removedVal = curMap[level];
+    if (removedVal) {
+      const nextGroupMap = { ...curMap };
+      delete nextGroupMap[level];
+      const nextNs: NonNullable<ObjectiveV14['neuroScreen']> = { ...(neuroScreen ?? {}) };
+      if (Object.keys(nextGroupMap).length > 0) nextNs[group] = nextGroupMap;
+      else delete nextNs[group];
+      const hasAny =
+        Object.keys(asLevelMap(nextNs.dermatomes)).length > 0 ||
+        Object.keys(asLevelMap(nextNs.myotomes)).length > 0 ||
+        Object.keys(asLevelMap(nextNs.reflexes)).length > 0;
+      onChangeNeuroScreen(hasAny ? nextNs : undefined);
+    }
+
+    notifyRemove(level, () => {
+      const restoreInto = (p: string[]) => {
+        if (p.includes(level)) return p;
+        const copy = [...p];
+        copy.splice(removedIdx >= 0 ? Math.min(removedIdx, copy.length) : copy.length, 0, level);
+        return copy;
+      };
+      if (group === 'dermatomes') setDermRows(restoreInto);
+      if (group === 'myotomes') setMyoRows(restoreInto);
+      if (group === 'reflexes') setReflexRows(restoreInto);
+
+      if (removedVal) {
+        const latestNs = neuroScreenRef.current ?? {};
+        const latestMap = asLevelMap(latestNs[group]);
+        onChangeNeuroScreen({
+          ...latestNs,
+          [group]: { ...latestMap, [level]: removedVal },
+        });
+      }
+    });
   }
 
   function applyPreset(preset: 'ul' | 'll' | 'reflex') {

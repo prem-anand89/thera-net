@@ -14,6 +14,7 @@ import {
   noSpinnerCls,
   SegmentedChoice,
 } from './AssessmentControls';
+import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
 type DoseCategory = InterventionDoseV14['category'];
 
@@ -260,6 +261,7 @@ export function InterventionSection({
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const tx = payload.treatment;
   const doses = useMemo(() => tx.interventionDosage ?? [], [tx.interventionDosage]);
   const selectedTypes = useMemo(() => new Set(doses.map((d) => d.type)), [doses]);
@@ -328,19 +330,39 @@ export function InterventionSection({
     }));
   }
 
+  function removeTreatment(type: string) {
+    if (readOnly) return;
+    const removedIdx = doses.findIndex((d) => d.type === type);
+    if (removedIdx < 0) return;
+    const removedDose = doses[removedIdx];
+    const wasOpen = openDoseTypes.has(type);
+    setOpenDoseTypes((prev) => {
+      if (!prev.has(type)) return prev;
+      const next = new Set(prev);
+      next.delete(type);
+      return next;
+    });
+    updateTreatment((cur) => {
+      const next = (cur.interventionDosage ?? []).filter((d) => d.type !== type);
+      return { ...cur, interventionDosage: next.length ? next : undefined };
+    });
+    notifyRemove(removedDose.type, () => {
+      updateTreatment((cur) => {
+        const list = [...(cur.interventionDosage ?? [])];
+        if (list.some((d) => d.type === removedDose.type)) return cur;
+        list.splice(Math.min(removedIdx, list.length), 0, removedDose);
+        return { ...cur, interventionDosage: list };
+      });
+      if (wasOpen) {
+        setOpenDoseTypes((prev) => new Set(prev).add(removedDose.type));
+      }
+    });
+  }
+
   function toggleTreatment(category: DoseCategory, type: string) {
     if (readOnly) return;
     if (selectedTypes.has(type)) {
-      setOpenDoseTypes((prev) => {
-        if (!prev.has(type)) return prev;
-        const next = new Set(prev);
-        next.delete(type);
-        return next;
-      });
-      updateTreatment((cur) => {
-        const next = (cur.interventionDosage ?? []).filter((d) => d.type !== type);
-        return { ...cur, interventionDosage: next.length ? next : undefined };
-      });
+      removeTreatment(type);
     } else {
       updateTreatment((cur) => ({
         ...cur,
@@ -400,7 +422,7 @@ export function InterventionSection({
       : undefined;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
       {/* Risk summary line — read-only, shown only when allergies / blood thinner / implants exist */}
       {alerts.length > 0 && (
         <div
@@ -453,22 +475,32 @@ export function InterventionSection({
                       <span className="text-[11px] text-[var(--muted)]">{dose.category}</span>
                     </div>
                     {!readOnly && (
-                      <Button
-                        type="button"
-                        aria-expanded={isOpen}
-                        aria-label={`${isOpen ? 'Hide' : 'Add'} dose for ${dose.type}`}
-                        onClick={() =>
-                          setOpenDoseTypes((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(dose.type)) next.delete(dose.type);
-                            else next.add(dose.type);
-                            return next;
-                          })
-                        }
-                        className="text-xs font-semibold text-[var(--teal)] hover:underline"
-                      >
-                        {isOpen ? '− dose' : '+ dose'}
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-label={`${isOpen ? 'Hide' : 'Add'} dose for ${dose.type}`}
+                          onClick={() =>
+                            setOpenDoseTypes((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(dose.type)) next.delete(dose.type);
+                              else next.add(dose.type);
+                              return next;
+                            })
+                          }
+                          className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                        >
+                          {isOpen ? '− dose' : '+ dose'}
+                        </Button>
+                        <Button
+                          type="button"
+                          aria-label={`Remove ${dose.type}`}
+                          onClick={() => removeTreatment(dose.type)}
+                          className="rounded-md px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                        >
+                          ✕
+                        </Button>
+                      </div>
                     )}
                   </div>
 

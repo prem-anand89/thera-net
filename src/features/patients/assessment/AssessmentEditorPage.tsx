@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
 import { ErrorNote } from '@/components/ui';
+import { SEGMENT_NAMES } from '@/domain/assessment/bodyChartSegments';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { historySentence } from '@/domain/assessment/sentences/history';
 import { impressionSentence } from '@/domain/assessment/sentences/impression';
@@ -14,6 +15,13 @@ import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { assessmentSelectCls, SectionShell } from './AssessmentControls';
+import {
+  AssessmentUndoProvider,
+  CompleteReminderSheet,
+  getCompleteReminders,
+  handleNumberEnterNav,
+  useUndoRemove,
+} from './AssessmentRefinements';
 import { AssessmentRightRail, collectActivePrecautions } from './AssessmentRightRail';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { HistorySection } from './HistorySection';
@@ -101,12 +109,28 @@ function readInitialRailOpen(): boolean {
   return window.innerWidth >= 1280;
 }
 
+function formatBodyChartMarkLabel(segment: string, symptom: string): string {
+  const [code, side] = segment.split('|');
+  const base = SEGMENT_NAMES[code] ?? code;
+  const place = side === 'Left' || side === 'Right' ? `${side} ${base}` : base;
+  return `${place} ${symptom.toLowerCase()} mark`;
+}
+
 /**
  * Assessment editor (v1.4) — built side by side with legacy `NoteEditorPage.tsx`.
  * Gated to pilot clinics via `NoteEditorDispatch.tsx`.
  */
 export function AssessmentEditorPage() {
+  return (
+    <AssessmentUndoProvider>
+      <AssessmentEditorInner />
+    </AssessmentUndoProvider>
+  );
+}
+
+function AssessmentEditorInner() {
   const navigate = useNavigate();
+  const notifyRemove = useUndoRemove();
   const { isPhone, isShortLandscape } = useViewportFlags();
   const { patientId, noteId } = useParams({ strict: false }) as {
     patientId: string;
@@ -154,6 +178,7 @@ export function AssessmentEditorPage() {
 
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [completeSheetOpen, setCompleteSheetOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<AssessmentSectionKey>('chiefComplaint');
   const [stripHasRightOverflow, setStripHasRightOverflow] = useState(false);
   const skipSpyUntilRef = useRef<number>(0);
@@ -294,6 +319,35 @@ export function AssessmentEditorPage() {
       ).length,
     [summaries],
   );
+
+  const completeReminders = useMemo(
+    () => getCompleteReminders(editor.payload, summaries),
+    [editor.payload, summaries],
+  );
+  const hasRedFlagYes = completeReminders.some((item) => item.tone === 'concern');
+
+  function handleRequestComplete() {
+    const hasRegion = Boolean(editor.payload.chiefComplaint.anatomicalRegion);
+    const hasSystemic = Boolean(editor.payload.chiefComplaint.systemicSymptoms?.length);
+    if (!hasRegion && !hasSystemic) {
+      void editor.save('completed');
+      return;
+    }
+    if (completeReminders.length === 0) {
+      void editor.save('completed');
+      return;
+    }
+    setCompleteSheetOpen(true);
+  }
+
+  function handleCompleteAnyway() {
+    setCompleteSheetOpen(false);
+    if (hasRedFlagYes) {
+      void editor.save('completed', { skipRedFlagConfirm: true });
+    } else {
+      void editor.save('completed');
+    }
+  }
 
   // Sections open one at a time; clicking Done on section i folds it and opens section i + 1.
   function toggleSection(key: AssessmentSectionKey) {
@@ -496,7 +550,11 @@ export function AssessmentEditorPage() {
             </div>
 
             <div className="hidden text-xs desktop:block">
-              <PatientFollowUpLine patient={editor.patient} />
+              <PatientFollowUpLine
+                patient={editor.patient}
+                label="Patient follow-up"
+                emptyText="not set"
+              />
             </div>
 
             {/* Quiet read-only Precautions pill */}
@@ -569,7 +627,7 @@ export function AssessmentEditorPage() {
                   <Button
                     type="button"
                     disabled={editor.busy}
-                    onClick={() => void editor.save('completed')}
+                    onClick={handleRequestComplete}
                     className="rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
                   >
                     Complete
@@ -617,7 +675,11 @@ export function AssessmentEditorPage() {
                 )}
               </div>
               <div className="mt-1 text-xs">
-                <PatientFollowUpLine patient={editor.patient} />
+                <PatientFollowUpLine
+                  patient={editor.patient}
+                  label="Patient follow-up"
+                  emptyText="not set"
+                />
               </div>
               {precautions.length > 0 && (
                 <div className="mt-2 rounded-lg border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-1 text-xs font-semibold text-[var(--amber-strong)]">
@@ -705,7 +767,11 @@ export function AssessmentEditorPage() {
 
       {!isPhone && (
         <div className="pt-2 desktop:hidden">
-          <PatientFollowUpLine patient={editor.patient} />
+          <PatientFollowUpLine
+            patient={editor.patient}
+            label="Patient follow-up"
+            emptyText="not set"
+          />
         </div>
       )}
       {editor.error && (
@@ -717,7 +783,11 @@ export function AssessmentEditorPage() {
       {/* 2-zone shell: Center continuous sheet · Right collapsible rail */}
       <div className="flex items-start gap-5 pt-4">
         {/* Center canvas */}
-        <main className="min-w-0 flex-1">
+        <main
+          data-number-nav-root="1"
+          onKeyDown={handleNumberEnterNav}
+          className="min-w-0 flex-1"
+        >
           {/* Focus bar + Progress strip (progress sits inside strip on phone) */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -784,6 +854,7 @@ export function AssessmentEditorPage() {
             >
               <ChiefComplaintSection
                 payload={editor.payload}
+                previous={editor.previous ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />
@@ -837,6 +908,7 @@ export function AssessmentEditorPage() {
             >
               <ObjectiveSection
                 payload={editor.payload}
+                previous={editor.previous ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />
@@ -959,15 +1031,34 @@ export function AssessmentEditorPage() {
               };
             })
           }
-          onRemoveMark={(segment) =>
+          onRemoveMark={(segment) => {
+            const currentMarks = editor.payload.bodyChart?.segments ?? [];
+            const removedIdx = currentMarks.findIndex((m) => m.segment === segment);
+            const removedMark = removedIdx >= 0 ? currentMarks[removedIdx] : undefined;
             editor.updatePayload((prev) => {
               const next = (prev.bodyChart?.segments ?? []).filter((m) => m.segment !== segment);
               const restBodyChart = { ...prev.bodyChart };
               if (next.length > 0) restBodyChart.segments = next;
               else delete restBodyChart.segments;
               return { ...prev, bodyChart: restBodyChart };
-            })
-          }
+            });
+            if (removedMark) {
+              notifyRemove(
+                formatBodyChartMarkLabel(removedMark.segment, removedMark.symptom),
+                () => {
+                  editor.updatePayload((prev) => {
+                    const list = [...(prev.bodyChart?.segments ?? [])];
+                    if (list.some((m) => m.segment === removedMark.segment)) return prev;
+                    list.splice(Math.min(removedIdx, list.length), 0, removedMark);
+                    return {
+                      ...prev,
+                      bodyChart: { ...prev.bodyChart, segments: list },
+                    };
+                  });
+                },
+              );
+            }
+          }}
         />
       </div>
 
@@ -991,7 +1082,7 @@ export function AssessmentEditorPage() {
             <Button
               type="button"
               disabled={editor.busy}
-              onClick={() => void editor.save('completed')}
+              onClick={handleRequestComplete}
               className="min-h-11 rounded-lg bg-[var(--teal)] px-5 text-sm font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
             >
               Complete
@@ -999,6 +1090,16 @@ export function AssessmentEditorPage() {
           )}
         </div>
       )}
+
+      {/* Soft reminder confirmation sheet at Complete (never blocking) */}
+      <CompleteReminderSheet
+        open={completeSheetOpen}
+        items={completeReminders}
+        busy={editor.busy}
+        onJump={jumpTo}
+        onCompleteAnyway={handleCompleteAnyway}
+        onClose={() => setCompleteSheetOpen(false)}
+      />
     </div>
   );
 }

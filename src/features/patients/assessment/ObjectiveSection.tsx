@@ -19,6 +19,7 @@ import {
   InlinePlusToggle,
   SegmentedChoice,
 } from './AssessmentControls';
+import { handleNumberEnterNav } from './AssessmentRefinements';
 import {
   ObjectiveFuncScreenCard,
   ObjectiveNeurodynamicsCard,
@@ -82,10 +83,13 @@ export function ObjectiveSection({
   payload,
   onChange,
   readOnly,
+  previous,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  /** Latest earlier completed assessment (read-only reference for ROM & strength "last: …"). */
+  previous?: AssessmentPayloadV14 | null;
 }) {
   const primaryRegion = payload.chiefComplaint.anatomicalRegion || '';
   const complaintSide = payload.chiefComplaint.side;
@@ -299,7 +303,7 @@ export function ObjectiveSection({
   const screened = Boolean(payload.statements?.screenedNoOtherDeficits);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
       {/* Shared region preview when Chief complaint region is unset */}
       {!primaryRegion && (
         <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--paper)]/50 p-3">
@@ -641,6 +645,7 @@ export function ObjectiveSection({
         region={effectiveRegion}
         complaintSide={complaintSide}
         rows={obj.rom ?? []}
+        previousRom={previous?.objective.rom}
         onChangeRows={(next: RomRowV14[]) => patchObjective((cur) => ({ ...cur, rom: next }))}
         pinnedIds={pinnedIds}
         onTogglePin={handleTogglePin}
@@ -652,6 +657,7 @@ export function ObjectiveSection({
         region={effectiveRegion}
         complaintSide={complaintSide}
         rows={obj.strength ?? []}
+        previousStrength={previous?.objective.strength}
         onChangeRows={(next: StrengthRowV14[]) =>
           patchObjective((cur) => ({ ...cur, strength: next }))
         }
@@ -835,6 +841,7 @@ export function ObjectiveSection({
                     region={secReg}
                     complaintSide={complaintSide}
                     rows={obj.rom ?? []}
+                    previousRom={previous?.objective.rom}
                     onChangeRows={(next) => patchObjective((cur) => ({ ...cur, rom: next }))}
                     readOnly={readOnly}
                     namePrefix={prefix}
@@ -845,6 +852,7 @@ export function ObjectiveSection({
                     region={secReg}
                     complaintSide={complaintSide}
                     rows={obj.strength ?? []}
+                    previousStrength={previous?.objective.strength}
                     onChangeRows={(next) => patchObjective((cur) => ({ ...cur, strength: next }))}
                     readOnly={readOnly}
                     namePrefix={prefix}

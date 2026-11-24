@@ -53,6 +53,7 @@ import {
   NrsStrip,
   SegmentedChoice,
 } from './AssessmentControls';
+import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
 function toggleInList<T extends string>(list: readonly T[] | undefined, item: T): T[] {
   const cur = list ?? [];
@@ -82,12 +83,17 @@ export function ChiefComplaintSection({
   payload,
   onChange,
   readOnly,
+  previous,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  /** Latest earlier completed assessment (read-only reference for NRS "last: …"). */
+  previous?: AssessmentPayloadV14 | null;
 }) {
+  const notifyRemove = useUndoRemove();
   const cc = payload.chiefComplaint;
+  const prevNrs = previous?.chiefComplaint.painProfile?.nrs;
   const cardioOn = Boolean(payload.lenses?.cardio);
   const internalOn = Boolean(payload.lenses?.internal);
 
@@ -358,9 +364,21 @@ export function ChiefComplaintSection({
 
   function removeLimitedSlot(idx: number) {
     const cur = [...(cc.limitedActivities ?? [])];
+    if (idx < 0 || idx >= cur.length) return;
+    const removed = cur[idx];
     cur.splice(idx, 1);
     const hasAny = cur.some((x) => x.trim() !== '');
     updateCC({ limitedActivities: hasAny ? cur : undefined });
+    notifyRemove(removed?.trim() || 'limited activity', () => {
+      onChange((prev) => {
+        const list = [...(prev.chiefComplaint.limitedActivities ?? [''])];
+        list.splice(Math.min(idx, list.length), 0, removed ?? '');
+        return {
+          ...prev,
+          chiefComplaint: { ...prev.chiefComplaint, limitedActivities: list },
+        };
+      });
+    });
   }
 
   // ---- Pain visibility ----
@@ -414,7 +432,7 @@ export function ChiefComplaintSection({
         : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
       {/* Row 1: Presenting problem | Most limited activity today (side by side >= 1000px) */}
       <div className="grid grid-cols-1 gap-4 desktop:grid-cols-[1.65fr_1fr]">
         <div>
@@ -890,6 +908,14 @@ export function ChiefComplaintSection({
                 value={pain?.nrs.current}
                 onChange={(current) => updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, current } }))}
               />
+              {prevNrs?.current !== undefined && (
+                <span
+                  data-testid="nrs-last-current"
+                  className="font-num text-[11px] text-[var(--muted)]/80 tabular-nums"
+                >
+                  last: {prevNrs.current}/10
+                </span>
+              )}
               {!readOnly && (
                 <InlinePlusToggle
                   open={bestWorstOpen}
@@ -902,7 +928,11 @@ export function ChiefComplaintSection({
             {bestWorstOpen && (
               <div className="grid grid-cols-1 gap-3 pt-1 tab:grid-cols-2">
                 <div>
-                  <FieldLabel>Best (last 24h)</FieldLabel>
+                  <FieldLabel
+                    hint={prevNrs?.best !== undefined ? `last: ${prevNrs.best}/10` : undefined}
+                  >
+                    Best (last 24h)
+                  </FieldLabel>
                   <NrsStrip
                     label="Best pain NRS"
                     disabled={readOnly}
@@ -911,7 +941,11 @@ export function ChiefComplaintSection({
                   />
                 </div>
                 <div>
-                  <FieldLabel>Worst (last 24h)</FieldLabel>
+                  <FieldLabel
+                    hint={prevNrs?.worst !== undefined ? `last: ${prevNrs.worst}/10` : undefined}
+                  >
+                    Worst (last 24h)
+                  </FieldLabel>
                   <NrsStrip
                     label="Worst pain NRS"
                     disabled={readOnly}
@@ -1404,9 +1438,27 @@ export function ChiefComplaintSection({
                 updateCC({ secondaryComplaints: next });
               };
               const removeRow = () => {
+                const removed = row;
+                const removedIdx = idx;
                 const next = secondaryList.filter((r) => r.id !== row.id);
                 updateCC({ secondaryComplaints: next.length ? next : undefined });
                 if (!next.length) setShowSecondary(false);
+                const label =
+                  removed.description?.trim() ||
+                  removed.region ||
+                  `Secondary complaint ${removedIdx + 1}`;
+                notifyRemove(label, () => {
+                  setShowSecondary(true);
+                  onChange((prev) => {
+                    const list = [...(prev.chiefComplaint.secondaryComplaints ?? [])];
+                    if (list.some((r) => r.id === removed.id)) return prev;
+                    list.splice(Math.min(removedIdx, list.length), 0, removed);
+                    return {
+                      ...prev,
+                      chiefComplaint: { ...prev.chiefComplaint, secondaryComplaints: list },
+                    };
+                  });
+                });
               };
               const secAgg =
                 row.region && row.region in AGGRAVATING_BY_REGION

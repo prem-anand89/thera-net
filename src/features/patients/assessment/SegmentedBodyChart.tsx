@@ -205,6 +205,7 @@ function BodyChartCanvas({
   const surgId = `bc-surg-${uid}`;
   const injId = `bc-inj-${uid}`;
   const views: readonly ('front' | 'back')[] = singleView ? [singleView] : ['front', 'back'];
+  const [hovered, setHovered] = useState<{ segKey: string; view: 'front' | 'back' } | null>(null);
 
   // Clip the source PNG strictly to the active figure(s) so the 3rd side-view silhouette
   // (x > 640 in body-chart.png) can never peek into wide-aspect containers.
@@ -362,12 +363,14 @@ function BodyChartCanvas({
                 if (!pts || pts.length < 3) return null;
                 const d = polygonPathD(pts);
                 const shows = drawsOn(segKey, view);
+                const isHovered = hovered?.segKey === segKey && hovered?.view === view;
                 return (
                   <path
                     key={`${segKey}-${view}`}
                     d={d}
                     data-segment={segKey}
                     data-view={view}
+                    data-hovered={isHovered ? 'true' : undefined}
                     data-fill-symptom={shows ? fill?.symptom : undefined}
                     data-fill-strength={shows ? fill?.strength : undefined}
                     data-primary={shows && isPrimary ? 'true' : undefined}
@@ -379,13 +382,21 @@ function BodyChartCanvas({
                     stroke={
                       shows && isPrimary
                         ? CHART_PRIMARY_OUTLINE.colour
-                        : isSelected
+                        : isSelected && shows
                           ? 'var(--teal-mid)'
                           : 'none'
                     }
-                    strokeWidth={shows && isPrimary ? CHART_PRIMARY_OUTLINE.width : isSelected ? 2 : 0}
-                    strokeDasharray={!(shows && isPrimary) && isSelected ? '4 2' : undefined}
-                    className="cursor-pointer transition-opacity hover:fill-[var(--teal)]/20"
+                    strokeWidth={shows && isPrimary ? CHART_PRIMARY_OUTLINE.width : isSelected && shows ? 2 : 0}
+                    strokeDasharray={!(shows && isPrimary) && isSelected && shows ? '4 2' : undefined}
+                    className={`cursor-pointer transition-opacity hover:fill-[var(--teal)]/20 ${
+                      isHovered ? 'fill-[var(--teal)]/20' : ''
+                    }`}
+                    onMouseEnter={() => setHovered({ segKey, view })}
+                    onMouseLeave={() =>
+                      setHovered((cur) =>
+                        cur?.segKey === segKey && cur?.view === view ? null : cur,
+                      )
+                    }
                     onClick={() => onSelectSegment(segKey)}
                   >
                     <title>{label}</title>
@@ -466,8 +477,15 @@ function BodyChartCanvas({
                     rx={6}
                     fill="transparent"
                     data-hit-segment={segKey}
+                    data-hit-view={box.view}
                     aria-label={label}
                     className="cursor-pointer"
+                    onMouseEnter={() => setHovered({ segKey, view: box.view })}
+                    onMouseLeave={() =>
+                      setHovered((cur) =>
+                        cur?.segKey === segKey && cur?.view === box.view ? null : cur,
+                      )
+                    }
                     onClick={() => onSelectSegment(segKey)}
                   >
                     <title>{label}</title>

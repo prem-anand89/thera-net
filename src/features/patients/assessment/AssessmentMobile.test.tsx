@@ -117,6 +117,9 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     const completeBtn = within(bottomBar).getByRole('button', { name: 'Complete' });
     expect(completeBtn.className).toContain('min-h-11');
     fireEvent.click(completeBtn);
+    // Partial note opens the non-blocking reminder sheet; "Complete anyway" saves completed
+    const reminderSheet = screen.getByTestId('complete-reminder-sheet');
+    fireEvent.click(within(reminderSheet).getByRole('button', { name: 'Complete anyway' }));
     expect(mockSave).toHaveBeenCalledWith('completed');
 
     // Existing note with data starts folded to print sentences; tap Edit on Chief complaint to inspect open layout

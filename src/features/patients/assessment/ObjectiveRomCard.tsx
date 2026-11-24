@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { RomRowV14, Side } from '@/domain/assessment/payload';
 import { romDifference } from '@/domain/assessment/symmetry';
@@ -8,6 +9,7 @@ import {
   ChipButton,
   noSpinnerCls,
 } from './AssessmentControls';
+import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import {
   END_FEEL_OPTIONS,
   isImplausibleDeg,
@@ -42,22 +44,30 @@ function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Valu
   );
 }
 
+function formatPreviousRom(row: RomRowV14 | undefined): string | null {
+  if (!row) return null;
+  if (row.full) return 'last: WNL';
+  if (typeof row.active === 'number' && Number.isFinite(row.active)) {
+    return `last: ${row.active}°`;
+  }
+  if (typeof row.passive === 'number' && Number.isFinite(row.passive)) {
+    return `last: ${row.passive}° (pass.)`;
+  }
+  return null;
+}
+
 function DegreeBox({
   value,
   disabled,
   placeholder,
   ariaLabel,
   onChange,
-  onEnter,
-  inputRef,
 }: {
   value: number | undefined;
   disabled: boolean;
   placeholder: string;
   ariaLabel: string;
   onChange: (next: number | undefined) => void;
-  onEnter?: () => void;
-  inputRef?: (el: HTMLInputElement | null) => void;
 }) {
   const implausible = !disabled && isImplausibleDeg(value);
 
@@ -70,7 +80,6 @@ function DegreeBox({
   return (
     <span className="inline-flex shrink-0 items-stretch">
       <input
-        ref={inputRef}
         type="number"
         inputMode="numeric"
         disabled={disabled}
@@ -87,12 +96,6 @@ function DegreeBox({
           }
           const n = Number(raw);
           if (Number.isFinite(n)) onChange(n);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && onEnter) {
-            e.preventDefault();
-            onEnter();
-          }
         }}
         className={`${noSpinnerCls} font-num w-[48px] tab:w-[56px] rounded-l-md border bg-[var(--surface)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:text-[var(--muted)] ${
           implausible
@@ -135,6 +138,7 @@ export function ObjectiveRomCard({
   region,
   complaintSide,
   rows,
+  previousRom,
   onChangeRows,
   pinnedIds,
   onTogglePin,
@@ -146,6 +150,8 @@ export function ObjectiveRomCard({
   region: string;
   complaintSide?: Side;
   rows: readonly RomRowV14[];
+  /** Read-only ROM rows from the latest earlier completed assessment. */
+  previousRom?: readonly RomRowV14[];
   onChangeRows: (next: RomRowV14[]) => void;
   pinnedIds?: readonly string[];
   onTogglePin?: (pinId: string, hasName: boolean) => void;
@@ -155,8 +161,10 @@ export function ObjectiveRomCard({
   heading?: string;
   allowPin?: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
-  const activeInputsRef = useRef<Map<string, HTMLInputElement>>(new Map());
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [entries, setEntries] = useState<RomEntry[]>(() => {
     const seen = new Map<string, ('R' | 'L' | 'Value')[]>();
     for (const r of rows) {
@@ -213,6 +221,18 @@ export function ObjectiveRomCard({
     return rows.find((r) => r.movement === target && (r.side ?? 'Value') === side);
   }
 
+  function findPreviousSideRow(
+    displayName: string,
+    side: 'R' | 'L' | 'Value',
+  ): RomRowV14 | undefined {
+    if (!previousRom?.length) return undefined;
+    const target = fullMovementName(displayName).toLowerCase();
+    if (!target) return undefined;
+    return previousRom.find(
+      (r) => r.movement.trim().toLowerCase() === target && (r.side ?? 'Value') === side,
+    );
+  }
+
   function upsertSideRow(
     displayName: string,
     side: 'R' | 'L' | 'Value',
@@ -224,6 +244,8 @@ export function ObjectiveRomCard({
       movement,
       side,
       unit: 'deg',
+      // The region this row was examined under, so the body chart places its finding correctly after a region change.
+      ...(isRegionKey(region) ? { region } : {}),
     };
     const updated = updater({ ...base });
     if (!updated.full) delete updated.full;
@@ -262,11 +284,38 @@ export function ObjectiveRomCard({
   }
 
   function removeEntry(entry: RomEntry) {
-    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    const entryIdx = entries.findIndex((e) => e.id === entry.id);
+    if (entryIdx < 0) return;
     const movement = fullMovementName(entry.name);
+    const removedRowsWithIdx = movement
+      ? rows
+          .map((row, idx) => ({ row, idx }))
+          .filter((item) => item.row.movement === movement)
+      : [];
+    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
     if (movement) {
       onChangeRows(rows.filter((r) => r.movement !== movement));
     }
+    notifyRemove(entry.name.trim() || 'ROM movement', () => {
+      setEntries((prev) => {
+        if (prev.some((e) => e.id === entry.id || (entry.name && e.name === entry.name))) {
+          return prev;
+        }
+        const copy = [...prev];
+        copy.splice(Math.min(entryIdx, copy.length), 0, entry);
+        return copy;
+      });
+      if (removedRowsWithIdx.length > 0) {
+        const next = [...rowsRef.current];
+        for (const { row, idx } of removedRowsWithIdx) {
+          const exists = next.some(
+            (r) => r.movement === row.movement && (r.side ?? 'Value') === (row.side ?? 'Value'),
+          );
+          if (!exists) next.splice(Math.min(idx, next.length), 0, row);
+        }
+        onChangeRows(next);
+      }
+    });
   }
 
   function renameCustomEntry(entry: RomEntry, nextName: string) {
@@ -282,27 +331,15 @@ export function ObjectiveRomCard({
     }
   }
 
-  function focusNextActive(entryIdx: number, sideIdx: number) {
-    const entry = entries[entryIdx];
-    if (!entry) return;
-    if (sideIdx + 1 < entry.sides.length) {
-      const nextKey = `${entry.id}:${entry.sides[sideIdx + 1]}`;
-      activeInputsRef.current.get(nextKey)?.focus();
-      return;
-    }
-    const nextEntry = entries[entryIdx + 1];
-    if (nextEntry) {
-      const nextKey = `${nextEntry.id}:${nextEntry.sides[0]}`;
-      activeInputsRef.current.get(nextKey)?.focus();
-    }
-  }
-
   const hintText = region
     ? `suggested for ${region}${sidesForRegion(region)[0] !== 'Value' ? ' · R/L for comparison' : ''}`
     : 'select a region in Chief complaint to suggest movements';
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
+    <div
+      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5"
+      onKeyDown={handleNumberEnterNav}
+    >
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
           {heading}
@@ -340,7 +377,7 @@ export function ObjectiveRomCard({
       {/* Divided lines inside the card (one level of boxes) */}
       {entries.length > 0 && (
         <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {entries.map((entry, entryIdx) => {
+          {entries.map((entry) => {
             const movement = fullMovementName(entry.name);
             const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
             const diff = entry.sides.length === 2 ? romDifference(movementRows) : null;
@@ -414,8 +451,9 @@ export function ObjectiveRomCard({
                       entry.sides.length === 2 ? 'grid-cols-2' : 'grid-cols-1'
                     }`}
                   >
-                    {entry.sides.map((side, sideIdx) => {
+                    {entry.sides.map((side) => {
                       const sideRow = findSideRow(entry.name, side);
+                      const prevRomText = formatPreviousRom(findPreviousSideRow(entry.name, side));
                       const isFull = Boolean(sideRow?.full);
                       const isPainful = Boolean(sideRow?.painful);
                       const sideKey = `${entry.id}:${side}`;
@@ -455,11 +493,6 @@ export function ObjectiveRomCard({
                                 disabled={readOnly || isFull}
                                 placeholder={isFull ? 'WNL' : '—'}
                                 ariaLabel={`${sideLabel} active degrees`}
-                                inputRef={(el) => {
-                                  if (el) activeInputsRef.current.set(sideKey, el);
-                                  else activeInputsRef.current.delete(sideKey);
-                                }}
-                                onEnter={() => focusNextActive(entryIdx, sideIdx)}
                                 onChange={(val) =>
                                   upsertSideRow(entry.name, side, (cur) => ({
                                     ...cur,
@@ -538,6 +571,16 @@ export function ObjectiveRomCard({
                               </Button>
                             </div>
                           </div>
+
+                          {/* Faint read-only value from the latest earlier completed assessment */}
+                          {prevRomText && (
+                            <div
+                              data-testid={`rom-last-${entry.name}-${side}`}
+                              className="font-num mt-0.5 text-[10px] leading-tight text-[var(--muted)]/80 tabular-nums"
+                            >
+                              {prevRomText}
+                            </div>
+                          )}
 
                           {/* Passive° + End-feel opens directly below its own side (grows downwards only) */}
                           {isPassiveOpen && (

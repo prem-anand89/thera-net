@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { MmtGrade, Side, StrengthRowV14 } from '@/domain/assessment/payload';
 import { peakOf, strengthLsi, trialMean } from '@/domain/assessment/symmetry';
@@ -8,6 +9,7 @@ import {
   ChipButton,
   noSpinnerCls,
 } from './AssessmentControls';
+import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import {
   isImplausibleForce,
   makePinId,
@@ -65,6 +67,19 @@ function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Valu
   );
 }
 
+function formatPreviousStrength(row: StrengthRowV14 | undefined): string | null {
+  if (!row) return null;
+  const parts: string[] = [];
+  if (!row.gradeHidden && row.grade) {
+    parts.push(`${row.grade}/5`);
+  }
+  const peak = peakOf(row.trials, row.peak);
+  if (peak !== null) {
+    parts.push(`${peak} ${row.unit ?? 'N'}`);
+  }
+  return parts.length > 0 ? `last: ${parts.join(' · ')}` : null;
+}
+
 /**
  * Strength / MMT card:
  * - One bordered card with divided lines, borderless lightly-tinted R / L side blocks
@@ -78,6 +93,7 @@ export function ObjectiveStrengthCard({
   region,
   complaintSide,
   rows,
+  previousStrength,
   onChangeRows,
   pinnedIds,
   onTogglePin,
@@ -89,6 +105,8 @@ export function ObjectiveStrengthCard({
   region: string;
   complaintSide?: Side;
   rows: readonly StrengthRowV14[];
+  /** Read-only strength rows from the latest earlier completed assessment. */
+  previousStrength?: readonly StrengthRowV14[];
   onChangeRows: (next: StrengthRowV14[]) => void;
   pinnedIds?: readonly string[];
   onTogglePin?: (pinId: string, hasName: boolean) => void;
@@ -97,7 +115,10 @@ export function ObjectiveStrengthCard({
   heading?: string;
   allowPin?: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
 
   // Measure strip defaults
   const [stripMmt, setStripMmt] = useState(true);
@@ -265,6 +286,18 @@ export function ObjectiveStrengthCard({
     return rows.find((r) => r.muscle === muscle && (r.side ?? 'Value') === side);
   }
 
+  function findPreviousSideRow(
+    displayName: string,
+    side: 'R' | 'L' | 'Value',
+  ): StrengthRowV14 | undefined {
+    if (!previousStrength?.length) return undefined;
+    const muscle = fullMuscleName(displayName).toLowerCase();
+    if (!muscle) return undefined;
+    return previousStrength.find(
+      (r) => r.muscle.trim().toLowerCase() === muscle && (r.side ?? 'Value') === side,
+    );
+  }
+
   function upsertSideRow(
     entry: StrengthEntry,
     side: 'R' | 'L' | 'Value',
@@ -285,6 +318,7 @@ export function ObjectiveStrengthCard({
     const base: StrengthRowV14 = findSideRow(entry.name, side) ?? {
       muscle,
       side,
+      ...(isRegionKey(region) ? { region } : {}),
       ...(cfg.showHhd ? { unit: cfg.unit } : {}),
       ...(!cfg.showMmt ? { gradeHidden: true } : {}),
       ...(sharedMethod ? { method: sharedMethod } : {}),
@@ -371,11 +405,38 @@ export function ObjectiveStrengthCard({
   }
 
   function removeEntry(entry: StrengthEntry) {
-    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    const entryIdx = entries.findIndex((e) => e.id === entry.id);
+    if (entryIdx < 0) return;
     const muscle = fullMuscleName(entry.name);
+    const removedRowsWithIdx = muscle
+      ? rows
+          .map((row, idx) => ({ row, idx }))
+          .filter((item) => item.row.muscle === muscle)
+      : [];
+    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
     if (muscle) {
       onChangeRows(rows.filter((r) => r.muscle !== muscle));
     }
+    notifyRemove(entry.name.trim() || 'strength row', () => {
+      setEntries((prev) => {
+        if (prev.some((e) => e.id === entry.id || (entry.name && e.name === entry.name))) {
+          return prev;
+        }
+        const copy = [...prev];
+        copy.splice(Math.min(entryIdx, copy.length), 0, entry);
+        return copy;
+      });
+      if (removedRowsWithIdx.length > 0) {
+        const next = [...rowsRef.current];
+        for (const { row, idx } of removedRowsWithIdx) {
+          const exists = next.some(
+            (r) => r.muscle === row.muscle && (r.side ?? 'Value') === (row.side ?? 'Value'),
+          );
+          if (!exists) next.splice(Math.min(idx, next.length), 0, row);
+        }
+        onChangeRows(next);
+      }
+    });
   }
 
   function renameCustomEntry(entry: StrengthEntry, nextName: string) {
@@ -446,7 +507,10 @@ export function ObjectiveStrengthCard({
   const activeEntryNames = new Set(entries.map((e) => e.name));
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
+    <div
+      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5"
+      onKeyDown={handleNumberEnterNav}
+    >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
           {heading}
@@ -706,6 +770,9 @@ export function ObjectiveStrengthCard({
                   >
                     {entry.sides.map((side) => {
                       const sideRow = findSideRow(entry.name, side);
+                      const prevStrengthText = formatPreviousStrength(
+                        findPreviousSideRow(entry.name, side),
+                      );
                       const { num, mod } = parseGrade(sideRow?.grade);
                       const modDisabled = !num || !MODIFIABLE_MRC.has(num);
                       const affected = isAffectedSide(complaintSide, side);
@@ -939,6 +1006,16 @@ export function ObjectiveStrengthCard({
                               )}
 
                               {!cfg.showMmt && painPill}
+                            </div>
+                          )}
+
+                          {/* Faint read-only value from the latest earlier completed assessment */}
+                          {prevStrengthText && (
+                            <div
+                              data-testid={`strength-last-${entry.name}-${side}`}
+                              className="font-num text-[10px] leading-tight text-[var(--muted)]/80 tabular-nums"
+                            >
+                              {prevStrengthText}
                             </div>
                           )}
 

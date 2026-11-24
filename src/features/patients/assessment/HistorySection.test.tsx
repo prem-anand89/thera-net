@@ -138,6 +138,16 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove surgery 1' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.history.surgeries).toBeUndefined();
+
+    // Past pain episode includes optional detail text input that feeds historySentence
+    fireEvent.click(screen.getByRole('button', { name: '+ Pain Episode' }));
+    fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'Lumbar Spine' } });
+    fireEvent.change(screen.getByLabelText('Pain 1 detail'), {
+      target: { value: 'Sciatica flare-up' },
+    });
+    expect(screen.getByTestId('hx-print').textContent).toContain(
+      'Past pain episode: Sciatica flare-up, lumbar spine.',
+    );
   });
 
   it('sets historyCarried.confirmed = true when "Still accurate" is clicked', () => {

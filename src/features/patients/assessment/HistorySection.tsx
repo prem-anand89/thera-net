@@ -14,6 +14,7 @@ import {
   SegmentedChoice,
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
+import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
 type RecoveryValue = 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
@@ -333,7 +334,7 @@ const KIND_META: Readonly<
   pain: {
     label: 'Pain',
     badgeCls: 'bg-[var(--slate-light)] text-[var(--slate)]',
-    detailPlaceholder: 'Detail (optional)',
+    detailPlaceholder: 'e.g. Low back flare-up (optional)',
   },
 };
 
@@ -346,6 +347,7 @@ export function HistorySection({
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
+  const notifyRemove = useUndoRemove();
   const h = payload.history;
 
   // Re-sort trigger: incremented only when a date picker closes so rows never jump while picking a date.
@@ -455,18 +457,64 @@ export function HistorySection({
 
   function removeTimelineRow(kind: TimelineKind, index: number) {
     setOpenDateKey((cur) => (cur === `${kind}-${index}` ? null : cur));
-    updateHistory((cur) => {
-      if (kind === 'surgery') {
+    const meta = KIND_META[kind];
+    if (kind === 'surgery') {
+      const removed = surgeries[index];
+      updateHistory((cur) => {
         const next = (cur.surgeries ?? []).filter((_, i) => i !== index);
         return { ...cur, surgeries: next.length ? next : undefined };
+      });
+      if (removed) {
+        const label =
+          removed.detail?.trim() ||
+          (removed.region ? `${meta.label} (${removed.region})` : meta.label);
+        notifyRemove(label, () => {
+          updateHistory((cur) => {
+            const list = [...(cur.surgeries ?? [])];
+            list.splice(Math.min(index, list.length), 0, removed);
+            return { ...cur, surgeries: list };
+          });
+        });
       }
-      if (kind === 'trauma') {
+      return;
+    }
+    if (kind === 'trauma') {
+      const removed = traumas[index];
+      updateHistory((cur) => {
         const next = (cur.traumas ?? []).filter((_, i) => i !== index);
         return { ...cur, traumas: next.length ? next : undefined };
+      });
+      if (removed) {
+        const label =
+          removed.detail?.trim() ||
+          (removed.region ? `${meta.label} (${removed.region})` : meta.label);
+        notifyRemove(label, () => {
+          updateHistory((cur) => {
+            const list = [...(cur.traumas ?? [])];
+            list.splice(Math.min(index, list.length), 0, removed);
+            return { ...cur, traumas: list };
+          });
+        });
       }
+      return;
+    }
+    const removed = pains[index];
+    updateHistory((cur) => {
       const next = (cur.previousPainHistory ?? []).filter((_, i) => i !== index);
       return { ...cur, previousPainHistory: next.length ? next : undefined };
     });
+    if (removed) {
+      const detailStr = typeof removed.detail === 'string' ? removed.detail.trim() : '';
+      const regionStr = typeof removed.region === 'string' ? removed.region.trim() : '';
+      const label = detailStr || (regionStr ? `${meta.label} (${regionStr})` : meta.label);
+      notifyRemove(label, () => {
+        updateHistory((cur) => {
+          const list = [...(cur.previousPainHistory ?? [])];
+          list.splice(Math.min(index, list.length), 0, removed);
+          return { ...cur, previousPainHistory: list };
+        });
+      });
+    }
   }
 
   // Medical conditions
@@ -532,7 +580,7 @@ export function HistorySection({
   const showEditors = !carried || carryEditing;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" onKeyDown={handleNumberEnterNav}>
       {/* Carry-forward banner from latest signed assessment */}
       {carried && (
         <div className="rounded-xl border border-[var(--teal)]/30 bg-[var(--teal-mist)] p-3">
@@ -742,21 +790,19 @@ export function HistorySection({
                             ))}
                           </select>
 
-                          {row.kind !== 'pain' && (
-                            <input
-                              type="text"
-                              aria-label={`${meta.label} ${row.index + 1} detail`}
-                              disabled={readOnly}
-                              value={row.detail ?? ''}
-                              onChange={(e) =>
-                                patchTimelineRow(row.kind, row.index, {
-                                  detail: e.target.value || undefined,
-                                })
-                              }
-                              placeholder={meta.detailPlaceholder}
-                              className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[160px]`}
-                            />
-                          )}
+                          <input
+                            type="text"
+                            aria-label={`${meta.label} ${row.index + 1} detail`}
+                            disabled={readOnly}
+                            value={row.detail ?? ''}
+                            onChange={(e) =>
+                              patchTimelineRow(row.kind, row.index, {
+                                detail: e.target.value || undefined,
+                              })
+                            }
+                            placeholder={meta.detailPlaceholder}
+                            className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[160px]`}
+                          />
 
                           {row.kind === 'pain' ? (
                             <select
@@ -1087,13 +1133,26 @@ export function HistorySection({
                     <Button
                       type="button"
                       aria-label={`Remove family history ${idx + 1}`}
-                      onClick={() =>
+                      onClick={() => {
+                        const removed = fam;
+                        const removedIdx = idx;
                         updateHistory((cur) => {
-                          const next = (cur.family ?? []).filter((_, i) => i !== idx);
+                          const next = (cur.family ?? []).filter((_, i) => i !== removedIdx);
                           if (!next.length) setShowFamily(false);
                           return { ...cur, family: next.length ? next : undefined };
-                        })
-                      }
+                        });
+                        const label =
+                          [removed.relation, removed.condition].filter(Boolean).join(' — ') ||
+                          'family history';
+                        notifyRemove(label, () => {
+                          setShowFamily(true);
+                          updateHistory((cur) => {
+                            const list = [...(cur.family ?? [])];
+                            list.splice(Math.min(removedIdx, list.length), 0, removed);
+                            return { ...cur, family: list };
+                          });
+                        });
+                      }}
                       className="rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
                     >
                       ✕

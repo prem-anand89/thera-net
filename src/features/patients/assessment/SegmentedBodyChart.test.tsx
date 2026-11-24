@@ -148,6 +148,17 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
     expect(container.querySelector('[data-hit-segment="PE|Left"]')).not.toBeNull();
     expect(container.querySelector('[data-hit-segment="CL|N/A"]')).not.toBeNull();
     expect(container.querySelector('[data-hit-segment="CP|N/A"]')).not.toBeNull();
+
+    // Hovering over expanded hit areas (head, hand, foot) highlights the underlying clipped segment path
+    for (const segKey of ['CP|N/A', 'DI|Right', 'PE|Left']) {
+      const hit = container.querySelector(`[data-hit-segment="${segKey}"][data-hit-view="front"]`)!;
+      const path = container.querySelector(`path[data-segment="${segKey}"][data-view="front"]`)!;
+      fireEvent.mouseEnter(hit);
+      expect(path.getAttribute('data-hovered')).toBe('true');
+      expect(path.getAttribute('class')).toContain('fill-[var(--teal)]/20');
+      fireEvent.mouseLeave(hit);
+      expect(path.getAttribute('data-hovered')).toBeNull();
+    }
   });
 
   it('derives shading from payload without mutating payload', () => {

@@ -44,6 +44,7 @@ export interface AssessmentEditorState {
   setTherapistId: (id: string) => void;
   noteMode: 'initial' | 'followup';
   payload: AssessmentPayloadV14;
+  previous: AssessmentPayloadV14 | null;
   setPayload: React.Dispatch<React.SetStateAction<AssessmentPayloadV14>>;
   updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   status: 'draft' | 'completed';
@@ -55,7 +56,10 @@ export interface AssessmentEditorState {
   error: string | null;
   setError: (e: string | null) => void;
   saveIndicator: 'saved' | 'saving' | 'unsaved';
-  save: (nextStatus: 'draft' | 'completed') => Promise<void>;
+  save: (
+    nextStatus: 'draft' | 'completed',
+    options?: { skipRedFlagConfirm?: boolean },
+  ) => Promise<void>;
 }
 
 /**
@@ -92,6 +96,7 @@ export function useAssessmentEditor({
   const [noteMode, setNoteMode] = useState<'initial' | 'followup'>('initial');
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
+  const [previous, setPrevious] = useState<AssessmentPayloadV14 | null>(null);
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,9 +152,26 @@ export function useAssessmentEditor({
   useEffect(() => {
     let cancelled = false;
     async function init() {
+      const latestCompletedOtherThan = (
+        notes: Awaited<ReturnType<typeof repos.consultationNotes.listByPatient>>,
+        currentId?: string,
+      ) =>
+        [...notes]
+          .filter(
+            (n) =>
+              n.id !== currentId &&
+              n.status === 'completed' &&
+              n.noteMode !== 'session' &&
+              n.assessmentPayload,
+          )
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+
       if (noteId) {
         if (hydratedNoteIdRef.current === noteId) return;
         if (!existingNote) return;
+        const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+        if (cancelled) return;
+        const latestPrior = latestCompletedOtherThan(priorAll, existingNote.id);
         hydratedNoteIdRef.current = noteId;
         setEnrollmentId(existingNote.enrollmentId);
         const mode = existingNote.noteMode === 'followup' ? 'followup' : 'initial';
@@ -157,6 +179,7 @@ export function useAssessmentEditor({
         setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
         setTherapistId(existingNote.therapistId);
         setPersistedNoteId(existingNote.id);
+        setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
         const hydrated = existingNote.assessmentPayload
           ? upcastToV14(existingNote.assessmentPayload)
           : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
@@ -172,7 +195,9 @@ export function useAssessmentEditor({
         'followup',
       ]);
       if (openDraft) {
+        const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
         if (cancelled) return;
+        const latestPrior = latestCompletedOtherThan(priorAll, openDraft.id);
         hydratedNoteIdRef.current = openDraft.id;
         setEnrollmentId(openDraft.enrollmentId);
         const mode = openDraft.noteMode === 'followup' ? 'followup' : 'initial';
@@ -180,6 +205,7 @@ export function useAssessmentEditor({
         setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
         setTherapistId(openDraft.therapistId);
         setPersistedNoteId(openDraft.id);
+        setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
         const hydrated = openDraft.assessmentPayload
           ? upcastToV14(openDraft.assessmentPayload)
           : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
@@ -203,24 +229,24 @@ export function useAssessmentEditor({
       // Carry forward History only from the patient's latest signed assessment.
       // Red flags are NEVER carried forward (plan section 0 / spec rule 3).
       const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-      const latestSigned = [...priorAll]
-        .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      const latestSigned = latestCompletedOtherThan(priorAll);
 
       const fresh = emptyPayloadV14(enrollment.id, mode);
-      if (latestSigned?.assessmentPayload) {
-        const prev = upcastToV14(latestSigned.assessmentPayload);
+      const prevPayload = latestSigned?.assessmentPayload
+        ? upcastToV14(latestSigned.assessmentPayload)
+        : null;
+      if (latestSigned && prevPayload) {
         const hasHistory = Boolean(
-          prev.history.surgeries?.length ||
-            prev.history.traumas?.length ||
-            prev.history.previousPainHistory?.length ||
-            prev.history.medicalConditions?.length ||
-            prev.history.medications?.trim() ||
-            prev.history.allergies?.trim() ||
-            prev.history.family?.length,
+          prevPayload.history.surgeries?.length ||
+            prevPayload.history.traumas?.length ||
+            prevPayload.history.previousPainHistory?.length ||
+            prevPayload.history.medicalConditions?.length ||
+            prevPayload.history.medications?.trim() ||
+            prevPayload.history.allergies?.trim() ||
+            prevPayload.history.family?.length,
         );
         if (hasHistory) {
-          fresh.history = prev.history;
+          fresh.history = prevPayload.history;
           fresh.historyCarried = {
             from: latestSigned.updatedAt.slice(0, 10),
             confirmed: false,
@@ -228,6 +254,7 @@ export function useAssessmentEditor({
         }
       }
       if (cancelled) return;
+      setPrevious(prevPayload);
       setPayload(fresh);
       savedSnapshotRef.current = JSON.stringify(fresh);
       setSaveIndicator('saved');
@@ -242,8 +269,12 @@ export function useAssessmentEditor({
   const derived = computeDerivedFieldsV14(payload);
 
   const persistDraft = useCallback(
-    async (options: { nextStatus: 'draft' | 'completed'; explicit: boolean }) => {
-      const { nextStatus, explicit } = options;
+    async (options: {
+      nextStatus: 'draft' | 'completed';
+      explicit: boolean;
+      skipRedFlagConfirm?: boolean;
+    }) => {
+      const { nextStatus, explicit, skipRedFlagConfirm } = options;
       if (!enrollmentId || !therapistId) return false;
 
       if (explicit && nextStatus === 'completed') {
@@ -253,7 +284,7 @@ export function useAssessmentEditor({
           setError('Select an anatomical region (or a systemic complaint) before completing.');
           return false;
         }
-        if (derived.redFlagCount > 0) {
+        if (derived.redFlagCount > 0 && !skipRedFlagConfirm) {
           if (confirmingRedFlagsRef.current) return false;
           confirmingRedFlagsRef.current = true;
           const proceed = await askConfirm({
@@ -343,8 +374,12 @@ export function useAssessmentEditor({
   );
 
   const save = useCallback(
-    async (nextStatus: 'draft' | 'completed') => {
-      await persistDraft({ nextStatus, explicit: true });
+    async (nextStatus: 'draft' | 'completed', options?: { skipRedFlagConfirm?: boolean }) => {
+      await persistDraft({
+        nextStatus,
+        explicit: true,
+        skipRedFlagConfirm: options?.skipRedFlagConfirm,
+      });
     },
     [persistDraft],
   );
@@ -359,6 +394,7 @@ export function useAssessmentEditor({
     setTherapistId,
     noteMode,
     payload,
+    previous,
     setPayload,
     updatePayload,
     status,
