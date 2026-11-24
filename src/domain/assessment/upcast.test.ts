@@ -64,4 +64,15 @@ describe('upcastToV14', () => {
     expect(out.screening.redFlags).toEqual({ dvt: 'No' });
     expect(out.treatment.session?.response).toBe('Better');
   });
+
+  it('converts v1.3 exam rows to the v1.4 shape', () => {
+    const out = upcastToV14(v13({ objective: {
+      rom: [{ movement: 'Flexion', side: 'R', active: 100, passive: null, unit: 'deg', painProvoked: true }],
+      strength: [{ movement: 'Quadriceps', side: 'L', grade: '4/5' }, { movement: 'Hamstrings', grade: 'not-tested' }],
+      specialTests: [{ testId: 'Lachman', side: 'bilateral', result: 'inconclusive' }],
+    } }));
+    expect(out.objective.rom).toEqual([{ movement: 'Flexion', side: 'R', active: 100, unit: 'deg', painful: true }]);
+    expect(out.objective.strength).toEqual([{ muscle: 'Quadriceps', side: 'L', grade: '4' }, { muscle: 'Hamstrings' }]);
+    expect(out.objective.specialTests).toEqual([{ test: 'Lachman', result: 'Equivocal' }]);
+  });
 });

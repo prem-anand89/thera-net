@@ -4,7 +4,7 @@
  * Ported from `clinical-note.html` `collect()` / `window.getKeyFindings` (lines 15414–15460).
  * Pure function over `AssessmentPayloadV14` — no DOM access.
  */
-import type { AssessmentPayloadV14, RomRowV14, StrengthRowV14 } from './payload';
+import type { AssessmentPayloadV14, RegionKey, RomRowV14, StrengthRowV14 } from './payload';
 import { regionLabel } from './regions';
 import { lowerFirst } from './sentences/secondary';
 import { HHD_LSI_FLAG, ROM_GAP_FLAG, strengthLsi } from './symmetry';
@@ -20,6 +20,8 @@ export interface KeyFinding {
 
 export interface KeyFindingWithPhrase extends KeyFinding {
   phrase?: string;
+  /** Region the finding's rows were examined under, when recorded (for the body chart). */
+  region?: RegionKey;
 }
 
 const SIDE_SHORT: Readonly<Record<string, string>> = {
@@ -80,6 +82,7 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
 
     out.push({
       kind: 'rom',
+      region: rows.find((r) => r.region)?.region,
       text: `${name} ${body}${gap > ROM_GAP_FLAG ? ` (Δ${gap}°)` : ''}`,
       phrase: `${lowerFirst(name)} ${phraseBody}${gap > ROM_GAP_FLAG ? ` (${gap}° difference)` : ''}`,
     });
@@ -98,6 +101,7 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
       if (lsi && lsi.pct < HHD_LSI_FLAG) {
         out.push({
           kind: 'mmt',
+          region: rows.find((r) => r.region)?.region,
           text: `${name} ${lsi.label} ${lsi.pct}%`,
           phrase: `${lowerFirst(name)} ${lsi.label} ${lsi.pct}%`,
         });
@@ -119,6 +123,7 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
     if (weak.length) {
       out.push({
         kind: 'mmt',
+        region: rows.find((r) => r.region)?.region,
         text: `${name} ${weak.join(' · ')}`,
         phrase: `${lowerFirst(name)} ${weak.join(', ')}`,
       });
@@ -129,7 +134,7 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
   for (const st of p.objective.specialTests ?? []) {
     const name = st.test.trim();
     if (name && st.result === 'Positive') {
-      out.push({ kind: 'test', text: `${name} positive`, phrase: `${name} positive` });
+      out.push({ kind: 'test', region: st.region, text: `${name} positive`, phrase: `${name} positive` });
     }
   }
 

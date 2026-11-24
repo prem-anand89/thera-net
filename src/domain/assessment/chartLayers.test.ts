@@ -95,4 +95,18 @@ describe('chartLayers', () => {
     const l = chartLayers(p, TODAY);
     expect(l.get('GE|Right')?.findings).toEqual(['Anterior drawer positive']);
   });
+
+  it('places a finding on the region its rows were examined under, not the current primary region', () => {
+    const p = base();
+    p.chiefComplaint = { anatomicalRegion: 'Cervical Spine', side: 'N/A', primaryComplaint: ['Pain'] };
+    p.objective = {
+      rom: [{ movement: 'Dorsiflexion', side: 'R', active: 5, painful: true, unit: 'deg', region: 'Ankle / Foot' }],
+      specialTests: [{ test: 'Spurling', result: 'Positive' }], // untagged: the primary region
+    };
+    const l = chartLayers(p, TODAY);
+    expect(l.get('CL|N/A')?.findings).toEqual(['Spurling positive']);
+    expect(l.get('TA|Right')?.findings).toHaveLength(1);
+    expect(l.get('TA|Left')?.findings).toHaveLength(1);
+  });
 });
+

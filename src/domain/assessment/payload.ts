@@ -148,6 +148,8 @@ export interface ScreeningV14 {
 }
 
 export interface RomRowV14 {
+  /** Region the row was examined under (set when the row is added). Absent on older rows: read as the primary region. */
+  region?: RegionKey;
   movement: string;
   side?: 'R' | 'L' | 'Value';
   active?: number;
@@ -160,6 +162,8 @@ export interface RomRowV14 {
 }
 export type MmtGrade = '0' | '1' | '2' | '2-' | '2+' | '3' | '3-' | '3+' | '4' | '4-' | '4+' | '5';
 export interface StrengthRowV14 {
+  /** Region the row was examined under (see RomRowV14.region). */
+  region?: RegionKey;
   muscle: string;
   side?: 'R' | 'L' | 'Value';
   grade?: MmtGrade;
@@ -180,7 +184,7 @@ export interface NamedFindingV14 {
 export interface ObjectiveV14 {
   rom?: RomRowV14[];
   strength?: StrengthRowV14[];
-  specialTests?: { test: string; side?: 'R' | 'L'; result: 'Positive' | 'Negative' | 'Equivocal'; note?: string }[];
+  specialTests?: { test: string; side?: 'R' | 'L'; result: 'Positive' | 'Negative' | 'Equivocal'; note?: string; region?: RegionKey }[];
   observation?: { finding: string; grade?: string }[];
   palpation?: { finding: string; site?: string[]; grade?: string }[];
   jointMobility?: NamedFindingV14[];

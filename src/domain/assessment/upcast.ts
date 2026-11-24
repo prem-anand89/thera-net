@@ -14,6 +14,34 @@ export const isRegionKey = (v: unknown): v is RegionKey => REGION_KEYS.includes(
 
 const RESPONSE_MAP: Record<string, 'Better' | 'Same' | 'Worse'> = { improved: 'Better', unchanged: 'Same', worse: 'Worse' };
 
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+function romV13(r: Obj): Obj {
+  const { active, passive, painProvoked, ...rest } = r;
+  const row: Obj = { ...rest, movement: str(r.movement), unit: r.unit === 'cm' ? 'cm' : 'deg' };
+  if (num(active) !== undefined) row.active = num(active);
+  if (num(passive) !== undefined) row.passive = num(passive);
+  if (painProvoked === true || r.painful === true) row.painful = true;
+  return row;
+}
+function strengthV13(r: Obj): Obj {
+  const { movement, grade, ...rest } = r;
+  const row: Obj = { ...rest, muscle: str(r.muscle) || str(movement) };
+  const g = str(grade).replace('/5', '');
+  if (/^[0-5][+-]?$/.test(g)) row.grade = g; // 'not-tested' is dropped (untouched means absent)
+  return row;
+}
+const RESULT_V13: Record<string, string> = { positive: 'Positive', negative: 'Negative', inconclusive: 'Equivocal' };
+function testV13(r: Obj): Obj {
+  const { testId, result, ...rest } = r;
+  const row: Obj = { ...rest, test: str(r.test) || str(testId) };
+  const res = str(result);
+  row.result = RESULT_V13[res] ?? res;
+  if (r.side === 'bilateral') delete row.side;
+  return row;
+}
+
 /**
  * Reads any stored payload (v1.3 or v1.4) as v1.4. Pure; runs at read time and never
  * backfills stored rows. Never drops data it does not recognise. Every field new in 1.4
@@ -42,6 +70,17 @@ export function upcastToV14(stored: Record<string, unknown>): AssessmentPayloadV
     treatment.session = session;
   }
   out.treatment = treatment;
+
+  // v1.3 exam rows have their own shape (strength keyed by `movement`, grades like '4/5', null values, lower-case
+  // test results). Convert them so anything reading a v1.4 payload (carry-forward, "last:" values) can trust the
+  // row shape. Extra fields are kept.
+  if (!alreadyV14 && isObj(out.objective)) {
+    const o: Obj = { ...out.objective };
+    if (Array.isArray(o.rom)) o.rom = (o.rom as unknown[]).filter(isObj).map(romV13);
+    if (Array.isArray(o.strength)) o.strength = (o.strength as unknown[]).filter(isObj).map(strengthV13);
+    if (Array.isArray(o.specialTests)) o.specialTests = (o.specialTests as unknown[]).filter(isObj).map(testV13);
+    out.objective = o;
+  }
 
   // v1.3 red flags (yes / no / not-assessed over the old 10 items) are read-only history; 1.4 asks fresh each visit.
   if (!alreadyV14 && isObj(out.screening)) {

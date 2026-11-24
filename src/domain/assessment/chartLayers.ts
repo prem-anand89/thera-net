@@ -143,16 +143,15 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
   event('surgery', p.history.surgeries ?? []);
   event('injury', p.history.traumas ?? []);
 
-  // 5. Key findings sit on the primary complaint's segments: the exam rows belong to that region.
-  //    (When "+ Another region" exams exist, their findings will carry their own region.)
+  // 5. Key findings
   const findings = collectKeyFindings(p).filter((f) => f.kind === 'rom' || f.kind === 'mmt' || f.kind === 'test');
-  if (primaryKeys.length) {
-    for (const k of primaryKeys) {
+  // A finding sits on the region its rows were examined under; untagged (older) rows count as the primary region.
+  for (const f of findings) {
+    const keys = f.region && f.region !== cc.anatomicalRegion ? chartKeysFor(f.region) : primaryKeys;
+    for (const k of keys) {
       const l = at(k);
-      for (const f of findings) {
-        l.findings.push(f.text);
-        l.items.push({ layer: 'finding', text: f.text });
-      }
+      l.findings.push(f.text);
+      l.items.push({ layer: 'finding', text: f.text });
     }
   }
   return out;
