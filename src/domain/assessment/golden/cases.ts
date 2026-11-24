@@ -13,7 +13,18 @@ function makeCase(
   extra: Partial<
     Pick<
       AssessmentPayloadV14,
-      'lenses' | 'history' | 'screening' | 'impression' | 'treatment' | 'hep' | 'plan' | 'template' | 'statements' | 'notes'
+      | 'lenses'
+      | 'history'
+      | 'screening'
+      | 'objective'
+      | 'impression'
+      | 'treatment'
+      | 'hep'
+      | 'plan'
+      | 'pinnedFindingIds'
+      | 'template'
+      | 'statements'
+      | 'notes'
     >
   > = {},
 ): AssessmentPayloadV14 {
@@ -59,6 +70,17 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
           redFlagBulkNegative: true,
           bloodThinner: { yes: false },
         },
+        objective: {
+          rom: [
+            { movement: 'Flexion', side: 'R', active: 120, painful: true, unit: 'deg' },
+            { movement: 'Flexion', side: 'L', active: 140, unit: 'deg' },
+          ],
+          strength: [
+            { muscle: 'Quadriceps', side: 'R', grade: '4' },
+            { muscle: 'Quadriceps', side: 'L', grade: '5' },
+          ],
+          specialTests: [{ test: "Lachman's", result: 'Negative' }],
+        },
         statements: { noRedFlagsReviewed: true },
         impression: { workingDiagnosis: 'Patellofemoral pain' },
         treatment: {
@@ -92,6 +114,10 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
           redFlags: { ...BASE_RED_FLAGS_NO, 'cauda-equina': 'No' },
           redFlagBulkNegative: true,
         },
+        objective: {
+          rom: [{ movement: 'Flexion', side: 'Value', active: 30, unit: 'deg' }],
+          specialTests: [{ test: 'Straight leg raise', result: 'Positive' }],
+        },
         statements: { noRedFlagsReviewed: true },
         impression: { workingDiagnosis: 'Lumbar radiculopathy, left S1' },
         treatment: { interventionDosage: [{ category: 'Manual therapy', type: 'Joint mobilisation' }] },
@@ -124,6 +150,14 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
         screening: {
           redFlags: { ...BASE_RED_FLAGS_NO, dvt: 'No' },
           redFlagBulkNegative: true,
+        },
+        objective: {
+          rom: [
+            { movement: 'Flexion', side: 'R', active: 80, unit: 'deg' },
+            { movement: 'Flexion', side: 'L', active: 140, unit: 'deg' },
+            { movement: 'Extension', side: 'R', active: -5, unit: 'deg' },
+            { movement: 'Extension', side: 'L', active: 0, unit: 'deg' },
+          ],
         },
         statements: { noRedFlagsReviewed: true },
         treatment: {
@@ -188,6 +222,10 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
         screening: {
           redFlags: { 'worse-lying-coughing': 'Yes' },
         },
+        objective: {
+          rom: [{ movement: 'Rotation (L)', side: 'R', active: 45, unit: 'deg' }],
+          specialTests: [{ test: 'Cervical flexion–rotation test (C1–C2)', result: 'Positive' }],
+        },
       },
     ),
   },
@@ -218,6 +256,9 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
           redFlags: { ...BASE_RED_FLAGS_NO, dvt: 'No' },
           redFlagBulkNegative: true,
         },
+        objective: {
+          rom: [{ movement: 'Flexion', side: 'L', active: 70, unit: 'deg' }],
+        },
         statements: { noRedFlagsReviewed: true },
       },
     ),
@@ -225,10 +266,39 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
 
   J: {
     file: 'J-strength-dynamometer.json',
-    payload: makeCase({
-      anatomicalRegion: 'Knee',
-      side: 'Right',
-    }),
+    payload: makeCase(
+      {
+        anatomicalRegion: 'Knee',
+        side: 'Right',
+      },
+      {
+        objective: {
+          strength: [
+            {
+              muscle: 'Quadriceps',
+              side: 'R',
+              grade: '4',
+              painful: true,
+              peak: 182,
+              trials: [180, 182, 178],
+              unit: 'N',
+              method: 'make',
+              position: 'seated, knee 90°',
+            },
+            {
+              muscle: 'Quadriceps',
+              side: 'L',
+              grade: '5',
+              peak: 241,
+              trials: [240, 241],
+              unit: 'N',
+              method: 'make',
+              position: 'seated, knee 90°',
+            },
+          ],
+        },
+      },
+    ),
   },
 
   K: {
@@ -395,6 +465,75 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
             },
           ],
         },
+      },
+    ),
+  },
+
+  N: {
+    file: 'N-objective-wide.json',
+    payload: makeCase(
+      {
+        anatomicalRegion: 'Knee',
+        side: 'Right',
+        primaryComplaint: ['Numbness/tingling'],
+        onset: 'Insidious',
+      },
+      {
+        objective: {
+          observation: [
+            { finding: 'Joint effusion', grade: 'Moderate' },
+            { finding: 'Muscle bulk', grade: 'Mild atrophy' },
+            { finding: 'Bruising' },
+          ],
+          palpation: [
+            { finding: 'Tenderness', grade: 'Localised', site: ['Joint line'] },
+            { finding: 'Warmth' },
+            { finding: 'Trigger points' },
+          ],
+          rom: [
+            {
+              movement: 'Flexion',
+              side: 'R',
+              active: 110,
+              passive: 120,
+              endFeel: 'Capsular',
+              painful: true,
+              unit: 'deg',
+            },
+            { movement: 'Flexion', side: 'L', full: true, unit: 'deg' },
+            { movement: 'Extension', side: 'R', active: -15, unit: 'deg' },
+            { movement: 'Extension', side: 'L', active: 0, unit: 'deg' },
+          ],
+          strength: [
+            { muscle: 'Quadriceps', side: 'R', grade: '4-' },
+            { muscle: 'Quadriceps', side: 'L', grade: '5' },
+            { muscle: 'Hamstrings', side: 'R', gradeHidden: true, peak: 20, trials: [18, 20, 19], unit: 'kg' },
+            { muscle: 'Hamstrings', side: 'L', gradeHidden: true, peak: 27, trials: [26, 25, 27], unit: 'kg' },
+            { muscle: 'Hip abductors', side: 'R', grade: '4', peak: 140, unit: 'N' },
+            { muscle: 'Hip abductors', side: 'L', grade: '5', peak: 180, unit: 'N' },
+          ],
+          specialTests: [
+            { test: "McMurray's", result: 'Positive' },
+            { test: "Lachman's", result: 'Equivocal' },
+          ],
+          jointMobility: [
+            { name: 'Tibiofemoral', side: 'R', value: 'II' },
+            { name: 'Tibiofemoral', side: 'L', value: 'III' },
+          ],
+          muscleLength: [
+            { name: 'Hamstrings', side: 'R', value: 'Very tight' },
+            { name: 'Hamstrings', side: 'L', value: 'WNL' },
+          ],
+          functionalScreen: [{ name: 'Single-leg squat quality', value: 'Poor' }],
+          neuroScreen: {
+            dermatomes: { L4: { R: 'Reduced', L: 'Normal' } },
+            myotomes: { 'L4 — Ankle dorsiflexors': { R: '4', L: '5' } },
+            reflexes: { 'Patellar (L3–4)': { R: '1+', L: '2+' } },
+          },
+        },
+        pinnedFindingIds: ['rom:knee:flexion'],
+        statements: { screenedNoOtherDeficits: true },
+        notes: { objective: 'Patient guarded on right knee flexion.' },
       },
     ),
   },

@@ -186,6 +186,8 @@ export interface ObjectiveV14 {
   jointMobility?: NamedFindingV14[];
   muscleLength?: NamedFindingV14[];
   functionalScreen?: NamedFindingV14[];
+  /** Neurodynamic tests (slump, SLR, ULTT …): `value` holds the result. Missing from the prototype export; added 2026-11-24. */
+  neurodynamics?: NamedFindingV14[];
   neuroScreen?: { dermatomes?: unknown; myotomes?: unknown; reflexes?: unknown };
 }
 
