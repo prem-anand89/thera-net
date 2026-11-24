@@ -153,7 +153,7 @@ export function ObjectiveSpecialTestsCard({
   const activeNames = new Set(entries.map((e) => e.test));
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
       <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
         {heading}
         <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
@@ -161,7 +161,7 @@ export function ObjectiveSpecialTestsCard({
         </span>
       </h3>
 
-      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {suggestions.map((name) => {
           const added = activeNames.has(name);
           return (
@@ -186,14 +186,14 @@ export function ObjectiveSpecialTestsCard({
       </div>
 
       {entries.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
           {entries.map((entry) => {
             const row = findRow(entry.test);
             const label = entry.test || 'Special test';
             return (
               <div
                 key={entry.id}
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+                className="flex flex-wrap items-center gap-2 py-2 first:pt-2.5 last:pb-0.5"
               >
                 <div className="min-w-[140px] flex-1">
                   {entry.custom ? (
@@ -407,7 +407,7 @@ export function ObjectiveSideScaleCard({
   const activeNames = new Set(entries.map((e) => e.name));
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
       <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
         {heading}
         <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
@@ -415,7 +415,7 @@ export function ObjectiveSideScaleCard({
         </span>
       </h3>
 
-      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {suggestions.map((name) => {
           const added = activeNames.has(name);
           return (
@@ -440,12 +440,9 @@ export function ObjectiveSideScaleCard({
       </div>
 
       {entries.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
           {entries.map((entry) => (
-            <div
-              key={entry.id}
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5"
-            >
+            <div key={entry.id} className="py-2 first:pt-2.5 last:pb-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-[120px]">
                   {entry.custom ? (
@@ -616,7 +613,7 @@ export function ObjectiveFuncScreenCard({
   const activeNames = new Set(entries.map((e) => e.name));
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
       <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
         Functional screening
         <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
@@ -624,7 +621,7 @@ export function ObjectiveFuncScreenCard({
         </span>
       </h3>
 
-      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {suggestions.map((name) => {
           const added = activeNames.has(name);
           return (
@@ -649,7 +646,7 @@ export function ObjectiveFuncScreenCard({
       </div>
 
       {entries.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
           {entries.map((entry) => {
             const cur = rows.find((r) => r.name === entry.name.trim());
             const pinId = makePinId('func', region, entry.name);
@@ -658,7 +655,7 @@ export function ObjectiveFuncScreenCard({
             return (
               <div
                 key={entry.id}
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+                className="flex flex-wrap items-center gap-2 py-2 first:pt-2.5 last:pb-0.5"
               >
                 <div className="min-w-[140px] flex-1">
                   {entry.custom ? (
@@ -820,7 +817,7 @@ export function ObjectiveNeurodynamicsCard({
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
           Neurodynamics
@@ -839,15 +836,12 @@ export function ObjectiveNeurodynamicsCard({
       </div>
 
       {drafts.length > 0 && (
-        <div className="space-y-2">
+        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
           {drafts.map((d, idx) => {
             const maneuvers = ndtManeuversForTest(d.name);
             const showDiff = d.repro === 'Concordant' || d.repro === 'Discordant';
             return (
-              <div
-                key={d.id}
-                className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5"
-              >
+              <div key={d.id} className="space-y-2 py-2.5 first:pt-2.5 last:pb-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     disabled={readOnly}
@@ -1178,12 +1172,13 @@ export function ObjectiveNeuroScreenCard({
           )}
         </div>
 
+        <div className="divide-y divide-[var(--border)]/70 border-t border-[var(--border)]/60">
         {levels.map((lvl) => {
           const vals = map[lvl] ?? {};
           return (
             <div
               key={lvl}
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5"
+              className="flex flex-wrap items-center gap-2 py-1.5"
             >
               <span className="min-w-[140px] text-xs font-semibold text-[var(--ink)]">{lvl}</span>
               <div className="flex flex-1 flex-wrap items-center gap-2.5">
@@ -1229,12 +1224,13 @@ export function ObjectiveNeuroScreenCard({
             </div>
           );
         })}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+    <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
           Neurological screen

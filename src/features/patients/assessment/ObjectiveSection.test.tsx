@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { keyFindings } from '@/domain/assessment/keyFindings';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
-import { objectiveSentence } from '@/domain/assessment/sentences/objective';
+import { findingsSummary, objectiveSentence } from '@/domain/assessment/sentences/objective';
 import { ObjectiveSection } from './ObjectiveSection';
 
 afterEach(cleanup);
@@ -386,5 +386,69 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       text: string;
     }[];
     expect(kf.some((k) => k.kind === 'test' && /M-NDT.*positive/i.test(k.text))).toBe(true);
+  });
+
+  it('shows Observation Recorded summary, keeps grade pickers open, reserves fixed widths without spinners, and keeps trials under each side with capped Position', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+
+    const { container } = render(<Harness initial={initial} />);
+
+    // Summary line is hidden when nothing is recorded
+    expect(screen.queryByTestId('obs-palp-summary')).toBeNull();
+
+    // Selecting an Observation grade keeps the grade picker open (Amendment 1) and populates Recorded summary
+    clickTextBtn(container, 'Joint effusion');
+    clickGroupBtn(container, 'Joint effusion grade', 'Moderate');
+    expect(
+      container.querySelector('[role="group"][aria-label="Joint effusion grade"]'),
+    ).not.toBeNull();
+    const effusionPill = container.querySelector('button[aria-label="Joint effusion"]')!;
+    expect(effusionPill.textContent).toContain('✓');
+    expect(effusionPill.textContent).toContain('Moderate');
+
+    const p1 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(screen.getByTestId('obs-palp-summary').textContent).toBe(
+      `Recorded: ${findingsSummary(p1.objective)}`,
+    );
+
+    // ROM row: no native spinners, fixed-width diff column always rendered, L block does not jump when typing R degree + toggling Pain
+    clickTextBtn(container, '+ Flexion');
+    const diffCol = screen.getByTestId('rom-diff-Flexion');
+    expect(diffCol.className).toContain('w-[88px]');
+
+    const rInput = screen.getByLabelText('Flexion R active degrees') as HTMLInputElement;
+    const lInput = screen.getByLabelText('Flexion L active degrees') as HTMLInputElement;
+    expect(rInput.className).toContain('[appearance:textfield]');
+    const lBlockBefore = lInput.closest('[data-side="L"]')!;
+    const lRectBefore = lBlockBefore.getBoundingClientRect();
+
+    fireEvent.change(rInput, { target: { value: '110' } });
+    clickAriaBtn(container, 'Flexion R Pain');
+    const lRectAfter = lInput.closest('[data-side="L"]')!.getBoundingClientRect();
+    expect(lRectAfter.left).toBe(lRectBefore.left);
+    expect(lRectAfter.width).toBe(lRectBefore.width);
+    expect(screen.getByTestId('rom-diff-Flexion').className).toContain('w-[88px]');
+
+    // Strength row: fixed-width diff column, trials sit directly under their own R/L side, Position capped at max-w-64
+    clickTextBtn(container, '+ Quadriceps');
+    expect(screen.getByTestId('strength-diff-Quadriceps').className).toContain('w-[88px]');
+    // Detail options stay closed until ⋯ is tapped
+    expect(screen.queryByTestId('strength-trials-Quadriceps-R')).toBeNull();
+
+    clickAriaBtn(container, 'More options for Quadriceps');
+    clickGroupBtn(container, 'Measures for Quadriceps', 'Dynamometer');
+
+    const rTrials = screen.getByTestId('strength-trials-Quadriceps-R');
+    const lTrials = screen.getByTestId('strength-trials-Quadriceps-L');
+    // R and L trial blocks sit in separate side containers (not shared across the row)
+    expect(rTrials.parentElement).not.toBe(lTrials.parentElement);
+    expect((screen.getByLabelText('Quadriceps R trial 1') as HTMLInputElement).className).toContain(
+      '[appearance:textfield]',
+    );
+
+    const posInput = screen.getByLabelText('Quadriceps test position');
+    expect(posInput.parentElement?.className).toContain('max-w-64');
   });
 });

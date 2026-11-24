@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { RomRowV14, Side } from '@/domain/assessment/payload';
 import { romDifference } from '@/domain/assessment/symmetry';
-import { assessmentInputCls, assessmentSelectCls, ChipButton } from './AssessmentControls';
+import {
+  assessmentInputCls,
+  assessmentSelectCls,
+  ChipButton,
+  noSpinnerCls,
+} from './AssessmentControls';
 import {
   END_FEEL_OPTIONS,
   isImplausibleDeg,
@@ -63,7 +68,7 @@ function DegreeBox({
   }
 
   return (
-    <span className="inline-flex items-stretch">
+    <span className="inline-flex shrink-0 items-stretch">
       <input
         ref={inputRef}
         type="number"
@@ -89,13 +94,13 @@ function DegreeBox({
             onEnter();
           }
         }}
-        className={`font-num w-[62px] rounded-l-md border bg-[var(--surface)] px-1.5 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:text-[var(--muted)] ${
+        className={`${noSpinnerCls} font-num w-[48px] tab:w-[56px] rounded-l-md border bg-[var(--surface)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:text-[var(--muted)] ${
           implausible
             ? 'border-[var(--amber)] ring-1 ring-[var(--amber)]/40'
             : 'border-[var(--border)]'
         }`}
       />
-      <span className="flex flex-col overflow-hidden rounded-r-md border border-l-0 border-[var(--border)] bg-[var(--paper)]">
+      <span className="flex flex-col overflow-hidden rounded-r-md border border-l-0 border-[var(--border)] bg-[var(--surface)]">
         <Button
           type="button"
           tabIndex={-1}
@@ -122,10 +127,9 @@ function DegreeBox({
 }
 
 /**
- * Range of motion card: region-suggested chips + "+ Other" custom row, one line per movement
- * (R and L under their own side, or single Value for spine), ▲▼ steppers, Enter navigation,
- * Full/WNL, labelled Passive + end-feel per side, Pain pill + note, bilateral difference via
- * `romDifference`, and ⭐ pin support.
+ * Range of motion card: one bordered card with divided lines (no inner card borders),
+ * borderless lightly-tinted R / L blocks, side-by-side R & L on phones (< 744px) for ~110px
+ * row height, fixed-width difference column on >= 744px so nothing jumps while typing.
  */
 export function ObjectiveRomCard({
   region,
@@ -170,7 +174,7 @@ export function ObjectiveRomCard({
     }));
   });
 
-  // Sync any externally loaded rows (e.g. from persisted note) into visible entries without dropping user rows
+  // Sync externally loaded rows into visible entries without dropping user rows
   useEffect(() => {
     setEntries((prev) => {
       const existing = new Set(prev.map((e) => e.name));
@@ -194,7 +198,6 @@ export function ObjectiveRomCard({
     });
   }, [rows, namePrefix]);
 
-  // Track which side blocks have Passive / End-feel open
   const [passiveOpen, setPassiveOpen] = useState<Record<string, boolean>>({});
 
   const suggestions = region ? (ROM_BY_REGION[region] ?? []) : [];
@@ -223,7 +226,6 @@ export function ObjectiveRomCard({
       unit: 'deg',
     };
     const updated = updater({ ...base });
-    // Clean empty optional strings/flags
     if (!updated.full) delete updated.full;
     if (updated.active === undefined || !Number.isFinite(updated.active)) delete updated.active;
     if (updated.passive === undefined || !Number.isFinite(updated.passive)) delete updated.passive;
@@ -237,7 +239,6 @@ export function ObjectiveRomCard({
 
     const without = rows.filter((r) => !(r.movement === movement && (r.side ?? 'Value') === side));
     if (romRowHasValue(updated)) {
-      // Keep R before L for consistent ordering
       const idx = rows.findIndex((r) => r.movement === movement && (r.side ?? 'Value') === side);
       if (idx >= 0) {
         const next = [...rows];
@@ -301,7 +302,7 @@ export function ObjectiveRomCard({
     : 'select a region in Chief complaint to suggest movements';
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
           {heading}
@@ -312,7 +313,7 @@ export function ObjectiveRomCard({
       </div>
 
       {/* Suggestion chips + "+ Other" */}
-      <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         {suggestions.map((name) => {
           const added = activeEntryNames.has(name);
           return (
@@ -336,9 +337,9 @@ export function ObjectiveRomCard({
         </Button>
       </div>
 
-      {/* Active movement rows */}
+      {/* Divided lines inside the card (one level of boxes) */}
       {entries.length > 0 && (
-        <div className="space-y-2">
+        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
           {entries.map((entry, entryIdx) => {
             const movement = fullMovementName(entry.name);
             const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
@@ -346,34 +347,71 @@ export function ObjectiveRomCard({
             const pinId = makePinId('rom', region, entry.name);
             const isPinned = Boolean(pinnedIds?.includes(pinId));
 
+            const actionButtons = (
+              <div className="flex shrink-0 items-center gap-1">
+                {allowPin && onTogglePin && (
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-label={`Pin ${entry.name || 'movement'} for follow-up`}
+                    aria-pressed={isPinned}
+                    title="Pin to re-measure at every visit"
+                    onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
+                      isPinned
+                        ? 'text-[var(--amber-strong)]'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {isPinned ? '★' : '☆'}
+                  </Button>
+                )}
+
+                <Button
+                  type="button"
+                  disabled={readOnly}
+                  aria-label={`Remove ${entry.name || 'movement'}`}
+                  onClick={() => removeEntry(entry)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+                >
+                  ✕
+                </Button>
+              </div>
+            );
+
             return (
               <div
                 key={entry.id}
                 data-testid={`rom-row-${entry.name || entry.id}`}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5"
+                className="py-2 first:pt-2.5 last:pb-0.5"
               >
-                <div className="flex flex-wrap items-start gap-2.5">
-                  {/* Movement label */}
-                  <div className="min-w-[115px] pt-1">
-                    {entry.custom ? (
-                      <input
-                        type="text"
-                        disabled={readOnly}
-                        aria-label="Custom movement name"
-                        placeholder="Movement name…"
-                        value={entry.name}
-                        onChange={(e) => renameCustomEntry(entry, e.target.value)}
-                        className={`${assessmentInputCls} !py-1 !text-xs`}
-                      />
-                    ) : (
-                      <span className="text-xs font-semibold text-[var(--ink)]">{entry.name}</span>
-                    )}
+                <div className="flex flex-col gap-1.5 tab:flex-row tab:items-start tab:gap-2.5">
+                  {/* Line 1 on phone: full-width movement name + ☆ and ✕ at right; fixed column on >= 744px */}
+                  <div className="flex items-center justify-between gap-2 tab:w-[116px] tab:shrink-0 tab:pt-1">
+                    <div className="min-w-0 flex-1">
+                      {entry.custom ? (
+                        <input
+                          type="text"
+                          disabled={readOnly}
+                          aria-label="Custom movement name"
+                          placeholder="Movement name…"
+                          value={entry.name}
+                          onChange={(e) => renameCustomEntry(entry, e.target.value)}
+                          className={`${assessmentInputCls} !py-1 !text-xs`}
+                        />
+                      ) : (
+                        <span className="block truncate text-xs font-semibold text-[var(--ink)]">
+                          {entry.name}
+                        </span>
+                      )}
+                    </div>
+                    <div className="tab:hidden">{actionButtons}</div>
                   </div>
 
-                  {/* Side columns (R & L side-by-side on wide screens, stacked on narrow) */}
+                  {/* Line 2: R and L side by side (two equal columns even on 390px phone!) */}
                   <div
-                    className={`grid min-w-0 flex-1 gap-2 ${
-                      entry.sides.length === 2 ? 'grid-cols-1 tab:grid-cols-2' : 'grid-cols-1'
+                    className={`grid min-w-0 flex-1 gap-1.5 tab:gap-2 ${
+                      entry.sides.length === 2 ? 'grid-cols-2' : 'grid-cols-1'
                     }`}
                   >
                     {entry.sides.map((side, sideIdx) => {
@@ -386,32 +424,32 @@ export function ObjectiveRomCard({
                       );
                       const isPassiveOpen = Boolean(passiveOpen[sideKey] || hasPassiveData);
                       const affected = isAffectedSide(complaintSide, side);
-                      const sideLabel = side === 'Value' ? entry.name || 'ROM' : `${entry.name || 'ROM'} ${side}`;
+                      const sideLabel =
+                        side === 'Value' ? entry.name || 'ROM' : `${entry.name || 'ROM'} ${side}`;
 
                       return (
                         <div
                           key={side}
                           data-side={side}
-                          className={`rounded-lg border px-2 py-1.5 ${
-                            affected
-                              ? 'border-[var(--teal)]/35 bg-[var(--teal-light)]/25'
-                              : 'border-[var(--border)]/70 bg-[var(--paper)]/40'
+                          className={`min-w-0 rounded-md px-1.5 py-1.5 tab:px-2 ${
+                            affected ? 'bg-[var(--teal-light)]/40' : 'bg-[var(--paper)]/75'
                           }`}
                         >
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {side !== 'Value' && (
-                              <span
-                                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-bold ${
-                                  affected
-                                    ? 'bg-[var(--teal)] text-white'
-                                    : 'bg-[var(--paper)] text-[var(--muted)]'
-                                }`}
-                              >
-                                {side}
-                              </span>
-                            )}
+                          {/* Phone: value+▲▼ on line 1, Full/Passive/Pain on line 2; desktop wraps cleanly */}
+                          <div className="flex flex-col gap-1 desktop:flex-row desktop:flex-wrap desktop:items-center desktop:gap-1.5">
+                            <div className="flex items-center gap-1">
+                              {side !== 'Value' && (
+                                <span
+                                  className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
+                                    affected
+                                      ? 'bg-[var(--teal)] text-white'
+                                      : 'bg-[var(--surface)] text-[var(--muted)]'
+                                  }`}
+                                >
+                                  {side}
+                                </span>
+                              )}
 
-                            <span className="inline-flex items-center gap-1">
                               <DegreeBox
                                 value={sideRow?.active}
                                 disabled={readOnly || isFull}
@@ -430,82 +468,84 @@ export function ObjectiveRomCard({
                                 }
                               />
                               <span className="text-[11px] text-[var(--muted)]">°</span>
-                            </span>
+                            </div>
 
-                            <Button
-                              type="button"
-                              disabled={readOnly}
-                              aria-pressed={isFull}
-                              aria-label={`${sideLabel} Full`}
-                              onClick={() =>
-                                upsertSideRow(entry.name, side, (cur) => {
-                                  const nextFull = !cur.full;
-                                  return {
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Button
+                                type="button"
+                                disabled={readOnly}
+                                aria-pressed={isFull}
+                                aria-label={`${sideLabel} Full`}
+                                onClick={() =>
+                                  upsertSideRow(entry.name, side, (cur) => {
+                                    const nextFull = !cur.full;
+                                    return {
+                                      ...cur,
+                                      full: nextFull,
+                                      ...(nextFull ? { active: undefined, passive: undefined } : {}),
+                                    };
+                                  })
+                                }
+                                className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                                  isFull
+                                    ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                                }`}
+                              >
+                                Full
+                              </Button>
+
+                              <Button
+                                type="button"
+                                disabled={readOnly}
+                                aria-expanded={isPassiveOpen}
+                                aria-label={`${sideLabel} Passive`}
+                                onClick={() => {
+                                  if (isPassiveOpen && hasPassiveData) return;
+                                  setPassiveOpen((prev) => ({
+                                    ...prev,
+                                    [sideKey]: !isPassiveOpen,
+                                  }));
+                                }}
+                                className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                                  isPassiveOpen
+                                    ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                                }`}
+                              >
+                                Passive
+                              </Button>
+
+                              <Button
+                                type="button"
+                                disabled={readOnly}
+                                aria-pressed={isPainful}
+                                aria-label={`${sideLabel} Pain`}
+                                onClick={() =>
+                                  upsertSideRow(entry.name, side, (cur) => ({
                                     ...cur,
-                                    full: nextFull,
-                                    ...(nextFull ? { active: undefined, passive: undefined } : {}),
-                                  };
-                                })
-                              }
-                              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                                isFull
-                                  ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
-                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                              }`}
-                            >
-                              Full
-                            </Button>
-
-                            <Button
-                              type="button"
-                              disabled={readOnly}
-                              aria-expanded={isPassiveOpen}
-                              aria-label={`${sideLabel} Passive`}
-                              onClick={() => {
-                                if (isPassiveOpen && hasPassiveData) return;
-                                setPassiveOpen((prev) => ({
-                                  ...prev,
-                                  [sideKey]: !isPassiveOpen,
-                                }));
-                              }}
-                              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                                isPassiveOpen
-                                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                              }`}
-                            >
-                              {isPassiveOpen ? '− Passive' : 'Passive'}
-                            </Button>
-
-                            <Button
-                              type="button"
-                              disabled={readOnly}
-                              aria-pressed={isPainful}
-                              aria-label={`${sideLabel} Pain`}
-                              onClick={() =>
-                                upsertSideRow(entry.name, side, (cur) => ({
-                                  ...cur,
-                                  painful: !cur.painful,
-                                  painNote: !cur.painful ? cur.painNote : undefined,
-                                }))
-                              }
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                                isPainful
-                                  ? 'border-[var(--rust)] bg-[var(--rust)] font-semibold text-white'
-                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
-                              }`}
-                            >
-                              Pain
-                            </Button>
+                                    painful: !cur.painful,
+                                    painNote: !cur.painful ? cur.painNote : undefined,
+                                  }))
+                                }
+                                className={`rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                                  isPainful
+                                    ? 'border-[var(--rust)] bg-[var(--rust)] text-white'
+                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
+                                }`}
+                              >
+                                Pain
+                              </Button>
+                            </div>
                           </div>
 
-                          {/* Passive° + End-feel directly under its own side */}
+                          {/* Passive° + End-feel opens directly below its own side (grows downwards only) */}
                           {isPassiveOpen && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/60 pt-1.5">
-                              <span className="text-[11px] font-medium text-[var(--muted)]">
-                                Passive
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-[var(--border)]/50 pt-1.5">
+                              <span className="text-[10px] font-medium text-[var(--muted)]">
+                                Pass.
                               </span>
-                              <span className="inline-flex items-center gap-1">
+                              <span className="inline-flex items-center gap-0.5">
                                 <DegreeBox
                                   value={sideRow?.passive}
                                   disabled={readOnly || isFull}
@@ -530,7 +570,7 @@ export function ObjectiveRomCard({
                                     endFeel: e.target.value || undefined,
                                   }))
                                 }
-                                className={`${assessmentSelectCls} !py-1 !text-xs`}
+                                className={`${assessmentSelectCls} max-w-full min-w-0 !px-1.5 !py-0.5 !text-[11px]`}
                               >
                                 <option value="">End-feel…</option>
                                 {END_FEEL_OPTIONS.map((ef) => (
@@ -542,7 +582,7 @@ export function ObjectiveRomCard({
                             </div>
                           )}
 
-                          {/* Optional pain note under its own side */}
+                          {/* Pain note opens strictly below its own side */}
                           {isPainful && (
                             <div className="mt-1.5">
                               <input
@@ -557,7 +597,7 @@ export function ObjectiveRomCard({
                                     painNote: e.target.value,
                                   }))
                                 }
-                                className={`${assessmentInputCls} !py-1 !text-xs`}
+                                className={`${assessmentInputCls} !px-2 !py-0.5 !text-[11px]`}
                               />
                             </div>
                           )}
@@ -566,49 +606,43 @@ export function ObjectiveRomCard({
                     })}
                   </div>
 
-                  {/* Difference readout + Pin + Remove */}
-                  <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
-                    {diff && (
-                      <div
-                        data-testid={`rom-diff-${entry.name}`}
-                        className={`font-num min-w-[78px] text-right text-[11px] leading-tight tabular-nums ${
-                          diff.flagged ? 'font-semibold text-[var(--amber-strong)]' : 'text-[var(--muted)]'
-                        }`}
-                      >
-                        <div>{diff.text}</div>
-                        {diff.sub && <div className="text-[10px] opacity-85">{diff.sub}</div>}
-                      </div>
-                    )}
-
-                    {allowPin && onTogglePin && (
-                      <Button
-                        type="button"
-                        disabled={readOnly}
-                        aria-label={`Pin ${entry.name || 'movement'} for follow-up`}
-                        aria-pressed={isPinned}
-                        title="Pin to re-measure at every visit"
-                        onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
-                        className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
-                          isPinned
-                            ? 'text-[var(--amber-strong)]'
-                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
-                      >
-                        {isPinned ? '★' : '☆'}
-                      </Button>
-                    )}
-
-                    <Button
-                      type="button"
-                      disabled={readOnly}
-                      aria-label={`Remove ${entry.name || 'movement'}`}
-                      onClick={() => removeEntry(entry)}
-                      className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+                  {/* Tablet/desktop: fixed-width difference column (always rendered so row never jumps) + ☆ ✕ */}
+                  <div className="hidden shrink-0 items-center gap-1 pt-0.5 tab:flex">
+                    <div
+                      data-testid={`rom-diff-${entry.name}`}
+                      className={`font-num w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums ${
+                        diff?.flagged
+                          ? 'font-semibold text-[var(--amber-strong)]'
+                          : 'text-[var(--muted)]'
+                      }`}
                     >
-                      ✕
-                    </Button>
+                      {diff ? (
+                        <>
+                          <div>{diff.text}</div>
+                          {diff.sub && <div className="text-[10px] opacity-85">{diff.sub}</div>}
+                        </>
+                      ) : (
+                        <span aria-hidden="true">&nbsp;</span>
+                      )}
+                    </div>
+                    {actionButtons}
                   </div>
                 </div>
+
+                {/* Phone (< 744px): difference text sits directly under the two side columns */}
+                {diff && (
+                  <div
+                    data-testid={`rom-diff-phone-${entry.name}`}
+                    className={`font-num mt-1 flex items-center gap-1.5 text-[11px] leading-tight tabular-nums tab:hidden ${
+                      diff.flagged
+                        ? 'font-semibold text-[var(--amber-strong)]'
+                        : 'text-[var(--muted)]'
+                    }`}
+                  >
+                    <span>{diff.text}</span>
+                    {diff.sub && <span className="text-[10px] opacity-85">· {diff.sub}</span>}
+                  </div>
+                )}
               </div>
             );
           })}

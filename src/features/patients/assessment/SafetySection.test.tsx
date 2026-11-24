@@ -12,7 +12,13 @@ import { SafetySection } from './SafetySection';
 
 afterEach(cleanup);
 
-function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+function Harness({
+  initial,
+  patientSex,
+}: {
+  initial?: AssessmentPayloadV14;
+  patientSex?: 'M' | 'F' | 'Other' | null;
+}) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
     <div>
@@ -20,6 +26,7 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
         payload={payload}
         onChange={(updater) => setPayload(updater)}
         readOnly={false}
+        patientSex={patientSex}
       />
       <output data-testid="sf-fold">{safetySentence(payload, 'fold')}</output>
       <output data-testid="sf-print">{safetySentence(payload, 'print')}</output>
@@ -133,5 +140,33 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     expect(p.screening.redFlagBulkNegative).toBeUndefined();
     expect(p.statements?.noRedFlagsReviewed).toBeUndefined();
     expect(screen.getByTestId('sf-fold').textContent).toBe('');
+  });
+
+  it('removes "+ Full Yes / No list", folds pills after the gate, and hides Pregnancy for male patients', () => {
+    const knee = emptyPayloadV14();
+    knee.chiefComplaint.anatomicalRegion = 'Knee';
+    const { unmount } = render(<Harness initial={knee} patientSex="M" />);
+
+    // "+ Full Yes / No list" is removed
+    expect(screen.queryByRole('button', { name: /Full Yes \/ No list/i })).toBeNull();
+
+    // Pregnancy is hidden when patientSex is 'M'
+    const precRow = screen.getByTestId('safety-precautions-row');
+    expect(within(precRow).getByRole('group', { name: 'On blood thinner' })).toBeTruthy();
+    expect(within(precRow).getByRole('group', { name: 'Implants or pacemaker' })).toBeTruthy();
+    expect(within(precRow).queryByRole('group', { name: 'Pregnancy status' })).toBeNull();
+
+    // Clicking the gate folds the red-flag pills to one line; "Show red-flag pills" reopens them
+    expect(screen.getByRole('group', { name: 'Red flags' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' }));
+    expect(screen.queryByRole('group', { name: 'Red flags' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show red-flag pills' }));
+    expect(screen.getByRole('group', { name: 'Red flags' })).toBeTruthy();
+    unmount();
+
+    // Female patient sees Pregnancy in the compact precautions row
+    render(<Harness initial={knee} patientSex="F" />);
+    expect(screen.getByRole('group', { name: 'Pregnancy status' })).toBeTruthy();
   });
 });

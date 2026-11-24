@@ -10,6 +10,8 @@ import type {
   StrengthRowV14,
 } from '@/domain/assessment/payload';
 import { regionLabel } from '@/domain/assessment/regions';
+import { findingsSummary } from '@/domain/assessment/sentences/objective';
+import { andList, lowerFirst } from '@/domain/assessment/sentences/secondary';
 import {
   assessmentInputCls,
   ChipButton,
@@ -125,6 +127,10 @@ export function ObjectiveSection({
   });
 
   const hints = useMemo(() => hintLine(payload, SCHOOLS_OFF), [payload]);
+  const obsPalpRecorded = useMemo(() => {
+    const items = findingsSummary(obj);
+    return items.length ? andList(items.map(lowerFirst)) : '';
+  }, [obj]);
   const pinnedIds = payload.pinnedFindingIds ?? [];
 
   function patchObjective(updater: (cur: ObjectiveV14) => ObjectiveV14) {
@@ -332,8 +338,8 @@ export function ObjectiveSection({
         </div>
       )}
 
-      {/* Observation & Palpation — two labelled finding rows */}
-      <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)]/45 p-3.5">
+      {/* Observation & Palpation — two labelled finding rows + "Recorded:" summary line */}
+      <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
           Observation &amp; palpation
         </h3>
@@ -345,7 +351,7 @@ export function ObjectiveSection({
               Observation
             </span>
 
-            {/* Graded findings */}
+            {/* Graded findings — filled pills show ✓ + grade inside the same fixed-height pill */}
             {(
               [
                 ['Joint effusion', effusionItem?.grade],
@@ -353,7 +359,11 @@ export function ObjectiveSection({
                 ['Pitting edema', edemaItem?.grade],
                 [
                   'Deformity',
-                  selectedDeformities.length ? `${selectedDeformities.length}` : undefined,
+                  selectedDeformities.length
+                    ? selectedDeformities.length === 1
+                      ? selectedDeformities[0]
+                      : `${selectedDeformities.length}`
+                    : undefined,
                 ],
               ] as readonly [GradedObsKey, string | undefined][]
             ).map(([key, badge]) => {
@@ -365,17 +375,19 @@ export function ObjectiveSection({
                   type="button"
                   disabled={readOnly}
                   aria-expanded={isOpen}
+                  aria-label={key}
                   onClick={() => setOpenObsGrade(isOpen ? null : key)}
-                  className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                     active
-                      ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
                       : isOpen
                         ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  <span>{key}</span>
-                  {badge && <span className="text-[11px] opacity-90">· {badge}</span>}
+                  <span className="truncate">
+                    {active ? `✓ ${key} · ${badge}` : key}
+                  </span>
                 </Button>
               );
             })}
@@ -384,23 +396,35 @@ export function ObjectiveSection({
             {OBS_SKIN_CHIPS.map((chip) => {
               const item = findObs(chip);
               const selected = Boolean(item);
+              const label =
+                selected && chip === 'Scarring' && item?.grade
+                  ? `✓ ${chip} · ${item.grade}`
+                  : selected
+                    ? `✓ ${chip}`
+                    : chip;
               return (
-                <ChipButton
+                <Button
                   key={chip}
-                  selected={selected}
+                  type="button"
                   disabled={readOnly}
+                  aria-pressed={selected}
+                  aria-label={chip}
                   onClick={() => toggleOneTapObs(chip)}
+                  className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                    selected
+                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  }`}
                 >
-                  {chip}
-                  {chip === 'Scarring' && item?.grade ? ` · ${item.grade}` : ''}
-                </ChipButton>
+                  <span className="truncate">{label}</span>
+                </Button>
               );
             })}
           </div>
 
-          {/* Open grade panel: ONLY the tapped graded finding */}
+          {/* Open grade panel: stays open after picking a grade (Amendment 1); opens below row only */}
           {openObsGrade === 'Joint effusion' && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--paper)] px-3 py-2">
               <span className="text-xs font-semibold text-[var(--muted)]">
                 Joint effusion (sweep / stroke test)
               </span>
@@ -415,7 +439,7 @@ export function ObjectiveSection({
           )}
 
           {openObsGrade === 'Muscle bulk' && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--paper)] px-3 py-2">
               <span className="text-xs font-semibold text-[var(--muted)]">
                 Muscle bulk (vs. unaffected side)
               </span>
@@ -430,7 +454,7 @@ export function ObjectiveSection({
           )}
 
           {openObsGrade === 'Pitting edema' && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--paper)] px-3 py-2">
               <span className="text-xs font-semibold text-[var(--muted)]">
                 Pitting edema (local)
               </span>
@@ -445,7 +469,7 @@ export function ObjectiveSection({
           )}
 
           {openObsGrade === 'Deformity' && (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <div className="rounded-lg bg-[var(--paper)] px-3 py-2">
               <div className="mb-1.5 text-xs font-semibold text-[var(--muted)]">
                 Deformity / alignment
               </div>
@@ -472,7 +496,7 @@ export function ObjectiveSection({
 
           {/* Scar mobility is the grade on Scarring — shown whenever Scarring is selected */}
           {scarringItem && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--paper)] px-3 py-2">
               <span className="text-xs font-semibold text-[var(--muted)]">Scar mobility</span>
               <SegmentedChoice
                 ariaLabel="Scar mobility"
@@ -508,48 +532,68 @@ export function ObjectiveSection({
               type="button"
               disabled={readOnly}
               aria-expanded={openTenderGrade || Boolean(tendernessItem)}
+              aria-label="Tenderness"
               onClick={() => setOpenTenderGrade((v) => !v)}
-              className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
                 tendernessItem
-                  ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+                  ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
                   : openTenderGrade
                     ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
               }`}
             >
-              <span>Tenderness</span>
-              {tendernessItem?.grade && (
-                <span className="text-[11px] opacity-90">· {tendernessItem.grade}</span>
-              )}
+              <span className="truncate">
+                {tendernessItem?.grade ? `✓ Tenderness · ${tendernessItem.grade}` : 'Tenderness'}
+              </span>
             </Button>
 
             {/* One-tap texture chips */}
-            {PALP_TEXTURE_CHIPS.map((chip) => (
-              <ChipButton
-                key={chip}
-                selected={Boolean(findPalp(chip))}
-                disabled={readOnly}
-                onClick={() => toggleOneTapPalp(chip)}
-              >
-                {chip}
-              </ChipButton>
-            ))}
+            {PALP_TEXTURE_CHIPS.map((chip) => {
+              const selected = Boolean(findPalp(chip));
+              return (
+                <Button
+                  key={chip}
+                  type="button"
+                  disabled={readOnly}
+                  aria-pressed={selected}
+                  aria-label={chip}
+                  onClick={() => toggleOneTapPalp(chip)}
+                  className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                    selected
+                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <span className="truncate">{selected ? `✓ ${chip}` : chip}</span>
+                </Button>
+              );
+            })}
 
             {/* One-tap other palpation findings */}
-            {PALP_OTHER_CHIPS.map((chip) => (
-              <ChipButton
-                key={chip}
-                selected={Boolean(findPalp(chip))}
-                disabled={readOnly}
-                onClick={() => toggleOneTapPalp(chip)}
-              >
-                {chip}
-              </ChipButton>
-            ))}
+            {PALP_OTHER_CHIPS.map((chip) => {
+              const selected = Boolean(findPalp(chip));
+              return (
+                <Button
+                  key={chip}
+                  type="button"
+                  disabled={readOnly}
+                  aria-pressed={selected}
+                  aria-label={chip}
+                  onClick={() => toggleOneTapPalp(chip)}
+                  className={`inline-flex min-h-7 max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                    selected
+                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <span className="truncate">{selected ? `✓ ${chip}` : chip}</span>
+                </Button>
+              );
+            })}
           </div>
 
           {(openTenderGrade || Boolean(tendernessItem)) && (
-            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <div className="space-y-2 rounded-lg bg-[var(--paper)] px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-[var(--muted)]">Tenderness</span>
                 <SegmentedChoice
@@ -577,6 +621,17 @@ export function ObjectiveSection({
                 </div>
               )}
             </div>
+          )}
+
+          {/* One summary line under Palpation built from findingsSummary(obj); hidden when empty */}
+          {obsPalpRecorded && (
+            <p
+              data-testid="obs-palp-summary"
+              className="border-t border-[var(--border)]/60 pt-2 text-xs text-[var(--ink)]"
+            >
+              <span className="font-semibold text-[var(--muted)]">Recorded: </span>
+              {obsPalpRecorded}
+            </p>
           )}
         </div>
       </div>

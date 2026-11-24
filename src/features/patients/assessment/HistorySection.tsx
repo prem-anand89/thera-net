@@ -10,6 +10,7 @@ import {
   ChipButton,
   FieldLabel,
   InlinePlusToggle,
+  noSpinnerCls,
   SegmentedChoice,
 } from './AssessmentControls';
 
@@ -158,33 +159,22 @@ function joinChipString(chips: readonly string[], freeText: string): string | un
   return items.length ? items.join(', ') : undefined;
 }
 
-/** One-button partial date picker: Year (required), optional Month, optional Day. */
-function PartialDateButton({
+/** Expandable partial date panel: Year (required), optional Month, optional Day. Renders below the row so inline controls never shift. */
+function PartialDatePanel({
   value,
   onChange,
   onClose,
-  disabled,
   ariaLabel,
 }: {
   value?: string;
   onChange: (next: string | undefined) => void;
   onClose: () => void;
-  disabled: boolean;
   ariaLabel: string;
 }) {
-  const [open, setOpen] = useState(false);
   const parsed = parsePartialIso(value);
   const [yearDraft, setYearDraft] = useState(parsed.year);
   const [monthDraft, setMonthDraft] = useState(parsed.month);
   const [dayDraft, setDayDraft] = useState(parsed.day);
-
-  const openPanel = () => {
-    const p = parsePartialIso(value);
-    setYearDraft(p.year);
-    setMonthDraft(p.month);
-    setDayDraft(p.day);
-    setOpen(true);
-  };
 
   const commit = (y: string, m: string, d: string) => {
     setYearDraft(y);
@@ -193,136 +183,119 @@ function PartialDateButton({
     onChange(buildPartialIso(y, m, d));
   };
 
-  const closePanel = () => {
-    setOpen(false);
-    onClose();
-  };
-
   const currentYear = new Date().getFullYear();
   const recentYears = Array.from({ length: 12 }, (_, i) => String(currentYear - i));
 
   return (
-    <div className="relative">
-      <Button
-        type="button"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        onClick={() => (open ? closePanel() : openPanel())}
-        className="font-num min-h-8 min-w-[96px] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-left text-xs font-medium tabular-nums text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-60"
-      >
-        {value ? dmy(value) : 'Date…'}
-      </Button>
+    <div
+      data-testid="partial-date-panel"
+      className="mt-2 max-w-lg space-y-2 rounded-xl border border-[var(--border)] bg-[var(--paper)]/70 p-3"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-[11px] font-semibold text-[var(--muted)]">
+          Year
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={4}
+            aria-label={`${ariaLabel} year`}
+            value={yearDraft}
+            onChange={(e) => {
+              const y = e.target.value.replace(/\D/g, '').slice(0, 4);
+              commit(y, y.length === 4 ? monthDraft : '', y.length === 4 ? dayDraft : '');
+            }}
+            placeholder="YYYY"
+            className="font-num ml-1.5 w-20 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
+          />
+        </label>
+        <div className="flex flex-wrap gap-1">
+          {recentYears.slice(0, 6).map((y) => (
+            <Button
+              key={y}
+              type="button"
+              onClick={() => commit(y, monthDraft, dayDraft)}
+              className={`font-num rounded-md border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                yearDraft === y
+                  ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
+              }`}
+            >
+              {y}
+            </Button>
+          ))}
+        </div>
+      </div>
 
-      {open && !disabled && (
-        <div className="mt-1.5 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-[11px] font-semibold text-[var(--muted)]">
-              Year
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                aria-label={`${ariaLabel} year`}
-                value={yearDraft}
-                onChange={(e) => {
-                  const y = e.target.value.replace(/\D/g, '').slice(0, 4);
-                  commit(y, y.length === 4 ? monthDraft : '', y.length === 4 ? dayDraft : '');
-                }}
-                placeholder="YYYY"
-                className="font-num ml-1.5 w-20 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
-              />
-            </label>
-            <div className="flex flex-wrap gap-1">
-              {recentYears.slice(0, 6).map((y) => (
+      {yearDraft.length === 4 && (
+        <div>
+          <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
+            Month <span className="font-normal">(optional)</span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {MONTHS.map((mon, idx) => {
+              const mm = String(idx + 1).padStart(2, '0');
+              const active = monthDraft === mm;
+              return (
                 <Button
-                  key={y}
+                  key={mon}
                   type="button"
-                  onClick={() => commit(y, monthDraft, dayDraft)}
-                  className={`font-num rounded-md border px-1.5 py-0.5 text-[11px] tabular-nums ${
-                    yearDraft === y
-                      ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
-                      : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)]'
+                  onClick={() => commit(yearDraft, active ? '' : mm, active ? '' : dayDraft)}
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                    active
+                      ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
                   }`}
                 >
-                  {y}
+                  {mon}
                 </Button>
-              ))}
-            </div>
-          </div>
-
-          {yearDraft.length === 4 && (
-            <div>
-              <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
-                Month <span className="font-normal">(optional)</span>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {MONTHS.map((mon, idx) => {
-                  const mm = String(idx + 1).padStart(2, '0');
-                  const active = monthDraft === mm;
-                  return (
-                    <Button
-                      key={mon}
-                      type="button"
-                      onClick={() => commit(yearDraft, active ? '' : mm, active ? '' : dayDraft)}
-                      className={`rounded-md border px-2 py-0.5 text-[11px] ${
-                        active
-                          ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
-                          : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)]'
-                      }`}
-                    >
-                      {mon}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {yearDraft.length === 4 && monthDraft && (
-            <div className="flex items-center gap-2">
-              <label className="text-[11px] font-semibold text-[var(--muted)]">
-                Day <span className="font-normal">(optional)</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  inputMode="numeric"
-                  aria-label={`${ariaLabel} day`}
-                  value={dayDraft ? String(Number(dayDraft)) : ''}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    const dd = n >= 1 && n <= 31 ? String(n).padStart(2, '0') : '';
-                    commit(yearDraft, monthDraft, dd);
-                  }}
-                  placeholder="DD"
-                  className="font-num ml-1.5 w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
-                />
-              </label>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between pt-1">
-            <Button
-              type="button"
-              onClick={() => {
-                commit('', '', '');
-                closePanel();
-              }}
-              className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-            >
-              Clear date
-            </Button>
-            <Button
-              type="button"
-              onClick={closePanel}
-              className="rounded-md bg-[var(--teal)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--teal-strong)]"
-            >
-              Done
-            </Button>
+              );
+            })}
           </div>
         </div>
       )}
+
+      {yearDraft.length === 4 && monthDraft && (
+        <div className="flex items-center gap-2">
+          <label className="text-[11px] font-semibold text-[var(--muted)]">
+            Day <span className="font-normal">(optional)</span>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              inputMode="numeric"
+              aria-label={`${ariaLabel} day`}
+              value={dayDraft ? String(Number(dayDraft)) : ''}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10);
+                const dd = n >= 1 && n <= 31 ? String(n).padStart(2, '0') : '';
+                commit(yearDraft, monthDraft, dd);
+              }}
+              placeholder="DD"
+              className={`${noSpinnerCls} font-num ml-1.5 w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none`}
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between pt-1">
+        <Button
+          type="button"
+          onClick={() => {
+            commit('', '', '');
+            onClose();
+          }}
+          className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+        >
+          Clear date
+        </Button>
+        <Button
+          type="button"
+          onClick={onClose}
+          className="rounded-md bg-[var(--teal)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--teal-strong)]"
+        >
+          Done
+        </Button>
+      </div>
     </div>
   );
 }
@@ -372,9 +345,13 @@ export function HistorySection({
 
   // Re-sort trigger: incremented only when a date picker closes so rows never jump while picking a date.
   const [sortTick, setSortTick] = useState(0);
+  const [openDateKey, setOpenDateKey] = useState<string | null>(null);
   const [carryEditing, setCarryEditing] = useState(false);
 
-  // Optional "+" disclosure state (never stored in payload; auto-opens when data exists)
+  // Collapsed-by-default "+" disclosure state (never stored in payload; auto-opens when data exists)
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [showConditions, setShowConditions] = useState(false);
+  const [showMedsAllergies, setShowMedsAllergies] = useState(false);
   const [showFamily, setShowFamily] = useState(false);
   const [showLifestyle, setShowLifestyle] = useState(false);
 
@@ -472,6 +449,7 @@ export function HistorySection({
   }
 
   function removeTimelineRow(kind: TimelineKind, index: number) {
+    setOpenDateKey((cur) => (cur === `${kind}-${index}` ? null : cur));
     updateHistory((cur) => {
       if (kind === 'surgery') {
         const next = (cur.surgeries ?? []).filter((_, i) => i !== index);
@@ -532,6 +510,10 @@ export function HistorySection({
   }
 
   const familyRows = h.family ?? [];
+  const timelineOpen = showTimeline || unifiedRows.length > 0;
+  const conditionsOpen = showConditions || conditions.length > 0 || condUnremarkable;
+  const medsAllergiesOpen =
+    showMedsAllergies || Boolean(h.medications?.trim()) || Boolean(h.allergies?.trim());
   const familyOpen = showFamily || familyRows.length > 0;
   const lifestyleOpen =
     showLifestyle ||
@@ -542,9 +524,10 @@ export function HistorySection({
   const hasHistory = hasAnyHistoryData(h);
   const noRelevantOn = Boolean(payload.statements?.noRelevantHistory) && !hasHistory;
   const carried = payload.historyCarried;
+  const showEditors = !carried || carryEditing;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Carry-forward banner from latest signed assessment */}
       {carried && (
         <div className="rounded-xl border border-[var(--teal)]/30 bg-[var(--teal-mist)] p-3">
@@ -577,535 +560,578 @@ export function HistorySection({
                 </Button>
                 <Button
                   type="button"
-                  onClick={() => setCarryEditing(true)}
+                  onClick={() => setCarryEditing((v) => !v)}
                   className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
                 >
-                  Edit
+                  {carryEditing ? 'Done' : 'Edit'}
                 </Button>
               </div>
             )}
           </div>
           {!carryEditing && (
             <p className="mt-1.5 text-xs text-[var(--muted)]">
-              {historySentence(payload, 'fold') || 'Previous history carried forward.'}
+              {historySentence(payload, 'print') || 'Previous history carried forward.'}
             </p>
           )}
         </div>
       )}
 
-      {/* "No relevant history" gate */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Button
-          type="button"
-          disabled={readOnly || hasHistory}
-          aria-pressed={noRelevantOn}
-          onClick={() =>
-            onChange((prev) => ({
-              ...prev,
-              statements: {
-                ...prev.statements,
-                noRelevantHistory: prev.statements?.noRelevantHistory ? undefined : true,
-              },
-            }))
-          }
-          className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
-            noRelevantOn
-              ? 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]'
-              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-          }`}
-        >
-          ✓ No relevant history
-        </Button>
-        <span className="text-xs text-[var(--muted)]">or add what is relevant below:</span>
-      </div>
-
-      {/* 1. Unified dated timeline: Surgeries, Injuries & Past Pain Episodes */}
-      <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-            Past surgeries, injuries &amp; pain episodes
-          </span>
-          <span className="text-hint text-[var(--muted)]">
-            Past history only — newest first
-          </span>
-        </div>
-
-        {unifiedRows.length > 0 && (
-          <div className="space-y-2">
-            {unifiedRows.map((row) => {
-              const meta = KIND_META[row.kind];
-              const key = `${row.kind}-${row.index}`;
-              return (
-                <div
-                  key={key}
-                  className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
-                    >
-                      {meta.label}
-                    </span>
-
-                    <PartialDateButton
-                      value={row.date}
-                      disabled={readOnly}
-                      ariaLabel={`${meta.label} ${row.index + 1} date`}
-                      onChange={(date) => patchTimelineRow(row.kind, row.index, { date })}
-                      onClose={() => setSortTick((t) => t + 1)}
-                    />
-
-                    <select
-                      aria-label={`${meta.label} ${row.index + 1} region`}
-                      disabled={readOnly}
-                      value={row.region ?? ''}
-                      onChange={(e) =>
-                        patchTimelineRow(row.kind, row.index, {
-                          region: e.target.value || undefined,
-                        })
-                      }
-                      className={`${assessmentSelectCls} text-xs`}
-                    >
-                      <option value="">Region…</option>
-                      {HIST_REGIONS.map((r) => (
-                        <option key={r.key} value={r.key}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      aria-label={`${meta.label} ${row.index + 1} side`}
-                      disabled={readOnly}
-                      value={row.side ?? ''}
-                      onChange={(e) =>
-                        patchTimelineRow(row.kind, row.index, {
-                          side: e.target.value || undefined,
-                        })
-                      }
-                      className={`${assessmentSelectCls} text-xs`}
-                    >
-                      <option value="">Side…</option>
-                      {SIDE_CHOICES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-
-                    {row.kind !== 'pain' && (
-                      <input
-                        type="text"
-                        aria-label={`${meta.label} ${row.index + 1} detail`}
-                        disabled={readOnly}
-                        value={row.detail ?? ''}
-                        onChange={(e) =>
-                          patchTimelineRow(row.kind, row.index, {
-                            detail: e.target.value || undefined,
-                          })
-                        }
-                        placeholder={meta.detailPlaceholder}
-                        className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[160px]`}
-                      />
-                    )}
-
-                    {row.kind === 'pain' ? (
-                      <select
-                        aria-label={`${meta.label} ${row.index + 1} status`}
-                        disabled={readOnly}
-                        value={row.status ?? ''}
-                        onChange={(e) =>
-                          patchTimelineRow(row.kind, row.index, {
-                            status: e.target.value || undefined,
-                          })
-                        }
-                        className={`${assessmentSelectCls} text-xs`}
-                      >
-                        <option value="">Status…</option>
-                        {PAIN_STATUS_CHOICES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <select
-                        aria-label={`${meta.label} ${row.index + 1} recovery`}
-                        disabled={readOnly}
-                        value={row.recovery ?? ''}
-                        onChange={(e) =>
-                          patchTimelineRow(row.kind, row.index, {
-                            recovery: e.target.value || undefined,
-                          })
-                        }
-                        className={`${assessmentSelectCls} text-xs`}
-                      >
-                        <option value="">Recovery…</option>
-                        {RECOVERY_CHOICES.map((rec) => (
-                          <option key={rec} value={rec}>
-                            {rec}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    {row.kind === 'surgery' && (
-                      <ChipButton
-                        selected={Boolean(row.adherentScar)}
-                        disabled={readOnly}
-                        onClick={() =>
-                          patchTimelineRow('surgery', row.index, {
-                            adherentScar: row.adherentScar ? undefined : true,
-                          })
-                        }
-                      >
-                        Adherent scar
-                      </ChipButton>
-                    )}
-
-                    {!readOnly && (
-                      <Button
-                        type="button"
-                        aria-label={`Remove ${meta.label.toLowerCase()} ${row.index + 1}`}
-                        onClick={() => removeTimelineRow(row.kind, row.index)}
-                        className="ml-auto rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
-                      >
-                        ✕
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {!readOnly && (
-          <div className="flex flex-wrap gap-1.5">
-            <ChipButton selected={false} dashed onClick={() => addTimelineRow('surgery')}>
-              + Past Surgery
-            </ChipButton>
-            <ChipButton selected={false} dashed onClick={() => addTimelineRow('trauma')}>
-              + Past Injury
-            </ChipButton>
-            <ChipButton selected={false} dashed onClick={() => addTimelineRow('pain')}>
-              + Pain Episode
-            </ChipButton>
-          </div>
-        )}
-      </div>
-
-      {/* 2. Medical conditions & Medications/Allergies — 2 columns at >= 1000px (plan 4a rule 7) */}
-      <div className="grid grid-cols-1 gap-4 desktop:grid-cols-2">
-        {/* Medical conditions */}
-        <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-              Medical conditions
-            </span>
-            {!readOnly && !condUnremarkable && (
-              <Button
-                type="button"
-                onClick={() =>
+      {showEditors && (
+        <>
+          {/* Compact one-line History entry bar: each "+" opens directly below */}
+          <div className="flex flex-wrap items-center gap-1.5" data-testid="history-compact-bar">
+            <Button
+              type="button"
+              disabled={readOnly || hasHistory}
+              aria-pressed={noRelevantOn}
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  statements: {
+                    ...prev.statements,
+                    noRelevantHistory: prev.statements?.noRelevantHistory ? undefined : true,
+                  },
+                }))
+              }
+              className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                noRelevantOn
+                  ? 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+              }`}
+            >
+              ✓ No relevant history
+            </Button>
+            <InlinePlusToggle
+              open={timelineOpen}
+              label="Surgery / injury / pain"
+              disabled={readOnly}
+              onToggle={() => setShowTimeline((v) => !v)}
+            />
+            <InlinePlusToggle
+              open={conditionsOpen}
+              label="Conditions"
+              disabled={readOnly}
+              onToggle={() => setShowConditions((v) => !v)}
+            />
+            <InlinePlusToggle
+              open={medsAllergiesOpen}
+              label="Medications & allergies"
+              disabled={readOnly}
+              onToggle={() => setShowMedsAllergies((v) => !v)}
+            />
+            <InlinePlusToggle
+              open={familyOpen}
+              label="Family"
+              disabled={readOnly}
+              onToggle={() => {
+                if (!familyOpen && familyRows.length === 0) {
                   updateHistory((cur) => ({
                     ...cur,
-                    medicalConditions: undefined,
-                    medicalConditionsUnremarkable: true,
-                  }))
+                    family: [{ relation: '', condition: '' }],
+                  }));
                 }
-                className="text-xs font-semibold text-[var(--teal)] hover:underline"
-              >
-                Mark as unremarkable
-              </Button>
-            )}
+                setShowFamily((v) => !v);
+              }}
+            />
+            <InlinePlusToggle
+              open={lifestyleOpen}
+              label="Lifestyle"
+              disabled={readOnly}
+              onToggle={() => setShowLifestyle((v) => !v)}
+            />
           </div>
 
-          {condUnremarkable ? (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--moss)]/40 bg-[var(--moss-light)] px-3 py-2 text-xs text-[var(--moss-strong)]">
-              <span className="font-medium">
-                ✓ No relevant medical conditions — marked unremarkable
-              </span>
-              {!readOnly && (
-                <Button
-                  type="button"
-                  onClick={() =>
-                    updateHistory((cur) => ({
-                      ...cur,
-                      medicalConditionsUnremarkable: undefined,
-                    }))
-                  }
-                  className="font-semibold underline"
-                >
-                  Edit
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {CONDITION_GROUPS.map((grp) => (
-                <div key={grp.label}>
-                  <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
-                    {grp.label}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {grp.items.map((item) => {
-                      const active = conditions.includes(item);
-                      return (
-                        <ChipButton
-                          key={item}
-                          selected={active}
-                          disabled={readOnly}
-                          onClick={() => {
-                            const next = active
-                              ? conditions.filter((c) => c !== item)
-                              : [...conditions, item];
-                            updateHistory((cur) => ({
-                              ...cur,
-                              medicalConditions: next.length ? next : undefined,
-                              medicalConditionsUnremarkable: undefined,
-                            }));
-                          }}
-                        >
-                          {item}
-                        </ChipButton>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+          {/* 1. Unified dated timeline (opens after "+ Surgery / injury / pain" or when rows exist) */}
+          {timelineOpen && (
+            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                  Past surgeries, injuries &amp; pain episodes
+                </span>
+                <span className="text-hint text-[var(--muted)]">
+                  Past history only — newest first
+                </span>
+              </div>
 
-              {activeCondWarnings.length > 0 && (
-                <div className="space-y-1 rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light)] px-2.5 py-2 text-xs text-[var(--amber-strong)]">
-                  {activeCondWarnings.map((msg, i) => (
-                    <p key={i}>{msg}</p>
-                  ))}
+              {unifiedRows.length > 0 && (
+                <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
+                  {unifiedRows.map((row) => {
+                    const meta = KIND_META[row.kind];
+                    const key = `${row.kind}-${row.index}`;
+                    const dateOpen = openDateKey === key && !readOnly;
+                    const dateAriaLabel = `${meta.label} ${row.index + 1} date`;
+                    return (
+                      <div key={key} className="py-2 first:pt-2.5 last:pb-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
+                          >
+                            {meta.label}
+                          </span>
+
+                          <Button
+                            type="button"
+                            disabled={readOnly}
+                            aria-label={dateAriaLabel}
+                            aria-expanded={dateOpen}
+                            onClick={() => {
+                              if (dateOpen) {
+                                setOpenDateKey(null);
+                                setSortTick((t) => t + 1);
+                              } else {
+                                setOpenDateKey(key);
+                              }
+                            }}
+                            className={`font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                              dateOpen
+                                ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                            }`}
+                          >
+                            {row.date ? dmy(row.date) : 'Date…'}
+                          </Button>
+
+                          <select
+                            aria-label={`${meta.label} ${row.index + 1} region`}
+                            disabled={readOnly}
+                            value={row.region ?? ''}
+                            onChange={(e) =>
+                              patchTimelineRow(row.kind, row.index, {
+                                region: e.target.value || undefined,
+                              })
+                            }
+                            className={`${assessmentSelectCls} text-xs`}
+                          >
+                            <option value="">Region…</option>
+                            {HIST_REGIONS.map((r) => (
+                              <option key={r.key} value={r.key}>
+                                {r.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            aria-label={`${meta.label} ${row.index + 1} side`}
+                            disabled={readOnly}
+                            value={row.side ?? ''}
+                            onChange={(e) =>
+                              patchTimelineRow(row.kind, row.index, {
+                                side: e.target.value || undefined,
+                              })
+                            }
+                            className={`${assessmentSelectCls} text-xs`}
+                          >
+                            <option value="">Side…</option>
+                            {SIDE_CHOICES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+
+                          {row.kind !== 'pain' && (
+                            <input
+                              type="text"
+                              aria-label={`${meta.label} ${row.index + 1} detail`}
+                              disabled={readOnly}
+                              value={row.detail ?? ''}
+                              onChange={(e) =>
+                                patchTimelineRow(row.kind, row.index, {
+                                  detail: e.target.value || undefined,
+                                })
+                              }
+                              placeholder={meta.detailPlaceholder}
+                              className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[160px]`}
+                            />
+                          )}
+
+                          {row.kind === 'pain' ? (
+                            <select
+                              aria-label={`${meta.label} ${row.index + 1} status`}
+                              disabled={readOnly}
+                              value={row.status ?? ''}
+                              onChange={(e) =>
+                                patchTimelineRow(row.kind, row.index, {
+                                  status: e.target.value || undefined,
+                                })
+                              }
+                              className={`${assessmentSelectCls} text-xs`}
+                            >
+                              <option value="">Status…</option>
+                              {PAIN_STATUS_CHOICES.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <select
+                              aria-label={`${meta.label} ${row.index + 1} recovery`}
+                              disabled={readOnly}
+                              value={row.recovery ?? ''}
+                              onChange={(e) =>
+                                patchTimelineRow(row.kind, row.index, {
+                                  recovery: e.target.value || undefined,
+                                })
+                              }
+                              className={`${assessmentSelectCls} text-xs`}
+                            >
+                              <option value="">Recovery…</option>
+                              {RECOVERY_CHOICES.map((rec) => (
+                                <option key={rec} value={rec}>
+                                  {rec}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          {row.kind === 'surgery' && (
+                            <ChipButton
+                              selected={Boolean(row.adherentScar)}
+                              disabled={readOnly}
+                              onClick={() =>
+                                patchTimelineRow('surgery', row.index, {
+                                  adherentScar: row.adherentScar ? undefined : true,
+                                })
+                              }
+                            >
+                              Adherent scar
+                            </ChipButton>
+                          )}
+
+                          {!readOnly && (
+                            <Button
+                              type="button"
+                              aria-label={`Remove ${meta.label.toLowerCase()} ${row.index + 1}`}
+                              onClick={() => removeTimelineRow(row.kind, row.index)}
+                              className="ml-auto rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                            >
+                              ✕
+                            </Button>
+                          )}
+                        </div>
+
+                        {dateOpen && (
+                          <PartialDatePanel
+                            value={row.date}
+                            ariaLabel={dateAriaLabel}
+                            onChange={(date) => patchTimelineRow(row.kind, row.index, { date })}
+                            onClose={() => {
+                              setOpenDateKey(null);
+                              setSortTick((t) => t + 1);
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!readOnly && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <ChipButton selected={false} dashed onClick={() => addTimelineRow('surgery')}>
+                    + Past Surgery
+                  </ChipButton>
+                  <ChipButton selected={false} dashed onClick={() => addTimelineRow('trauma')}>
+                    + Past Injury
+                  </ChipButton>
+                  <ChipButton selected={false} dashed onClick={() => addTimelineRow('pain')}>
+                    + Pain Episode
+                  </ChipButton>
                 </div>
               )}
             </div>
           )}
-        </div>
 
-        {/* Medications & Allergies */}
-        <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
-          <div>
-            <FieldLabel htmlFor="history-medications">Current medications</FieldLabel>
-            <div className="mb-1.5 flex flex-wrap gap-1.5">
-              {MED_CHIPS.map((c) => (
-                <ChipButton
-                  key={c.key}
-                  selected={medParsed.chips.includes(c.key)}
-                  disabled={readOnly}
-                  onClick={() => toggleMedChip(c.key)}
-                >
-                  {c.label}
-                </ChipButton>
-              ))}
-            </div>
-            <textarea
-              id="history-medications"
-              rows={2}
-              disabled={readOnly}
-              value={medParsed.freeText}
-              onChange={(e) => {
-                const chips = medParsed.chips.filter((c) => c !== 'None');
-                updateHistory((cur) => ({
-                  ...cur,
-                  medications: joinChipString(chips, e.target.value),
-                }));
-              }}
-              placeholder="List medications…"
-              className={assessmentInputCls}
-            />
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="history-allergies" hint="feeds taping caution">
-              Allergies
-            </FieldLabel>
-            <div className="mb-1.5 flex flex-wrap gap-1.5">
-              {ALLERGY_CHIPS.map((c) => (
-                <ChipButton
-                  key={c.key}
-                  selected={allergyParsed.chips.includes(c.key)}
-                  disabled={readOnly}
-                  onClick={() => toggleAllergyChip(c.key)}
-                >
-                  {c.label}
-                </ChipButton>
-              ))}
-            </div>
-            <textarea
-              id="history-allergies"
-              rows={2}
-              disabled={readOnly}
-              value={allergyParsed.freeText}
-              onChange={(e) => {
-                const chips = allergyParsed.chips.filter((c) => c !== 'NKDA');
-                updateHistory((cur) => ({
-                  ...cur,
-                  allergies: joinChipString(chips, e.target.value),
-                }));
-              }}
-              placeholder="List allergies…"
-              className={assessmentInputCls}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Optional "+" strip: Family history & Lifestyle (each opens directly below) */}
-      <div className="space-y-3 border-t border-[var(--border)] pt-3">
-        <div className="flex flex-wrap gap-2">
-          <InlinePlusToggle
-            open={familyOpen}
-            label="Family history"
-            disabled={readOnly}
-            onToggle={() => {
-              if (!familyOpen && familyRows.length === 0) {
-                updateHistory((cur) => ({
-                  ...cur,
-                  family: [{ relation: '', condition: '' }],
-                }));
-              }
-              setShowFamily((v) => !v);
-            }}
-          />
-          <InlinePlusToggle
-            open={lifestyleOpen}
-            label="Lifestyle"
-            disabled={readOnly}
-            onToggle={() => setShowLifestyle((v) => !v)}
-          />
-        </div>
-
-        {/* Family history */}
-        {familyOpen && (
-          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-                Family history
-              </span>
-              {!readOnly && (
-                <Button
-                  type="button"
-                  onClick={() =>
-                    updateHistory((cur) => ({
-                      ...cur,
-                      family: [...(cur.family ?? []), { relation: '', condition: '' }],
-                    }))
-                  }
-                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
-                >
-                  + Add family history
-                </Button>
-              )}
-            </div>
-
-            {familyRows.map((fam, idx) => (
-              <div key={idx} className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label={`Family history ${idx + 1} relation`}
-                  disabled={readOnly}
-                  value={fam.relation}
-                  onChange={(e) =>
-                    updateHistory((cur) => ({
-                      ...cur,
-                      family: (cur.family ?? []).map((r, i) =>
-                        i === idx ? { ...r, relation: e.target.value } : r,
-                      ),
-                    }))
-                  }
-                  className={`${assessmentSelectCls} text-xs`}
-                >
-                  <option value="">Relation…</option>
-                  {FAMILY_RELATIONS.map((rel) => (
-                    <option key={rel} value={rel}>
-                      {rel}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  aria-label={`Family history ${idx + 1} condition`}
-                  disabled={readOnly}
-                  value={fam.condition}
-                  onChange={(e) =>
-                    updateHistory((cur) => ({
-                      ...cur,
-                      family: (cur.family ?? []).map((r, i) =>
-                        i === idx ? { ...r, condition: e.target.value } : r,
-                      ),
-                    }))
-                  }
-                  placeholder="e.g. Osteoarthritis"
-                  className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[180px]`}
-                />
-                {!readOnly && (
+          {/* 2. Medical conditions (only after "+ Conditions" or when conditions exist) */}
+          {conditionsOpen && (
+            <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                  Medical conditions
+                </span>
+                {!readOnly && !condUnremarkable && (
                   <Button
                     type="button"
-                    aria-label={`Remove family history ${idx + 1}`}
                     onClick={() =>
-                      updateHistory((cur) => {
-                        const next = (cur.family ?? []).filter((_, i) => i !== idx);
-                        if (!next.length) setShowFamily(false);
-                        return { ...cur, family: next.length ? next : undefined };
-                      })
+                      updateHistory((cur) => ({
+                        ...cur,
+                        medicalConditions: undefined,
+                        medicalConditionsUnremarkable: true,
+                      }))
                     }
-                    className="rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--rust)]"
+                    className="text-xs font-semibold text-[var(--teal)] hover:underline"
                   >
-                    ✕
+                    Mark as unremarkable
                   </Button>
                 )}
               </div>
-            ))}
-          </div>
-        )}
 
-        {/* Lifestyle */}
-        {lifestyleOpen && (
-          <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3.5 tab:flex-row tab:flex-wrap tab:gap-x-6">
-            <div>
-              <FieldLabel>Smoking status</FieldLabel>
-              <SegmentedChoice
-                ariaLabel="Smoking status"
-                disabled={readOnly}
-                value={h.smoking}
-                options={SMOKING_OPTIONS}
-                onChange={(smoking) => updateHistory((cur) => ({ ...cur, smoking }))}
-              />
-            </div>
+              {condUnremarkable ? (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--moss)]/40 bg-[var(--moss-light)] px-3 py-2 text-xs text-[var(--moss-strong)]">
+                  <span className="font-medium">
+                    ✓ No relevant medical conditions — marked unremarkable
+                  </span>
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      onClick={() =>
+                        updateHistory((cur) => ({
+                          ...cur,
+                          medicalConditionsUnremarkable: undefined,
+                        }))
+                      }
+                      className="font-semibold underline"
+                    >
+                      Edit
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {CONDITION_GROUPS.map((grp) => (
+                    <div key={grp.label}>
+                      <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
+                        {grp.label}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {grp.items.map((item) => {
+                          const active = conditions.includes(item);
+                          return (
+                            <ChipButton
+                              key={item}
+                              selected={active}
+                              disabled={readOnly}
+                              onClick={() => {
+                                const next = active
+                                  ? conditions.filter((c) => c !== item)
+                                  : [...conditions, item];
+                                updateHistory((cur) => ({
+                                  ...cur,
+                                  medicalConditions: next.length ? next : undefined,
+                                  medicalConditionsUnremarkable: undefined,
+                                }));
+                              }}
+                            >
+                              {item}
+                            </ChipButton>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
 
-            <div>
-              <FieldLabel>Alcohol use</FieldLabel>
-              <SegmentedChoice
-                ariaLabel="Alcohol use"
-                disabled={readOnly}
-                value={h.alcohol}
-                options={ALCOHOL_OPTIONS}
-                onChange={(alcohol) => updateHistory((cur) => ({ ...cur, alcohol }))}
-              />
+                  {activeCondWarnings.length > 0 && (
+                    <div className="space-y-1 rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light)] px-2.5 py-2 text-xs text-[var(--amber-strong)]">
+                      {activeCondWarnings.map((msg, i) => (
+                        <p key={i}>{msg}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+          )}
 
-            <div>
-              <FieldLabel>Physical activity level</FieldLabel>
-              <SegmentedChoice
-                ariaLabel="Physical activity level"
-                disabled={readOnly}
-                value={typeof h.activityLevel === 'string' ? h.activityLevel : undefined}
-                options={ACTIVITY_LEVEL_OPTIONS}
-                onChange={(activityLevel) =>
-                  updateHistory((cur) => {
-                    const next = { ...cur };
-                    if (activityLevel) next.activityLevel = activityLevel;
-                    else delete next.activityLevel;
-                    return next;
-                  })
-                }
-              />
+          {/* 3. Medications & Allergies — one-line inputs with quick chips (no tall textareas) */}
+          {medsAllergiesOpen && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:grid-cols-2">
+              <div>
+                <FieldLabel htmlFor="history-medications">Current medications</FieldLabel>
+                <div className="mb-1.5 flex flex-wrap gap-1.5">
+                  {MED_CHIPS.map((c) => (
+                    <ChipButton
+                      key={c.key}
+                      selected={medParsed.chips.includes(c.key)}
+                      disabled={readOnly}
+                      onClick={() => toggleMedChip(c.key)}
+                    >
+                      {c.label}
+                    </ChipButton>
+                  ))}
+                </div>
+                <input
+                  id="history-medications"
+                  type="text"
+                  disabled={readOnly}
+                  value={medParsed.freeText}
+                  onChange={(e) => {
+                    const chips = medParsed.chips.filter((c) => c !== 'None');
+                    updateHistory((cur) => ({
+                      ...cur,
+                      medications: joinChipString(chips, e.target.value),
+                    }));
+                  }}
+                  placeholder="List medications…"
+                  className={assessmentInputCls}
+                />
+              </div>
+
+              <div>
+                <FieldLabel htmlFor="history-allergies" hint="feeds taping caution">
+                  Allergies
+                </FieldLabel>
+                <div className="mb-1.5 flex flex-wrap gap-1.5">
+                  {ALLERGY_CHIPS.map((c) => (
+                    <ChipButton
+                      key={c.key}
+                      selected={allergyParsed.chips.includes(c.key)}
+                      disabled={readOnly}
+                      onClick={() => toggleAllergyChip(c.key)}
+                    >
+                      {c.label}
+                    </ChipButton>
+                  ))}
+                </div>
+                <input
+                  id="history-allergies"
+                  type="text"
+                  disabled={readOnly}
+                  value={allergyParsed.freeText}
+                  onChange={(e) => {
+                    const chips = allergyParsed.chips.filter((c) => c !== 'NKDA');
+                    updateHistory((cur) => ({
+                      ...cur,
+                      allergies: joinChipString(chips, e.target.value),
+                    }));
+                  }}
+                  placeholder="List allergies…"
+                  className={assessmentInputCls}
+                />
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+
+          {/* 4. Family history */}
+          {familyOpen && (
+            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                  Family history
+                </span>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      updateHistory((cur) => ({
+                        ...cur,
+                        family: [...(cur.family ?? []), { relation: '', condition: '' }],
+                      }))
+                    }
+                    className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                  >
+                    + Add family history
+                  </Button>
+                )}
+              </div>
+
+              {familyRows.map((fam, idx) => (
+                <div key={idx} className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label={`Family history ${idx + 1} relation`}
+                    disabled={readOnly}
+                    value={fam.relation}
+                    onChange={(e) =>
+                      updateHistory((cur) => ({
+                        ...cur,
+                        family: (cur.family ?? []).map((r, i) =>
+                          i === idx ? { ...r, relation: e.target.value } : r,
+                        ),
+                      }))
+                    }
+                    className={`${assessmentSelectCls} text-xs`}
+                  >
+                    <option value="">Relation…</option>
+                    {FAMILY_RELATIONS.map((rel) => (
+                      <option key={rel} value={rel}>
+                        {rel}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    aria-label={`Family history ${idx + 1} condition`}
+                    disabled={readOnly}
+                    value={fam.condition}
+                    onChange={(e) =>
+                      updateHistory((cur) => ({
+                        ...cur,
+                        family: (cur.family ?? []).map((r, i) =>
+                          i === idx ? { ...r, condition: e.target.value } : r,
+                        ),
+                      }))
+                    }
+                    placeholder="e.g. Osteoarthritis"
+                    className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[180px]`}
+                  />
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      aria-label={`Remove family history ${idx + 1}`}
+                      onClick={() =>
+                        updateHistory((cur) => {
+                          const next = (cur.family ?? []).filter((_, i) => i !== idx);
+                          if (!next.length) setShowFamily(false);
+                          return { ...cur, family: next.length ? next : undefined };
+                        })
+                      }
+                      className="rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                    >
+                      ✕
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 5. Lifestyle */}
+          {lifestyleOpen && (
+            <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:flex-row tab:flex-wrap tab:gap-x-6">
+              <div>
+                <FieldLabel>Smoking status</FieldLabel>
+                <SegmentedChoice
+                  ariaLabel="Smoking status"
+                  disabled={readOnly}
+                  value={h.smoking}
+                  options={SMOKING_OPTIONS}
+                  onChange={(smoking) => updateHistory((cur) => ({ ...cur, smoking }))}
+                />
+              </div>
+
+              <div>
+                <FieldLabel>Alcohol use</FieldLabel>
+                <SegmentedChoice
+                  ariaLabel="Alcohol use"
+                  disabled={readOnly}
+                  value={h.alcohol}
+                  options={ALCOHOL_OPTIONS}
+                  onChange={(alcohol) => updateHistory((cur) => ({ ...cur, alcohol }))}
+                />
+              </div>
+
+              <div>
+                <FieldLabel>Physical activity level</FieldLabel>
+                <SegmentedChoice
+                  ariaLabel="Physical activity level"
+                  disabled={readOnly}
+                  value={typeof h.activityLevel === 'string' ? h.activityLevel : undefined}
+                  options={ACTIVITY_LEVEL_OPTIONS}
+                  onChange={(activityLevel) =>
+                    updateHistory((cur) => {
+                      const next = { ...cur };
+                      if (activityLevel) next.activityLevel = activityLevel;
+                      else delete next.activityLevel;
+                      return next;
+                    })
+                  }
+                />
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

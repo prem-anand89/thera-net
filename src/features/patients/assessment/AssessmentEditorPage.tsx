@@ -23,6 +23,7 @@ import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentE
 
 const RAIL_STORAGE_KEY = 'theranet.assessment.railOpen';
 const PHONE_MAX_WIDTH = 743;
+const SHORT_LANDSCAPE_MAX_HEIGHT = 500;
 
 interface StripItem {
   key: AssessmentSectionKey;
@@ -49,22 +50,26 @@ const ALL_SECTION_KEYS: readonly AssessmentSectionKey[] = [
   'plan',
 ];
 
-function readIsPhone(): boolean {
-  if (typeof window === 'undefined') return false;
+function readViewportFlags(): { isPhone: boolean; isShortLandscape: boolean } {
+  if (typeof window === 'undefined') return { isPhone: false, isShortLandscape: false };
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  let isPhone = w > 0 && w <= PHONE_MAX_WIDTH;
   if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia(`(max-width: ${PHONE_MAX_WIDTH}px)`);
     if (mq && typeof mq.matches === 'boolean') {
-      return mq.matches || (window.innerWidth > 0 && window.innerWidth <= PHONE_MAX_WIDTH);
+      isPhone = mq.matches || isPhone;
     }
   }
-  return window.innerWidth > 0 && window.innerWidth <= PHONE_MAX_WIDTH;
+  const isShortLandscape = h > 0 && h <= SHORT_LANDSCAPE_MAX_HEIGHT;
+  return { isPhone, isShortLandscape };
 }
 
-function useIsPhone(): boolean {
-  const [isPhone, setIsPhone] = useState<boolean>(readIsPhone);
+function useViewportFlags(): { isPhone: boolean; isShortLandscape: boolean } {
+  const [flags, setFlags] = useState(readViewportFlags);
 
   useEffect(() => {
-    const update = () => setIsPhone(readIsPhone());
+    const update = () => setFlags(readViewportFlags());
     update();
     window.addEventListener('resize', update);
     const mq =
@@ -78,7 +83,7 @@ function useIsPhone(): boolean {
     };
   }, []);
 
-  return isPhone;
+  return flags;
 }
 
 function readInitialRailOpen(): boolean {
@@ -99,7 +104,7 @@ function readInitialRailOpen(): boolean {
  */
 export function AssessmentEditorPage() {
   const navigate = useNavigate();
-  const isPhone = useIsPhone();
+  const { isPhone, isShortLandscape } = useViewportFlags();
   const { patientId, noteId } = useParams({ strict: false }) as {
     patientId: string;
     noteId?: string;
@@ -151,15 +156,10 @@ export function AssessmentEditorPage() {
   const skipSpyUntilRef = useRef<number>(0);
   const stripNavRef = useRef<HTMLElement | null>(null);
   const pillRefs = useRef<Map<AssessmentSectionKey, HTMLSpanElement>>(new Map());
-  const [folded, setFolded] = useState<Record<AssessmentSectionKey, boolean>>({
-    chiefComplaint: false,
-    history: true,
-    safety: true,
-    objective: true,
-    impression: true,
-    intervention: true,
-    plan: true,
-  });
+  const initializedOpenRef = useRef(false);
+
+  // One section open at a time (null = all sections folded to their print sentences)
+  const [openSection, setOpenSection] = useState<AssessmentSectionKey | null>('chiefComplaint');
 
   // The v1.4 editor widens the desktop canvas (`wideMain`) and hides Shell's phone bottom nav
   // (`editorFocus`, replaced by this page's own bottom action bar). Both flags are scoped strictly
@@ -194,6 +194,31 @@ export function AssessmentEditorPage() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isPhone, phoneMenuOpen]);
+
+  // Print text for every section — folded sections display the exact print sentence once.
+  const summaries = useMemo(
+    () => ({
+      chiefComplaint: chiefComplaintSentence(editor.payload, 'print'),
+      secondary: secondarySentence(editor.payload, 'print'),
+      history: historySentence(editor.payload, 'print'),
+      safety: safetySentence(editor.payload, 'print'),
+      objective: objectiveSentence(editor.payload, 'print'),
+      impression: impressionSentence(editor.payload, 'print'),
+      intervention: interventionSentence(editor.payload, 'print'),
+      plan: planSentence(editor.payload, 'print'),
+    }),
+    [editor.payload],
+  );
+
+  // On initial load: a brand-new empty assessment opens Chief complaint; an existing note
+  // that already holds recorded data opens with every section folded to its print sentence.
+  useEffect(() => {
+    if (!editor.ready || !editor.patient || initializedOpenRef.current) return;
+    initializedOpenRef.current = true;
+    const hasAnyData =
+      Boolean(summaries.secondary) || ALL_SECTION_KEYS.some((k) => Boolean(summaries[k]));
+    setOpenSection(hasAnyData ? null : 'chiefComplaint');
+  }, [editor.ready, editor.patient, summaries]);
 
   // Scroll-spy: highlight the pill for whichever section is currently in view.
   useEffect(() => {
@@ -232,7 +257,7 @@ export function AssessmentEditorPage() {
     updateStripFade();
     window.addEventListener('resize', updateStripFade);
     return () => window.removeEventListener('resize', updateStripFade);
-  }, [updateStripFade, isPhone, editor.ready]);
+  }, [updateStripFade, isPhone, isShortLandscape, editor.ready]);
 
   // Keep the active section pill scrolled into view on narrow screens.
   useEffect(() => {
@@ -243,43 +268,35 @@ export function AssessmentEditorPage() {
     pillWrap?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   }, [activeSection, isPhone]);
 
-  const summaries = useMemo(
-    () => ({
-      chiefComplaint: chiefComplaintSentence(editor.payload, 'fold'),
-      secondary: secondarySentence(editor.payload, 'fold'),
-      history: historySentence(editor.payload, 'fold'),
-      safety: safetySentence(editor.payload, 'fold'),
-      objective: objectiveSentence(editor.payload, 'fold'),
-      impression: impressionSentence(editor.payload, 'fold'),
-      intervention: interventionSentence(editor.payload, 'fold'),
-      plan: planSentence(editor.payload, 'fold'),
-    }),
-    [editor.payload],
-  );
-
   const precautions = useMemo(() => collectActivePrecautions(editor.payload), [editor.payload]);
 
-  const touchedCount = useMemo(() => {
-    const keys: AssessmentSectionKey[] = [
-      'chiefComplaint',
-      'history',
-      'safety',
-      'objective',
-      'impression',
-      'intervention',
-      'plan',
-    ];
-    return keys.filter((k) => Boolean(summaries[k])).length;
-  }, [summaries]);
+  const touchedCount = useMemo(
+    () =>
+      ALL_SECTION_KEYS.filter((k) =>
+        k === 'chiefComplaint'
+          ? Boolean(summaries.chiefComplaint || summaries.secondary)
+          : Boolean(summaries[k]),
+      ).length,
+    [summaries],
+  );
 
-  function toggleFold(key: AssessmentSectionKey) {
-    setFolded((prev) => ({ ...prev, [key]: !prev[key] }));
+  // Sections open one at a time; clicking Done on section i folds it and opens section i + 1.
+  function toggleSection(key: AssessmentSectionKey) {
+    if (openSection === key) {
+      const idx = ALL_SECTION_KEYS.indexOf(key);
+      const next = idx >= 0 && idx + 1 < ALL_SECTION_KEYS.length ? ALL_SECTION_KEYS[idx + 1] : null;
+      setOpenSection(next);
+      if (next) setActiveSection(next);
+    } else {
+      setOpenSection(key);
+      setActiveSection(key);
+    }
   }
 
   function jumpTo(key: AssessmentSectionKey) {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
-    setFolded((prev) => ({ ...prev, [key]: false }));
+    setOpenSection(key);
     document.getElementById(`sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -307,10 +324,92 @@ export function AssessmentEditorPage() {
         ? 'Unsaved'
         : 'Saved';
 
+  // Section strip element: kept sticky under the header on normal viewports, allowed to scroll
+  // away on short landscape screens (<= 500px tall) so >= 60% viewport height stays free for the form.
+  const sectionStripEl = (
+    <div
+      className={`relative flex items-center border-t border-[var(--border)]/70 ${
+        isShortLandscape ? '-mx-4 border-b bg-[var(--surface)] px-4' : ''
+      }`}
+    >
+      {isPhone && (
+        <span
+          data-testid="phone-strip-progress"
+          aria-label={`${touchedCount} of 7 sections recorded`}
+          className="font-num mr-1.5 shrink-0 rounded-full bg-[var(--paper)] px-2 py-1 text-xs font-semibold tabular-nums text-[var(--muted)]"
+        >
+          {touchedCount}/7
+        </span>
+      )}
+      <div className="relative min-w-0 flex-1">
+        <nav
+          ref={stripNavRef}
+          onScroll={updateStripFade}
+          aria-label="Assessment sections"
+          data-testid="section-strip"
+          className={`flex items-center gap-1.5 overflow-x-auto ${isPhone ? 'py-0.5 pr-6' : 'py-1.5'}`}
+        >
+          {SECTION_STRIP.map((item) => {
+            const hasContent = item.sectionKeys.some((k) =>
+              k === 'chiefComplaint'
+                ? Boolean(summaries.chiefComplaint || summaries.secondary)
+                : Boolean(summaries[k]),
+            );
+            const state: 'filled' | 'empty' = hasContent ? 'filled' : 'empty';
+            const isActive = item.sectionKeys.includes(activeSection);
+
+            return (
+              <span
+                key={item.key}
+                ref={(el) => {
+                  if (el) pillRefs.current.set(item.key, el);
+                  else pillRefs.current.delete(item.key);
+                }}
+                className="shrink-0"
+              >
+                <Button
+                  type="button"
+                  data-state={state}
+                  aria-current={isActive ? 'location' : undefined}
+                  onClick={() => jumpTo(item.key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${isPhone ? 'min-h-11 py-2' : 'py-1'} ${isActive
+                      ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                    }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      hasContent ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                </Button>
+              </span>
+            );
+          })}
+        </nav>
+
+        {/* Right-edge fade while more pills sit off-screen */}
+        {isPhone && stripHasRightOverflow && (
+          <div
+            aria-hidden="true"
+            data-testid="strip-right-fade"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--surface)] to-transparent"
+          />
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className={isPhone ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))]' : 'pb-16'}>
-      {/* Sticky assessment sub-bar + single-row section strip (opaque surface so scrolled text never bleeds behind buttons) */}
-      <header className="sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 pt-1 tab:pt-2">
+      {/* Sticky assessment sub-bar (opaque surface so scrolled text never bleeds behind buttons) */}
+      <header
+        className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${
+          isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
+        }`}
+      >
         {isPhone ? (
           /* Phone (< 744 px): one compact 44px row: ← | truncated name + Assessment | ⋯ menu */
           <div className="flex items-center gap-2 pb-1">
@@ -351,25 +450,29 @@ export function AssessmentEditorPage() {
             </Button>
           </div>
         ) : (
-          /* Tablet & desktop (>= 744 px): identical to slice 3 */
-          <div className="flex flex-wrap items-center gap-2.5 pb-2">
+          /* Tablet & desktop (>= 744 px); single compact row on short landscape (<= 500px tall) */
+          <div
+            className={`flex items-center gap-2 ${
+              isShortLandscape ? 'flex-nowrap overflow-x-auto py-0.5' : 'flex-wrap gap-2.5 pb-2'
+            }`}
+          >
             <Link
               to="/patients/$patientId"
               params={{ patientId }}
               search={backTo ? { from: backTo } : undefined}
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
+              className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
             >
               ← {editor.patient.name}
             </Link>
 
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
               <h1 className="font-display text-sm font-semibold text-[var(--ink)]">Assessment</h1>
-              {editor.patient.mrno && (
+              {editor.patient.mrno && !isShortLandscape && (
                 <span className="font-num rounded bg-[var(--paper)] px-1.5 py-0.5 text-xs text-[var(--muted)] tabular-nums">
                   {editor.patient.mrno}
                 </span>
               )}
-              {editor.visitDate && (
+              {editor.visitDate && !isShortLandscape && (
                 <span className="font-num hidden text-xs text-[var(--muted)] tabular-nums sm:inline">
                   · {formatDateDM(editor.visitDate)}
                 </span>
@@ -387,19 +490,23 @@ export function AssessmentEditorPage() {
 
             {/* Quiet read-only Precautions pill */}
             {precautions.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">
                 Precaution: {precautions[0]}
                 {precautions.length > 1 ? ` +${precautions.length - 1}` : ''}
               </span>
             )}
 
-            <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div
+              className={`ml-auto flex shrink-0 items-center gap-1.5 ${
+                isShortLandscape ? 'flex-nowrap' : 'flex-wrap gap-2'
+              }`}
+            >
               <select
                 aria-label="Attending therapist"
                 disabled={editor.readOnly}
                 value={editor.therapistId}
                 onChange={(e) => editor.setTherapistId(e.target.value)}
-                className={`${assessmentSelectCls} max-w-[170px] text-xs`}
+                className={`${assessmentSelectCls} max-w-[140px] desktop:max-w-[170px] text-xs`}
               >
                 {(editor.therapists ?? []).map((t) => (
                   <option key={t.id} value={t.id}>
@@ -409,7 +516,10 @@ export function AssessmentEditorPage() {
               </select>
 
               {!editor.readOnly && (
-                <span className="text-xs text-[var(--muted)]" role="status">
+                <span
+                  className="inline-block w-[58px] text-right text-xs text-[var(--muted)]"
+                  role="status"
+                >
                   {saveLabel}
                 </span>
               )}
@@ -460,90 +570,12 @@ export function AssessmentEditorPage() {
           </div>
         )}
 
-        {/* Sticky single-row section strip at every width */}
-        <div className="relative border-t border-[var(--border)]/70">
-          <nav
-            ref={stripNavRef}
-            onScroll={updateStripFade}
-            aria-label="Assessment sections"
-            data-testid="section-strip"
-            className={`flex items-center gap-1.5 overflow-x-auto ${isPhone ? 'py-0.5 pr-6' : 'py-1.5'}`}
-          >
-            {isPhone && (
-              <span
-                data-testid="phone-strip-progress"
-                aria-label={`${touchedCount} of 7 sections recorded`}
-                className="font-num shrink-0 rounded-full bg-[var(--paper)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--muted)]"
-              >
-                {touchedCount}/7
-              </span>
-            )}
-            {SECTION_STRIP.map((item) => {
-              const hasContent = item.sectionKeys.some((k) =>
-                k === 'chiefComplaint'
-                  ? Boolean(summaries.chiefComplaint || summaries.secondary)
-                  : Boolean(summaries[k]),
-              );
-              const isDone = hasContent && item.sectionKeys.every((k) => folded[k]);
-              const state: 'done' | 'started' | 'empty' = isDone
-                ? 'done'
-                : hasContent
-                  ? 'started'
-                  : 'empty';
-              const isActive = item.sectionKeys.includes(activeSection);
-
-              return (
-                <span
-                  key={item.key}
-                  ref={(el) => {
-                    if (el) pillRefs.current.set(item.key, el);
-                    else pillRefs.current.delete(item.key);
-                  }}
-                  className="shrink-0"
-                >
-                  <Button
-                    type="button"
-                    data-state={state}
-                    aria-current={isActive ? 'location' : undefined}
-                    onClick={() => jumpTo(item.key)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${isPhone ? 'min-h-11 py-2' : 'py-1'} ${isActive
-                        ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
-                        : state === 'done'
-                          ? 'border-[var(--moss)]/35 bg-[var(--moss-light)]/50 text-[var(--ink)] hover:border-[var(--teal)]'
-                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                      }`}
-                  >
-                    {state === 'done' ? (
-                      <span
-                        aria-hidden="true"
-                        className="text-[11px] font-bold text-[var(--moss-strong)]"
-                      >
-                        ✓
-                      </span>
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${state === 'started' ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
-                          }`}
-                      />
-                    )}
-                    <span>{item.label}</span>
-                  </Button>
-                </span>
-              );
-            })}
-          </nav>
-
-          {/* Right-edge fade while more pills sit off-screen */}
-          {isPhone && stripHasRightOverflow && (
-            <div
-              aria-hidden="true"
-              data-testid="strip-right-fade"
-              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--surface)] to-transparent"
-            />
-          )}
-        </div>
+        {/* Section strip stays inside sticky header on normal heights */}
+        {!isShortLandscape && sectionStripEl}
       </header>
+
+      {/* Short landscape (<= 500px tall): strip scrolls away so >= 60% of height stays for the form */}
+      {isShortLandscape && sectionStripEl}
 
       {/* Phone ⋯ menu: Patient ID header + Therapist, Body chart, Print, Save draft */}
       {isPhone && phoneMenuOpen && (
@@ -710,7 +742,7 @@ export function AssessmentEditorPage() {
                       }))
                     }
                     className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active
-                        ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
+                        ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
                       }`}
                   >
@@ -727,18 +759,18 @@ export function AssessmentEditorPage() {
             )}
           </div>
 
-          {/* Single continuous document sheet */}
+          {/* Single continuous document sheet — sections open one at a time */}
           <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
             {/* 1. Chief complaint */}
             <SectionShell
               id="sec-chiefComplaint"
               number={1}
               title="Chief complaint"
-              folded={folded.chiefComplaint}
+              folded={openSection !== 'chiefComplaint'}
               summary={summaries.chiefComplaint}
               secondarySummary={summaries.secondary}
-              emptyText="Nothing recorded yet"
-              onToggleFold={() => toggleFold('chiefComplaint')}
+              emptyText="Tap to record the presenting problem and region"
+              onToggleFold={() => toggleSection('chiefComplaint')}
             >
               <ChiefComplaintSection
                 payload={editor.payload}
@@ -752,10 +784,10 @@ export function AssessmentEditorPage() {
               id="sec-history"
               number={2}
               title="History"
-              folded={folded.history}
+              folded={openSection !== 'history'}
               summary={summaries.history}
-              emptyText="Nothing recorded yet"
-              onToggleFold={() => toggleFold('history')}
+              emptyText="Tap to add history — or mark No relevant history"
+              onToggleFold={() => toggleSection('history')}
             >
               <HistorySection
                 payload={editor.payload}
@@ -769,15 +801,16 @@ export function AssessmentEditorPage() {
               id="sec-safety"
               number={3}
               title="Safety"
-              folded={folded.safety}
+              folded={openSection !== 'safety'}
               summary={summaries.safety}
-              emptyText="Not screened"
-              onToggleFold={() => toggleFold('safety')}
+              emptyText="Tap to screen red flags and precautions"
+              onToggleFold={() => toggleSection('safety')}
             >
               <SafetySection
                 payload={editor.payload}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
+                patientSex={editor.patient.sex}
               />
             </SectionShell>
 
@@ -786,10 +819,10 @@ export function AssessmentEditorPage() {
               id="sec-objective"
               number={4}
               title="Objective"
-              folded={folded.objective}
+              folded={openSection !== 'objective'}
               summary={summaries.objective}
-              emptyText="Nothing recorded yet"
-              onToggleFold={() => toggleFold('objective')}
+              emptyText="Tap to record examination findings"
+              onToggleFold={() => toggleSection('objective')}
             >
               <ObjectiveSection
                 payload={editor.payload}
@@ -798,12 +831,12 @@ export function AssessmentEditorPage() {
               />
             </SectionShell>
 
-            {/* 5–7: Upcoming P3 slices (live sentence fold works immediately for any loaded v1.4 data) */}
+            {/* 5–7: Upcoming P3 slices (live print sentence fold works immediately for any loaded v1.4 data) */}
             {(
               [
-                ['impression', 5, 'Clinical impression', 'Nothing recorded yet'],
-                ['intervention', 6, 'Intervention', 'Nothing recorded yet'],
-                ['plan', 7, 'Plan & goals', 'Nothing recorded yet'],
+                ['impression', 5, 'Clinical impression', 'Tap to record working impression and precautions'],
+                ['intervention', 6, 'Intervention', 'Tap to record treatment and dosage'],
+                ['plan', 7, 'Plan & goals', 'Tap to set goals and follow-up plan'],
               ] as const
             ).map(([key, num, title, emptyText]) => (
               <SectionShell
@@ -811,10 +844,10 @@ export function AssessmentEditorPage() {
                 id={`sec-${key}`}
                 number={num}
                 title={title}
-                folded={folded[key]}
+                folded={openSection !== key}
                 summary={summaries[key]}
                 emptyText={emptyText}
-                onToggleFold={() => toggleFold(key)}
+                onToggleFold={() => toggleSection(key)}
               >
                 <div className="space-y-2 text-sm text-[var(--muted)]">
                   {summaries[key] && <p className="text-[var(--ink)]">{summaries[key]}</p>}
@@ -853,7 +886,10 @@ export function AssessmentEditorPage() {
           data-testid="phone-bottom-bar"
           className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-sm"
         >
-          <span className="text-xs font-medium text-[var(--muted)]" role="status">
+          <span
+            className="inline-block min-w-[58px] text-xs font-medium text-[var(--muted)]"
+            role="status"
+          >
             {editor.readOnly ? 'Read-only' : saveLabel}
           </span>
           {editor.readOnly ? (

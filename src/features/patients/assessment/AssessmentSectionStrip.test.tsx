@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
+import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 
 let mockPayload: AssessmentPayloadV14 = emptyPayloadV14();
 
@@ -99,7 +101,7 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', () => 
     expect(intSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('shows empty, started, and done ✓ pill states based on content and fold state', () => {
+  it('uses dot-only filled/empty states (no ✓) in the section strip', () => {
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
     mockPayload.chiefComplaint.side = 'Right';
@@ -108,17 +110,59 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', () => 
     render(<AssessmentEditorPage />);
 
     const strip = screen.getByTestId('section-strip');
-    // Chief complaint starts unfolded with content -> started
     const ccPill = within(strip).getByRole('button', { name: /Chief complaint/ });
-    expect(ccPill.getAttribute('data-state')).toBe('started');
+    expect(ccPill.getAttribute('data-state')).toBe('filled');
+    expect(ccPill.textContent).not.toContain('✓');
 
-    // History starts folded with content -> done ✓
     const hxPill = within(strip).getByRole('button', { name: /History/ });
-    expect(hxPill.getAttribute('data-state')).toBe('done');
-    expect(hxPill.textContent).toContain('✓');
+    expect(hxPill.getAttribute('data-state')).toBe('filled');
+    expect(hxPill.textContent).not.toContain('✓');
 
-    // Safety has no content -> empty
     const safetyPill = within(strip).getByRole('button', { name: /Safety/ });
     expect(safetyPill.getAttribute('data-state')).toBe('empty');
+    expect(safetyPill.textContent).not.toContain('✓');
+  });
+
+  it('shows the print sentence once on a folded Chief complaint with a secondary complaint', () => {
+    mockPayload = emptyPayloadV14();
+    mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
+    mockPayload.chiefComplaint.side = 'Right';
+    mockPayload.chiefComplaint.primaryComplaint = ['Pain'];
+    mockPayload.chiefComplaint.secondaryComplaints = [
+      { id: 'sec-1', region: 'Shoulder', side: 'Left', symptoms: ['Stiffness'] },
+    ];
+
+    render(<AssessmentEditorPage />);
+
+    // Existing note with data opens with sections folded to their print text
+    const ccSec = document.getElementById('sec-chiefComplaint')!;
+    const expectedPrimary = chiefComplaintSentence(mockPayload, 'print');
+    const expectedSecondary = secondarySentence(mockPayload, 'print');
+    expect(expectedPrimary).toBeTruthy();
+    expect(expectedSecondary).toBeTruthy();
+
+    const text = ccSec.textContent ?? '';
+    expect(text).toContain(expectedPrimary);
+    expect(text).toContain(expectedSecondary);
+    // Secondary complaint appears exactly once (not duplicated by fold + secondary line)
+    const occurrences = text.split(expectedSecondary).length - 1;
+    expect(occurrences).toBe(1);
+  });
+
+  it('opens sections one at a time on a new assessment and Done opens the next section', () => {
+    mockPayload = emptyPayloadV14();
+    render(<AssessmentEditorPage />);
+
+    const ccSec = document.getElementById('sec-chiefComplaint')!;
+    const hxSec = document.getElementById('sec-history')!;
+
+    // New empty assessment: only Chief complaint starts open; History shows one-line prompt
+    expect(within(ccSec).getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(hxSec.textContent).toContain('Tap to add history — or mark No relevant history');
+
+    // Clicking Done on Chief complaint folds it and opens History
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Done' }));
+    expect(within(ccSec).getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(within(hxSec).getByRole('button', { name: 'Done' })).toBeTruthy();
   });
 });

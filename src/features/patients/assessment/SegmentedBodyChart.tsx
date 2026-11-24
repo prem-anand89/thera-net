@@ -380,12 +380,12 @@ export function SegmentedBodyChart({
   const legend = (
     <div
       data-testid="body-chart-legend"
-      className="flex shrink-0 flex-nowrap items-center justify-between gap-2 overflow-x-auto whitespace-nowrap text-[11px] text-[var(--muted)]"
+      className="flex shrink-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto whitespace-nowrap text-[10px] text-[var(--muted)] min-[1440px]:text-[11px]"
     >
       {LEGEND_ITEMS.map((item) => (
         <span key={item.key} className="inline-flex shrink-0 items-center gap-1">
           <span
-            className="inline-block h-2.5 w-2.5 shrink-0 rounded-xs"
+            className="inline-block h-2 w-2 shrink-0 rounded-xs min-[1440px]:h-2.5 min-[1440px]:w-2.5"
             style={{ backgroundColor: SYM_FILL[item.key] }}
           />
           {item.label}
@@ -393,7 +393,7 @@ export function SegmentedBodyChart({
       ))}
       <span className="inline-flex shrink-0 items-center gap-1">
         <span
-          className="inline-block h-2.5 w-2.5 shrink-0 rounded-xs border border-dashed border-[var(--slate)]"
+          className="inline-block h-2 w-2 shrink-0 rounded-xs border border-dashed border-[var(--slate)] min-[1440px]:h-2.5 min-[1440px]:w-2.5"
           style={{
             background:
               'repeating-linear-gradient(-45deg, var(--slate) 0 1px, transparent 1px 4px)',

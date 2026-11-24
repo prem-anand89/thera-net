@@ -119,6 +119,10 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     fireEvent.click(completeBtn);
     expect(mockSave).toHaveBeenCalledWith('completed');
 
+    // Existing note with data starts folded to print sentences; tap Edit on Chief complaint to inspect open layout
+    const ccSec = document.getElementById('sec-chiefComplaint')!;
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Edit' }));
+
     // Side and Primary symptoms sit in a vertical column below 744px (flex-col before tab:flex-row)
     const sideSymRow = screen.getByTestId('cc-side-symptoms-row');
     expect(sideSymRow.className).toContain('flex-col');

@@ -23,7 +23,7 @@ function sortByDomOrder(items: string[], order: readonly string[]): string[] {
     .map((x) => x.val);
 }
 
-function findingsSummary(obj: ObjectiveV14): string[] {
+export function findingsSummary(obj: ObjectiveV14): string[] {
   const eff: string[] = [];
   const bulk: string[] = [];
   const oed: string[] = [];

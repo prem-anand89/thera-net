@@ -40,6 +40,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     render(<Harness />);
 
     // 1. Past Surgery: 2021-05, Knee, Right, Meniscectomy, Full, Adherent scar
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
     fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
     fireEvent.change(screen.getByLabelText('Surgery 1 date year'), { target: { value: '2021' } });
@@ -80,9 +81,11 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     });
 
     // 4. Medical conditions: Hypertension
+    fireEvent.click(screen.getByRole('button', { name: '+ Conditions' }));
     fireEvent.click(screen.getByRole('button', { name: 'Hypertension' }));
 
     // 5. Medications & Allergies
+    fireEvent.click(screen.getByRole('button', { name: '+ Medications & allergies' }));
     fireEvent.click(screen.getByRole('button', { name: 'NSAIDs' }));
     fireEvent.change(screen.getByLabelText('Current medications'), {
       target: { value: 'Amlodipine 5 mg' },
@@ -91,7 +94,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText(/Allergies/), { target: { value: 'Penicillin' } });
 
     // 6. Family history: Parent — Osteoarthritis
-    fireEvent.click(screen.getByRole('button', { name: '+ Family history' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Family' }));
     fireEvent.change(screen.getByLabelText('Family history 1 relation'), {
       target: { value: 'Parent' },
     });
@@ -125,6 +128,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     expect(p.statements?.noRelevantHistory).toBe(true);
 
     // Adding a surgery row immediately cancels noRelevantHistory
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.statements?.noRelevantHistory).toBeUndefined();
@@ -144,6 +148,8 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     render(<Harness initial={carried} />);
 
     expect(screen.getByText(/Carried from 15 Oct 2026/)).toBeTruthy();
+    // Carried-forward starts compact with its print sentence; editors stay hidden until Edit
+    expect(screen.queryByTestId('history-compact-bar')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '✓ Still accurate' }));
 
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
@@ -154,6 +160,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
   it('supports "Mark as unremarkable" for medical conditions and removes key on Edit', () => {
     render(<Harness />);
 
+    fireEvent.click(screen.getByRole('button', { name: '+ Conditions' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mark as unremarkable' }));
     expect(screen.getByTestId('hx-fold').textContent).toBe('No relevant medical conditions.');
 
@@ -164,5 +171,28 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.history.medicalConditionsUnremarkable).toBeUndefined();
+  });
+
+  it('starts collapsed to one compact bar and uses one-line inputs for medications and allergies', () => {
+    render(<Harness />);
+
+    const bar = screen.getByTestId('history-compact-bar');
+    expect(within(bar).getByRole('button', { name: '✓ No relevant history' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: '+ Surgery / injury / pain' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: '+ Conditions' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: '+ Medications & allergies' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: '+ Family' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: '+ Lifestyle' })).toBeTruthy();
+
+    // Sub-panels stay closed until tapped
+    expect(screen.queryByRole('button', { name: 'Hypertension' })).toBeNull();
+    expect(screen.queryByLabelText('Current medications')).toBeNull();
+
+    // Medications & allergies use one-line <input type="text"> (no tall <textarea>s)
+    fireEvent.click(within(bar).getByRole('button', { name: '+ Medications & allergies' }));
+    const meds = screen.getByLabelText('Current medications');
+    const allergies = screen.getByLabelText(/Allergies/);
+    expect(meds.tagName).toBe('INPUT');
+    expect(allergies.tagName).toBe('INPUT');
   });
 });

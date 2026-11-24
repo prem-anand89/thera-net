@@ -7,6 +7,10 @@ export const assessmentInputCls =
 export const assessmentSelectCls =
   'rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
 
+/** Removes native browser spin buttons on numeric exam boxes so only our ▲▼ controls show. */
+export const noSpinnerCls =
+  '[appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:m-0 [&::-webkit-outer-spin-button]:appearance-none';
+
 export function FieldLabel({
   children,
   hint,
@@ -76,7 +80,7 @@ export function SegmentedChoice<T extends string>({
               idx > 0 ? 'border-l border-[var(--border)]' : ''
             } ${
               active
-                ? 'bg-[var(--teal)] font-semibold text-white'
+                ? 'bg-[var(--teal)] text-white'
                 : 'bg-transparent text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
             }`}
           >
@@ -114,7 +118,7 @@ export function ChipButton({
         dashed ? 'border-dashed' : ''
       } ${
         selected
-          ? 'border-[var(--teal)] bg-[var(--teal)] font-semibold text-white'
+          ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
           : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
       }`}
     >
@@ -241,9 +245,9 @@ export function SectionShell({
   return (
     <section
       id={id}
-      className="scroll-mt-[calc(var(--app-header-h,3.5rem)+4.5rem)] border-b border-[var(--border)] last:border-b-0"
+      className="scroll-mt-[calc(var(--app-header-h,3.5rem)+5.25rem)] border-b border-[var(--border)] last:border-b-0"
     >
-      <div className="flex items-center gap-2.5 px-4 py-3.5 sm:px-6">
+      <div className="flex items-center gap-2.5 px-4 py-3 sm:px-6">
         <Button
           type="button"
           onClick={onToggleFold}
@@ -256,11 +260,6 @@ export function SectionShell({
           <h2 className="font-display shrink-0 text-sm font-semibold text-[var(--ink)]">
             {title}
           </h2>
-          {folded && (
-            <span className="min-w-0 flex-1 truncate text-xs text-[var(--muted)]">
-              {hasSummary ? summary || secondarySummary : emptyText}
-            </span>
-          )}
         </Button>
         <Button
           type="button"
@@ -276,12 +275,20 @@ export function SectionShell({
       </div>
 
       {folded ? (
-        hasSummary && (
-          <div className="px-4 pb-4 pl-11 text-sm leading-relaxed text-[var(--ink)] sm:px-6 sm:pl-14">
-            {summary && <p>{summary}</p>}
-            {secondarySummary && <p className="mt-1 text-[var(--muted)]">{secondarySummary}</p>}
-          </div>
-        )
+        <div
+          data-testid={`${id}-folded`}
+          onClick={onToggleFold}
+          className="cursor-pointer px-4 pb-3.5 pl-11 text-sm leading-relaxed sm:px-6 sm:pl-14"
+        >
+          {hasSummary ? (
+            <div className="space-y-1 text-[var(--ink)]">
+              {summary && <p>{summary}</p>}
+              {secondarySummary && <p className="text-[var(--muted)]">{secondarySummary}</p>}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--muted)]">{emptyText}</p>
+          )}
+        </div>
       ) : (
         <div className="px-4 pb-5 pt-1 sm:px-6">{children}</div>
       )}
