@@ -17,6 +17,8 @@ import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { assessmentSelectCls, SectionShell } from './AssessmentControls';
 import { AssessmentRightRail, collectActivePrecautions } from './AssessmentRightRail';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
+import { HistorySection } from './HistorySection';
+import { SafetySection } from './SafetySection';
 import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentEditor';
 
 const RAIL_STORAGE_KEY = 'theranet.assessment.railOpen';
@@ -284,11 +286,10 @@ export function AssessmentEditorPage() {
             <Button
               type="button"
               onClick={() => setRailOpen((v) => !v)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                railOpen
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${railOpen
                   ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                   : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-              }`}
+                }`}
             >
               Body chart
             </Button>
@@ -357,16 +358,14 @@ export function AssessmentEditorPage() {
                     key={item.key}
                     type="button"
                     onClick={() => jumpTo(item.key)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
-                      isActive
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${isActive
                         ? 'bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
                         : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--ink)]'
-                    }`}
+                      }`}
                   >
                     <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        isDone ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
-                      }`}
+                      className={`h-2 w-2 shrink-0 rounded-full ${isDone ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
+                        }`}
                     />
                     {item.label}
                   </Button>
@@ -385,11 +384,10 @@ export function AssessmentEditorPage() {
                 key={item.key}
                 type="button"
                 onClick={() => jumpTo(item.key)}
-                className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${
-                  activeSection === item.key
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium ${activeSection === item.key
                     ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                }`}
+                  }`}
               >
                 {item.label}
               </Button>
@@ -429,11 +427,10 @@ export function AssessmentEditorPage() {
                         },
                       }))
                     }
-                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
-                      active
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${active
                         ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal-strong)]'
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)]'
-                    }`}
+                      }`}
                   >
                     {label}
                   </Button>
@@ -466,11 +463,43 @@ export function AssessmentEditorPage() {
               />
             </SectionShell>
 
-            {/* 2–7: Upcoming P3 slices (live sentence fold works immediately for any loaded v1.4 data) */}
+            {/* 2. History */}
+            <SectionShell
+              id="sec-history"
+              number={2}
+              title="History"
+              folded={folded.history}
+              summary={summaries.history}
+              emptyText="Nothing recorded yet"
+              onToggleFold={() => toggleFold('history')}
+            >
+              <HistorySection
+                payload={editor.payload}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+              />
+            </SectionShell>
+
+            {/* 3. Safety */}
+            <SectionShell
+              id="sec-safety"
+              number={3}
+              title="Safety"
+              folded={folded.safety}
+              summary={summaries.safety}
+              emptyText="Not screened"
+              onToggleFold={() => toggleFold('safety')}
+            >
+              <SafetySection
+                payload={editor.payload}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+              />
+            </SectionShell>
+
+            {/* 4–7: Upcoming P3 slices (live sentence fold works immediately for any loaded v1.4 data) */}
             {(
               [
-                ['history', 2, 'History', 'Nothing recorded yet'],
-                ['safety', 3, 'Safety', 'Not screened'],
                 ['objective', 4, 'Objective', 'Nothing recorded yet'],
                 ['impression', 5, 'Clinical impression', 'Nothing recorded yet'],
                 ['intervention', 6, 'Intervention', 'Nothing recorded yet'],

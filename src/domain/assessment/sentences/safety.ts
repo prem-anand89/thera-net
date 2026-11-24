@@ -112,7 +112,7 @@ function lookupRedFlagAnswer(
   return redFlags[def.id] ?? redFlags[def.label] ?? '';
 }
 
-function isRedFlagActive(p: AssessmentPayloadV14, def: RedFlagDef, answer: string): boolean {
+export function isRedFlagActive(p: AssessmentPayloadV14, def: RedFlagDef, answer: string): boolean {
   if (answer) return true;
   const cc = p.chiefComplaint;
   if (def.problem) {

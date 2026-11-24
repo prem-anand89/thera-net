@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { safetySentence } from '@/domain/assessment/sentences/safety';
+import { SafetySection } from './SafetySection';
+
+afterEach(cleanup);
+
+function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+  const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
+  return (
+    <div>
+      <SafetySection
+        payload={payload}
+        onChange={(updater) => setPayload(updater)}
+        readOnly={false}
+      />
+      <output data-testid="sf-fold">{safetySentence(payload, 'fold')}</output>
+      <output data-testid="sf-print">{safetySentence(payload, 'print')}</output>
+      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+    </div>
+  );
+}
+
+describe('SafetySection (P3 slice 2)', () => {
+  it('rebuilds golden Case L Safety through the UI and matches fold and print through PORT_DEVIATIONS', () => {
+    const expectedL = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, '../../../domain/assessment/golden/expected/L-full-record.json'),
+        'utf8',
+      ),
+    ) as { export: { sections: { 'sec-safety-checkpoint': { fold: string; print: string } } } };
+
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+
+    render(<Harness initial={initial} />);
+
+    // Flag Constant or night pain -> Yes, then Mark the rest as No
+    fireEvent.click(screen.getByRole('button', { name: 'Constant or night pain' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark the rest as No' }));
+
+    // Disposition fields (optional, open automatically when a flag is Yes)
+    const actionGroup = screen.getByRole('group', { name: 'Action taken' });
+    fireEvent.click(within(actionGroup).getByRole('button', { name: 'GP / specialist' }));
+    fireEvent.change(screen.getByLabelText(/What was found and done/), {
+      target: { value: 'Night pain waking patient; GP notified and gentle ROM proceeded' },
+    });
+    fireEvent.change(screen.getByLabelText(/Patient advice/), {
+      target: { value: 'Seek urgent review if fever or swelling develops' },
+    });
+
+    // Blood thinner Yes + details; Implants Yes + details
+    const btGroup = screen.getByRole('group', { name: 'On blood thinner' });
+    fireEvent.click(within(btGroup).getByRole('button', { name: 'Yes' }));
+    fireEvent.change(screen.getByLabelText('Blood thinner details'), {
+      target: { value: 'Aspirin 75 mg' },
+    });
+
+    const impGroup = screen.getByRole('group', { name: 'Implants or pacemaker' });
+    fireEvent.click(within(impGroup).getByRole('button', { name: 'Yes' }));
+    fireEvent.change(screen.getByLabelText('Implant or pacemaker details'), {
+      target: { value: 'Dental implant' },
+    });
+
+    const wantFold =
+      PORT_DEVIATIONS['L|sec-safety-checkpoint|fold'] ??
+      expectedL.export.sections['sec-safety-checkpoint'].fold;
+    const wantPrint =
+      PORT_DEVIATIONS['L|sec-safety-checkpoint|print'] ??
+      expectedL.export.sections['sec-safety-checkpoint'].print;
+
+    expect(screen.getByTestId('sf-fold').textContent).toBe(wantFold);
+    expect(screen.getByTestId('sf-print').textContent).toBe(wantPrint);
+  });
+
+  it('shows DVT and hides myelopathy for Knee; adds the five Headache pills for Head / Face Headache', () => {
+    const knee = emptyPayloadV14();
+    knee.chiefComplaint.anatomicalRegion = 'Knee';
+    const { unmount } = render(<Harness initial={knee} />);
+
+    expect(screen.getByRole('button', { name: 'Calf swelling (DVT)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clumsy hands / unsteady walking' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Thunderclap onset' })).toBeNull();
+    unmount();
+
+    const headache = emptyPayloadV14();
+    headache.chiefComplaint.anatomicalRegion = 'Head / Face';
+    headache.chiefComplaint.headFaceProblems = ['Headache'];
+    render(<Harness initial={headache} />);
+
+    expect(screen.getByRole('button', { name: 'Thunderclap onset' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New headache over 50' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fever / stiff neck / rash' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vision loss / weakness / confusion' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Worse lying down / coughing / wakes me' }),
+    ).toBeTruthy();
+  });
+
+  it('leaves screening.redFlags absent and prints empty string when untouched; gate toggles cleanly', () => {
+    const knee = emptyPayloadV14();
+    knee.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<Harness initial={knee} />);
+
+    // Untouched: absent redFlags, empty sentence
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.screening.redFlags).toBeUndefined();
+    expect(screen.getByTestId('sf-fold').textContent).toBe('');
+    expect(screen.getByTestId('sf-print').textContent).toBe('');
+
+    // Clicking the gate marks all 6 active Knee red flags No
+    const gate = screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' });
+    fireEvent.click(gate);
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.screening.redFlagBulkNegative).toBe(true);
+    expect(p.statements?.noRedFlagsReviewed).toBe(true);
+    expect(Object.keys(p.screening.redFlags ?? {})).toHaveLength(6);
+    expect(screen.getByTestId('sf-fold').textContent).toBe('No red flags, reviewed with patient.');
+
+    // Clicking the gate again resets back to untouched/absent
+    fireEvent.click(gate);
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.screening.redFlags).toBeUndefined();
+    expect(p.screening.redFlagBulkNegative).toBeUndefined();
+    expect(p.statements?.noRedFlagsReviewed).toBeUndefined();
+    expect(screen.getByTestId('sf-fold').textContent).toBe('');
+  });
+});

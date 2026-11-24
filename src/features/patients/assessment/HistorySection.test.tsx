@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { historySentence } from '@/domain/assessment/sentences/history';
+import { HistorySection } from './HistorySection';
+
+afterEach(cleanup);
+
+function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+  const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
+  return (
+    <div>
+      <HistorySection
+        payload={payload}
+        onChange={(updater) => setPayload(updater)}
+        readOnly={false}
+      />
+      <output data-testid="hx-fold">{historySentence(payload, 'fold')}</output>
+      <output data-testid="hx-print">{historySentence(payload, 'print')}</output>
+      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+    </div>
+  );
+}
+
+describe('HistorySection (P3 slice 2)', () => {
+  it('rebuilds golden Case L History through the UI and matches fold and print exactly', () => {
+    const expectedL = JSON.parse(
+      fs.readFileSync(
+        path.resolve(__dirname, '../../../domain/assessment/golden/expected/L-full-record.json'),
+        'utf8',
+      ),
+    ) as { export: { sections: { 'sec-history': { fold: string; print: string } } } };
+
+    render(<Harness />);
+
+    // 1. Past Surgery: 2021-05, Knee, Right, Meniscectomy, Full, Adherent scar
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
+    fireEvent.change(screen.getByLabelText('Surgery 1 date year'), { target: { value: '2021' } });
+    fireEvent.click(screen.getByRole('button', { name: 'May' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(screen.getByLabelText('Surgery 1 region'), { target: { value: 'Knee' } });
+    fireEvent.change(screen.getByLabelText('Surgery 1 side'), { target: { value: 'Right' } });
+    fireEvent.change(screen.getByLabelText('Surgery 1 detail'), {
+      target: { value: 'Meniscectomy' },
+    });
+    fireEvent.change(screen.getByLabelText('Surgery 1 recovery'), { target: { value: 'Full' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Adherent scar' }));
+
+    // 2. Past Injury: 2018, Ankle / Foot, Left, Ankle sprain, Partial
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
+    fireEvent.change(screen.getByLabelText('Injury 1 date year'), { target: { value: '2018' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(screen.getByLabelText('Injury 1 region'), {
+      target: { value: 'Ankle / Foot' },
+    });
+    fireEvent.change(screen.getByLabelText('Injury 1 side'), { target: { value: 'Left' } });
+    fireEvent.change(screen.getByLabelText('Injury 1 detail'), {
+      target: { value: 'Ankle sprain' },
+    });
+    fireEvent.change(screen.getByLabelText('Injury 1 recovery'), { target: { value: 'Partial' } });
+
+    // 3. Past Pain Episode: 2023-09, Shoulder, Left, Ongoing intermittent
+    fireEvent.click(screen.getByRole('button', { name: '+ Pain Episode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain 1 date' }));
+    fireEvent.change(screen.getByLabelText('Pain 1 date year'), { target: { value: '2023' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sep' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'Shoulder' } });
+    fireEvent.change(screen.getByLabelText('Pain 1 side'), { target: { value: 'Left' } });
+    fireEvent.change(screen.getByLabelText('Pain 1 status'), {
+      target: { value: 'Ongoing intermittent' },
+    });
+
+    // 4. Medical conditions: Hypertension
+    fireEvent.click(screen.getByRole('button', { name: 'Hypertension' }));
+
+    // 5. Medications & Allergies
+    fireEvent.click(screen.getByRole('button', { name: 'NSAIDs' }));
+    fireEvent.change(screen.getByLabelText('Current medications'), {
+      target: { value: 'Amlodipine 5 mg' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Adhesive' }));
+    fireEvent.change(screen.getByLabelText(/Allergies/), { target: { value: 'Penicillin' } });
+
+    // 6. Family history: Parent — Osteoarthritis
+    fireEvent.click(screen.getByRole('button', { name: '+ Family history' }));
+    fireEvent.change(screen.getByLabelText('Family history 1 relation'), {
+      target: { value: 'Parent' },
+    });
+    fireEvent.change(screen.getByLabelText('Family history 1 condition'), {
+      target: { value: 'Osteoarthritis' },
+    });
+
+    // 7. Lifestyle: Smoking Former, Alcohol Occasional
+    fireEvent.click(screen.getByRole('button', { name: '+ Lifestyle' }));
+    const smokingGroup = screen.getByRole('group', { name: 'Smoking status' });
+    fireEvent.click(within(smokingGroup).getByRole('button', { name: 'Former' }));
+    const alcoholGroup = screen.getByRole('group', { name: 'Alcohol use' });
+    fireEvent.click(within(alcoholGroup).getByRole('button', { name: 'Occasional' }));
+
+    expect(screen.getByTestId('hx-fold').textContent).toBe(
+      expectedL.export.sections['sec-history'].fold,
+    );
+    expect(screen.getByTestId('hx-print').textContent).toBe(
+      expectedL.export.sections['sec-history'].print,
+    );
+  });
+
+  it('cancels "No relevant history" automatically once any history entry is added', () => {
+    render(<Harness />);
+
+    const noHistoryBtn = screen.getByRole('button', { name: '✓ No relevant history' });
+    fireEvent.click(noHistoryBtn);
+    expect(screen.getByTestId('hx-fold').textContent).toBe('No relevant history.');
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.statements?.noRelevantHistory).toBe(true);
+
+    // Adding a surgery row immediately cancels noRelevantHistory
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.statements?.noRelevantHistory).toBeUndefined();
+    expect(p.history.surgeries).toHaveLength(1);
+
+    // Removing the last surgery row removes the surgeries key (keeps absent)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove surgery 1' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries).toBeUndefined();
+  });
+
+  it('sets historyCarried.confirmed = true when "Still accurate" is clicked', () => {
+    const carried = emptyPayloadV14();
+    carried.history = { medicalConditions: ['Hypertension'] };
+    carried.historyCarried = { from: '2026-10-15', confirmed: false };
+
+    render(<Harness initial={carried} />);
+
+    expect(screen.getByText(/Carried from 15 Oct 2026/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '✓ Still accurate' }));
+
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.historyCarried).toEqual({ from: '2026-10-15', confirmed: true });
+    expect(screen.getByText(/Confirmed accurate/)).toBeTruthy();
+  });
+
+  it('supports "Mark as unremarkable" for medical conditions and removes key on Edit', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as unremarkable' }));
+    expect(screen.getByTestId('hx-fold').textContent).toBe('No relevant medical conditions.');
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.medicalConditionsUnremarkable).toBe(true);
+    expect(p.history.medicalConditions).toBeUndefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.medicalConditionsUnremarkable).toBeUndefined();
+  });
+});
