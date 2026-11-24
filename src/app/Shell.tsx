@@ -506,7 +506,7 @@ export function Shell() {
           <SyncStatusBanners />
           <main
             className={`mx-auto max-w-7xl [html[data-wide-main]_&]:max-w-[1520px] ${MAIN_SAFE_HORIZONTAL} ${mainContentTopPadding(pathname)} ${shouldShowPhoneBottomNav(pathname)
-              ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-6'
+              ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-6 [html[data-editor-focus]_&]:pb-6'
               : 'pb-6'
               }`}
           >
@@ -516,9 +516,11 @@ export function Shell() {
               <Outlet />
             </Suspense>
           </main>
+          {/* Hidden while the v1.4 Assessment editor is open (it sets html[data-editor-focus] and has its own bottom
+              action bar); every other page, the legacy editor and other clinics keep it. */}
           {shouldShowPhoneBottomNav(pathname) && (
             <nav
-              className="no-print fixed inset-x-0 bottom-0 z-10 flex transform-gpu items-end [backface-visibility:hidden] [will-change:transform] border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] sm:hidden"
+              className="no-print fixed inset-x-0 bottom-0 z-10 flex transform-gpu [html[data-editor-focus]_&]:hidden items-end [backface-visibility:hidden] [will-change:transform] border-t border-[var(--border)] bg-[var(--surface)] pb-[env(safe-area-inset-bottom)] sm:hidden"
               aria-label="Main"
             >
               <PhoneTab
