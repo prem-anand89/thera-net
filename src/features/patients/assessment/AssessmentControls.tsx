@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { toneClasses, type Tone } from './assessmentColours';
 import { Button } from '@/components/Button';
 
 export const assessmentInputCls =
@@ -99,6 +100,7 @@ export function ChipButton({
   disabled,
   dashed,
   warningMark,
+  tone = 'neutral',
   children,
 }: {
   selected: boolean;
@@ -106,6 +108,8 @@ export function ChipButton({
   disabled?: boolean;
   dashed?: boolean;
   warningMark?: boolean;
+  /** Colour meaning when selected (see `assessmentColours.ts`). Default: neutral teal. */
+  tone?: Tone;
   children: ReactNode;
 }) {
   return (
@@ -116,16 +120,12 @@ export function ChipButton({
       onClick={onClick}
       className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
         dashed ? 'border-dashed' : ''
-      } ${
-        selected
-          ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
-          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-      }`}
+      } ${toneClasses(tone, selected)}`}
     >
       {warningMark && (
         <span
           aria-hidden="true"
-          className={selected ? 'text-white' : 'text-[var(--amber-strong)]'}
+          className={selected && tone === 'neutral' ? 'text-white' : 'text-[var(--amber-strong)]'}
           title="Also a medical red-flag symptom"
         >
           ⚠

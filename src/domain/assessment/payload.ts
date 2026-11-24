@@ -292,6 +292,18 @@ export const NARRATIVE_SECTION_IDS = [
 ] as const;
 export type NarrativeSectionId = (typeof NARRATIVE_SECTION_IDS)[number];
 
+/** Symptoms the body chart colours. Other primary symptoms (instability, breathlessness …) are not coloured. */
+export const CHART_SYMPTOMS = ['Pain', 'Stiffness', 'Weakness', 'Numbness/tingling', 'Swelling'] as const;
+export type ChartSymptom = (typeof CHART_SYMPTOMS)[number];
+
+/** A symptom area the therapist marked directly on the body chart ("Mark symptom here"), e.g. widespread pain.
+ *  `segment` is a body-chart key: `CODE|Left`, `CODE|Right` or `CODE|N/A` (see `bodyChartSegments.ts`). */
+export interface BodyChartMarkV14 {
+  segment: string;
+  symptom: ChartSymptom;
+  note?: string;
+}
+
 export interface AssessmentPayloadV14 {
   version: typeof PAYLOAD_VERSION_V14;
   noteMode: 'initial' | 'followup';
@@ -318,7 +330,8 @@ export interface AssessmentPayloadV14 {
   narrativeOverrides?: Partial<Record<NarrativeSectionId, { text: string; base: string }>>;
   /** Each module is versioned separately and never holds Core fields. */
   modules?: Record<string, { version: string;[k: string]: unknown }>;
-  bodyChart: { marks: unknown[]; dominantSide?: 'L' | 'R' | 'bilateral'; segments?: unknown[] };
+  /** `marks` = v1.3 tap marks (read-only on old notes). `segments` = v1.4 "Mark symptom here" marks. */
+  bodyChart: { marks: unknown[]; dominantSide?: 'L' | 'R' | 'bilateral'; segments?: BodyChartMarkV14[] };
   /** v1.3 data that has no home in 1.4 (kept, never dropped). Read-only. */
   legacy?: Record<string, unknown>;
   /** v1.3 fields kept as they are. */
