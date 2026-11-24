@@ -31,7 +31,17 @@ export function followUpLabel(state: FollowUpState, daysFromDue: number, dueOn: 
 }
 
 /** One line on the patient profile: the follow-up and its state, with Set / Change. */
-export function PatientFollowUpLine({ patient }: { patient: Patient }) {
+export function PatientFollowUpLine({
+  patient,
+  label = 'Follow-up',
+  emptyText = 'none',
+}: {
+  patient: Patient;
+  /** Leading label; defaults keep every existing screen unchanged. */
+  label?: string;
+  /** Shown when no follow-up date is set. */
+  emptyText?: string;
+}) {
   const clinic = useClinic();
   const [open, setOpen] = useState(false);
   const visits = useLiveQuery(() => repos.visits.list({ clinicId: clinic.id, patientId: patient.id }), [clinic.id, patient.id]);
@@ -43,14 +53,14 @@ export function PatientFollowUpLine({ patient }: { patient: Patient }) {
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm" data-testid="patient-follow-up">
-      <span className="text-[var(--muted)]/70">Follow-up</span>
+      <span className="text-[var(--muted)]/70">{label}</span>
       {patient.followUpOn ? (
         <>
           <span className={tone}>{followUpLabel(state, daysFromDue, patient.followUpOn)}</span>
           {patient.followUpNote && <span className="text-[var(--muted)]">· {patient.followUpNote}</span>}
         </>
       ) : (
-        <span className="text-[var(--muted)]">none</span>
+        <span className="text-[var(--muted)]">{emptyText}</span>
       )}
       <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setOpen(true)}>
         {patient.followUpOn ? 'Change' : 'Set'}
