@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from './catalogs';
 import type { AssessmentPayloadV14 } from './payload';
-import { chartLayers, monthsAgo } from './chartLayers';
+import { chartKeysFor, chartLayers, monthsAgo } from './chartLayers';
 
 const TODAY = '2026-11-24';
 const base = (): AssessmentPayloadV14 => emptyPayloadV14();
@@ -13,6 +13,14 @@ describe('monthsAgo', () => {
     expect(monthsAgo('2027-01-05', TODAY)).toBe(0);
     expect(monthsAgo(undefined, TODAY)).toBe(Infinity);
     expect(monthsAgo('sometime', TODAY)).toBe(Infinity);
+  });
+});
+
+describe('chartKeysFor', () => {
+  it('keeps the midline pelvis only for a bilateral or unsided hip', () => {
+    expect(chartKeysFor('Hip', 'Left')).toEqual(['CX|Left']);
+    expect(chartKeysFor('Hip', 'Bilateral')).toEqual(['CX|Right', 'CX|Left', 'PV|N/A']);
+    expect(chartKeysFor('Lumbar Spine', 'Left')).toEqual(['LU|N/A']);
   });
 });
 
@@ -47,7 +55,7 @@ describe('chartLayers', () => {
     p.bodyChart.segments = [{ segment: 'PE|Right', symptom: 'Numbness/tingling' }];
     const l = chartLayers(p, TODAY);
     expect(l.get('CX|Left')?.fill).toEqual({ symptom: 'Stiffness', strength: 'current' });
-    expect(l.get('PV|N/A')?.fill).toEqual({ symptom: 'Stiffness', strength: 'current' }); // Hip also covers the midline pelvis
+    expect(l.get('PV|N/A')).toBeUndefined(); // a one-sided hip does not colour the whole pelvis
     expect(l.get('PE|Right')?.fill).toEqual({ symptom: 'Numbness/tingling', strength: 'current' });
     expect(l.get('GE|Right')?.fill).toEqual({ symptom: 'Pain', strength: 'primary' });
     expect(l.get('GE|Right')?.items).toHaveLength(2);

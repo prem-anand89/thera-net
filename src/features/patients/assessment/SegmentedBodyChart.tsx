@@ -8,9 +8,8 @@ import {
   polygonPathD,
   SEGMENT_NAMES,
   SEGMENT_TO_REGION,
-  segmentKeysForRegion,
 } from '@/domain/assessment/bodyChartSegments';
-import { chartLayers, type SegmentLayer } from '@/domain/assessment/chartLayers';
+import { chartKeysFor, chartLayers, type SegmentLayer } from '@/domain/assessment/chartLayers';
 import {
   CHART_SYMPTOMS,
   type AssessmentPayloadV14,
@@ -113,6 +112,19 @@ const FRONT_DOT_ANCHOR: Readonly<Record<string, readonly [number, number]>> = {
   'DI|Left': [282, 287],
 };
 
+/** Spine segments read only on the back view: their front shape is the chest / abdomen, so a lumbar complaint or
+ *  surgery must not shade the belly. The front shape stays tappable. */
+const BACK_ONLY_SEGMENTS: ReadonlySet<string> = new Set(['TH|N/A', 'LU|N/A']);
+const drawsOn = (segKey: string, view: 'front' | 'back') => !(view === 'front' && BACK_ONLY_SEGMENTS.has(segKey));
+/** The back figure sits this far right of the front one in the chart image. */
+const BACK_OFFSET_X = 312;
+/** Where a segment's finding dots go: back-only segments on the back figure, everything else on the front. */
+function dotAnchor(segKey: string): { view: 'front' | 'back'; at: readonly [number, number] } | null {
+  const a = FRONT_DOT_ANCHOR[segKey];
+  if (!a) return null;
+  return BACK_ONLY_SEGMENTS.has(segKey) ? { view: 'back', at: [a[0] + BACK_OFFSET_X, a[1]] } : { view: 'front', at: a };
+}
+
 function segmentTitle(segKey: string): string {
   const [code, side] = segKey.split('|');
   const base = SEGMENT_NAMES[code] ?? code;
@@ -121,7 +133,7 @@ function segmentTitle(segKey: string): string {
 }
 
 function dotCoordinates(segKey: string, count: number): { cx: number; cy: number }[] {
-  const anchor = FRONT_DOT_ANCHOR[segKey];
+  const anchor = dotAnchor(segKey)?.at;
   if (!anchor || count <= 0) return [];
   const [ax, ay] = anchor;
   const gap = CHART_FINDING_DOT.gap;
@@ -349,29 +361,30 @@ function BodyChartCanvas({
                 const pts = polys[view];
                 if (!pts || pts.length < 3) return null;
                 const d = polygonPathD(pts);
+                const shows = drawsOn(segKey, view);
                 return (
                   <path
                     key={`${segKey}-${view}`}
                     d={d}
                     data-segment={segKey}
                     data-view={view}
-                    data-fill-symptom={fill?.symptom}
-                    data-fill-strength={fill?.strength}
-                    data-primary={isPrimary ? 'true' : undefined}
-                    data-history={history ? `${history.pattern}:${history.strength}` : undefined}
+                    data-fill-symptom={shows ? fill?.symptom : undefined}
+                    data-fill-strength={shows ? fill?.strength : undefined}
+                    data-primary={shows && isPrimary ? 'true' : undefined}
+                    data-history={shows && history ? `${history.pattern}:${history.strength}` : undefined}
                     data-findings={
-                      view === 'front' && findingsCount > 0 ? String(findingsCount) : undefined
+                      view === dotAnchor(segKey)?.view && findingsCount > 0 ? String(findingsCount) : undefined
                     }
-                    fill={fill ? chartFill(fill.symptom, fill.strength) : 'transparent'}
+                    fill={shows && fill ? chartFill(fill.symptom, fill.strength) : 'transparent'}
                     stroke={
-                      isPrimary
+                      shows && isPrimary
                         ? CHART_PRIMARY_OUTLINE.colour
                         : isSelected
                           ? 'var(--teal-mid)'
                           : 'none'
                     }
-                    strokeWidth={isPrimary ? CHART_PRIMARY_OUTLINE.width : isSelected ? 2 : 0}
-                    strokeDasharray={!isPrimary && isSelected ? '4 2' : undefined}
+                    strokeWidth={shows && isPrimary ? CHART_PRIMARY_OUTLINE.width : isSelected ? 2 : 0}
+                    strokeDasharray={!(shows && isPrimary) && isSelected ? '4 2' : undefined}
                     className="cursor-pointer transition-opacity hover:fill-[var(--teal)]/20"
                     onClick={() => onSelectSegment(segKey)}
                   >
@@ -392,7 +405,7 @@ function BodyChartCanvas({
                 const opacity = CHART_HISTORY.opacity[history.strength];
                 return views.map((view) => {
                   const pts = polys[view];
-                  if (!pts || pts.length < 3) return null;
+                  if (!pts || pts.length < 3 || !drawsOn(segKey, view)) return null;
                   return (
                     <path
                       key={`hist-${segKey}-${view}`}
@@ -410,11 +423,13 @@ function BodyChartCanvas({
             </g>
           )}
 
-          {/* Layer 3: Key-finding dots (front view only, anchored inside front silhouette) */}
-          {layerFlags.findings && views.includes('front') && (
+          {/* Layer 3: Key-finding dots (front view, or the back view for spine segments; anchored inside the silhouette) */}
+          {layerFlags.findings && (
             <g data-testid="chart-findings-layer">
               {Array.from(layers.entries()).map(([segKey, layer]) => {
                 if (layer.findings.length === 0) return null;
+                const anchorView = dotAnchor(segKey)?.view;
+                if (!anchorView || !views.includes(anchorView)) return null;
                 const coords = dotCoordinates(segKey, layer.findings.length);
                 return coords.map((pt, idx) => (
                   <circle
@@ -548,12 +563,12 @@ export function SegmentedBodyChart({
   const phoneCounts = useMemo(() => {
     let front = 0;
     let back = 0;
-    for (const layer of layers.values()) {
+    for (const [segKey, layer] of layers.entries()) {
       const hasComplaint = layerFlags.complaints && Boolean(layer.fill || layer.primary);
       const hasHist = layerFlags.history && Boolean(layer.history);
-      const hasFind = layerFlags.findings && layer.findings.length > 0;
-      if (hasComplaint || hasHist || hasFind) front++;
-      if (hasComplaint || hasHist) back++;
+      const findView = layerFlags.findings && layer.findings.length > 0 ? dotAnchor(segKey)?.view : undefined;
+      if ((drawsOn(segKey, 'front') && (hasComplaint || hasHist)) || findView === 'front') front++;
+      if (hasComplaint || hasHist || findView === 'back') back++;
     }
     return { front, back };
   }, [layers, layerFlags]);
@@ -562,7 +577,7 @@ export function SegmentedBodyChart({
   const primaryKeys = useMemo(
     () =>
       payload.chiefComplaint.anatomicalRegion
-        ? segmentKeysForRegion(payload.chiefComplaint.anatomicalRegion, payload.chiefComplaint.side)
+        ? chartKeysFor(payload.chiefComplaint.anatomicalRegion, payload.chiefComplaint.side)
         : [],
     [payload.chiefComplaint.anatomicalRegion, payload.chiefComplaint.side],
   );
@@ -688,9 +703,6 @@ export function SegmentedBodyChart({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold text-[var(--ink)]">{segmentTitle(activeKey)}</span>
-            <span className="font-num text-[10px] text-[var(--muted)] tabular-nums">
-              {activeKey}
-            </span>
           </div>
 
           {complaintItems.length + historyItems.length + findingItems.length > 0 ? (
@@ -715,7 +727,7 @@ export function SegmentedBodyChart({
                 <div>
                   <span className="font-semibold text-[var(--muted)]">Finding: </span>
                   <span className="font-num text-[var(--ink)] tabular-nums">
-                    {findingItems.map((i) => i.text).join('; ')}
+                    {findingItems.map((i) => i.text.replace(/\s*⚡/g, ' (painful)')).join('; ')}
                   </span>
                 </div>
               )}

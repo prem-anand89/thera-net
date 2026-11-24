@@ -9,7 +9,7 @@
  * The chart draws exactly what this returns; it never decides anything clinical itself.
  */
 import { CHART_SYMPTOMS, type AssessmentPayloadV14, type ChartSymptom } from './payload';
-import { segmentKeysForRegion } from './bodyChartSegments';
+import { MIDLINE_SEGMENTS, REGION_TO_SEGMENTS, segmentKeysForRegion } from './bodyChartSegments';
 import { collectKeyFindings } from './keyFindings';
 
 /** Strongest first. */
@@ -58,6 +58,17 @@ export function monthsAgo(date: string | undefined, today: string): number {
 
 const strengthRank = (s: FillStrength) => FILL_STRENGTHS.indexOf(s);
 
+/** Segments for a region and side. A one-sided limb region does not take the shared midline segment
+ *  (a left hip complaint must not colour the whole pelvis); the midline one is used for spine / head regions,
+ *  and for a limb region only when the side is bilateral or not set. */
+export function chartKeysFor(region: string, side?: string): string[] {
+  const keys = segmentKeysForRegion(region, side);
+  const codes = REGION_TO_SEGMENTS[region as keyof typeof REGION_TO_SEGMENTS] ?? [];
+  const limb = codes.some((c) => !MIDLINE_SEGMENTS.has(c));
+  if (limb && (side === 'Left' || side === 'Right')) return keys.filter((k) => !k.endsWith('|N/A'));
+  return keys;
+}
+
 export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string, SegmentLayer> {
   const out = new Map<string, SegmentLayer>();
   const at = (key: string): SegmentLayer => {
@@ -78,7 +89,7 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
   const cc = p.chiefComplaint;
 
   // 1. Primary complaint
-  const primaryKeys = cc.anatomicalRegion ? segmentKeysForRegion(cc.anatomicalRegion, cc.side) : [];
+  const primaryKeys = cc.anatomicalRegion ? chartKeysFor(cc.anatomicalRegion, cc.side) : [];
   // The outline shows as soon as a region is chosen, so "Set as primary" gives feedback before a symptom is picked;
   // the colour comes only with a chart symptom (no symptom = no colour).
   for (const k of primaryKeys) at(k).primary = true;
@@ -94,7 +105,7 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
   for (const s of cc.secondaryComplaints ?? []) {
     const sym = firstChartSymptom(s.symptoms);
     if (!s.region || !sym) continue;
-    paint(segmentKeysForRegion(s.region, s.side), { symptom: sym, strength: 'current' },
+    paint(chartKeysFor(s.region, s.side), { symptom: sym, strength: 'current' },
       `Secondary complaint · ${(s.symptoms ?? []).join(', ')}`);
   }
   for (const m of p.bodyChart.segments ?? []) {
@@ -110,7 +121,7 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
     const side = typeof r.side === 'string' ? r.side : undefined;
     const date = typeof r.date === 'string' ? r.date : undefined;
     const age = monthsAgo(date, today);
-    paint(segmentKeysForRegion(region, side), { symptom: 'Pain', strength: age <= RECENT_PAIN_MONTHS ? 'recent' : 'older' },
+    paint(chartKeysFor(region, side), { symptom: 'Pain', strength: age <= RECENT_PAIN_MONTHS ? 'recent' : 'older' },
       `Past pain episode${date ? ` · ${date.slice(0, 4)}` : ''}`);
   }
 
@@ -120,7 +131,7 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
       if (!r.region || r.region === 'Other') continue;
       const strength = monthsAgo(r.date, today) <= RECENT_EVENT_MONTHS ? 'recent' : 'older';
       const what = (r.detail || r.procedure || r.nature || '').trim();
-      for (const k of segmentKeysForRegion(r.region, r.side)) {
+      for (const k of chartKeysFor(r.region, r.side)) {
         const l = at(k);
         const prev = l.history;
         const pattern = prev?.pattern === 'surgery' || kind === 'surgery' ? 'surgery' : 'injury';
