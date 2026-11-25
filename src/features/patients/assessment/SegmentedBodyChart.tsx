@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import bodyChartUrl from '@/assets/body-chart.png';
 import { Button } from '@/components/Button';
 import {
@@ -20,9 +21,8 @@ import {
 } from '@/domain/assessment/payload';
 import { clinicToday } from '@/features/hep/useHepData';
 import {
-  CHART_FINDING_DOT,
+  CHART_FINDING_BADGE,
   CHART_HISTORY,
-  CHART_PRIMARY_OUTLINE,
   chartFill,
 } from './assessmentColours';
 import { assessmentInputCls } from './AssessmentControls';
@@ -52,8 +52,8 @@ const SMALL_SEGMENT_HIT_BOXES: Readonly<Record<string, readonly HitBox[]>> = {
     { view: 'back', x: 470, y: 36, width: 62, height: 59 },
   ],
   'CL|N/A': [
-    { view: 'front', x: 165, y: 92, width: 49, height: 35 },
-    { view: 'back', x: 476, y: 92, width: 49, height: 35 },
+    { view: 'front', x: 165, y: 95, width: 49, height: 28 },
+    { view: 'back', x: 476, y: 95, width: 49, height: 28 },
   ],
   'CA|Right': [
     { view: 'front', x: 86, y: 242, width: 38, height: 32 },
@@ -88,7 +88,7 @@ const SMALL_SEGMENT_HIT_BOXES: Readonly<Record<string, readonly HitBox[]>> = {
  */
 const FRONT_DOT_ANCHOR: Readonly<Record<string, readonly [number, number]>> = {
   'CP|N/A': [189, 70],
-  'CL|N/A': [189, 113],
+  'CL|N/A': [189.5, 112],
   'SC|Right': [161, 119],
   'SC|Left': [218, 119],
   'TH|N/A': [189, 159],
@@ -118,8 +118,14 @@ const BACK_ONLY_SEGMENTS: ReadonlySet<string> = new Set(['TH|N/A', 'LU|N/A']);
 const drawsOn = (segKey: string, view: 'front' | 'back') => !(view === 'front' && BACK_ONLY_SEGMENTS.has(segKey));
 /** The back figure sits this far right of the front one in the chart image. */
 const BACK_OFFSET_X = 312;
-/** Where a segment's finding dots go: back-only segments on the back figure, everything else on the front. */
+/** Where a segment's finding badge goes: spine and scapula on the back figure, everything else on the front. */
+const BACK_BADGE_ANCHOR: Readonly<Record<string, readonly [number, number]>> = {
+  'SC|Right': [528, 144],
+  'SC|Left': [473, 144],
+};
 function dotAnchor(segKey: string): { view: 'front' | 'back'; at: readonly [number, number] } | null {
+  const backAt = BACK_BADGE_ANCHOR[segKey];
+  if (backAt) return { view: 'back', at: backAt };
   const a = FRONT_DOT_ANCHOR[segKey];
   if (!a) return null;
   return BACK_ONLY_SEGMENTS.has(segKey) ? { view: 'back', at: [a[0] + BACK_OFFSET_X, a[1]] } : { view: 'front', at: a };
@@ -132,23 +138,11 @@ function segmentTitle(segKey: string): string {
   return base;
 }
 
-function dotCoordinates(segKey: string, count: number): { cx: number; cy: number }[] {
-  const anchor = dotAnchor(segKey)?.at;
-  if (!anchor || count <= 0) return [];
-  const [ax, ay] = anchor;
-  const gap = CHART_FINDING_DOT.gap;
-  const perRow = 3;
-  const rows = Math.ceil(count / perRow);
-  const out: { cx: number; cy: number }[] = [];
-  for (let i = 0; i < count; i++) {
-    const row = Math.floor(i / perRow);
-    const col = i % perRow;
-    const colsInRow = row === rows - 1 ? count - row * perRow : perRow;
-    const cx = ax + (col - (colsInRow - 1) / 2) * gap;
-    const cy = ay + (row - (rows - 1) / 2) * gap;
-    out.push({ cx, cy });
-  }
-  return out;
+/** Whether a segment's findings include a high-significance cue (positive test, painful movement, or marked weakness). */
+function hasSignificantFinding(findings: readonly string[]): boolean {
+  return findings.some(
+    (f) => /⚡|positive/i.test(f) || /\b[0-3][+-]?\/5\b/.test(f),
+  );
 }
 
 function useAutoPhone(explicit?: boolean): boolean {
@@ -239,13 +233,11 @@ function BodyChartCanvas({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onChangePhoneView(v)}
-                  className={`px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    idx > 0 ? 'border-l border-[var(--border)]' : ''
-                  } ${
-                    active
+                  className={`px-2.5 py-0.5 text-[11px] font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                    } ${active
                       ? 'bg-[var(--teal-mid)] text-white'
                       : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-                  }`}
+                    }`}
                 >
                   {label}
                 </Button>
@@ -379,18 +371,11 @@ function BodyChartCanvas({
                       view === dotAnchor(segKey)?.view && findingsCount > 0 ? String(findingsCount) : undefined
                     }
                     fill={shows && fill ? chartFill(fill.symptom, fill.strength) : 'transparent'}
-                    stroke={
-                      shows && isPrimary
-                        ? CHART_PRIMARY_OUTLINE.colour
-                        : isSelected && shows
-                          ? 'var(--teal-mid)'
-                          : 'none'
-                    }
-                    strokeWidth={shows && isPrimary ? CHART_PRIMARY_OUTLINE.width : isSelected && shows ? 2 : 0}
-                    strokeDasharray={!(shows && isPrimary) && isSelected && shows ? '4 2' : undefined}
-                    className={`cursor-pointer transition-opacity hover:fill-[var(--teal)]/20 ${
-                      isHovered ? 'fill-[var(--teal)]/20' : ''
-                    }`}
+                    stroke={shows && isSelected ? 'var(--teal-mid)' : 'none'}
+                    strokeWidth={shows && isSelected ? 1.5 : 0}
+                    strokeDasharray={shows && isSelected ? '4 2' : undefined}
+                    className={`cursor-pointer transition-opacity hover:fill-[var(--teal)]/20 ${isHovered ? 'fill-[var(--teal)]/20' : ''
+                      }`}
                     onMouseEnter={() => setHovered({ segKey, view })}
                     onMouseLeave={() =>
                       setHovered((cur) =>
@@ -434,29 +419,51 @@ function BodyChartCanvas({
             </g>
           )}
 
-          {/* Layer 3: Key-finding dots (front view, or the back view for spine segments; anchored inside the silhouette) */}
+          {/* Layer 3: Key-finding compact count pill (one badge per segment, anchored inside the silhouette) */}
           {layerFlags.findings && (
             <g data-testid="chart-findings-layer">
               {Array.from(layers.entries()).map(([segKey, layer]) => {
-                if (layer.findings.length === 0) return null;
-                const anchorView = dotAnchor(segKey)?.view;
-                if (!anchorView || !views.includes(anchorView)) return null;
-                const coords = dotCoordinates(segKey, layer.findings.length);
-                return coords.map((pt, idx) => (
-                  <circle
-                    key={`dot-${segKey}-${idx}`}
-                    data-finding-dot={segKey}
-                    cx={pt.cx}
-                    cy={pt.cy}
-                    r={CHART_FINDING_DOT.radius}
-                    fill={CHART_FINDING_DOT.fill}
-                    stroke={CHART_FINDING_DOT.stroke}
-                    strokeWidth={CHART_FINDING_DOT.strokeWidth}
+                const count = layer.findings.length;
+                if (count === 0) return null;
+                const anchor = dotAnchor(segKey);
+                if (!anchor || !views.includes(anchor.view)) return null;
+                const [cx, cy] = anchor.at;
+                const significant = hasSignificantFinding(layer.findings);
+                const style = significant
+                  ? CHART_FINDING_BADGE.significant
+                  : CHART_FINDING_BADGE.routine;
+                const tooltip = layer.findings
+                  .map((t) => t.replace(/\s*⚡/g, ' (painful)'))
+                  .join('; ');
+                return (
+                  <g
+                    key={`badge-${segKey}`}
+                    data-finding-badge={segKey}
+                    data-finding-priority={significant ? 'significant' : 'routine'}
                     className="pointer-events-none"
                   >
-                    <title>{layer.findings[idx]}</title>
-                  </circle>
-                ));
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={CHART_FINDING_BADGE.radius}
+                      fill={style.fill}
+                      stroke={style.stroke}
+                      strokeWidth={CHART_FINDING_BADGE.strokeWidth}
+                    />
+                    <text
+                      x={cx}
+                      y={cy + 0.5}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize="8.5"
+                      fontWeight="700"
+                      fill={style.text}
+                    >
+                      {count}
+                    </text>
+                    <title>{tooltip}</title>
+                  </g>
+                );
               })}
             </g>
           )}
@@ -651,11 +658,10 @@ export function SegmentedBodyChart({
             type="button"
             aria-pressed={on}
             onClick={() => setLayerFlags((prev) => ({ ...prev, [key]: !prev[key] }))}
-            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-              on
-                ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-            }`}
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${on
+              ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+              : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+              }`}
           >
             {label}
           </Button>
@@ -701,8 +707,10 @@ export function SegmentedBodyChart({
         <span>Today strongest → older fainter</span>
         {layerFlags.findings && (
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--ink)] ring-1 ring-white" />
-            Finding
+            <span className="font-num inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[var(--ink)] text-[8px] font-bold text-white">
+              n
+            </span>
+            Findings
           </span>
         )}
       </div>
@@ -862,11 +870,10 @@ export function SegmentedBodyChart({
                           type="button"
                           aria-pressed={active}
                           onClick={() => setMarkSymptom(sym)}
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                            active
-                              ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                              : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                          }`}
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${active
+                            ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                            : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                            }`}
                         >
                           {sym}
                         </Button>
@@ -932,42 +939,45 @@ export function SegmentedBodyChart({
         {detailCard}
       </div>
 
-      {/* Enlarged overlay: full screen on phone & iPad, ~80% viewport on desktop (always shows both figures) */}
-      {enlarged && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Enlarged body chart"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 desktop:p-6"
-        >
-          <div className="absolute inset-0" onClick={() => setEnlarged(false)} />
-          <div className="relative z-10 flex h-full w-full flex-col gap-2 bg-[var(--surface)] p-3.5 shadow-2xl desktop:h-[82vh] desktop:w-[82vw] desktop:max-w-[1160px] desktop:rounded-2xl desktop:border desktop:border-[var(--border)] desktop:p-4">
-            <div className="flex shrink-0 items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-semibold text-[var(--ink)]">Body chart</h2>
-              <span ref={closeBtnWrapRef}>
-                <Button
-                  type="button"
-                  onClick={() => setEnlarged(false)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
-                >
-                  Close
-                </Button>
-              </span>
+      {/* Enlarged overlay: portalled to document.body so it sits above the sticky assessment header */}
+      {enlarged &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Enlarged body chart"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 desktop:p-6"
+          >
+            <div className="absolute inset-0" onClick={() => setEnlarged(false)} />
+            <div className="relative z-10 flex h-full w-full flex-col gap-2 bg-[var(--surface)] p-3.5 shadow-2xl desktop:h-[82vh] desktop:w-[82vw] desktop:max-w-[1160px] desktop:rounded-2xl desktop:border desktop:border-[var(--border)] desktop:p-4">
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-semibold text-[var(--ink)]">Body chart</h2>
+                <span ref={closeBtnWrapRef}>
+                  <Button
+                    type="button"
+                    onClick={() => setEnlarged(false)}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
+                  >
+                    Close
+                  </Button>
+                </span>
+              </div>
+              <BodyChartCanvas
+                uid={`${uid}-lg`}
+                layers={layers}
+                layerFlags={layerFlags}
+                activeKey={activeKey}
+                onSelectSegment={handleSelectSegment}
+                enlarged
+              />
+              {layerSwitches}
+              {legend}
+              {detailCard}
             </div>
-            <BodyChartCanvas
-              uid={`${uid}-lg`}
-              layers={layers}
-              layerFlags={layerFlags}
-              activeKey={activeKey}
-              onSelectSegment={handleSelectSegment}
-              enlarged
-            />
-            {layerSwitches}
-            {legend}
-            {detailCard}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

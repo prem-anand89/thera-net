@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
-import type { MmtGrade, Side, StrengthRowV14 } from '@/domain/assessment/payload';
+import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
+import type { MmtGrade, RegionKey, Side, StrengthRowV14 } from '@/domain/assessment/payload';
+import { REGION_OPTIONS } from '@/domain/assessment/regions';
 import { peakOf, strengthLsi, trialMean } from '@/domain/assessment/symmetry';
 import {
   assessmentInputCls,
@@ -24,6 +26,8 @@ interface StrengthEntry {
   custom?: boolean;
   /** True for Grip strength: always dynamometer-only in kg, no make/break. */
   fixedHhd?: boolean;
+  entryRegion?: RegionKey;
+  regionManual?: boolean;
 }
 
 interface RowMeasureConfig {
@@ -136,20 +140,24 @@ export function ObjectiveStrengthCard({
   const [peakRaw, setPeakRaw] = useState<Record<string, string>>({});
 
   const [entries, setEntries] = useState<StrengthEntry[]>(() => {
-    const seen = new Map<string, ('R' | 'L' | 'Value')[]>();
+    const seen = new Map<string, { sides: ('R' | 'L' | 'Value')[]; region?: RegionKey }>();
     for (const r of rows) {
       if (namePrefix && !r.muscle.startsWith(namePrefix)) continue;
       if (!namePrefix && r.muscle.includes(' — ')) continue;
       const display = namePrefix ? r.muscle.slice(namePrefix.length) : r.muscle;
-      const cur = seen.get(display) ?? [];
-      if (r.side && !cur.includes(r.side)) cur.push(r.side);
+      const cur = seen.get(display) ?? { sides: [] };
+      if (r.side && !cur.sides.includes(r.side)) cur.sides.push(r.side);
+      if (!cur.region) {
+        cur.region = r.region ?? inferRegionFromFindingName(r.muscle);
+      }
       seen.set(display, cur);
     }
-    return [...seen.entries()].map(([name, seenSides]) => ({
+    return [...seen.entries()].map(([name, info]) => ({
       id: `mmt-${nextIdRef.current++}`,
       name,
-      sides: seenSides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
+      sides: info.sides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
       fixedHhd: /grip/i.test(name),
+      entryRegion: info.region ?? (isRegionKey(region) ? region : undefined),
     }));
   });
 
@@ -163,19 +171,23 @@ export function ObjectiveStrengthCard({
         const display = namePrefix ? r.muscle.slice(namePrefix.length) : r.muscle;
         if (!display || existing.has(display)) continue;
         existing.add(display);
-        const sameSides = rows
-          .filter((x) => x.muscle === r.muscle)
-          .map((x) => x.side ?? 'R');
+        const sameRows = rows.filter((x) => x.muscle === r.muscle);
+        const sameSides = sameRows.map((x) => x.side ?? 'R');
+        const rowRegion =
+          sameRows.find((x) => x.region)?.region ??
+          inferRegionFromFindingName(r.muscle) ??
+          (isRegionKey(region) ? region : undefined);
         additions.push({
           id: `mmt-${nextIdRef.current++}`,
           name: display,
           sides: sameSides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
           fixedHhd: /grip/i.test(display),
+          entryRegion: rowRegion,
         });
       }
       return additions.length ? [...prev, ...additions] : prev;
     });
-  }, [rows, namePrefix]);
+  }, [rows, namePrefix, region]);
 
   function fullMuscleName(displayName: string): string {
     const trimmed = displayName.trim();
@@ -315,10 +327,11 @@ export function ObjectiveStrengthCard({
         (cfg.showHhd ? stripMethod : undefined));
     const sharedPosition = meta?.position ?? siblings.find((r) => r.position)?.position;
 
+    const rowRegion = entry.entryRegion ?? (isRegionKey(region) ? region : undefined);
     const base: StrengthRowV14 = findSideRow(entry.name, side) ?? {
       muscle,
       side,
-      ...(isRegionKey(region) ? { region } : {}),
+      ...(rowRegion ? { region: rowRegion } : {}),
       ...(cfg.showHhd ? { unit: cfg.unit } : {}),
       ...(!cfg.showMmt ? { gradeHidden: true } : {}),
       ...(sharedMethod ? { method: sharedMethod } : {}),
@@ -387,9 +400,10 @@ export function ObjectiveStrengthCard({
     if (!custom && entries.some((e) => e.name === name)) return;
     const isGrip = /grip/i.test(name);
     const id = `mmt-${nextIdRef.current++}`;
+    const entryRegion = isRegionKey(region) ? region : undefined;
     setEntries((prev) => [
       ...prev,
-      { id, name, sides: sidesForRegion(region), custom, fixedHhd: isGrip },
+      { id, name, sides: sidesForRegion(region), custom, fixedHhd: isGrip, entryRegion },
     ]);
     if (isGrip) {
       setRowConfigs((prev) => ({
@@ -443,14 +457,60 @@ export function ObjectiveStrengthCard({
     const oldMuscle = fullMuscleName(entry.name);
     const newMuscle = fullMuscleName(nextName);
     const isGrip = /grip/i.test(nextName);
+    const inferred = !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+    const nextRegion = entry.regionManual
+      ? entry.entryRegion
+      : (inferred ?? (isRegionKey(region) ? region : undefined));
+    const hasSavedRows = Boolean(oldMuscle && rows.some((r) => r.muscle === oldMuscle));
+    const nextSides =
+      !hasSavedRows && nextRegion && entry.sides.length === 1 && sidesForRegion(nextRegion).length === 2
+        ? (['R', 'L'] as const)
+        : entry.sides;
     setEntries((prev) =>
-      prev.map((e) => (e.id === entry.id ? { ...e, name: nextName, fixedHhd: isGrip } : e)),
+      prev.map((e) =>
+        e.id === entry.id
+          ? { ...e, name: nextName, fixedHhd: isGrip, entryRegion: nextRegion, sides: nextSides }
+          : e,
+      ),
     );
-    if (oldMuscle && oldMuscle !== newMuscle) {
+    if (oldMuscle && (oldMuscle !== newMuscle || nextRegion !== entry.entryRegion)) {
       onChangeRows(
         rows
-          .map((r) => (r.muscle === oldMuscle ? { ...r, muscle: newMuscle } : r))
+          .map((r) => {
+            if (r.muscle !== oldMuscle) return r;
+            const copy: StrengthRowV14 = { ...r, muscle: newMuscle };
+            if (nextRegion) copy.region = nextRegion;
+            else delete copy.region;
+            return copy;
+          })
           .filter((r) => Boolean(r.muscle)),
+      );
+    }
+  }
+
+  function changeCustomRegion(entry: StrengthEntry, nextRegion: RegionKey | undefined) {
+    const muscle = fullMuscleName(entry.name);
+    const hasSavedRows = Boolean(muscle && rows.some((r) => r.muscle === muscle));
+    const nextSides =
+      !hasSavedRows && nextRegion && entry.sides.length === 1 && sidesForRegion(nextRegion).length === 2
+        ? (['R', 'L'] as const)
+        : entry.sides;
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.id === entry.id
+          ? { ...e, entryRegion: nextRegion, regionManual: true, sides: nextSides }
+          : e,
+      ),
+    );
+    if (muscle) {
+      onChangeRows(
+        rows.map((r) => {
+          if (r.muscle !== muscle) return r;
+          const copy: StrengthRowV14 = { ...r };
+          if (nextRegion) copy.region = nextRegion;
+          else delete copy.region;
+          return copy;
+        }),
       );
     }
   }
@@ -744,15 +804,38 @@ export function ObjectiveStrengthCard({
                   <div className="flex items-center justify-between gap-2 tab:w-[116px] tab:shrink-0 tab:pt-1">
                     <div className="min-w-0 flex-1">
                       {entry.custom ? (
-                        <input
-                          type="text"
-                          disabled={readOnly}
-                          aria-label="Custom muscle group name"
-                          placeholder="Muscle group…"
-                          value={entry.name}
-                          onChange={(e) => renameCustomEntry(entry, e.target.value)}
-                          className={`${assessmentInputCls} !py-1 !text-xs`}
-                        />
+                        <div className="space-y-1">
+                          <input
+                            type="text"
+                            disabled={readOnly}
+                            aria-label="Custom muscle group name"
+                            placeholder="Muscle group…"
+                            value={entry.name}
+                            onChange={(e) => renameCustomEntry(entry, e.target.value)}
+                            className={`${assessmentInputCls} !py-1 !text-xs`}
+                          />
+                          {!namePrefix && (
+                            <select
+                              disabled={readOnly}
+                              aria-label="Custom muscle region"
+                              value={entry.entryRegion ?? ''}
+                              onChange={(e) =>
+                                changeCustomRegion(
+                                  entry,
+                                  isRegionKey(e.target.value) ? e.target.value : undefined,
+                                )
+                              }
+                              className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+                            >
+                              <option value="">Region…</option>
+                              {REGION_OPTIONS.map((opt) => (
+                                <option key={opt.key} value={opt.key}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
                       ) : (
                         <span className="block truncate text-xs font-semibold text-[var(--ink)]">
                           {entry.name}

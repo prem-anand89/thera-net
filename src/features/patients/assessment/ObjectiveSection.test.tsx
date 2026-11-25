@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
@@ -209,7 +210,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       expectedN.export.sections['sec-objective'].fold,
     );
     expect(screen.getByTestId('obj-print').textContent).toBe(
-      expectedN.export.sections['sec-objective'].print,
+      PORT_DEVIATIONS['N|sec-objective|print'] ?? expectedN.export.sections['sec-objective'].print,
     );
     expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
       expectedN.export.keyFindings,
@@ -450,5 +451,45 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
 
     const posInput = screen.getByLabelText('Quadriceps test position');
     expect(posInput.parentElement?.className).toContain('max-w-64');
+  });
+
+  it('auto-detects and allows overriding region on custom + Other rows so cross-region findings stay anchored', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Shoulder';
+    initial.chiefComplaint.side = 'Right';
+
+    const { container } = render(<Harness initial={initial} />);
+
+    // Add custom Strength row (+ Other) under Shoulder and type "Glute med" -> auto-detects Hip
+    clickTextBtn(container, '+ Other', 1);
+    fireEvent.change(screen.getByLabelText('Custom muscle group name'), {
+      target: { value: 'Glute med' },
+    });
+    const muscleRegion = screen.getByLabelText('Custom muscle region') as HTMLSelectElement;
+    expect(muscleRegion.value).toBe('Hip');
+    clickGroupBtn(container, 'Glute med L manual grade', '3');
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.strength).toEqual([{ muscle: 'Glute med', side: 'L', grade: '3', region: 'Hip' }]);
+
+    // Manual override updates the saved row region immediately
+    fireEvent.change(muscleRegion, { target: { value: 'Thoracic Spine' } });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.strength?.[0]?.region).toBe('Thoracic Spine');
+
+    // Add custom Special test (+ Other) -> "Talar tilt" auto-detects Ankle / Foot
+    clickTextBtn(container, '+ Other', 2);
+    fireEvent.change(screen.getByLabelText('Custom special test name'), {
+      target: { value: 'Talar tilt' },
+    });
+    const stRegion = screen.getByLabelText('Custom special test region') as HTMLSelectElement;
+    expect(stRegion.value).toBe('Ankle / Foot');
+    clickGroupBtn(container, 'Talar tilt side', 'R');
+    clickGroupBtn(container, 'Talar tilt result', 'Positive');
+
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.specialTests).toEqual([
+      { test: 'Talar tilt', side: 'R', result: 'Positive', region: 'Ankle / Foot' },
+    ]);
   });
 });

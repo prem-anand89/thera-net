@@ -96,17 +96,38 @@ describe('chartLayers', () => {
     expect(l.get('GE|Right')?.findings).toEqual(['Anterior drawer positive']);
   });
 
-  it('places a finding on the region its rows were examined under, not the current primary region', () => {
+  it('places a finding on its own region and side, never jumping when the primary complaint changes', () => {
     const p = base();
-    p.chiefComplaint = { anatomicalRegion: 'Cervical Spine', side: 'N/A', primaryComplaint: ['Pain'] };
+    p.chiefComplaint = { anatomicalRegion: 'Shoulder', side: 'Right', primaryComplaint: ['Pain'] };
     p.objective = {
-      rom: [{ movement: 'Dorsiflexion', side: 'R', active: 5, painful: true, unit: 'deg', region: 'Ankle / Foot' }],
-      specialTests: [{ test: 'Spurling', result: 'Positive' }], // untagged: the primary region
+      // Untagged legacy ankle rows still infer Ankle / Foot and stay off Shoulder
+      rom: [{ movement: 'Dorsiflexion', side: 'R', active: 5, painful: true, unit: 'deg' }],
+      strength: [
+        { muscle: 'Glute med', side: 'L', grade: '3', region: 'Hip' },
+        { muscle: 'Lower trap', side: 'R', grade: '4', region: 'Thoracic Spine' },
+      ],
+      specialTests: [{ test: 'Talar tilt', side: 'R', result: 'Positive' }],
     };
     const l = chartLayers(p, TODAY);
-    expect(l.get('CL|N/A')?.findings).toEqual(['Spurling positive']);
-    expect(l.get('TA|Right')?.findings).toHaveLength(1);
-    expect(l.get('TA|Left')?.findings).toHaveLength(1);
+    // Shoulder has NO ankle/hip/thoracic findings
+    expect(l.get('HU|Right')?.findings).toEqual([]);
+    expect(l.get('SC|Right')?.findings).toEqual([]);
+    // Ankle findings land only on Right Ankle (not Left, not duplicated on Foot)
+    expect(l.get('TA|Right')?.findings).toEqual(['Dorsiflexion R 5° ⚡', 'Talar tilt positive']);
+    expect(l.get('TA|Left')).toBeUndefined();
+    expect(l.get('PE|Right')).toBeUndefined();
+    // Posterior oblique sling: Left glute on Left Hip, Lower trap on Thoracic Spine
+    expect(l.get('CX|Left')?.findings).toEqual(['Glute med L 3/5']);
+    expect(l.get('CX|Right')).toBeUndefined();
+    expect(l.get('TH|N/A')?.findings).toEqual(['Lower trap R 4/5']);
+
+    // Changing primary complaint to Cervical Spine does not move any of those findings
+    p.chiefComplaint.anatomicalRegion = 'Cervical Spine';
+    const l2 = chartLayers(p, TODAY);
+    expect(l2.get('CL|N/A')?.findings).toEqual([]);
+    expect(l2.get('TA|Right')?.findings).toEqual(['Dorsiflexion R 5° ⚡', 'Talar tilt positive']);
+    expect(l2.get('CX|Left')?.findings).toEqual(['Glute med L 3/5']);
+    expect(l2.get('TH|N/A')?.findings).toEqual(['Lower trap R 4/5']);
   });
 });
 

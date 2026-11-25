@@ -174,7 +174,7 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
     );
 
     const kneePath = container.querySelector('path[data-segment="GE|Right"]');
-    expect(kneePath?.getAttribute('fill')).toContain('rgba(');
+    expect(kneePath?.getAttribute('fill')).toMatch(/^rgb\(/);
 
     const neckHit = container.querySelector('[data-hit-segment="CL|N/A"]');
     fireEvent.click(neckHit!);
@@ -214,7 +214,9 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
     expect(kneeFront.getAttribute('data-fill-strength')).toBe('primary');
     expect(kneeFront.getAttribute('data-primary')).toBe('true');
     expect(kneeFront.getAttribute('data-findings')).toBe('2');
-    expect(container.querySelectorAll('circle[data-finding-dot="GE|Right"]')).toHaveLength(2);
+    const kneeBadge = container.querySelector('g[data-finding-badge="GE|Right"]');
+    expect(kneeBadge).not.toBeNull();
+    expect(kneeBadge?.querySelector('text')?.textContent).toBe('2');
 
     const hipFront = container.querySelector('path[data-segment="CX|Left"][data-view="front"]')!;
     expect(hipFront.getAttribute('data-fill-symptom')).toBe('Stiffness');
@@ -251,7 +253,7 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
       ),
     ).toBeNull();
     expect(container.querySelector('path[data-history-overlay="HU|Left"]')).not.toBeNull();
-    expect(container.querySelectorAll('circle[data-finding-dot="GE|Right"]')).toHaveLength(2);
+    expect(container.querySelector('g[data-finding-badge="GE|Right"]')?.querySelector('text')?.textContent).toBe('2');
     fireEvent.click(compSwitch);
 
     const histSwitch = within(switches).getByRole('button', { name: 'Surgery & injury' });
@@ -267,7 +269,7 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
         'data-fill-symptom',
       ),
     ).toBe('Pain');
-    expect(container.querySelectorAll('circle[data-finding-dot="GE|Right"]')).toHaveLength(2);
+    expect(container.querySelector('g[data-finding-badge="GE|Right"]')?.querySelector('text')?.textContent).toBe('2');
     fireEvent.click(histSwitch);
 
     const findSwitch = within(switches).getByRole('button', { name: 'Key findings' });

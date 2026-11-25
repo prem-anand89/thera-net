@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
-import type { NamedFindingV14, ObjectiveV14, Side } from '@/domain/assessment/payload';
+import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
+import type { NamedFindingV14, ObjectiveV14, RegionKey, Side } from '@/domain/assessment/payload';
+import { REGION_OPTIONS } from '@/domain/assessment/regions';
 import { assessmentInputCls, assessmentSelectCls, ChipButton } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import {
@@ -33,6 +35,8 @@ interface SpecialEntry {
   test: string;
   side?: 'R' | 'L';
   custom?: boolean;
+  entryRegion?: RegionKey;
+  regionManual?: boolean;
 }
 
 export function ObjectiveSpecialTestsCard({
@@ -61,6 +65,10 @@ export function ObjectiveSpecialTestsCard({
         id: `st-${nextIdRef.current++}`,
         test: namePrefix ? r.test.slice(namePrefix.length) : r.test,
         side: r.side,
+        entryRegion:
+          r.region ??
+          inferRegionFromFindingName(r.test) ??
+          (isRegionKey(region) ? region : undefined),
       })),
   );
 
@@ -74,11 +82,19 @@ export function ObjectiveSpecialTestsCard({
         const display = namePrefix ? r.test.slice(namePrefix.length) : r.test;
         if (!display || existing.has(display)) continue;
         existing.add(display);
-        additions.push({ id: `st-${nextIdRef.current++}`, test: display, side: r.side });
+        additions.push({
+          id: `st-${nextIdRef.current++}`,
+          test: display,
+          side: r.side,
+          entryRegion:
+            r.region ??
+            inferRegionFromFindingName(r.test) ??
+            (isRegionKey(region) ? region : undefined),
+        });
       }
       return additions.length ? [...prev, ...additions] : prev;
     });
-  }, [rows, namePrefix]);
+  }, [rows, namePrefix, region]);
 
   function fullTestName(display: string): string {
     const t = display.trim();
@@ -92,7 +108,11 @@ export function ObjectiveSpecialTestsCard({
 
   function addTest(name: string, custom = false) {
     if (!custom && entries.some((e) => e.test === name)) return;
-    setEntries((prev) => [...prev, { id: `st-${nextIdRef.current++}`, test: name, custom }]);
+    const entryRegion = isRegionKey(region) ? region : undefined;
+    setEntries((prev) => [
+      ...prev,
+      { id: `st-${nextIdRef.current++}`, test: name, custom, entryRegion },
+    ]);
   }
 
   function setResult(entry: SpecialEntry, result: SpecialTestRow['result']) {
@@ -103,10 +123,11 @@ export function ObjectiveSpecialTestsCard({
       onChangeRows(rows.filter((r) => r.test !== key));
       return;
     }
+    const rowRegion = entry.entryRegion ?? existing?.region ?? (isRegionKey(region) ? region : undefined);
     const nextRow: SpecialTestRow = {
       test: key,
       result,
-      ...(existing?.region ? { region: existing.region } : isRegionKey(region) ? { region } : {}),
+      ...(rowRegion ? { region: rowRegion } : {}),
       ...(entry.side ? { side: entry.side } : existing?.side ? { side: existing.side } : {}),
       ...(existing?.note ? { note: existing.note } : {}),
     };
@@ -139,12 +160,44 @@ export function ObjectiveSpecialTestsCard({
   function renameEntry(entry: SpecialEntry, nextName: string) {
     const oldKey = fullTestName(entry.test);
     const newKey = fullTestName(nextName);
-    setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, test: nextName } : e)));
-    if (oldKey && oldKey !== newKey) {
+    const inferred = !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+    const nextRegion = entry.regionManual
+      ? entry.entryRegion
+      : (inferred ?? (isRegionKey(region) ? region : undefined));
+    setEntries((prev) =>
+      prev.map((e) => (e.id === entry.id ? { ...e, test: nextName, entryRegion: nextRegion } : e)),
+    );
+    if (oldKey && (oldKey !== newKey || nextRegion !== entry.entryRegion)) {
       onChangeRows(
         rows
-          .map((r) => (r.test === oldKey ? { ...r, test: newKey } : r))
+          .map((r) => {
+            if (r.test !== oldKey) return r;
+            const copy: SpecialTestRow = { ...r, test: newKey };
+            if (nextRegion) copy.region = nextRegion;
+            else delete copy.region;
+            return copy;
+          })
           .filter((r) => Boolean(r.test)),
+      );
+    }
+  }
+
+  function changeCustomRegion(entry: SpecialEntry, nextRegion: RegionKey | undefined) {
+    const key = fullTestName(entry.test);
+    setEntries((prev) =>
+      prev.map((e) =>
+        e.id === entry.id ? { ...e, entryRegion: nextRegion, regionManual: true } : e,
+      ),
+    );
+    if (key) {
+      onChangeRows(
+        rows.map((r) => {
+          if (r.test !== key) return r;
+          const copy: SpecialTestRow = { ...r };
+          if (nextRegion) copy.region = nextRegion;
+          else delete copy.region;
+          return copy;
+        }),
       );
     }
   }
@@ -227,15 +280,38 @@ export function ObjectiveSpecialTestsCard({
               >
                 <div className="min-w-[140px] flex-1">
                   {entry.custom ? (
-                    <input
-                      type="text"
-                      disabled={readOnly}
-                      aria-label="Custom special test name"
-                      placeholder="Test name…"
-                      value={entry.test}
-                      onChange={(e) => renameEntry(entry, e.target.value)}
-                      className={`${assessmentInputCls} !py-1 !text-xs`}
-                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        disabled={readOnly}
+                        aria-label="Custom special test name"
+                        placeholder="Test name…"
+                        value={entry.test}
+                        onChange={(e) => renameEntry(entry, e.target.value)}
+                        className={`${assessmentInputCls} min-w-[120px] flex-1 !py-1 !text-xs`}
+                      />
+                      {!namePrefix && (
+                        <select
+                          disabled={readOnly}
+                          aria-label="Custom special test region"
+                          value={entry.entryRegion ?? ''}
+                          onChange={(e) =>
+                            changeCustomRegion(
+                              entry,
+                              isRegionKey(e.target.value) ? e.target.value : undefined,
+                            )
+                          }
+                          className={`${assessmentSelectCls} w-[132px] shrink-0 !px-1.5 !py-1 !text-[11px]`}
+                        >
+                          <option value="">Region…</option>
+                          {REGION_OPTIONS.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
                   ) : (
                     <span className="text-xs font-semibold text-[var(--ink)]">{entry.test}</span>
                   )}

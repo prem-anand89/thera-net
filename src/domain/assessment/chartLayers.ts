@@ -5,10 +5,10 @@
  * - colour = symptom type; strength = how recent (today's primary strongest, then today's secondary and
  *   marked areas, then past pain episodes within a year, then older ones);
  * - past surgery / injury = a muted line pattern on the segment, lighter when older;
- * - key findings = one dot each, on the primary complaint's segments.
+ * - key findings = one count pill per segment, anchored to each finding's own region and side.
  * The chart draws exactly what this returns; it never decides anything clinical itself.
  */
-import { CHART_SYMPTOMS, type AssessmentPayloadV14, type ChartSymptom } from './payload';
+import { CHART_SYMPTOMS, type AssessmentPayloadV14, type ChartSymptom, type RegionKey, type Side } from './payload';
 import { MIDLINE_SEGMENTS, REGION_TO_SEGMENTS, segmentKeysForRegion } from './bodyChartSegments';
 import { collectKeyFindings } from './keyFindings';
 
@@ -66,6 +66,35 @@ export function chartKeysFor(region: string, side?: string): string[] {
   const codes = REGION_TO_SEGMENTS[region as keyof typeof REGION_TO_SEGMENTS] ?? [];
   const limb = codes.some((c) => !MIDLINE_SEGMENTS.has(c));
   if (limb && (side === 'Left' || side === 'Right')) return keys.filter((k) => !k.endsWith('|N/A'));
+  return keys;
+}
+
+/**
+ * Picks the exact segment key(s) for a key finding so multi-segment regions (Shoulder, Ankle/Foot,
+ * Wrist/Hand, Hip) do not duplicate the same finding badge on two segments, and findings stay anchored
+ * to their own region and side regardless of changes to Chief Complaint.
+ */
+function findingKeysFor(region: RegionKey, side: Side | undefined, text: string): string[] {
+  const keys = chartKeysFor(region, side);
+  if (keys.length <= 1) return keys;
+  const sideFilter = (code: string) => keys.filter((k) => k.startsWith(`${code}|`));
+  if (region === 'Shoulder') {
+    const isScapular = /\b(scap\w*|trap\w*|serratus|rhomboid|sat|srt)\b/i.test(text);
+    const picked = sideFilter(isScapular ? 'SC' : 'HU');
+    if (picked.length) return picked;
+  } else if (region === 'Ankle / Foot') {
+    const isFoot = /\b(foot|feet|toe|plantar fascia|windlass|hallux)\b/i.test(text);
+    const picked = sideFilter(isFoot ? 'PE' : 'TA');
+    if (picked.length) return picked;
+  } else if (region === 'Wrist / Hand') {
+    const isHand = /\b(hand|finger|thumb|grip)\b/i.test(text);
+    const picked = sideFilter(isHand ? 'DI' : 'CA');
+    if (picked.length) return picked;
+  } else if (region === 'Hip') {
+    const isPelvis = /\b(sij|sacroiliac|pelvi\w*|sacr\w*)\b/i.test(text);
+    const picked = sideFilter(isPelvis ? 'PV' : 'CX');
+    if (picked.length) return picked;
+  }
   return keys;
 }
 
@@ -145,9 +174,19 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
 
   // 5. Key findings
   const findings = collectKeyFindings(p).filter((f) => f.kind === 'rom' || f.kind === 'mmt' || f.kind === 'test');
-  // A finding sits on the region its rows were examined under; untagged (older) rows count as the primary region.
+  // Every finding stays anchored to its own region and side (explicit `row.region` or inferred from its name);
+  // changing the primary complaint never moves findings that belong to another region.
   for (const f of findings) {
-    const keys = f.region && f.region !== cc.anatomicalRegion ? chartKeysFor(f.region) : primaryKeys;
+    let keys: string[];
+    if (f.region) {
+      const effectiveSide = f.side ?? (f.region === cc.anatomicalRegion ? cc.side : undefined);
+      keys = findingKeysFor(f.region, effectiveSide, f.text);
+    } else if (cc.anatomicalRegion) {
+      const effectiveSide = f.side ?? cc.side;
+      keys = findingKeysFor(cc.anatomicalRegion, effectiveSide, f.text);
+    } else {
+      keys = primaryKeys;
+    }
     for (const k of keys) {
       const l = at(k);
       l.findings.push(f.text);

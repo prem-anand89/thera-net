@@ -36,46 +36,55 @@ export function painScoreTone(score: number): Tone {
   return score >= 7 ? 'concern' : score >= 4 ? 'caution' : 'clear';
 }
 
-/* ---- Body chart (owner, 2026-11-24): the chart's existing light colours, faded by recency ---- */
+/* ---- Body chart (owner, 2026-11-25): Option A calm clinical palette, faded by recency ---- */
 
-/** RGB of each symptom's colour on the chart (the colours the chart already used). */
+/** RGB of each symptom's colour on the chart (muted clinical palette matching slate-teal & warm paper). */
 export const CHART_SYMPTOM_RGB: Readonly<Record<ChartSymptom, readonly [number, number, number]>> = {
-  Pain: [244, 63, 94],
-  Stiffness: [245, 158, 11],
-  Weakness: [20, 184, 166],
-  'Numbness/tingling': [99, 102, 241],
-  // A steel blue rather than slate, so swelling never reads as the grey surgery / injury ground (owner review 2026-11-24).
+  Pain: [198, 78, 70],
+  Stiffness: [208, 146, 52],
+  Weakness: [68, 148, 138],
+  'Numbness/tingling': [118, 108, 178],
   Swelling: [71, 128, 168],
 };
 
 /** Fill opacity by recency: today's primary strongest, older past pain faintest. */
 export const CHART_STRENGTH_ALPHA: Readonly<Record<FillStrength, number>> = {
-  primary: 0.42,
+  primary: 0.44,
   current: 0.32,
-  // Raised from 0.20 / 0.11 so older past pain stays visible on small segments (neck, wrist, ankle).
-  recent: 0.23,
-  older: 0.16,
+  recent: 0.22,
+  older: 0.15,
 };
 
-/** The fill for a segment (drawn with `mix-blend-mode: multiply` over the chart). */
+/**
+ * The fill for a segment (drawn inside a `mix-blend-mode: multiply` SVG group over the white-backed chart).
+ * Pre-composited against white at opacity 1 so overlaying segments (e.g. Scapula over Thoracic) and shared
+ * borders never double-blend or intensify colour, while all anatomical lines stay crisp through multiply.
+ */
 export function chartFill(symptom: ChartSymptom, strength: FillStrength): string {
   const [r, g, b] = CHART_SYMPTOM_RGB[symptom];
-  return `rgba(${r}, ${g}, ${b}, ${CHART_STRENGTH_ALPHA[strength]})`;
+  const a = CHART_STRENGTH_ALPHA[strength];
+  const mix = (c: number) => Math.round(255 * (1 - a) + c * a);
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
 }
 
-/** Past surgery / injury pattern: muted grey ground with dark lines (single diagonal = surgery, crossed = injury). */
+/** Past surgery / injury pattern: muted grey ground with fine dark lines (single diagonal = surgery, crossed = injury). */
 export const CHART_HISTORY = {
-  ground: 'rgba(154, 163, 169, 0.28)',
-  line: '#3f4a52',
+  ground: 'rgba(154, 163, 169, 0.20)',
+  line: '#526066',
   /** Whole-pattern opacity by recency. */
   opacity: { recent: 0.85, older: 0.55 },
   /** Pattern tile size and line widths, in chart units. */
-  tile: 7,
-  surgeryLine: 1.8,
-  injuryLine: 1.4,
+  tile: 8.5,
+  surgeryLine: 1.15,
+  injuryLine: 1.0,
 } as const;
 
-/** Primary complaint outline on the chart. */
-export const CHART_PRIMARY_OUTLINE = { colour: 'var(--ink)', width: 2 } as const;
-/** Key-finding dot. */
-export const CHART_FINDING_DOT = { fill: 'var(--ink)', stroke: '#ffffff', radius: 4.2, strokeWidth: 1.6, gap: 10 } as const;
+/** Key-finding compact count pill (one badge per segment, never stacked). */
+export const CHART_FINDING_BADGE = {
+  radius: 7.2,
+  strokeWidth: 1.6,
+  significant: { fill: 'var(--ink)', text: '#ffffff', stroke: '#ffffff' },
+  // Same as significant: every key finding is worth noticing, and the white badge was nearly invisible on the chart
+  // (Claude review 2026-11-25). The split is kept only as a data attribute.
+  routine: { fill: 'var(--ink)', text: '#ffffff', stroke: '#ffffff' },
+} as const;

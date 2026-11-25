@@ -18,8 +18,8 @@ describe('assessment colour rules', () => {
   it('pain score tones: 0–3 clear, 4–6 caution, 7–10 concern', () => {
     expect([0, 3, 4, 6, 7, 10].map(painScoreTone)).toEqual(['clear', 'clear', 'caution', 'caution', 'concern', 'concern']);
   });
-  it('chart fill keeps the chart colour and fades with recency', () => {
-    expect(chartFill('Pain', 'primary')).toBe('rgba(244, 63, 94, 0.42)');
-    expect(chartFill('Pain', 'older')).toBe('rgba(244, 63, 94, 0.16)');
+  it('chart fill keeps the chart colour and fades with recency (pre-composited opaque RGB for clean multiply overlay)', () => {
+    expect(chartFill('Pain', 'primary')).toBe('rgb(230, 177, 174)');
+    expect(chartFill('Pain', 'older')).toBe('rgb(246, 228, 227)');
   });
 });
