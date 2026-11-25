@@ -452,7 +452,9 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
     fireEvent.click(within(sheet).getByRole('button', { name: /No goal set/ }));
     expect(screen.queryByTestId('complete-reminder-sheet')).toBeNull();
     expect(scrollIntoView).toHaveBeenCalled();
-    expect(within(document.getElementById('sec-plan')!).getByRole('button', { name: 'Done' })).toBeTruthy();
+    expect(
+      within(document.getElementById('sec-plan')!).getByRole('button', { name: 'Collapse Plan & goals' }),
+    ).toBeTruthy();
 
     // Re-open and click "Complete anyway"
     fireEvent.click(screen.getByRole('button', { name: 'Complete' }));

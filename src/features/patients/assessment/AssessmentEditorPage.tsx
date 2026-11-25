@@ -185,6 +185,7 @@ function AssessmentEditorInner() {
   const stripNavRef = useRef<HTMLElement | null>(null);
   const pillRefs = useRef<Map<AssessmentSectionKey, HTMLSpanElement>>(new Map());
   const initializedOpenRef = useRef(false);
+  const pendingScrollKeyRef = useRef<AssessmentSectionKey | null>(null);
 
   // Open section(s): defaults to single-section accordion; Expand all / Collapse all lets clinicians open or fold every section at once.
   const [openSections, setOpenSections] = useState<ReadonlySet<AssessmentSectionKey>>(
@@ -354,8 +355,26 @@ function AssessmentEditorInner() {
   const allExpanded = openSections.size === ALL_SECTION_KEYS.length;
   const anyExpanded = openSections.size > 0;
 
-  // In single-section mode (0 or 1 open), clicking Done folds section i and opens section i + 1.
-  // When multiple sections are open (e.g. after Expand all), clicking Done folds only that section.
+  const scrollSectionIntoView = useCallback((key: AssessmentSectionKey) => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document
+      .getElementById(`sec-${key}`)
+      ?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  }, []);
+
+  // Scroll after React commits folding a tall section so the target section lands cleanly under the sticky strip.
+  useEffect(() => {
+    const target = pendingScrollKeyRef.current;
+    if (!target) return;
+    pendingScrollKeyRef.current = null;
+    scrollSectionIntoView(target);
+  }, [openSections, scrollSectionIntoView]);
+
+  // Header only opens or folds its own section — never opens another section.
+  // In single-open mode, opening a folded section folds whichever single section was open.
   function toggleSection(key: AssessmentSectionKey) {
     if (openSections.size > 1) {
       setOpenSections((prev) => {
@@ -368,14 +387,30 @@ function AssessmentEditorInner() {
       return;
     }
     if (openSections.has(key)) {
-      const idx = ALL_SECTION_KEYS.indexOf(key);
-      const nextKey = idx >= 0 && idx + 1 < ALL_SECTION_KEYS.length ? ALL_SECTION_KEYS[idx + 1] : null;
-      setOpenSections(nextKey ? new Set([nextKey]) : new Set());
-      if (nextKey) setActiveSection(nextKey);
+      setOpenSections(new Set());
     } else {
       setOpenSections(new Set([key]));
       setActiveSection(key);
     }
+  }
+
+  // Bottom-right "Next: <next> →" button: in single-open mode folds current, opens next, and scrolls after commit.
+  // After Expand all (several open), folds nothing and simply scrolls to the next section.
+  function goToNextSection(nextKey: AssessmentSectionKey) {
+    skipSpyUntilRef.current = Date.now() + 600;
+    setActiveSection(nextKey);
+    if (openSections.size > 1) {
+      // Several open (after Expand all): fold nothing; open the next one too if it was folded by hand.
+      if (openSections.has(nextKey)) {
+        scrollSectionIntoView(nextKey);
+      } else {
+        pendingScrollKeyRef.current = nextKey;
+        setOpenSections((prev) => new Set([...prev, nextKey]));
+      }
+      return;
+    }
+    pendingScrollKeyRef.current = nextKey;
+    setOpenSections(new Set([nextKey]));
   }
 
   function expandAllSections() {
@@ -390,7 +425,7 @@ function AssessmentEditorInner() {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
     setOpenSections((prev) => (prev.size > 1 ? new Set([...prev, key]) : new Set([key])));
-    document.getElementById(`sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollSectionIntoView(key);
   }
 
   if (!editor.canViewClinicalNotes) {
@@ -915,6 +950,8 @@ function AssessmentEditorInner() {
               secondarySummary={summaries.secondary}
               emptyText="Tap to record the presenting problem and region"
               onToggleFold={() => toggleSection('chiefComplaint')}
+              nextLabel={!editor.readOnly ? 'History' : undefined}
+              onNext={!editor.readOnly ? () => goToNextSection('history') : undefined}
             >
               <ChiefComplaintSection
                 payload={editor.payload}
@@ -933,6 +970,8 @@ function AssessmentEditorInner() {
               summary={summaries.history}
               emptyText="Tap to add history — or mark No relevant history"
               onToggleFold={() => toggleSection('history')}
+              nextLabel={!editor.readOnly ? 'Safety' : undefined}
+              onNext={!editor.readOnly ? () => goToNextSection('safety') : undefined}
             >
               <HistorySection
                 payload={editor.payload}
@@ -951,6 +990,8 @@ function AssessmentEditorInner() {
               emptyText="Tap to screen red flags and precautions"
               headerState={safetyHeaderState}
               onToggleFold={() => toggleSection('safety')}
+              nextLabel={!editor.readOnly ? 'Objective' : undefined}
+              onNext={!editor.readOnly ? () => goToNextSection('objective') : undefined}
             >
               <SafetySection
                 payload={editor.payload}
@@ -969,6 +1010,8 @@ function AssessmentEditorInner() {
               summary={summaries.objective}
               emptyText="Tap to record examination findings"
               onToggleFold={() => toggleSection('objective')}
+              nextLabel={!editor.readOnly ? 'Clinical impression' : undefined}
+              onNext={!editor.readOnly ? () => goToNextSection('impression') : undefined}
             >
               <ObjectiveSection
                 payload={editor.payload}
@@ -987,6 +1030,8 @@ function AssessmentEditorInner() {
               summary={summaries.impression}
               emptyText="Tap to record working impression and precautions"
               onToggleFold={() => toggleSection('impression')}
+              nextLabel={!editor.readOnly ? 'Intervention' : undefined}
+              onNext={!editor.readOnly ? () => goToNextSection('intervention') : undefined}
             >
               <ImpressionSection
                 payload={editor.payload}
@@ -1005,6 +1050,8 @@ function AssessmentEditorInner() {
               summary={summaries.intervention}
               emptyText="Tap to record treatment and dosage"
               onToggleFold={() => toggleSection('intervention')}
+              nextLabel={!editor.readOnly ? 'Plan & goals' : undefined}
+              onNext={!editor.readOnly ? () => goToNextSection('plan') : undefined}
             >
               <InterventionSection
                 payload={editor.payload}

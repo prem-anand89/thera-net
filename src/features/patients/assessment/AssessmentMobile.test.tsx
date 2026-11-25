@@ -122,9 +122,9 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     fireEvent.click(within(reminderSheet).getByRole('button', { name: 'Complete anyway' }));
     expect(mockSave).toHaveBeenCalledWith('completed');
 
-    // Existing note with data starts folded to print sentences; tap Edit on Chief complaint to inspect open layout
+    // Existing note with data starts folded to print sentences; tap Chief complaint header to inspect open layout
     const ccSec = document.getElementById('sec-chiefComplaint')!;
-    fireEvent.click(within(ccSec).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' }));
 
     // Side and Primary symptoms sit in a vertical column below 744px (flex-col before tab:flex-row)
     const sideSymRow = screen.getByTestId('cc-side-symptoms-row');

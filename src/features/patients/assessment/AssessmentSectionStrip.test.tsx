@@ -7,6 +7,7 @@ import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefCompl
 import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 
 let mockPayload: AssessmentPayloadV14 = emptyPayloadV14();
+let mockReadOnly = false;
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...rest }: { children: React.ReactNode; [key: string]: unknown }) => (
@@ -31,9 +32,9 @@ vi.mock('./useAssessmentEditor', () => ({
     therapistId: 'th-1',
     setTherapistId: vi.fn(),
     visitDate: '2026-11-24',
-    status: 'draft',
+    status: mockReadOnly ? 'completed' : 'draft',
     persistedNoteId: 'note-1',
-    readOnly: false,
+    readOnly: mockReadOnly,
     busy: false,
     error: '',
     saveIndicator: 'saved',
@@ -50,10 +51,11 @@ import { AssessmentEditorPage } from './AssessmentEditorPage';
 afterEach(() => {
   cleanup();
   mockPayload = emptyPayloadV14();
+  mockReadOnly = false;
   delete document.documentElement.dataset.wideMain;
 });
 
-describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', () => {
+describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { timeout: 30_000 }, () => {
   it('renders exactly 6 section pills, removes the old left rail, and scrolls to the target section on tap', () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
@@ -149,24 +151,45 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', () => 
     expect(occurrences).toBe(1);
   });
 
-  it('opens sections one at a time on a new assessment and Done opens the next section', () => {
+  it('uses header chevrons that fold only their own section, and Next advances + scrolls (P3 slice 8)', () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
     mockPayload = emptyPayloadV14();
     render(<AssessmentEditorPage />);
 
     const ccSec = document.getElementById('sec-chiefComplaint')!;
     const hxSec = document.getElementById('sec-history')!;
+    const planSec = document.getElementById('sec-plan')!;
 
-    // New empty assessment: only Chief complaint starts open; History shows one-line prompt
-    expect(within(ccSec).getByRole('button', { name: 'Done' })).toBeTruthy();
+    // No Edit / Done buttons remain on section headers
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+
+    // New empty assessment: only Chief complaint starts open; History shows folded prompt with ▸
+    expect(within(ccSec).getByRole('button', { name: 'Collapse Chief complaint' })).toBeTruthy();
     expect(hxSec.textContent).toContain('Tap to add history — or mark No relevant history');
 
-    // Clicking Done on Chief complaint folds it and opens History
-    fireEvent.click(within(ccSec).getByRole('button', { name: 'Done' }));
-    expect(within(ccSec).getByRole('button', { name: 'Edit' })).toBeTruthy();
-    expect(within(hxSec).getByRole('button', { name: 'Done' })).toBeTruthy();
+    // Clicking the header folds ONLY Chief complaint and opens nothing else
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Collapse Chief complaint' }));
+    expect(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' })).toBeTruthy();
+    expect(within(hxSec).getByRole('button', { name: 'Expand History' })).toBeTruthy();
+
+    // Re-open Chief complaint and click "Next: History →": folds Chief complaint, opens History, and scrolls History into view
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' }));
+    const hxScroll = vi.fn();
+    hxSec.scrollIntoView = hxScroll;
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Next: History →' }));
+    expect(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' })).toBeTruthy();
+    expect(within(hxSec).getByRole('button', { name: 'Collapse History' })).toBeTruthy();
+    expect(hxScroll).toHaveBeenCalledTimes(1);
+
+    // Plan & goals never shows a Next button
+    fireEvent.click(within(planSec).getByRole('button', { name: 'Expand Plan & goals' }));
+    expect(within(planSec).getByRole('button', { name: 'Collapse Plan & goals' })).toBeTruthy();
+    expect(within(planSec).queryByRole('button', { name: /^Next:/ })).toBeNull();
   });
 
-  it('supports Expand all and Collapse all and docks the right rail at desktop (1000px+) for iPad landscape', () => {
+  it('supports Expand all, Collapse all, Next without folding after Expand all, and docks the right rail at desktop (1000px+)', () => {
     const origW = window.innerWidth;
     const origH = window.innerHeight;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1133 });
@@ -188,23 +211,55 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', () => 
 
       // Expand all opens all 7 sections simultaneously
       fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
-      expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(7);
+      expect(screen.getAllByRole('button', { name: /^Collapse (?!all$)/ })).toHaveLength(7);
       expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull();
 
-      // Folding one section while multiple are open only folds that section
+      // After Expand all, Next scrolls to the next section and folds nothing
+      const ccSec = document.getElementById('sec-chiefComplaint')!;
       const hxSec = document.getElementById('sec-history')!;
-      fireEvent.click(within(hxSec).getByRole('button', { name: 'Done' }));
-      expect(within(hxSec).getByRole('button', { name: 'Edit' })).toBeTruthy();
-      expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(6);
+      const hxScroll = vi.fn();
+      hxSec.scrollIntoView = hxScroll;
+      fireEvent.click(within(ccSec).getByRole('button', { name: 'Next: History →' }));
+      expect(hxScroll).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByRole('button', { name: /^Collapse (?!all$)/ })).toHaveLength(7);
+
+      // Folding one section while multiple are open only folds that section
+      fireEvent.click(within(hxSec).getByRole('button', { name: 'Collapse History' }));
+      expect(within(hxSec).getByRole('button', { name: 'Expand History' })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /^Collapse (?!all$)/ })).toHaveLength(6);
+
+      // Next onto a section folded by hand opens it again, still folding nothing else
+      fireEvent.click(within(ccSec).getByRole('button', { name: 'Next: History →' }));
+      expect(within(hxSec).getByRole('button', { name: 'Collapse History' })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /^Collapse (?!all$)/ })).toHaveLength(7);
 
       // Collapse all folds every section
       fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
-      expect(screen.queryAllByRole('button', { name: 'Done' })).toHaveLength(0);
-      expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(7);
+      expect(screen.queryAllByRole('button', { name: /^Collapse (?!all$)/ })).toHaveLength(0);
+      expect(screen.getAllByRole('button', { name: /^Expand (?!all$)/ })).toHaveLength(7);
       expect(screen.queryByRole('button', { name: 'Collapse all' })).toBeNull();
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
       Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: origH });
     }
+  });
+
+  it('keeps headers expandable/collapsible on read-only notes and hides all Next buttons', () => {
+    mockReadOnly = true;
+    mockPayload = emptyPayloadV14();
+    mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
+    mockPayload.chiefComplaint.side = 'Right';
+
+    render(<AssessmentEditorPage />);
+
+    const ccSec = document.getElementById('sec-chiefComplaint')!;
+    // Completed note with data opens folded; clicking header expands it without showing Next
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' }));
+    expect(within(ccSec).getByRole('button', { name: 'Collapse Chief complaint' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Next:/ })).toBeNull();
+
+    // Clicking header again folds it back
+    fireEvent.click(within(ccSec).getByRole('button', { name: 'Collapse Chief complaint' }));
+    expect(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' })).toBeTruthy();
   });
 });

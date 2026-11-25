@@ -230,7 +230,8 @@ export function NrsStrip({
 
 /**
  * One continuous-sheet section inside the Assessment canvas.
- * "Done" folds the section to its live generated sentence; clicking the header or "Edit" unfolds it.
+ * The whole header row expands or collapses its own section; on drafts, sections 1–6 show a
+ * bottom-right "Next: <section> →" button so clinicians never scroll back up to advance.
  */
 export function SectionShell({
   id,
@@ -242,6 +243,8 @@ export function SectionShell({
   emptyText,
   headerState,
   onToggleFold,
+  nextLabel,
+  onNext,
   children,
 }: {
   id: string;
@@ -254,15 +257,18 @@ export function SectionShell({
   /** Optional semantic header state (Safety: rust when any flag is Yes, moss once cleared). */
   headerState?: 'concern' | 'clear';
   onToggleFold: () => void;
+  /** Label of the next section for the bottom-right "Next: <title> →" button (omit on Plan & goals or read-only). */
+  nextLabel?: string;
+  onNext?: () => void;
   children: ReactNode;
 }) {
   const hasSummary = Boolean(summary || secondarySummary);
   const headerBg =
     headerState === 'concern'
-      ? 'bg-[var(--rust-light)]/55'
+      ? 'bg-[var(--rust-light)]/55 hover:bg-[var(--rust-light)]/75'
       : headerState === 'clear'
-        ? 'bg-[var(--moss-light)]/55'
-        : '';
+        ? 'bg-[var(--moss-light)]/55 hover:bg-[var(--moss-light)]/75'
+        : 'hover:bg-[var(--paper)]/70';
   const badgeCls =
     headerState === 'concern'
       ? 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]/30'
@@ -274,15 +280,13 @@ export function SectionShell({
       id={id}
       className="scroll-mt-[calc(var(--app-header-h,3.5rem)+5.25rem)] border-b border-[var(--border)] last:border-b-0"
     >
-      <div
-        data-header-state={headerState ?? 'none'}
-        className={`flex items-center gap-2.5 px-4 py-3 transition-colors sm:px-6 ${headerBg}`}
-      >
+      <div data-header-state={headerState ?? 'none'}>
         <Button
           type="button"
           onClick={onToggleFold}
           aria-expanded={!folded}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          aria-label={folded ? `Expand ${title}` : `Collapse ${title}`}
+          className={`flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors sm:px-6 ${headerBg}`}
         >
           <span
             className={`font-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold tabular-nums ${badgeCls}`}
@@ -292,16 +296,14 @@ export function SectionShell({
           <h2 className="font-display shrink-0 text-sm font-semibold text-[var(--ink)]">
             {title}
           </h2>
-        </Button>
-        <Button
-          type="button"
-          onClick={onToggleFold}
-          className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${folded
-              ? 'text-[var(--teal)] hover:bg-[var(--teal-light)]'
-              : 'border border-[var(--border)] bg-[var(--paper)] text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
+          <span
+            aria-hidden="true"
+            className={`ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none text-[var(--muted)] transition-transform motion-reduce:transition-none ${
+              !folded ? 'rotate-90 text-[var(--teal)]' : ''
             }`}
-        >
-          {folded ? 'Edit' : 'Done'}
+          >
+            ›
+          </span>
         </Button>
       </div>
 
@@ -317,11 +319,29 @@ export function SectionShell({
               {secondarySummary && <p className="text-[var(--muted)]">{secondarySummary}</p>}
             </div>
           ) : (
-            <p className="text-xs text-[var(--muted)]">{emptyText}</p>
+            <p className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+              <span aria-hidden="true" className="text-[10px]">
+                ▸
+              </span>
+              <span>{emptyText}</span>
+            </p>
           )}
         </div>
       ) : (
-        <div className="px-4 pb-5 pt-1 sm:px-6">{children}</div>
+        <div className="px-4 pb-5 pt-1 sm:px-6">
+          {children}
+          {nextLabel && onNext && (
+            <div className="mt-4 flex justify-end border-t border-dashed border-[var(--border)] pt-3">
+              <Button
+                type="button"
+                onClick={onNext}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:bg-[var(--teal-light)]/50 hover:text-[var(--teal-strong)]"
+              >
+                Next: {nextLabel} →
+              </Button>
+            </div>
+          )}
+        </div>
       )}
     </section>
   );
