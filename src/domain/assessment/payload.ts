@@ -180,6 +180,9 @@ export interface NamedFindingV14 {
   side?: string;
   value?: string;
   note?: string;
+  /** Functional screening only: movement faults seen during this task (e.g. single-leg squat → R dynamic knee
+   *  valgus). Each fault keeps its own side. A "Gait" row holds gait observations. (Owner, 2026-11-25.) */
+  faults?: { fault: string; side?: 'R' | 'L' | 'Bilateral' }[];
 }
 export interface ObjectiveV14 {
   rom?: RomRowV14[];

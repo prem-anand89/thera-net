@@ -176,3 +176,21 @@ describe('neurodynamic tests (owner, 2026-11-24)', () => {
     expect(keyFindings(p).some((k) => /Slump/.test(k.text))).toBe(false);
   });
 });
+
+describe('movement faults and examination notes (owner, 2026-11-25)', () => {
+  it('prints faults under their task with side, and the notes text in print only', () => {
+    const base = GOLDEN_CASES.A.payload;
+    const p = {
+      ...base,
+      objective: { ...base.objective, functionalScreen: [
+        { name: 'Single-leg squat', value: 'Impaired', faults: [{ fault: 'Dynamic knee valgus', side: 'R' as const }, { fault: 'Trunk lean' }] },
+        { name: 'Gait', faults: [{ fault: 'Antalgic' }] },
+      ] },
+      notes: { objective: 'Guarded on stairs' },
+    };
+    const print = objectiveSentence(p, 'print');
+    expect(print).toContain('Movement faults — single-leg squat: R dynamic knee valgus, trunk lean; gait: antalgic.');
+    expect(print).toContain('Examination notes: Guarded on stairs.');
+    expect(objectiveSentence(p, 'fold')).toContain('Examination notes added.');
+  });
+});

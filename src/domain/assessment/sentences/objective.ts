@@ -137,7 +137,7 @@ function plural(k: number, one: string, many: string): string {
 }
 
 export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
-  void mode; // Prototype sec-objective produces the same sentence in fold and print modes.
+  // Fold and print are the same sentence except the examination notes (print carries their text).
   const obj = p.objective;
   const f = findingsSummary(obj);
   const kf = collectKeyFindings(p)
@@ -175,7 +175,19 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
 
   const neuroRecorded = hasAnyDeepValue(obj.neuroScreen);
   const screened = Boolean(p.statements?.screenedNoOtherDeficits);
-  const hasNotes = Boolean((p.notes?.objective ?? '').trim());
+  const notesText = (p.notes?.objective ?? '').trim();
+  const hasNotes = Boolean(notesText);
+  // Movement faults, under the task they were seen in (owner, 2026-11-25): "single-leg squat: R dynamic knee valgus,
+  // trunk lean; gait: antalgic". Not in the prototype.
+  const faultText = (obj.functionalScreen ?? [])
+    .map((r) => {
+      const faults = (r.faults ?? [])
+        .filter((f) => f.fault.trim())
+        .map((f) => `${f.side && f.side !== 'Bilateral' ? `${f.side} ` : f.side === 'Bilateral' ? 'bilateral ' : ''}${lowerFirst(f.fault.trim())}`);
+      return faults.length && r.name.trim() ? `${lowerFirst(r.name.trim())}: ${faults.join(', ')}` : '';
+    })
+    .filter(Boolean)
+    .join('; ');
 
   return sentence([
     lead,
@@ -183,6 +195,8 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
     counted.length ? `recorded: ${andList(counted)}${kf.length ? '' : '; nothing flagged'}` : '',
     neuroRecorded ? 'neuro screen recorded' : '',
     screened ? 'screened — no other deficits' : '',
-    hasNotes ? 'examination notes added' : '',
+    faultText ? `movement faults — ${faultText}` : '',
+    // The printed note carries the therapist's own words (owner, 2026-11-25); the short fold keeps the stub.
+    hasNotes ? (mode === 'print' ? `examination notes: ${notesText}` : 'examination notes added') : '',
   ]);
 }
