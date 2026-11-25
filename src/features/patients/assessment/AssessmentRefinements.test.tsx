@@ -102,7 +102,8 @@ afterEach(() => {
 /* Part 1: Undo after ✕ across every section                                  */
 /* -------------------------------------------------------------------------- */
 
-describe('P3 slice 6 part 1 — Undo after ✕', () => {
+// Heavy full-editor renders: they pass in ~6 s alone but can exceed 15 s when the whole suite runs in parallel.
+describe('P3 slice 6 part 1 — Undo after ✕', { timeout: 60_000 }, () => {
   it('restores a removed Chief complaint limited activity and secondary complaint at the exact index', () => {
     const initial = emptyPayloadV14();
     initial.chiefComplaint.limitedActivities = ['Walking', 'Stairs', 'Running'];
