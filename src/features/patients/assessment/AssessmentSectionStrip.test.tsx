@@ -165,4 +165,46 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', () => 
     expect(within(ccSec).getByRole('button', { name: 'Edit' })).toBeTruthy();
     expect(within(hxSec).getByRole('button', { name: 'Done' })).toBeTruthy();
   });
+
+  it('supports Expand all and Collapse all and docks the right rail at desktop (1000px+) for iPad landscape', () => {
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1133 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 744 });
+    window.localStorage.removeItem('theranet.assessment.railOpen');
+
+    try {
+      mockPayload = emptyPayloadV14();
+      render(<AssessmentEditorPage />);
+
+      // On iPad Mini landscape (1133x744), rail opens by default and docks at `desktop:` (1000px+)
+      const aside = document.querySelector('aside[aria-label="Body chart and visit snapshot"]');
+      expect(aside).not.toBeNull();
+      expect(aside?.className).toContain('desktop:flex');
+      expect(aside?.className).not.toContain('xl:flex');
+
+      const drawer = document.querySelector('div[role="dialog"][aria-label="Body chart and visit snapshot"]');
+      expect(drawer?.className).toContain('desktop:hidden');
+
+      // Expand all opens all 7 sections simultaneously
+      fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+      expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(7);
+      expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull();
+
+      // Folding one section while multiple are open only folds that section
+      const hxSec = document.getElementById('sec-history')!;
+      fireEvent.click(within(hxSec).getByRole('button', { name: 'Done' }));
+      expect(within(hxSec).getByRole('button', { name: 'Edit' })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(6);
+
+      // Collapse all folds every section
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      expect(screen.queryAllByRole('button', { name: 'Done' })).toHaveLength(0);
+      expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(7);
+      expect(screen.queryByRole('button', { name: 'Collapse all' })).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: origH });
+    }
+  });
 });

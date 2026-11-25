@@ -106,7 +106,7 @@ function readInitialRailOpen(): boolean {
   } catch {
     // ignore storage errors
   }
-  return window.innerWidth >= 1280;
+  return window.innerWidth >= 1000 && (window.innerHeight === 0 || window.innerHeight > 500);
 }
 
 function formatBodyChartMarkLabel(segment: string, symptom: string): string {
@@ -186,8 +186,10 @@ function AssessmentEditorInner() {
   const pillRefs = useRef<Map<AssessmentSectionKey, HTMLSpanElement>>(new Map());
   const initializedOpenRef = useRef(false);
 
-  // One section open at a time (null = all sections folded to their print sentences)
-  const [openSection, setOpenSection] = useState<AssessmentSectionKey | null>('chiefComplaint');
+  // Open section(s): defaults to single-section accordion; Expand all / Collapse all lets clinicians open or fold every section at once.
+  const [openSections, setOpenSections] = useState<ReadonlySet<AssessmentSectionKey>>(
+    () => new Set<AssessmentSectionKey>(['chiefComplaint']),
+  );
 
   // The v1.4 editor widens the desktop canvas (`wideMain`) and hides Shell's phone bottom nav
   // (`editorFocus`, replaced by this page's own bottom action bar). Both flags are scoped strictly
@@ -245,7 +247,7 @@ function AssessmentEditorInner() {
     initializedOpenRef.current = true;
     const hasAnyData =
       Boolean(summaries.secondary) || ALL_SECTION_KEYS.some((k) => Boolean(summaries[k]));
-    setOpenSection(hasAnyData ? null : 'chiefComplaint');
+    setOpenSections(hasAnyData ? new Set() : new Set<AssessmentSectionKey>(['chiefComplaint']));
   }, [editor.ready, editor.patient, summaries]);
 
   // Scroll-spy: highlight the pill for whichever section is currently in view.
@@ -349,23 +351,45 @@ function AssessmentEditorInner() {
     }
   }
 
-  // Sections open one at a time; clicking Done on section i folds it and opens section i + 1.
+  const allExpanded = openSections.size === ALL_SECTION_KEYS.length;
+  const anyExpanded = openSections.size > 0;
+
+  // In single-section mode (0 or 1 open), clicking Done folds section i and opens section i + 1.
+  // When multiple sections are open (e.g. after Expand all), clicking Done folds only that section.
   function toggleSection(key: AssessmentSectionKey) {
-    if (openSection === key) {
+    if (openSections.size > 1) {
+      setOpenSections((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      if (!openSections.has(key)) setActiveSection(key);
+      return;
+    }
+    if (openSections.has(key)) {
       const idx = ALL_SECTION_KEYS.indexOf(key);
-      const next = idx >= 0 && idx + 1 < ALL_SECTION_KEYS.length ? ALL_SECTION_KEYS[idx + 1] : null;
-      setOpenSection(next);
-      if (next) setActiveSection(next);
+      const nextKey = idx >= 0 && idx + 1 < ALL_SECTION_KEYS.length ? ALL_SECTION_KEYS[idx + 1] : null;
+      setOpenSections(nextKey ? new Set([nextKey]) : new Set());
+      if (nextKey) setActiveSection(nextKey);
     } else {
-      setOpenSection(key);
+      setOpenSections(new Set([key]));
       setActiveSection(key);
     }
+  }
+
+  function expandAllSections() {
+    setOpenSections(new Set(ALL_SECTION_KEYS));
+  }
+
+  function collapseAllSections() {
+    setOpenSections(new Set());
   }
 
   function jumpTo(key: AssessmentSectionKey) {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
-    setOpenSection(key);
+    setOpenSections((prev) => (prev.size > 1 ? new Set([...prev, key]) : new Set([key])));
     document.getElementById(`sec-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -718,6 +742,19 @@ function AssessmentEditorInner() {
                 role="menuitem"
                 onClick={() => {
                   setPhoneMenuOpen(false);
+                  if (allExpanded) collapseAllSections();
+                  else expandAllSections();
+                }}
+                className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+              >
+                <span>{allExpanded ? 'Collapse all sections' : 'Expand all sections'}</span>
+              </Button>
+
+              <Button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setPhoneMenuOpen(false);
                   setRailOpen((v) => !v);
                 }}
                 className="flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
@@ -781,7 +818,7 @@ function AssessmentEditorInner() {
       )}
 
       {/* 2-zone shell: Center continuous sheet · Right collapsible rail */}
-      <div className="flex items-start gap-5 pt-4">
+      <div className="flex items-start gap-3.5 pt-4 xl:gap-5">
         {/* Center canvas */}
         <main
           data-number-nav-root="1"
@@ -833,20 +870,47 @@ function AssessmentEditorInner() {
             </div>
 
             {!isPhone && (
-              <div className="font-num text-xs text-[var(--muted)] tabular-nums">
-                {touchedCount} of 7 sections recorded
+              <div className="flex items-center gap-3 text-xs text-[var(--muted)]">
+                <span className="font-num tabular-nums">
+                  {touchedCount} of 7 sections recorded
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  {!allExpanded && (
+                    <Button
+                      type="button"
+                      onClick={expandAllSections}
+                      className="rounded px-1.5 py-0.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--teal-strong)]"
+                    >
+                      Expand all
+                    </Button>
+                  )}
+                  {!allExpanded && anyExpanded && (
+                    <span aria-hidden="true" className="text-[var(--border)]">
+                      ·
+                    </span>
+                  )}
+                  {anyExpanded && (
+                    <Button
+                      type="button"
+                      onClick={collapseAllSections}
+                      className="rounded px-1.5 py-0.5 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--paper)] hover:text-[var(--teal-strong)]"
+                    >
+                      Collapse all
+                    </Button>
+                  )}
+                </span>
               </div>
             )}
           </div>
 
-          {/* Single continuous document sheet — sections open one at a time */}
+          {/* Single continuous document sheet — accordion by default, or all expanded/collapsed */}
           <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
             {/* 1. Chief complaint */}
             <SectionShell
               id="sec-chiefComplaint"
               number={1}
               title="Chief complaint"
-              folded={openSection !== 'chiefComplaint'}
+              folded={!openSections.has('chiefComplaint')}
               summary={summaries.chiefComplaint}
               secondarySummary={summaries.secondary}
               emptyText="Tap to record the presenting problem and region"
@@ -865,7 +929,7 @@ function AssessmentEditorInner() {
               id="sec-history"
               number={2}
               title="History"
-              folded={openSection !== 'history'}
+              folded={!openSections.has('history')}
               summary={summaries.history}
               emptyText="Tap to add history — or mark No relevant history"
               onToggleFold={() => toggleSection('history')}
@@ -882,7 +946,7 @@ function AssessmentEditorInner() {
               id="sec-safety"
               number={3}
               title="Safety"
-              folded={openSection !== 'safety'}
+              folded={!openSections.has('safety')}
               summary={summaries.safety}
               emptyText="Tap to screen red flags and precautions"
               headerState={safetyHeaderState}
@@ -901,7 +965,7 @@ function AssessmentEditorInner() {
               id="sec-objective"
               number={4}
               title="Objective"
-              folded={openSection !== 'objective'}
+              folded={!openSections.has('objective')}
               summary={summaries.objective}
               emptyText="Tap to record examination findings"
               onToggleFold={() => toggleSection('objective')}
@@ -919,7 +983,7 @@ function AssessmentEditorInner() {
               id="sec-impression"
               number={5}
               title="Clinical impression"
-              folded={openSection !== 'impression'}
+              folded={!openSections.has('impression')}
               summary={summaries.impression}
               emptyText="Tap to record working impression and precautions"
               onToggleFold={() => toggleSection('impression')}
@@ -937,7 +1001,7 @@ function AssessmentEditorInner() {
               id="sec-intervention"
               number={6}
               title="Intervention"
-              folded={openSection !== 'intervention'}
+              folded={!openSections.has('intervention')}
               summary={summaries.intervention}
               emptyText="Tap to record treatment and dosage"
               onToggleFold={() => toggleSection('intervention')}
@@ -954,7 +1018,7 @@ function AssessmentEditorInner() {
               id="sec-plan"
               number={7}
               title="Plan & goals"
-              folded={openSection !== 'plan'}
+              folded={!openSections.has('plan')}
               summary={summaries.plan}
               emptyText="Tap to set goals and follow-up plan"
               onToggleFold={() => toggleSection('plan')}

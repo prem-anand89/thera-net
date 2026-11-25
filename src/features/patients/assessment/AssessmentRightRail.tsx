@@ -184,8 +184,8 @@ function VisitSnapshotPane({
 
 /**
  * Shared Body Chart + Visit Snapshot rail rendered inside:
- * - Sticky right rail on wide desktop (`>= 1280px` / `xl:`)
- * - Right slide-over drawer on tablet (`744–1279px`)
+ * - Sticky right rail on desktop & iPad landscape (`>= 1000px` / `desktop:`)
+ * - Right slide-over drawer on tablet portrait (`744–999px`)
  * - Bottom sheet on phone (`< 744px`)
  */
 export function AssessmentRightRail({
@@ -276,17 +276,17 @@ export function AssessmentRightRail({
 
   return (
     <>
-      {/* Wide desktop sticky right rail (>= 1280px: 360px, >= 1440px: 440px) */}
+      {/* Desktop & iPad landscape sticky right rail (>= 1000px: 310px, >= 1130px: 330px, >= 1280px: 360px, >= 1440px: 440px) */}
       <aside
         aria-label="Body chart and visit snapshot"
-        className="sticky top-[calc(var(--app-header-h,3.5rem)+6.25rem)] hidden h-[calc(100vh-var(--app-header-h,3.5rem)-7.5rem)] max-h-[820px] w-[360px] min-[1440px]:w-[440px] shrink-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs xl:flex xl:flex-col"
+        className="sticky top-[calc(var(--app-header-h,3.5rem)+6.25rem)] hidden h-[calc(100vh-var(--app-header-h,3.5rem)-7.5rem)] max-h-[820px] w-[310px] min-[1130px]:w-[330px] xl:w-[360px] min-[1440px]:w-[440px] shrink-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs desktop:flex desktop:flex-col"
       >
         {content}
       </aside>
 
-      {/* Tablet drawer (744–1279px) & Phone bottom sheet (< 744px) */}
+      {/* Tablet portrait drawer (744–999px) & Phone bottom sheet (< 744px) */}
       <div
-        className="fixed inset-0 z-40 xl:hidden"
+        className="fixed inset-0 z-40 desktop:hidden"
         role="dialog"
         aria-label="Body chart and visit snapshot"
       >
