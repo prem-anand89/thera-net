@@ -223,7 +223,7 @@ Thera.Net is an offline-first visit ledger, revenue-split tracker, and invoice b
 ### 2. Clinical Assessment & Notes
 
 #### Core Assessment (Initial & Follow-up)
-> **Naming note:** "Core Assessment" and "Clinical Note" are older names for **Assessment** (the full initial/re-assessment record, distinct from the daily **Session note**). The new v1.4 **Assessment** editor (`src/features/patients/assessment/AssessmentEditorPage.tsx`, payload `AssessmentPayloadV14` in `src/domain/assessment/payload.ts`, saved via `consultationNoteService.saveAssessmentV14` into the same `consultation_notes.assessment_payload` jsonb column with no migration) is being built side-by-side with the legacy v1.3 `NoteEditorPage.tsx`. **Pilot clinic gate:** `assessmentAvailableForClinic` (`src/domain/assessment/gate.ts`) enables the v1.4 editor in `NoteEditorDispatch.tsx` (used by both `/patients/$patientId/notes/new` and `/patients/$patientId/notes/$noteId`) for `Beyond Mechanics` and `Physio Clinic` only, and only for new notes (without an open v1.3 draft) or existing v1.4 notes. All non-pilot clinics and all legacy v1.3 notes continue opening in `NoteEditorPage.tsx` unchanged. **Built so far (P3, 2026-11-25):** all seven sections (Chief complaint, History, Safety, Objective, Impression, Intervention, Plan & goals) in one continuous sheet with a sticky section strip (no left menu), folded sections showing their printed sentences, sections opening one at a time; autosave and carry-forward (History only, never red flags); undo after ✕; read-only "last:" values from the previous completed assessment (v1.3 notes are read through `upcastToV14`, which converts their exam rows); a non-blocking reminder at Complete; Enter / Shift+Enter between number boxes; a phone layout with a bottom action bar. **Colour rules** live in `src/features/patients/assessment/assessmentColours.ts` (concern rust, caution amber, clear moss, neutral `--teal-mid`; tokens in `index.css`). **Body chart** (`SegmentedBodyChart.tsx`) draws only what `chartLayers(payload, today)` (`src/domain/assessment/chartLayers.ts`) returns: symptom colour faded by recency, a primary outline, line patterns for past surgery / injury, a count badge for key findings on the region and side each exam row was examined under (rows carry `region`), spine segments on the back view only; the only stored chart data is `bodyChart.segments` ("Mark symptom here"). Functional screening rows can hold movement faults with a side (`faults`); the printed Objective carries the examination notes text. Shell reads two page flags the editor sets while open: `html[data-wide-main]` (1520 px page) and `html[data-editor-focus]` (hides the phone bottom navigation); every other page and clinic is unchanged. `PatientFollowUpLine` takes optional `label` / `emptyText` (defaults unchanged). Not yet built: Neuro / Cardio lenses and questionnaires (the Questionnaire pill is hidden), the P5 print layout. A v1.4 note always opens in the v1.4 editor (the gate only decides where new notes start, so pulling it never strands one); it prints through its section sentences (`AssessmentPrintBody`, interim until the P5 print layout), and the patient profile reads its safety flags from `screening`.
+> **Naming note:** "Core Assessment" and "Clinical Note" are older names for **Assessment** (the full initial/re-assessment record, distinct from the daily **Session note**). The new v1.4 **Assessment** editor (`src/features/patients/assessment/AssessmentEditorPage.tsx`, payload `AssessmentPayloadV14` in `src/domain/assessment/payload.ts`, saved via `consultationNoteService.saveAssessmentV14` into the same `consultation_notes.assessment_payload` jsonb column with no migration) is being built side-by-side with the legacy v1.3 `NoteEditorPage.tsx`. **Pilot clinic gate:** `assessmentAvailableForClinic` (`src/domain/assessment/gate.ts`) enables the v1.4 editor in `NoteEditorDispatch.tsx` (used by both `/patients/$patientId/notes/new` and `/patients/$patientId/notes/$noteId`) for `Beyond Mechanics` and `Physio Clinic` only, and only for new notes (without an open v1.3 draft) or existing v1.4 notes. All non-pilot clinics and all legacy v1.3 notes continue opening in `NoteEditorPage.tsx` unchanged. **Built so far (P3, 2026-11-25):** all seven sections (Chief complaint, History, Safety, Objective, Impression, Intervention, Plan & goals) in one continuous sheet with a sticky section strip (no left menu), folded sections showing their printed sentences, sections opening one at a time; autosave and carry-forward (History only, never red flags); undo after ✕; read-only "last:" values from the previous completed assessment (v1.3 notes are read through `upcastToV14`, which converts their exam rows); a non-blocking reminder at Complete; Enter / Shift+Enter between number boxes; a phone layout with a bottom action bar. **Colour rules** live in `src/features/patients/assessment/assessmentColours.ts` (concern rust, caution amber, clear moss, neutral `--teal-mid`; tokens in `index.css`). **Body chart** (`SegmentedBodyChart.tsx`) draws only what `chartLayers(payload, today)` (`src/domain/assessment/chartLayers.ts`) returns: symptom colour faded by recency, a primary outline, line patterns for past surgery / injury, a count badge for key findings on the region and side each exam row was examined under (rows carry `region`), spine segments on the back view only; the only stored chart data is `bodyChart.segments` ("Mark symptom here"). Functional screening rows can hold movement faults with a side (`faults`): each task row offers its own fault chips (`faultsForTask`: single-leg squat / step-down, squat, single-leg stance, gait, overhead reach) with an R / L / Both toggle and a free "+ fault" box, a **Gait** row is always offered, and removing a fault can be undone. Observation's former "Deformity" pill is **Posture / alignment** (regional chips plus a typed entry; only those items count as posture — `isPostureObservation`). Impression shows a read-only **Observed** line (posture items and movement faults, wording from `movementFaultsText`) that jumps to Objective; neither feeds key findings or the body chart. The printed Objective carries the examination notes text. Shell reads two page flags the editor sets while open: `html[data-wide-main]` (1520 px page) and `html[data-editor-focus]` (hides the phone bottom navigation); every other page and clinic is unchanged. `PatientFollowUpLine` takes optional `label` / `emptyText` (defaults unchanged). Not yet built: Neuro / Cardio lenses and questionnaires (the Questionnaire pill is hidden), the P5 print layout. A v1.4 note always opens in the v1.4 editor (the gate only decides where new notes start, so pulling it never strands one); it prints through its section sentences (`AssessmentPrintBody`, interim until the P5 print layout), and the patient profile reads its safety flags from `screening`.
 
 - **Comprehensive consultation notes** with automatic episode-of-care tracking via patient enrollments
 - **Two modes**:
@@ -368,6 +368,42 @@ the first session note a therapist writes is silently destroyed rather than
 queued with a visible error.
 
 ---
+
+#### Who a document names and who signs it (2026-11-26)
+
+One rule module, `src/domain/documentIdentity.ts`; every print page asks it instead of reading the columns (design
+pattern: never read `registration_no` / `signature_path` / `signatory_name` directly on a print page).
+
+- **Registration number** (`clinics.registration_print`, every document): *therapist* (default) — each therapist's own
+  number with their name; *clinic* — the clinic's number in its place (falls back to the therapist's if the clinic left
+  it empty); *both* — the clinic's number under the letterhead (`PrintLetterhead registrationNo`) and the therapist's in
+  the signature block. `printedRegistrationNo(clinic, therapist)` → `{ letterhead?, signature? }`.
+- **Signature** (`printedSignature(clinic, therapist, kind)`): *clinical* (Assessments and notes, incl. the insurer
+  packet's note) — always the treating therapist: their own signature image, name with qualification, and
+  "designation · Reg. No." — or a blank line; never the clinic's signature. *bill* (invoices, advance receipts) — the
+  clinic's authorised signatory, unless `clinics.invoice_signatory = 'partners'` and the bill's single therapist is a
+  clinic admin with their own signature (`useIsClinicAdmin` asks the server; offline counts as no). *sessionLog* — the
+  clinic signatory.
+- **Therapist signatures** are uploaded only by the therapist (My account) through `therapistSignatureService`, straight
+  to the server; an admin can remove one. Enforced in the database too (`guard_therapists_self_update`).
+- **GSTIN** never prints on clinical documents (`PrintLetterhead hideGst`): the note print passes it; bills do not.
+
+#### Printed Assessment (P5, in progress)
+
+`src/domain/assessment/printModel.ts` — `assessmentPrintModel(payload, { noteId })` is the single source of what a
+v1.4 Assessment prints: title ("Initial Assessment" / "Re-assessment") and a reference from the note id
+(`A-` + first 6 characters; notes have no stored number), a summary (diagnosis, irritability / prognosis, reasoning,
+safety pills — precaution, allergy, blood thinner, implant, pregnancy, positive red flags — and examination key
+findings), then Chief complaint (lead sentence + Pain / Aggravating / Most limited activity / Associated / Secondary /
+Psychosocial rows), History & safety (prose with the allergy in bold, a positive red flag as a callout, or "No red
+flags"), Objective (an exam table grouped by region with R / L / Difference / Notes — painful values marked, the worse
+side flagged, midline tests as one value — then labelled rows for observation & palpation, special tests one line per
+region, joint mobility, muscle length, neurodynamics, functional tests, movement faults under their task, exam notes),
+Treatment today and Plan & goals (schedule, numbered goals, home program, progress criteria, education). Phrases come
+from the sentence writers' named parts (`chiefComplaintParts`, `safetyParts`), so print and the folded sentences
+cannot drift; a section with the therapist's edited wording (`narrativeOverrides`) prints that text instead of its
+generated rows. Approved design: `Clinical-Note/mockups/assessment-print.html`. The print components that lay this out
+are not built yet; v1.4 notes still print through `AssessmentPrintBody`.
 
 ### 3. Revenue & Invoicing
 
@@ -1779,7 +1815,10 @@ visit_column_prefs          jsonb (NULLABLE) — legacy, superseded by per-user
 upi_vpa, upi_payee_name, upi_qr_path  text (NULLABLE)
 upi_qr_enabled               boolean (NULLABLE) — all four UPI fields are set in Settings → General → Payments ("UPI collection": show-QR switch, UPI ID, payee name, QR image), so every plan reaches them, Lite included; Billing & invoicing no longer holds them
 signature_path               text (NULLABLE)
-signatory_name              text (NULLABLE) — the clinic's authorised signatory, printed under the signature image (and under the blank line when none is uploaded) on invoices, advance receipts, notes and session logs. The treating therapist prints separately as "Therapist" (name · registration no.). Set in Settings → General → Clinic profile (migration `20261112100000_clinic_signatory_name.sql`)
+signatory_name              text (NULLABLE) — the clinic's authorised signatory, printed under the clinic signature image (and under the blank line when none is uploaded) on invoices, advance receipts and session logs. Clinical records (Assessments, notes) are signed by the treating therapist instead (see "Who a document names and who signs it"). Set in Settings → General → Clinic profile (migration `20261112100000_clinic_signatory_name.sql`)
+registration_no             text (NULLABLE) — the clinic's own (establishment) registration number; printed per `registration_print` (migration `20261126100000_document_identity.sql`)
+registration_print          text NOT NULL DEFAULT 'therapist' — CHECK in ('therapist', 'clinic', 'both'): which registration number every document prints — the therapist's own, the clinic's in its place, or the clinic's under the letterhead plus the therapist's in the signature block
+invoice_signatory           text NOT NULL DEFAULT 'clinic' — CHECK in ('clinic', 'partners'): who signs bills and receipts. 'partners' = a bill whose single therapist is a clinic admin with their own signature carries that partner's signature; staff and shared bills keep the clinic signatory. Separate from `invoicing_access` (who may issue a bill)
 slot_duration_minutes        integer NOT NULL (default 30) — 15|30|45|60
 start_step_minutes           smallint NULL — LEGACY, no longer read or shown: staff start times are always every 15 minutes (`START_STEP_MINUTES`). Kept so old rows and migrations stay valid; drop in a later cleanup.
 timezone                     text NOT NULL DEFAULT 'Asia/Kolkata' — IANA zone for every server-sent time (emails, push, the agenda, the public booking page); a trigger rejects names Postgres does not know (migration `20261021100000_clinic_region.sql`)
@@ -1844,7 +1883,10 @@ active          boolean NOT NULL (default true)
 care_locations  text[] (NULLABLE) — care locations this therapist works in ('clinic', 'home', 'ward'). NULL = all clinic departments. Migration 20261108140000_departments_access.sql
 user_id         uuid (FOREIGN KEY → auth.users.id, NULLABLE) — linked login
 photo_path      text (NULLABLE)
-registration_no text (NULLABLE) — printed on invoices under the therapist's name
+registration_no text (NULLABLE) — the therapist's council registration; printed per `clinics.registration_print`
+qualification   text (NULLABLE) — printed after the name in a signature block ("MPT (Ortho)") (migration `20261126100000_document_identity.sql`)
+designation     text (NULLABLE) — printed before the registration number ("Senior Physiotherapist"); blank prints "Physiotherapist"
+signature_path  text (NULLABLE) — the therapist's own signature image in `clinic-assets`. Only the therapist can set it (the `guard_therapists_self_update` trigger refuses anyone else, admins included; an admin may clear it). Written only by `therapistSignatureService` straight to the server; the sync engine leaves it out of therapist upserts (like `working_hours`) so a stale local copy cannot write an old signature back
 email_appointment_updates boolean NOT NULL DEFAULT true — when false, `notify-therapist` skips the confirmation/reschedule/cancellation email (push and the manual WhatsApp button are unaffected). The linked therapist sets it from account menu → Notifications.
 email_daily_agenda boolean NOT NULL DEFAULT true — no longer read: the agenda is switched per clinic (`clinics.agenda_enabled`, migration `20261021130000_clinic_agenda_switch.sql`). Since `20261021120000_daily_agenda.sql` the DEFAULT of `email_appointment_updates` is false (new therapists get the agenda, not a mail per booking); existing rows keep their value
 phone           text (NULLABLE) — lets `shareTherapistNotify` use the WhatsApp
@@ -3864,7 +3906,10 @@ visit_column_prefs          jsonb (NULLABLE) — legacy, superseded by per-user
 upi_vpa, upi_payee_name, upi_qr_path  text (NULLABLE)
 upi_qr_enabled               boolean (NULLABLE) — all four UPI fields are set in Settings → General → Payments ("UPI collection": show-QR switch, UPI ID, payee name, QR image), so every plan reaches them, Lite included; Billing & invoicing no longer holds them
 signature_path               text (NULLABLE)
-signatory_name              text (NULLABLE) — the clinic's authorised signatory, printed under the signature image (and under the blank line when none is uploaded) on invoices, advance receipts, notes and session logs. The treating therapist prints separately as "Therapist" (name · registration no.). Set in Settings → General → Clinic profile (migration `20261112100000_clinic_signatory_name.sql`)
+signatory_name              text (NULLABLE) — the clinic's authorised signatory, printed under the clinic signature image (and under the blank line when none is uploaded) on invoices, advance receipts and session logs. Clinical records (Assessments, notes) are signed by the treating therapist instead (see "Who a document names and who signs it"). Set in Settings → General → Clinic profile (migration `20261112100000_clinic_signatory_name.sql`)
+registration_no             text (NULLABLE) — the clinic's own (establishment) registration number; printed per `registration_print` (migration `20261126100000_document_identity.sql`)
+registration_print          text NOT NULL DEFAULT 'therapist' — CHECK in ('therapist', 'clinic', 'both'): which registration number every document prints — the therapist's own, the clinic's in its place, or the clinic's under the letterhead plus the therapist's in the signature block
+invoice_signatory           text NOT NULL DEFAULT 'clinic' — CHECK in ('clinic', 'partners'): who signs bills and receipts. 'partners' = a bill whose single therapist is a clinic admin with their own signature carries that partner's signature; staff and shared bills keep the clinic signatory. Separate from `invoicing_access` (who may issue a bill)
 slot_duration_minutes        integer NOT NULL (default 30) — 15|30|45|60
 start_step_minutes           smallint NULL — LEGACY, no longer read or shown: staff start times are always every 15 minutes (`START_STEP_MINUTES`). Kept so old rows and migrations stay valid; drop in a later cleanup.
 timezone                     text NOT NULL DEFAULT 'Asia/Kolkata' — IANA zone for every server-sent time (emails, push, the agenda, the public booking page); a trigger rejects names Postgres does not know (migration `20261021100000_clinic_region.sql`)
@@ -3929,7 +3974,10 @@ active          boolean NOT NULL (default true)
 care_locations  text[] (NULLABLE) — care locations this therapist works in ('clinic', 'home', 'ward'). NULL = all clinic departments. Migration 20261108140000_departments_access.sql
 user_id         uuid (FOREIGN KEY → auth.users.id, NULLABLE) — linked login
 photo_path      text (NULLABLE)
-registration_no text (NULLABLE) — printed on invoices under the therapist's name
+registration_no text (NULLABLE) — the therapist's council registration; printed per `clinics.registration_print`
+qualification   text (NULLABLE) — printed after the name in a signature block ("MPT (Ortho)") (migration `20261126100000_document_identity.sql`)
+designation     text (NULLABLE) — printed before the registration number ("Senior Physiotherapist"); blank prints "Physiotherapist"
+signature_path  text (NULLABLE) — the therapist's own signature image in `clinic-assets`. Only the therapist can set it (the `guard_therapists_self_update` trigger refuses anyone else, admins included; an admin may clear it). Written only by `therapistSignatureService` straight to the server; the sync engine leaves it out of therapist upserts (like `working_hours`) so a stale local copy cannot write an old signature back
 email_appointment_updates boolean NOT NULL DEFAULT true — when false, `notify-therapist` skips the confirmation/reschedule/cancellation email (push and the manual WhatsApp button are unaffected). The linked therapist sets it from account menu → Notifications.
 email_daily_agenda boolean NOT NULL DEFAULT true — no longer read: the agenda is switched per clinic (`clinics.agenda_enabled`, migration `20261021130000_clinic_agenda_switch.sql`). Since `20261021120000_daily_agenda.sql` the DEFAULT of `email_appointment_updates` is false (new therapists get the agenda, not a mail per booking); existing rows keep their value
 phone           text (NULLABLE) — lets `shareTherapistNotify` use the WhatsApp

@@ -128,7 +128,47 @@ function yellowSummary(p: AssessmentPayloadV14): string {
   return p.statements?.noPsychosocialConcerns ? 'no psychosocial concerns' : '';
 }
 
+/** The Chief complaint's phrases, by name — the printed Assessment lays them out as a lead sentence plus labelled rows
+ *  (`printModel.ts`); `chiefComplaintSentence` joins them in this order. */
+export interface ChiefComplaintParts {
+  presenting: string;
+  hpi: string;
+  course: string;
+  headFace: string;
+  mechanism: string;
+  surgery: string;
+  pain: string;
+  modifiers: string;
+  /** The activities alone (the "most limited activity:" label is the sentence's). */
+  limitedActivities: string[];
+  limited: string;
+  /** The associated (systemic / MSK) line, or "no systemic or associated symptoms reported". */
+  associated: string;
+  secondaryFold: string;
+  psychosocial: string;
+  subjectiveNotesStub: string;
+}
+
 export function chiefComplaintSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+  const x = chiefComplaintParts(p, mode);
+  return sentence([
+    x.presenting,
+    x.hpi,
+    x.course,
+    x.headFace,
+    x.mechanism,
+    x.surgery,
+    x.pain,
+    x.modifiers,
+    x.limited,
+    x.associated,
+    x.secondaryFold,
+    x.psychosocial,
+    x.subjectiveNotesStub,
+  ]);
+}
+
+export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): ChiefComplaintParts {
   const full = mode === 'print';
   const cc = p.chiefComplaint;
 
@@ -286,21 +326,23 @@ export function chiefComplaintSentence(p: AssessmentPayloadV14, mode: 'fold' | '
 
   const subjNotes = (p.notes?.subjective ?? '').trim();
 
-  return sentence([
-    pp ? `presenting problem: ${pp}` : '',
+  return {
+    presenting: pp ? `presenting problem: ${pp}` : '',
     hpi,
     course,
-    hfP.length ? `head and face problem: ${andList(hfP)}` : '',
-    moi || tDate ? `mechanism of injury: ${[moi, tDate ? `on ${tDate}` : ''].filter(Boolean).join(', ')}` : '',
-    sType ? `surgery: ${[sType, sDate].filter(Boolean).join(', ')}` : sDate ? `surgery date: ${sDate}` : '',
-    painLine,
-    mods,
-    limitedTxt,
-    iLead
+    headFace: hfP.length ? `head and face problem: ${andList(hfP)}` : '',
+    mechanism:
+      moi || tDate ? `mechanism of injury: ${[moi, tDate ? `on ${tDate}` : ''].filter(Boolean).join(', ')}` : '',
+    surgery: sType ? `surgery: ${[sType, sDate].filter(Boolean).join(', ')}` : sDate ? `surgery date: ${sDate}` : '',
+    pain: painLine,
+    modifiers: mods,
+    limitedActivities: limited,
+    limited: limitedTxt,
+    associated: iLead
       ? mskAlso
       : assoc || (cc.systemicNoneReported ? 'no systemic or associated symptoms reported' : ''),
-    !full ? secondarySentence(p, 'fold') : '',
-    yellowSummary(p),
-    !full && subjNotes ? 'subjective notes added' : '',
-  ]);
+    secondaryFold: !full ? secondarySentence(p, 'fold') : '',
+    psychosocial: yellowSummary(p),
+    subjectiveNotesStub: !full && subjNotes ? 'subjective notes added' : '',
+  };
 }

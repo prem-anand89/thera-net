@@ -466,7 +466,11 @@ export class SyncEngine {
       // Server-owned columns a full-row upsert must not carry: working hours
       // are written only by set_therapist_working_hours, and a stale local
       // copy (pending edit to the same row) would silently revert them.
-      if (entry.table === 'therapists') delete payload.working_hours;
+      // The signature is written only by therapistSignatureService (straight to the server), for the same reason.
+      if (entry.table === 'therapists') {
+        delete payload.working_hours;
+        delete payload.signature_path;
+      }
       let { error } = await supabase.from(entry.table).upsert(payload);
       // Two devices that were offline can mint the same walk-in ID. The server
       // rejects the later one; give it the next free number and push again

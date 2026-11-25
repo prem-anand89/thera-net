@@ -8,6 +8,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
+import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
@@ -65,7 +66,6 @@ export function NoteContent({
   clinic,
   logoUrl,
   partnerLogoUrl,
-  signatureUrl,
 }: {
   note: ConsultationNote;
   patient: Patient;
@@ -73,8 +73,11 @@ export function NoteContent({
   clinic: Clinic;
   logoUrl: string | null;
   partnerLogoUrl: string | null;
-  signatureUrl: string | null;
 }) {
+  // A clinical record is signed by the treating therapist: their own signature, or a blank line — never the clinic's
+  // (documentIdentity.ts, owner 2026-11-26).
+  const signer = printedSignature(clinic, therapist, 'clinical');
+  const signatureUrl = publicLogoUrl(signer.imagePath);
   // A v1.4 Assessment prints through its own sentence writers; the legacy layout below reads
   // v1.3 fields (screening.yellowFlags, history.anticoagulant …) that a v1.4 note does not have.
   const v14 =
@@ -96,7 +99,13 @@ export function NoteContent({
 
   return (
     <div className="doc-paper mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
-      <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+      <PrintLetterhead
+        clinic={clinic}
+        logoUrl={logoUrl}
+        partnerLogoUrl={partnerLogoUrl}
+        registrationNo={printedRegistrationNo(clinic, null).letterhead}
+        hideGst
+      />
 
       {/* Note meta + patient */}
       <section className="mt-4 flex justify-between text-sm">
@@ -372,12 +381,6 @@ export function NoteContent({
       <footer className="mt-12 flex items-end justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--muted)]">
         <div>
           <p>Issued {formatDateDMY(note.updatedAt)}</p>
-          {therapist && (
-            <p>
-              Therapist: {therapist.name}
-              {therapist.registrationNo && ` · Reg. No. ${therapist.registrationNo}`}
-            </p>
-          )}
         </div>
         <div className="text-center">
           {signatureUrl ? (
@@ -389,8 +392,9 @@ export function NoteContent({
           ) : (
             <div className="mb-1 h-10 w-40 border-b border-[var(--border)]" />
           )}
-          <p>Authorised signature</p>
-          {clinic.signatoryName && <p className="font-semibold text-[var(--ink)]">{clinic.signatoryName}</p>}
+          <p>Signature</p>
+          {signer.name && <p className="font-semibold text-[var(--ink)]">{signer.name}</p>}
+          {signer.detail && <p>{signer.detail}</p>}
         </div>
       </footer>
     </div>
@@ -412,7 +416,6 @@ export function NotePrintPage() {
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
   const partnerLogoUrl = useMemo(() => publicLogoUrl(clinic.partnerHospitalLogoPath), [clinic.partnerHospitalLogoPath]);
-  const signatureUrl = useMemo(() => publicLogoUrl(clinic.signaturePath), [clinic.signaturePath]);
 
   useEffect(() => {
     if (!note || !patient) return;
@@ -491,7 +494,6 @@ export function NotePrintPage() {
         clinic={clinic}
         logoUrl={logoUrl}
         partnerLogoUrl={partnerLogoUrl}
-        signatureUrl={signatureUrl}
       />
     </div>
   );

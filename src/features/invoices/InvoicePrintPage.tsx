@@ -23,7 +23,9 @@ import {
   linePlaceLabel,
   treatmentPeriodOf,
 } from '@/domain/invoiceLine';
-import type { InvoiceLineItem, Therapist } from '@/domain/types';
+import type { Invoice, InvoiceLineItem, Therapist } from '@/domain/types';
+import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
+import { useIsClinicAdmin } from './useIsClinicAdmin';
 import { publicLogoUrl } from '@/lib/supabase';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
@@ -261,7 +263,13 @@ export function InvoicePrintPage() {
     () => publicLogoUrl(clinic.partnerHospitalLogoPath),
     [clinic.partnerHospitalLogoPath]
   );
-  const signatureUrl = useMemo(() => publicLogoUrl(clinic.signaturePath), [clinic.signaturePath]);
+  // Who signs: the clinic's authorised signatory, or — when the clinic lets partners sign — the bill's one therapist if
+  // they are an admin with their own signature (documentIdentity.ts).
+  const singleBillTherapist = invoice && therapists ? soleBillTherapist(invoice, therapists) : null;
+  const partnerIsAdmin = useIsClinicAdmin(clinic.id, singleBillTherapist?.userId, clinic.invoiceSignatory === 'partners');
+  const signer = printedSignature(clinic, singleBillTherapist, 'bill', { therapistIsAdmin: partnerIsAdmin });
+  const signatureUrl = publicLogoUrl(signer.imagePath);
+  const letterheadRegNo = printedRegistrationNo(clinic, null).letterhead;
 
   // "Save as PDF" in the browser's print dialog names the file after
   // document.title, which is otherwise stuck on the app-wide "Thera.Net —
@@ -292,6 +300,9 @@ export function InvoicePrintPage() {
       supersededBy?.id,
       paper,
       therapists?.map((t) => [t.id, t.name, t.registrationNo]),
+      clinic.registrationNo,
+      clinic.registrationPrint,
+      signer,
       clinic.name,
       clinic.tagline,
       clinic.address,
@@ -342,13 +353,7 @@ export function InvoicePrintPage() {
   // more than one) — fixes a pre-existing bug where a multi-line invoice's
   // single `therapistId` column was arbitrarily whichever group was
   // processed last. Legacy: unchanged, the one `invoice.therapistId`.
-  const footerTherapists: Therapist[] = isV2Invoice
-    ? Array.from(new Set(invoice.lineItems.flatMap((li) => li.therapistIds ?? [])))
-      .map((id) => therapists?.find((t) => t.id === id))
-      .filter((t): t is Therapist => t !== undefined)
-    : [therapists?.find((t) => t.id === invoice.therapistId)].filter(
-      (t): t is Therapist => t !== undefined
-    );
+  const footerTherapists = billTherapists(invoice, therapists ?? []);
 
   const shareSummary = `Bill ${invoice.invoiceNo} for ${invoice.patientSnapshot.name} — ${formatAmount(invoice.totalPaise)}. From ${clinic.name}.`;
 
@@ -542,7 +547,7 @@ export function InvoicePrintPage() {
             </span>
           </div>
         )}
-        <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} compact={paper === 'A5'} />
+        <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} compact={paper === 'A5'} registrationNo={letterheadRegNo} />
         <DocSpacer />
 
         {/* Document Title */}
@@ -581,7 +586,12 @@ export function InvoicePrintPage() {
                 ? [
                   {
                     label: footerTherapists.length === 1 ? 'Therapist' : 'Therapists',
-                    value: footerTherapists.map((t) => `${t.name}${t.registrationNo ? ` · Reg. ${t.registrationNo}` : ''}`).join(', '),
+                    value: footerTherapists
+                      .map((t) => {
+                        const reg = printedRegistrationNo(clinic, t).signature;
+                        return `${t.name}${reg ? ` · Reg. ${reg}` : ''}`;
+                      })
+                      .join(', '),
                   },
                 ]
                 : []),
@@ -642,7 +652,8 @@ export function InvoicePrintPage() {
         <div className={`${paper === 'A5' ? 'mt-7' : 'mt-10'} print:break-inside-avoid`} data-pdf-block>
           <PrintSignatureFooter
             signatureUrl={signatureUrl}
-            signerName={clinic.signatoryName}
+            signerName={signer.name}
+            signerDetail={signer.signer === 'therapist' ? signer.detail : null}
             left={
               <>
                 <h4 className="mb-0.5 font-semibold text-[var(--ink)]">Terms & Conditions</h4>
@@ -659,4 +670,21 @@ export function InvoicePrintPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * The therapists a bill names. v2: every distinct therapist across every line (a merged group can span more than one) —
+ * fixes a pre-existing bug where a multi-line invoice's single `therapistId` column was arbitrarily whichever group was
+ * processed last. Legacy: unchanged, the one `invoice.therapistId`.
+ */
+function billTherapists(invoice: Invoice, therapists: readonly Therapist[]): Therapist[] {
+  const isV2 = invoice.lineItems.length > 0 && invoice.lineItems.every(isV2Line);
+  const ids = isV2 ? Array.from(new Set(invoice.lineItems.flatMap((li) => li.therapistIds ?? []))) : [invoice.therapistId];
+  return ids.map((id) => therapists.find((t) => t.id === id)).filter((t): t is Therapist => t !== undefined);
+}
+
+/** The bill's one therapist, or null for a shared bill (several therapists) or none. */
+function soleBillTherapist(invoice: Invoice, therapists: readonly Therapist[]): Therapist | null {
+  const list = billTherapists(invoice, therapists);
+  return list.length === 1 ? list[0] : null;
 }

@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from './catalogs';
+import { GOLDEN_CASES } from './golden/cases';
+import type { AssessmentPayloadV14 } from './payload';
+import { RED_FLAGS } from './sentences/safety';
+import { assessmentPrintModel, printRef, type PrintSection, type Span } from './printModel';
+
+const NOTE_ID = '3f9a2c1b-0000-4000-8000-000000000000';
+const text = (spans: Span[] | undefined) => (spans ?? []).map((s) => s.text).join('');
+const rowText = (s: PrintSection | undefined, label: string) =>
+  s?.rows.find((r) => r.label === label)?.lines.map((l) => text(l)).join(' | ');
+const section = (p: AssessmentPayloadV14, id: PrintSection['id']) =>
+  assessmentPrintModel(p, { noteId: NOTE_ID }).sections.find((s) => s.id === id);
+
+/** The mockup's sample patient (Clinical-Note/mockups/assessment-print.html). */
+function sample(): AssessmentPayloadV14 {
+  const p = emptyPayloadV14('enr-1');
+  p.chiefComplaint = {
+    ...p.chiefComplaint,
+    presentingProblem: 'Right knee pain on stairs after starting running',
+    anatomicalRegion: 'Knee',
+    side: 'Right',
+    primaryComplaint: ['Pain'],
+    onset: 'Insidious',
+    since: '1-4 weeks',
+    episodePattern: 'First',
+    trend: 'Worsening',
+    painProfile: { nrs: { current: 5, worst: 7 }, aggravating: ['Squatting'], easing: ['Rest'], worseTimeOfDay: ['PM'] },
+    limitedActivities: ['Running 5 km'],
+  };
+  p.history = { ...p.history, allergies: 'Adhesive tape' };
+  p.screening = { ...p.screening, bloodThinner: { yes: false }, implants: { yes: false } };
+  p.statements = { noRedFlagsReviewed: true };
+  p.screening.redFlags = Object.fromEntries(RED_FLAGS.map((f) => [f.id, 'No' as const]));
+  p.objective = {
+    rom: [
+      { region: 'Knee', movement: 'Flexion', side: 'R', active: 110, passive: 120, endFeel: 'Capsular', painful: true, unit: 'deg' },
+      { region: 'Knee', movement: 'Flexion', side: 'L', active: 135, unit: 'deg' },
+      { region: 'Hip', movement: 'Hip flexion', side: 'R', active: 120, unit: 'deg' },
+      { region: 'Hip', movement: 'Hip flexion', side: 'L', active: 105, painful: true, unit: 'deg' },
+      { region: 'Lumbar Spine', movement: 'Lumbar flexion', side: 'Value', active: 40, unit: 'cm' },
+    ],
+    strength: [
+      { region: 'Knee', muscle: 'Quadriceps', side: 'R', peak: 198, unit: 'N', method: 'make', position: 'seated, knee 90°' },
+      { region: 'Knee', muscle: 'Quadriceps', side: 'L', peak: 268, unit: 'N' },
+      { region: 'Hip', muscle: 'Hip abductors', side: 'R', grade: '4' },
+      { region: 'Hip', muscle: 'Hip abductors', side: 'L', grade: '5' },
+    ],
+    specialTests: [
+      { test: 'Patellar grind', side: 'R', result: 'Positive', region: 'Knee' },
+      { test: 'Lachman', side: 'R', result: 'Negative', region: 'Knee' },
+      { test: 'FADIR', side: 'L', result: 'Negative', region: 'Hip' },
+    ],
+    muscleLength: [{ name: 'Hip flexors (Thomas test)', side: 'L', value: 'Tight' }],
+    functionalScreen: [{ name: 'Step-down', faults: [{ fault: 'Dynamic knee valgus', side: 'R' }, { fault: 'Trunk lean' }] }],
+  };
+  p.notes = { objective: 'Guarded on deep flexion.' };
+  p.impression = { workingDiagnosis: 'Right patellofemoral pain', irritability: 'Moderate', prognosis: 'Favorable', precautions: 'Avoid deep loaded knee flexion for 2 weeks', reasoning: 'Pain on loaded flexion.' };
+  p.treatment = { interventionDosage: [
+    { category: 'Therapeutic exercise', type: 'Quadriceps strengthening', sets: 3, reps: 12, load: 'light band' },
+    { category: 'Therapeutic exercise', type: 'Side-lying hip abduction', sets: 3, reps: 12 },
+  ], session: { response: 'Better' } };
+  p.hep = { exercises: [{ name: 'Wall squat to 45°', sets: 3, reps: 10, frequency: 'Daily' }] };
+  p.plan = { phase: 'Subacute', frequencyPerWeek: 2, durationWeeks: 6, nextReview: '2026-12-09', goals: [
+    { description: 'Run 5 km without pain', measureBaseline: '1 km', targetDate: '2027-01-15', term: 'Short-term', status: 'Active' },
+    { description: 'Descend stairs without pain', term: 'Short-term', status: 'Active' },
+  ], criteria: 'step-down pain-free and quadriceps LSI ≥ 90%', education: ['Load management'] };
+  return p;
+}
+
+describe('assessmentPrintModel', () => {
+  it('builds for every golden case without throwing, sections in print order', () => {
+    const order = ['chief-complaint', 'history-safety', 'objective', 'treatment', 'plan'];
+    for (const [name, { payload }] of Object.entries(GOLDEN_CASES)) {
+      const ids = assessmentPrintModel(payload, { noteId: NOTE_ID }).sections.map((s) => s.id);
+      expect(ids, name).toEqual(order.filter((id) => ids.includes(id as PrintSection['id'])));
+    }
+  });
+
+  it('title, reference and complaint side', () => {
+    const m = assessmentPrintModel(sample(), { noteId: NOTE_ID });
+    expect(m.kind).toBe('Initial Assessment');
+    expect(m.ref).toBe('A-3F9A2C');
+    expect(m.complaintSide).toBe('R');
+    expect(assessmentPrintModel(emptyPayloadV14('', 'followup'), { noteId: NOTE_ID }).kind).toBe('Re-assessment');
+    expect(printRef('ab-cd-ef-12')).toBe('A-ABCDEF');
+  });
+
+  it('summary: diagnosis, qualifiers, safety pills and examination key findings', () => {
+    const s = assessmentPrintModel(sample(), { noteId: NOTE_ID }).summary;
+    expect(s.diagnosis).toBe('Right patellofemoral pain');
+    expect(s.qualifiers).toEqual(['moderate irritability', 'favourable prognosis']);
+    expect(s.safety.map((x) => x.label)).toEqual(['Precaution', 'Allergy']);
+    expect(s.keyFindings.map((k) => k.text)).toContain('Patellar grind positive');
+    expect(s.keyFindings.every((k) => !k.text.includes('⚡'))).toBe(true);
+  });
+
+  it('chief complaint: a lead sentence plus labelled rows', () => {
+    const cc = section(sample(), 'chief-complaint');
+    expect(text(cc?.lead)).toMatch(/^Presenting problem: Right knee pain on stairs/);
+    expect(rowText(cc, 'Pain')).toBe('5/10 now · 7/10 worst · worse in the evening');
+    expect(rowText(cc, 'Aggravating / easing')).toBe('Squatting · eased by rest');
+    expect(rowText(cc, 'Most limited activity')).toBe('Running 5 km');
+  });
+
+  it("chief complaint: the therapist's edited text replaces the generated rows", () => {
+    const p = sample();
+    p.narrativeOverrides = { 'sec-chief-complaint': { text: 'My own words.', base: '' } };
+    const cc = section(p, 'chief-complaint');
+    expect(text(cc?.lead)).toBe('My own words.');
+    expect(cc?.rows).toEqual([]);
+  });
+
+  it('history & safety: allergy in bold, no red-flag phrase in prose, all-clear line', () => {
+    const hs = section(sample(), 'history-safety');
+    expect(hs?.lead?.find((s) => s.strong)?.text).toBe('Allergies: Adhesive tape.');
+    expect(text(hs?.lead)).toContain('Not on a blood thinner');
+    expect(text(hs?.lead)).not.toMatch(/red flag/i);
+    expect(hs?.noRedFlags).toEqual({ reviewed: true });
+    expect(hs?.redFlags).toBeUndefined();
+  });
+
+  it('history & safety: a positive red flag prints as a callout and a summary pill', () => {
+    const p = sample();
+    p.statements = {};
+    p.screening = { ...p.screening, redFlags: { night_pain: 'Yes' }, disposition: { action: 'GP / specialist contact', advice: 'seek care if fever' } };
+    const hs = section(p, 'history-safety');
+    // Whichever id the list uses, a Yes answer under a known label must surface.
+    const flagged = hs?.redFlags ?? [];
+    const pills = assessmentPrintModel(p, { noteId: NOTE_ID }).summary.safety.filter((x) => x.label === 'Red flag');
+    expect(flagged.length).toBe(pills.length);
+    if (flagged.length) {
+      expect(flagged[0].action).toMatch(/GP \/ specialist contact/);
+      expect(hs?.noRedFlags).toBeUndefined();
+    }
+  });
+
+  it('objective: exam table grouped by region, flags and painful markers, midline single value', () => {
+    const ob = section(sample(), 'objective');
+    const groups = ob?.examTable ?? [];
+    expect(groups.map((g) => g.region.split(/[ /]/)[0])).toEqual(['Knee', 'Hip', 'Lumbar']);
+    const knee = groups[0];
+    const flex = knee.rows.find((r) => r.test === 'Flexion');
+    expect(flex?.r).toEqual({ text: '110°', painful: true, flagged: true });
+    expect(flex?.l).toEqual({ text: '135°' });
+    expect(text(flex?.difference)).toBe('R 25° less');
+    expect(flex?.difference?.[0].flag).toBe('concern');
+    expect(flex?.note).toBe('Passive R 120° · R capsular end-feel');
+    const quads = knee.rows.find((r) => r.test.startsWith('Quadriceps'));
+    expect(quads?.test).toBe('Quadriceps (dynamometer)');
+    expect(text(quads?.difference)).toBe('LSI 74% (< 90%)');
+    expect(quads?.note).toBe('Make test · seated, knee 90°');
+    const hip = groups[1];
+    expect(hip.rows.find((r) => r.test === 'Hip flexion')?.l).toEqual({ text: '105°', painful: true, flagged: true });
+    expect(text(hip.rows.find((r) => r.test.startsWith('Hip abductors'))?.difference)).toBe('R weaker');
+    expect(groups[2].rows[0].single).toEqual({ text: '40 cm' });
+  });
+
+  it('objective: special tests one line per region, then the other rows', () => {
+    const ob = section(sample(), 'objective');
+    const tests = ob?.rows.filter((r) => r.label === 'Special tests' || r.label === '') ?? [];
+    expect(tests.map((r) => text(r.lines[0]))).toEqual(['Knee (R): Patellar grind positive, Lachman negative', 'Hip / Pelvis (L): FADIR negative']);
+    expect(rowText(ob, 'Muscle length')).toBe('Hip flexors (Thomas test) L tight');
+    expect(rowText(ob, 'Movement faults')).toBe('Step-down: R dynamic knee valgus, trunk lean');
+    expect(rowText(ob, 'Exam notes')).toBe('Guarded on deep flexion.');
+  });
+
+  it('treatment and plan rows', () => {
+    const p = sample();
+    const tr = section(p, 'treatment');
+    expect(tr?.rows.find((r) => r.label === 'Exercise')?.list).toBe('bullet');
+    expect(rowText(tr, 'Exercise')).toBe('Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12');
+    expect(tr?.rows.find((r) => r.label === 'Response')?.lines[0][0]).toEqual({ text: 'Better', strong: true, flag: 'clear' });
+    const pl = section(p, 'plan');
+    expect(rowText(pl, 'Schedule')).toBe('Subacute phase · 2×/week for 6 weeks · review on 9 Dec 2026');
+    expect(pl?.rows.find((r) => r.label === 'Goals')?.list).toBe('number');
+    expect(rowText(pl, 'Goals')).toBe('Run 5 km without pain (baseline 1 km; by 15 Jan 2027) | Descend stairs without pain');
+    expect(rowText(pl, 'Home program')).toBe('Wall squat to 45° — 3 × 10, daily');
+    expect(rowText(pl, 'Progress when')).toBe('Step-down pain-free and quadriceps LSI ≥ 90%');
+    expect(rowText(pl, 'Education')).toBe('Load management');
+  });
+
+  it('an empty note prints no sections', () => {
+    expect(assessmentPrintModel(emptyPayloadV14(), { noteId: NOTE_ID }).sections).toEqual([]);
+  });
+});

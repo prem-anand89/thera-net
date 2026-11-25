@@ -131,6 +131,20 @@ export interface Clinic {
   signaturePath?: string | null;
   /** Name printed under the signature: the clinic's authorised signatory (not the treating therapist, who prints as "Therapist"). */
   signatoryName?: string | null;
+  /** The clinic's own (establishment) registration number. Printed per `registrationPrint`. */
+  registrationNo?: string | null;
+  /**
+   * Which registration number prints on every document (see `documentIdentity.ts`): 'therapist' (each therapist's own,
+   * the default), 'clinic' (the clinic number in place of the therapist's), 'both' (clinic number under the letterhead,
+   * therapist's in the signature block). Absent on rows synced before 20261126100000 = 'therapist'.
+   */
+  registrationPrint?: 'therapist' | 'clinic' | 'both';
+  /**
+   * Who signs bills and receipts: 'clinic' (the authorised signatory above, default) or 'partners' (a bill whose
+   * therapist is an admin with their own signature carries that partner's signature; every other bill keeps the
+   * clinic's). Separate from `invoicingAccess`, which decides who may issue a bill.
+   */
+  invoiceSignatory?: 'clinic' | 'partners';
   /** True (default) = patients verify a 4-digit PIN to open HEP links; false = link opens directly without PIN. */
   hepRequirePin?: boolean;
   /** Platform-managed flag allowing staff at this clinic to curate shared Starter Library exercises. */
@@ -275,6 +289,15 @@ export interface Therapist {
    *  equivalent body. Printed on invoices — the field TPAs check to confirm
    *  the treating therapist is a registered practitioner. */
   registrationNo?: string | null;
+  /** Printed after the name in a signature block, e.g. "MPT (Ortho)". */
+  qualification?: string | null;
+  /** Printed before the registration number, e.g. "Senior Physiotherapist". Blank prints as "Physiotherapist". */
+  designation?: string | null;
+  /**
+   * The therapist's own signature image (path into `clinic-assets`). Set only through therapistSignatureService —
+   * never through a synced row write (the sync engine leaves it out of therapist upserts).
+   */
+  signaturePath?: string | null;
   /** Used to send therapist notifications/confirmations via the WhatsApp
    *  Business API when configured; falls back to the share sheet when
    *  absent (see bookingService.shareTherapistNotify). */

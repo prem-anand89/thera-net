@@ -9,6 +9,7 @@ import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
+import { printedRegistrationNo } from '@/domain/documentIdentity';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import {
@@ -77,7 +78,12 @@ export function SessionLogContent({
 }) {
   return (
     <div className="doc-paper mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
-      <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+      <PrintLetterhead
+        clinic={clinic}
+        logoUrl={logoUrl}
+        partnerLogoUrl={partnerLogoUrl}
+        registrationNo={printedRegistrationNo(clinic, null).letterhead}
+      />
 
       <section className="mt-4 flex justify-between text-sm">
         <div>
@@ -172,8 +178,8 @@ export function SessionLogContent({
             </section>
           )}
 
-          {/* One certifying attestation — not a signature per row, since
-              no per-therapist signature field exists in the data model. */}
+          {/* One certifying attestation signed by the clinic's authorised signatory — not a signature per row (a log can
+              span several therapists; owner 2026-11-26: session logs keep the clinic signatory). */}
           <footer className="mt-12 border-t border-[var(--border)] pt-4 text-xs text-[var(--muted)]">
             <p className="text-[var(--ink)]">
               I certify the {sessions.length} session{sessions.length === 1 ? '' : 's'} above were
@@ -184,7 +190,7 @@ export function SessionLogContent({
                 {treatingTherapists.map((t) => (
                   <p key={t.id}>
                     {t.name}
-                    {t.registrationNo && ` · Reg. No. ${t.registrationNo}`}
+                    {printedRegistrationNo(clinic, t).signature && ` · Reg. No. ${printedRegistrationNo(clinic, t).signature}`}
                   </p>
                 ))}
                 <p>Generated {formatDateDMY(new Date().toISOString())}</p>

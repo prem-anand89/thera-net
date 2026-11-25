@@ -194,7 +194,6 @@ export function InsurerPacketPage() {
           clinic={clinic}
           logoUrl={logoUrl}
           partnerLogoUrl={partnerLogoUrl}
-          signatureUrl={signatureUrl}
         />
       ) : (
         <div className="mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">

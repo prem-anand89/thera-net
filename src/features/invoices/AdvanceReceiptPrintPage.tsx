@@ -11,6 +11,7 @@ import { publicLogoUrl } from '@/lib/supabase';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { PrintLetterhead, PrintSignatureFooter } from './printChrome';
+import { printedRegistrationNo } from '@/domain/documentIdentity';
 import { advanceReceiptLabel } from '@/domain/advanceReceipt';
 import { paymentMethodLabel } from '@/domain/paymentMethods';
 import { advancesForDepartment } from '@/domain/departmentMoney';
@@ -83,7 +84,13 @@ export function AdvanceReceiptPrintPage() {
       </div>
 
       <div className="mx-auto max-w-3xl bg-[var(--surface)] p-4 sm:p-8 print:max-w-[128mm] print:p-0">
-        <PrintLetterhead clinic={clinic} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} compact />
+        <PrintLetterhead
+          clinic={clinic}
+          logoUrl={logoUrl}
+          partnerLogoUrl={partnerLogoUrl}
+          compact
+          registrationNo={printedRegistrationNo(clinic, null).letterhead}
+        />
 
         <section className="mt-4 flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm">
           <div>

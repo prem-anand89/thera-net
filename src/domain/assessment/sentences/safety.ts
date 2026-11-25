@@ -104,7 +104,7 @@ export const RED_FLAGS: readonly RedFlagDef[] = [
   },
 ];
 
-function lookupRedFlagAnswer(
+export function lookupRedFlagAnswer(
   redFlags: Record<string, string> | undefined,
   def: RedFlagDef,
 ): string {
@@ -127,7 +127,39 @@ export function isRedFlagActive(p: AssessmentPayloadV14, def: RedFlagDef, answer
 /** Lower-cases a disposition action for mid-sentence use but keeps the acronym GP. */
 const actionWords = (a: string): string => a.toLowerCase().replace(/^gp\b/, 'GP');
 
+/** The Safety phrases by name — the printed Assessment shows positive red flags as their own callout
+ *  (`printModel.ts`); `safetySentence` joins them in this order. */
+export interface SafetyParts {
+  /** The red-flag phrase: identified flags + action, "No red flags…", incomplete or not recorded. */
+  red: string;
+  /** Labels of the flags answered Yes (empty when none). */
+  positives: string[];
+  /** Answered, every active flag answered, none Yes. */
+  allClear: boolean;
+  reviewed: boolean;
+  action: string;
+  rationale: string;
+  advice: string;
+  unableToAssess: string;
+  bloodThinner: string;
+  implants: string;
+  pregnancy: string;
+}
+
 export function safetySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+  const x = safetyParts(p, mode);
+  return sentence([
+    x.red,
+    x.rationale ? `rationale: ${x.rationale}` : '',
+    x.advice ? `advice given: ${x.advice}` : '',
+    x.unableToAssess,
+    x.bloodThinner,
+    x.implants,
+    x.pregnancy,
+  ]);
+}
+
+export function safetyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): SafetyParts {
   const full = mode === 'print';
   const s = p.screening;
   const rfMap = s.redFlags as Record<string, string> | undefined;
@@ -169,21 +201,23 @@ export function safetySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'):
   const rationale = full && yes.length ? (s.disposition?.rationale ?? '').trim() : '';
   const advice = full && yes.length ? (s.disposition?.advice ?? '').trim() : '';
 
-  return sentence([
+  return {
     red,
-    rationale ? `rationale: ${rationale}` : '',
-    advice ? `advice given: ${advice}` : '',
-    unk.length ? `${unk.length} unable to assess` : '',
-    bt !== undefined
-      ? bt.yes
-        ? `on a blood thinner${btNote ? ` (${btNote})` : ''}`
-        : 'not on a blood thinner'
-      : '',
-    imp !== undefined
-      ? imp.yes
-        ? `has an implant or pacemaker${impNote ? ` (${impNote})` : ''}`
-        : 'no implants or pacemaker'
-      : '',
-    preg === 'Yes' ? 'currently pregnant' : '',
-  ]);
+    positives: yes.map((x) => x.def.label),
+    allClear: !yes.length && active.length > 0 && answered === active.length,
+    reviewed,
+    action,
+    rationale,
+    advice,
+    unableToAssess: unk.length ? `${unk.length} unable to assess` : '',
+    bloodThinner:
+      bt !== undefined ? (bt.yes ? `on a blood thinner${btNote ? ` (${btNote})` : ''}` : 'not on a blood thinner') : '',
+    implants:
+      imp !== undefined
+        ? imp.yes
+          ? `has an implant or pacemaker${impNote ? ` (${impNote})` : ''}`
+          : 'no implants or pacemaker'
+        : '',
+    pregnancy: preg === 'Yes' ? 'currently pregnant' : '',
+  };
 }

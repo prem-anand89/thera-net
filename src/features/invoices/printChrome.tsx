@@ -17,12 +17,18 @@ export function PrintLetterhead({
   logoUrl,
   partnerLogoUrl,
   compact = false,
+  registrationNo,
+  hideGst = false,
 }: {
   clinic: Pick<Clinic, 'name' | 'tagline' | 'address' | 'phone' | 'email' | 'gstNo' | 'hasPartner' | 'partnerHospitalName'>;
   logoUrl: string | null;
   partnerLogoUrl: string | null;
   /** A5: smaller type, and the partner keeps its name but not its logo. */
   compact?: boolean;
+  /** The clinic's registration number, printed under the name — pass `printedRegistrationNo(...).letterhead`. */
+  registrationNo?: string;
+  /** Clinical documents (the Assessment) never print the GSTIN; bills do. */
+  hideGst?: boolean;
 }) {
   const small = compact ? 'text-[9.5px]' : 'text-[10.5px]';
   // Turning partner mode off keeps the hospital's name in Settings (so turning it back on needs no retyping), so the
@@ -48,6 +54,11 @@ export function PrintLetterhead({
           {clinic.tagline && (
             <p className={`mt-0.5 leading-snug text-[var(--muted)] ${compact ? 'text-[9.5px]' : 'text-[11px]'}`}>{clinic.tagline}</p>
           )}
+          {registrationNo && (
+            <p className={`mt-0.5 uppercase tracking-wide text-[var(--muted)] ${compact ? 'text-[8.5px]' : 'text-[9.5px]'}`}>
+              Reg. No. {registrationNo}
+            </p>
+          )}
           {partnerName && (
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <span className="text-[7.5px] font-semibold uppercase tracking-wider text-[var(--muted)]">
@@ -71,7 +82,7 @@ export function PrintLetterhead({
         {clinic.address && <p className="whitespace-pre-line break-words">{clinic.address}</p>}
         {clinic.phone && <p>{clinic.phone}</p>}
         {clinic.email && <p className="break-words">{clinic.email}</p>}
-        {clinic.gstNo && <p>GSTIN: {clinic.gstNo}</p>}
+        {clinic.gstNo && !hideGst && <p>GSTIN: {clinic.gstNo}</p>}
       </div>
     </header>
   );
@@ -230,11 +241,14 @@ export function PrintSignatureFooter({
   left,
   signatureUrl,
   signerName,
+  signerDetail,
 }: {
   left: React.ReactNode;
   signatureUrl: string | null;
   /** Printed under the line, never above it, so it can't be mistaken for a signature. */
   signerName?: string | null;
+  /** A lighter line under the name — a partner signing their own bill ("Physiotherapist · Reg. No. …"). */
+  signerDetail?: string | null;
 }) {
   // A signature file that can't be loaded (deleted, or offline) prints as a blank line to sign by hand, not a broken-image icon.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -256,6 +270,7 @@ export function PrintSignatureFooter({
         <div className="mt-0.5 border-t border-[var(--muted)] pt-0.5">
           <p>Authorised signature</p>
           {signerName && <p className="font-semibold text-[var(--ink)]">{signerName}</p>}
+          {signerDetail && <p>{signerDetail}</p>}
         </div>
       </div>
     </footer>
