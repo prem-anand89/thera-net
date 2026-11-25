@@ -79,6 +79,9 @@ function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
  *   Neurodynamics, Neuro screen, Another region, Questionnaire placeholder
  * - ⭐ Pins (max 6), "Screened — no other deficits", Examination notes, and hint line.
  */
+
+/** Hidden until the questionnaires module is built (owner, 2026-11-25), so the pilot shows no dead control. */
+const QUESTIONNAIRES_READY = false;
 export function ObjectiveSection({
   payload,
   onChange,
@@ -713,12 +716,14 @@ export function ObjectiveSection({
             onToggle={() => setOpenAnotherRegion((v) => !v)}
             disabled={readOnly}
           />
-          <InlinePlusToggle
-            open={openQuestionnaire}
-            label="Questionnaire"
-            onToggle={() => setOpenQuestionnaire((v) => !v)}
-            disabled={readOnly}
-          />
+          {QUESTIONNAIRES_READY && (
+            <InlinePlusToggle
+              open={openQuestionnaire}
+              label="Questionnaire"
+              onToggle={() => setOpenQuestionnaire((v) => !v)}
+              disabled={readOnly}
+            />
+          )}
         </div>
 
         {openJointMob && (
@@ -875,7 +880,7 @@ export function ObjectiveSection({
           </div>
         )}
 
-        {openQuestionnaire && (
+        {QUESTIONNAIRES_READY && openQuestionnaire && (
           <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--paper)]/50 px-3.5 py-2.5 text-xs text-[var(--muted)]">
             Outcome questionnaires (NDI, ODI, DASH, KOOS, LEFS…) — coming in the modules slice.
           </div>

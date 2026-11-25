@@ -308,8 +308,8 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
 
     // Opening optional panels without entering values still keeps print ''
     clickTextBtn(container, '+ Neuro screen');
-    clickTextBtn(container, '+ Questionnaire');
-    expect(screen.getByText(/coming in the modules slice/i)).toBeTruthy();
+    // The Questionnaire placeholder is hidden until the module exists (owner, 2026-11-25)
+    expect(screen.queryByText('+ Questionnaire')).toBeNull();
     expect(screen.getByTestId('obj-print').textContent).toBe('');
 
     // Enter 3 Knee ROM rows + 4 Knee Strength rows = 7 pinnable rows
