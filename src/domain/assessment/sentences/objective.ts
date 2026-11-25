@@ -136,6 +136,26 @@ function plural(k: number, one: string, many: string): string {
   return k ? `${k} ${k === 1 ? one : many}` : '';
 }
 
+/**
+ * Movement faults, under the task they were seen in (owner, 2026-11-25): "single-leg squat: R dynamic knee valgus,
+ * trunk lean; gait: antalgic". Not in the prototype. One wording for the printed sentence and the Impression's
+ * "Observed" line.
+ */
+export function movementFaultsText(rows: readonly NamedFindingV14[] | undefined): string {
+  return (rows ?? [])
+    .map((r) => {
+      const faults = (r.faults ?? [])
+        .filter((f) => f.fault.trim())
+        .map(
+          (f) =>
+            `${f.side && f.side !== 'Bilateral' ? `${f.side} ` : f.side === 'Bilateral' ? 'bilateral ' : ''}${lowerFirst(f.fault.trim())}`,
+        );
+      return faults.length && r.name.trim() ? `${lowerFirst(r.name.trim())}: ${faults.join(', ')}` : '';
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
 export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
   // Fold and print are the same sentence except the examination notes (print carries their text).
   const obj = p.objective;
@@ -177,17 +197,7 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
   const screened = Boolean(p.statements?.screenedNoOtherDeficits);
   const notesText = (p.notes?.objective ?? '').trim();
   const hasNotes = Boolean(notesText);
-  // Movement faults, under the task they were seen in (owner, 2026-11-25): "single-leg squat: R dynamic knee valgus,
-  // trunk lean; gait: antalgic". Not in the prototype.
-  const faultText = (obj.functionalScreen ?? [])
-    .map((r) => {
-      const faults = (r.faults ?? [])
-        .filter((f) => f.fault.trim())
-        .map((f) => `${f.side && f.side !== 'Bilateral' ? `${f.side} ` : f.side === 'Bilateral' ? 'bilateral ' : ''}${lowerFirst(f.fault.trim())}`);
-      return faults.length && r.name.trim() ? `${lowerFirst(r.name.trim())}: ${faults.join(', ')}` : '';
-    })
-    .filter(Boolean)
-    .join('; ');
+  const faultText = movementFaultsText(obj.functionalScreen);
 
   return sentence([
     lead,

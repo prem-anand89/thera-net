@@ -9,6 +9,7 @@ import { useUndoRemove } from './AssessmentRefinements';
 import {
   ALL_NEURODYNAMIC_TESTS,
   DERMATOME_POOL,
+  faultsForTask,
   FUNC_SCREEN_BY_REGION,
   FUNC_SCREEN_GRADES,
   makePinId,
@@ -675,6 +676,15 @@ interface FuncEntry {
   custom?: boolean;
 }
 
+type FuncFault = NonNullable<NamedFindingV14['faults']>[number];
+type FaultSide = NonNullable<FuncFault['side']>;
+
+const FAULT_SIDE_OPTIONS: readonly { value: FaultSide; label: string }[] = [
+  { value: 'R', label: 'R' },
+  { value: 'L', label: 'L' },
+  { value: 'Bilateral', label: 'Both' },
+];
+
 export function ObjectiveFuncScreenCard({
   region,
   rows,
@@ -694,6 +704,7 @@ export function ObjectiveFuncScreenCard({
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const [customFaultDrafts, setCustomFaultDrafts] = useState<Record<string, string>>({});
   const [entries, setEntries] = useState<FuncEntry[]>(() =>
     rows.map((r) => ({ id: `fn-${nextIdRef.current++}`, name: r.name })),
   );
@@ -716,17 +727,102 @@ export function ObjectiveFuncScreenCard({
     setEntries((prev) => [...prev, { id: `fn-${nextIdRef.current++}`, name, custom }]);
   }
 
+  function cleanRow(row: NamedFindingV14): NamedFindingV14 | null {
+    const copy: NamedFindingV14 = { ...row };
+    if (!copy.value?.trim()) delete copy.value;
+    if (!copy.faults?.length) delete copy.faults;
+    if (!copy.value && !copy.faults?.length) return null;
+    return copy;
+  }
+
   function toggleValue(name: string, val: string) {
     const trimmed = name.trim();
     if (!trimmed) return;
     const existing = rows.find((r) => r.name === trimmed);
     if (existing?.value === val) {
-      onChangeRows(rows.filter((r) => r.name !== trimmed));
+      const updated = cleanRow({ ...existing, value: undefined });
+      onChangeRows(
+        updated ? rows.map((r) => (r.name === trimmed ? updated : r)) : rows.filter((r) => r.name !== trimmed),
+      );
       return;
     }
-    const nextItem: NamedFindingV14 = { name: trimmed, value: val };
+    const nextItem: NamedFindingV14 = existing ? { ...existing, value: val } : { name: trimmed, value: val };
     if (existing) onChangeRows(rows.map((r) => (r.name === trimmed ? nextItem : r)));
     else onChangeRows([...rows, nextItem]);
+  }
+
+  function addFault(taskName: string, faultText: string) {
+    const trimmedTask = taskName.trim();
+    const trimmedFault = faultText.trim();
+    if (!trimmedTask || !trimmedFault) return;
+    const existing = rows.find((r) => r.name === trimmedTask);
+    const curFaults = existing?.faults ?? [];
+    if (curFaults.some((f) => f.fault.toLowerCase() === trimmedFault.toLowerCase())) return;
+    const nextFaults: FuncFault[] = [...curFaults, { fault: trimmedFault }];
+    const nextRow: NamedFindingV14 = existing
+      ? { ...existing, faults: nextFaults }
+      : { name: trimmedTask, faults: nextFaults };
+    if (existing) onChangeRows(rows.map((r) => (r.name === trimmedTask ? nextRow : r)));
+    else onChangeRows([...rows, nextRow]);
+  }
+
+  function setFaultSide(taskName: string, faultText: string, side: FaultSide) {
+    const trimmedTask = taskName.trim();
+    if (!trimmedTask) return;
+    onChangeRows(
+      rows.map((r) => {
+        if (r.name !== trimmedTask || !r.faults?.length) return r;
+        const nextFaults = r.faults.map((f) => {
+          if (f.fault.toLowerCase() !== faultText.toLowerCase()) return f;
+          if (f.side === side) return { fault: f.fault };
+          return { fault: f.fault, side };
+        });
+        return { ...r, faults: nextFaults };
+      }),
+    );
+  }
+
+  function removeFault(taskName: string, faultText: string) {
+    const trimmedTask = taskName.trim();
+    if (!trimmedTask) return;
+    const rowIdx = rows.findIndex((r) => r.name === trimmedTask);
+    if (rowIdx < 0) return;
+    const existing = rows[rowIdx];
+    const curFaults = existing.faults ?? [];
+    const faultIdx = curFaults.findIndex((f) => f.fault.toLowerCase() === faultText.toLowerCase());
+    if (faultIdx < 0) return;
+    const removedFault = curFaults[faultIdx];
+
+    const remainingFaults = curFaults.filter((_, i) => i !== faultIdx);
+    const updatedRow = cleanRow({
+      ...existing,
+      faults: remainingFaults.length ? remainingFaults : undefined,
+    });
+    if (updatedRow) {
+      onChangeRows(rows.map((r, i) => (i === rowIdx ? updatedRow : r)));
+    } else {
+      onChangeRows(rows.filter((_, i) => i !== rowIdx));
+    }
+
+    notifyRemove(`${removedFault.fault} fault`, () => {
+      const latest = [...rowsRef.current];
+      const idx = latest.findIndex((r) => r.name === trimmedTask);
+      if (idx >= 0) {
+        const target = latest[idx];
+        const existingFaults = [...(target.faults ?? [])];
+        if (!existingFaults.some((f) => f.fault.toLowerCase() === removedFault.fault.toLowerCase())) {
+          existingFaults.splice(Math.min(faultIdx, existingFaults.length), 0, removedFault);
+          latest[idx] = { ...target, faults: existingFaults };
+          onChangeRows(latest);
+        }
+      } else {
+        latest.splice(Math.min(rowIdx, latest.length), 0, {
+          name: trimmedTask,
+          faults: [removedFault],
+        });
+        onChangeRows(latest);
+      }
+    });
   }
 
   function removeEntry(entry: FuncEntry) {
@@ -772,7 +868,10 @@ export function ObjectiveFuncScreenCard({
     }
   }
 
-  const suggestions = region ? (FUNC_SCREEN_BY_REGION[region] ?? []) : [];
+  const regionalSuggestions = region ? (FUNC_SCREEN_BY_REGION[region] ?? []) : [];
+  const suggestions = regionalSuggestions.includes('Gait')
+    ? regionalSuggestions
+    : [...regionalSuggestions, 'Gait'];
   const activeNames = new Set(entries.map((e) => e.name));
 
   return (
@@ -780,7 +879,7 @@ export function ObjectiveFuncScreenCard({
       <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
         Functional screening
         <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-          loaded / compound movement quality
+          loaded / compound movement quality &amp; faults
         </span>
       </h3>
 
@@ -811,81 +910,200 @@ export function ObjectiveFuncScreenCard({
       {entries.length > 0 && (
         <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
           {entries.map((entry) => {
-            const cur = rows.find((r) => r.name === entry.name.trim());
+            const trimmedName = entry.name.trim();
+            const cur = rows.find((r) => r.name === trimmedName);
             const pinId = makePinId('func', region, entry.name);
             const isPinned = pinnedIds.includes(pinId);
             const label = entry.name || 'Functional screen';
+            const suggestedFaults = faultsForTask(trimmedName);
+            const activeFaults = cur?.faults ?? [];
+            const activeFaultSet = new Set(activeFaults.map((f) => f.fault.toLowerCase()));
+            const unselectedSuggestions = suggestedFaults.filter(
+              (f) => !activeFaultSet.has(f.toLowerCase()),
+            );
+            const customDraft = customFaultDrafts[entry.id] ?? '';
+
+            const submitCustomFault = () => {
+              const trimmedFault = customDraft.trim();
+              if (!trimmedFault || !trimmedName) return;
+              addFault(trimmedName, trimmedFault);
+              setCustomFaultDrafts((prev) => ({ ...prev, [entry.id]: '' }));
+            };
+
             return (
-              <div
-                key={entry.id}
-                className="flex flex-wrap items-center gap-2 py-2 first:pt-2.5 last:pb-0.5"
-              >
-                <div className="min-w-[140px] flex-1">
-                  {entry.custom ? (
-                    <input
-                      type="text"
-                      disabled={readOnly}
-                      aria-label="Custom functional screen name"
-                      placeholder="Test / activity name…"
-                      value={entry.name}
-                      onChange={(e) => renameEntry(entry, e.target.value)}
-                      className={`${assessmentInputCls} !py-1 !text-xs`}
-                    />
-                  ) : (
-                    <span className="text-xs font-semibold text-[var(--ink)]">{entry.name}</span>
-                  )}
+              <div key={entry.id} className="space-y-2 py-2.5 first:pt-2.5 last:pb-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-[140px] flex-1">
+                    {entry.custom ? (
+                      <input
+                        type="text"
+                        disabled={readOnly}
+                        aria-label="Custom functional screen name"
+                        placeholder="Test / activity name…"
+                        value={entry.name}
+                        onChange={(e) => renameEntry(entry, e.target.value)}
+                        className={`${assessmentInputCls} !py-1 !text-xs`}
+                      />
+                    ) : (
+                      <span className="text-xs font-semibold text-[var(--ink)]">{entry.name}</span>
+                    )}
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label={`${label} quality`}
+                    className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                  >
+                    {FUNC_SCREEN_GRADES.map((g, idx) => (
+                      <Button
+                        key={g}
+                        type="button"
+                        disabled={readOnly}
+                        aria-pressed={cur?.value === g}
+                        onClick={() => toggleValue(entry.name, g)}
+                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+                          idx > 0 ? 'border-l border-[var(--border)]' : ''
+                        } ${
+                          cur?.value === g
+                            ? 'bg-[var(--teal-mid)] font-semibold text-white'
+                            : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {g}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-label={`Pin ${label} for follow-up`}
+                    aria-pressed={isPinned}
+                    title="Pin to re-measure at every visit"
+                    onClick={() => onTogglePin(pinId, Boolean(trimmedName))}
+                    className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
+                      isPinned
+                        ? 'text-[var(--amber-strong)]'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {isPinned ? '★' : '☆'}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-label={`Remove ${label}`}
+                    onClick={() => removeEntry(entry)}
+                    className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+                  >
+                    ✕
+                  </Button>
                 </div>
 
-                <div
-                  role="group"
-                  aria-label={`${label} quality`}
-                  className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
-                >
-                  {FUNC_SCREEN_GRADES.map((g, idx) => (
-                    <Button
-                      key={g}
-                      type="button"
-                      disabled={readOnly}
-                      aria-pressed={cur?.value === g}
-                      onClick={() => toggleValue(entry.name, g)}
-                      className={`px-2.5 py-1 text-xs font-medium transition-colors ${
-                        idx > 0 ? 'border-l border-[var(--border)]' : ''
-                      } ${
-                        cur?.value === g
-                          ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                          : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      {g}
-                    </Button>
-                  ))}
-                </div>
+                {/* Movement faults under this task (each with optional R / L / Both side) */}
+                {trimmedName && (activeFaults.length > 0 || !readOnly) && (
+                  <div
+                    data-testid={`func-faults-${trimmedName}`}
+                    className="space-y-1.5 rounded-lg bg-[var(--paper)]/70 px-2.5 py-2"
+                  >
+                    {activeFaults.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {activeFaults.map((f) => (
+                          <div
+                            key={f.fault}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-light)]/55 py-0.5 pl-2.5 pr-1 text-[11px] font-medium text-[var(--ink)]"
+                          >
+                            <span>{f.fault}</span>
+                            <div
+                              role="group"
+                              aria-label={`${label} ${f.fault} side`}
+                              className="inline-flex overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface)]"
+                            >
+                              {FAULT_SIDE_OPTIONS.map((opt, idx) => {
+                                const active = f.side === opt.value;
+                                return (
+                                  <Button
+                                    key={opt.value}
+                                    type="button"
+                                    disabled={readOnly}
+                                    aria-pressed={active}
+                                    onClick={() => setFaultSide(trimmedName, f.fault, opt.value)}
+                                    className={`px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                                      idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                    } ${
+                                      active
+                                        ? 'bg-[var(--teal-mid)] text-white'
+                                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </Button>
+                                );
+                              })}
+                            </div>
+                            {!readOnly && (
+                              <Button
+                                type="button"
+                                aria-label={`Remove ${f.fault} fault`}
+                                onClick={() => removeFault(trimmedName, f.fault)}
+                                className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] text-[var(--muted)] hover:text-[var(--rust)]"
+                              >
+                                ✕
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  aria-label={`Pin ${label} for follow-up`}
-                  aria-pressed={isPinned}
-                  title="Pin to re-measure at every visit"
-                  onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
-                  className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
-                    isPinned
-                      ? 'text-[var(--amber-strong)]'
-                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {isPinned ? '★' : '☆'}
-                </Button>
+                    {!readOnly && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {unselectedSuggestions.map((fault) => (
+                          <Button
+                            key={fault}
+                            type="button"
+                            onClick={() => addFault(trimmedName, fault)}
+                            className="inline-flex min-h-6 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--ink)]"
+                          >
+                            + {fault}
+                          </Button>
+                        ))}
 
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  aria-label={`Remove ${label}`}
-                  onClick={() => removeEntry(entry)}
-                  className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                >
-                  ✕
-                </Button>
+                        <span className="inline-flex items-center gap-1">
+                          <input
+                            type="text"
+                            aria-label={`Add custom fault for ${label}`}
+                            placeholder="+ fault…"
+                            value={customDraft}
+                            onChange={(e) =>
+                              setCustomFaultDrafts((prev) => ({
+                                ...prev,
+                                [entry.id]: e.target.value,
+                              }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                submitCustomFault();
+                              }
+                            }}
+                            className={`${assessmentInputCls} w-[132px] !px-2 !py-0.5 !text-[11px]`}
+                          />
+                          {customDraft.trim() && (
+                            <Button
+                              type="button"
+                              onClick={submitCustomFault}
+                              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
+                            >
+                              Add
+                            </Button>
+                          )}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

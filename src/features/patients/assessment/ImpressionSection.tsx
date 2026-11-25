@@ -12,6 +12,7 @@ import {
   InlinePlusToggle,
   SegmentedChoice,
 } from './AssessmentControls';
+import { extractPostureFindings, formatMovementFaults } from './objectiveCatalogs';
 import type { AssessmentSectionKey } from './useAssessmentEditor';
 
 const TEMPLATE_DISPLAY: Readonly<Record<TemplateIdV14, string>> = {
@@ -63,6 +64,11 @@ export function ImpressionSection({
   const [showReasoning, setShowReasoning] = useState(false);
 
   const findings = useMemo(() => keyFindings(payload), [payload]);
+  const observedLine = useMemo(() => {
+    const posture = extractPostureFindings(payload.objective);
+    const faults = formatMovementFaults(payload.objective.functionalScreen);
+    return [posture.length ? posture.join(', ') : '', faults].filter(Boolean).join(' · ');
+  }, [payload.objective]);
   const templateLabel = payload.template?.id ? TEMPLATE_DISPLAY[payload.template.id] : '';
 
   const precautionsOpen = showPrecautions || Boolean(imp?.precautions?.trim());
@@ -109,6 +115,22 @@ export function ImpressionSection({
             <span className="text-[11px] text-[var(--muted)]">+{findings.length - 12} more</span>
           )}
         </div>
+      )}
+
+      {/* Read-only Observed line (posture / alignment & movement faults); tap jumps to Objective */}
+      {observedLine && (
+        <Button
+          type="button"
+          data-testid="impression-observed"
+          onClick={() => onJump?.('objective')}
+          title="Jump to Objective"
+          className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg bg-[var(--paper)] px-2.5 py-1.5 text-left text-xs transition-colors hover:ring-1 hover:ring-[var(--teal)]"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+            Observed
+          </span>
+          <span className="text-[var(--ink)]">{observedLine}</span>
+        </Button>
       )}
 
       {/* Working diagnosis + read-only condition template badge */}

@@ -1,4 +1,4 @@
-import type { RegionKey } from '@/domain/assessment/payload';
+import type { ObjectiveV14, RegionKey } from '@/domain/assessment/payload';
 
 export const PIN_CAP = 6;
 
@@ -60,17 +60,53 @@ export const PALP_TEXTURE_CHIPS = ['Thickened', 'Fibrotic', 'Oedematous'] as con
 export const PALP_OTHER_CHIPS = ['Trigger points', 'Muscle spasm', 'Warmth', 'Crepitus'] as const;
 
 export const DEFORMITY_BY_REGION: Readonly<Record<string, readonly string[]>> = {
-  'Head / Face': ['Facial asymmetry', 'Torticollis', 'Other'],
-  'Cervical Spine': ['Torticollis', 'Loss of cervical lordosis', 'Lateral shift', 'Other'],
-  'Thoracic Spine': ['Hyperkyphosis', 'Scoliosis', 'Rib hump', 'Other'],
-  'Lumbar Spine': ['Hyperlordosis', 'Flatback', 'Scoliosis', 'Lateral shift', 'Other'],
-  Shoulder: ['Scapular winging', 'Protracted', 'Elevated', 'Sulcus sign', 'Other'],
-  Elbow: ['Varus (cubitus)', 'Valgus (cubitus)', 'Recurvatum', 'Other'],
-  'Wrist / Hand': ['Ulnar deviation', 'Swan neck', 'Boutonniere', 'Dinner fork (Colles)', 'Other'],
-  Hip: ['Coxa vara', 'Coxa valga', 'Leg length discrepancy (apparent)', 'Other'],
-  Knee: ['Varus', 'Valgus', 'Recurvatum', 'Patella alta/baja', 'Other'],
-  'Ankle / Foot': ['Pes planus (flat foot)', 'Pes cavus (high arch)', 'Hallux valgus', 'Other'],
+  'Head / Face': ['Facial asymmetry', 'Torticollis'],
+  'Cervical Spine': ['Torticollis', 'Loss of cervical lordosis', 'Lateral shift'],
+  'Thoracic Spine': ['Hyperkyphosis', 'Scoliosis', 'Rib hump'],
+  'Lumbar Spine': ['Hyperlordosis', 'Flatback', 'Scoliosis', 'Lateral shift'],
+  Shoulder: ['Scapular winging', 'Protracted', 'Elevated', 'Sulcus sign'],
+  Elbow: ['Varus (cubitus)', 'Valgus (cubitus)', 'Recurvatum'],
+  'Wrist / Hand': ['Ulnar deviation', 'Swan neck', 'Boutonniere', 'Dinner fork (Colles)'],
+  Hip: ['Coxa vara', 'Coxa valga', 'Leg length discrepancy (apparent)'],
+  Knee: ['Varus', 'Valgus', 'Recurvatum', 'Patella alta/baja'],
+  'Ankle / Foot': ['Pes planus (flat foot)', 'Pes cavus (high arch)', 'Hallux valgus'],
 };
+
+const ALL_POSTURE_FINDINGS: ReadonlySet<string> = new Set(
+  Object.values(DEFORMITY_BY_REGION)
+    .flat()
+    .map((item) => item.toLowerCase()),
+);
+
+const NON_POSTURE_OBS_FINDINGS: ReadonlySet<string> = new Set([
+  'joint effusion',
+  'effusion',
+  'swelling / effusion',
+  'muscle bulk',
+  'muscle wasting',
+  'wasting',
+  'pitting edema',
+  'pitting oedema',
+  'oedema',
+  'edema',
+  'scar mobility',
+  ...OBS_SKIN_CHIPS.map((s) => s.toLowerCase()),
+]);
+
+/** True only for posture/alignment items (known regional items or ungraded custom items typed under Posture). */
+export function isPostureObservation(item: { finding: string; grade?: string }): boolean {
+  const low = item.finding.trim().toLowerCase();
+  if (!low || NON_POSTURE_OBS_FINDINGS.has(low)) return false;
+  if (ALL_POSTURE_FINDINGS.has(low)) return true;
+  return !item.grade;
+}
+
+export function extractPostureFindings(obj: ObjectiveV14): string[] {
+  return (obj.observation ?? [])
+    .filter((o) => isPostureObservation(o))
+    .map((o) => o.finding.trim())
+    .filter(Boolean);
+}
 
 export const TENDER_SITES_BY_REGION: Readonly<Record<string, readonly string[]>> = {
   Knee: ['Patellar tendon', 'Joint line', 'Patellar border', 'Pes anserine'],
@@ -214,6 +250,75 @@ export const FUNC_SCREEN_BY_REGION: Readonly<Record<string, readonly string[]>> 
   Knee: ['Single-leg squat quality'],
   'Ankle / Foot': ['Single-leg balance'],
 };
+
+export const FAULTS_SINGLE_LEG_SQUAT = [
+  'Dynamic knee valgus',
+  'Pelvic drop',
+  'Trunk lean',
+  'Hip hike',
+  'Arch collapse',
+  'Reduced depth',
+] as const;
+
+export const FAULTS_SQUAT = [
+  'Heel rise',
+  'Knee valgus',
+  'Forward trunk lean',
+  'Lumbar flexion at depth',
+  'Weight shift',
+  'Asymmetry',
+] as const;
+
+export const FAULTS_SINGLE_LEG_STANCE = [
+  'Pelvic drop (Trendelenburg)',
+  'Trunk lean',
+  'Hip hike',
+  'Excessive sway',
+] as const;
+
+export const FAULTS_GAIT = [
+  'Antalgic',
+  'Trendelenburg',
+  'Reduced push-off',
+  'Early heel rise',
+  'Circumduction',
+  'Steppage',
+  'Reduced arm swing',
+  'Wide base',
+  'Shuffling',
+] as const;
+
+export const FAULTS_OVERHEAD_REACH = [
+  'Scapular dyskinesis',
+  'Early upper-trap elevation',
+  'Trunk lean',
+  'Reduced thoracic extension',
+] as const;
+
+/** Task-specific movement fault suggestions for Functional screening rows. */
+export function faultsForTask(taskName: string): readonly string[] {
+  const low = taskName.trim().toLowerCase();
+  if (!low) return [];
+  if (low.includes('single-leg squat') || low.includes('single leg squat') || low.includes('step-down') || low.includes('step down')) {
+    return FAULTS_SINGLE_LEG_SQUAT;
+  }
+  if (low.includes('single-leg stance') || low.includes('single leg stance') || low.includes('single-leg balance') || low.includes('single leg balance')) {
+    return FAULTS_SINGLE_LEG_STANCE;
+  }
+  if (low.includes('squat')) {
+    return FAULTS_SQUAT;
+  }
+  if (low === 'gait' || low.includes('gait')) {
+    return FAULTS_GAIT;
+  }
+  if (low.includes('overhead reach')) {
+    return FAULTS_OVERHEAD_REACH;
+  }
+  return [];
+}
+
+/** Movement-fault wording — the Objective sentence writer's own, so the editor and print cannot drift. */
+export { movementFaultsText as formatMovementFaults } from '@/domain/assessment/sentences/objective';
 
 export const ALL_NEURODYNAMIC_TESTS = [
   'S-NDT (SLR)',

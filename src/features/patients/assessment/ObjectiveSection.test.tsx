@@ -10,6 +10,7 @@ import { keyFindings } from '@/domain/assessment/keyFindings';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
 import { findingsSummary, objectiveSentence } from '@/domain/assessment/sentences/objective';
 import { ObjectiveSection } from './ObjectiveSection';
+import { AssessmentUndoProvider } from './AssessmentRefinements';
 
 afterEach(cleanup);
 
@@ -491,5 +492,77 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(p.objective.specialTests).toEqual([
       { test: 'Talar tilt', side: 'R', result: 'Positive', region: 'Ankle / Foot' },
     ]);
+  });
+
+  it('supports Posture / alignment with custom typed entry, Functional screening movement faults with sides, Gait row, and Undo on fault removal (P3 slice 7)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    // Non-posture graded observation items must not count as Posture / alignment
+    initial.objective.observation = [{ finding: 'Scar mobility', grade: 'Mobile' }];
+
+    const { container } = render(
+      <AssessmentUndoProvider>
+        <Harness initial={initial} />
+      </AssessmentUndoProvider>,
+    );
+
+    // Pill is renamed to "Posture / alignment" and does not falsely count "Scar mobility"
+    const postureBtn = container.querySelector('button[aria-label="Posture / alignment"]')!;
+    expect(postureBtn).toBeTruthy();
+    expect(postureBtn.textContent?.trim()).toBe('Posture / alignment');
+    expect(container.querySelector('button[aria-label="Deformity"]')).toBeNull();
+
+    // Open Posture / alignment, verify no literal "Other" chip, and type "Left rib flare"
+    fireEvent.click(postureBtn);
+    expect(
+      Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Other'),
+    ).toBe(false);
+    const postureInput = screen.getByLabelText('Other posture or alignment');
+    fireEvent.change(postureInput, { target: { value: 'Left rib flare' } });
+    fireEvent.keyDown(postureInput, { key: 'Enter' });
+
+    expect(postureBtn.textContent).toContain('✓ Posture / alignment · Left rib flare');
+    expect(screen.getByTestId('obj-print').textContent).toContain('Observed: scar mobile and left rib flare.');
+
+    // Open Functional screening: add custom "Single-leg squat" row + "+ Gait" row
+    clickTextBtn(container, '+ Functional screening');
+    clickTextBtn(container, '+ Other', -1);
+    fireEvent.change(screen.getByLabelText('Custom functional screen name'), {
+      target: { value: 'Single-leg squat' },
+    });
+
+    // Record R Dynamic knee valgus and unsided Trunk lean under Single-leg squat
+    clickTextBtn(container, '+ Dynamic knee valgus');
+    clickGroupBtn(container, 'Single-leg squat Dynamic knee valgus side', 'R');
+    clickTextBtn(container, '+ Trunk lean');
+
+    // Record Antalgic under Gait
+    clickTextBtn(container, '+ Gait');
+    clickTextBtn(container, '+ Antalgic');
+
+    expect(screen.getByTestId('obj-print').textContent).toContain(
+      'Movement faults — single-leg squat: R dynamic knee valgus, trunk lean; gait: antalgic.',
+    );
+
+    // Removing the last fault on Gait removes `faults` (and the empty row), and Undo restores it
+    clickAriaBtn(container, 'Remove Antalgic fault');
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.functionalScreen?.find((r) => r.name === 'Gait')).toBeUndefined();
+
+    // Click Undo in the toast to restore the removed fault
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.functionalScreen?.find((r) => r.name === 'Gait')?.faults).toEqual([
+      { fault: 'Antalgic' },
+    ]);
+
+    // If a row keeps a quality grade, removing its last fault deletes `faults` but keeps the grade
+    clickGroupBtn(container, 'Gait quality', 'Poor');
+    clickAriaBtn(container, 'Remove Antalgic fault');
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const gaitRow = p.objective.functionalScreen?.find((r) => r.name === 'Gait');
+    expect(gaitRow).toEqual({ name: 'Gait', value: 'Poor' });
+    expect('faults' in (gaitRow ?? {})).toBe(false);
   });
 });

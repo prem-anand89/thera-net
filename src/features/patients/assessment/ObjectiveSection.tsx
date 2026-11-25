@@ -31,6 +31,7 @@ import {
   DEFORMITY_BY_REGION,
   EDEMA_GRADES,
   EFFUSION_GRADES,
+  extractPostureFindings,
   JOINT_MOBILITY_BY_REGION,
   JOINT_MOBILITY_GRADES,
   MUSCLE_BULK_GRADES,
@@ -56,7 +57,7 @@ const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
   dns: false,
 };
 
-type GradedObsKey = 'Joint effusion' | 'Muscle bulk' | 'Pitting edema' | 'Deformity';
+type GradedObsKey = 'Joint effusion' | 'Muscle bulk' | 'Pitting edema' | 'Posture / alignment';
 
 function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
   if (!ns) return false;
@@ -104,6 +105,7 @@ export function ObjectiveSection({
 
   // Which graded chip in Observation / Palpation currently has its grade strip open
   const [openObsGrade, setOpenObsGrade] = useState<GradedObsKey | null>(null);
+  const [customPostureDraft, setCustomPostureDraft] = useState('');
   const [openTenderGrade, setOpenTenderGrade] = useState(false);
 
   // Pin cap / validation message
@@ -192,15 +194,25 @@ export function ObjectiveSection({
   const bulkItem = findObs('Muscle bulk');
   const edemaItem = findObs('Pitting edema');
   const scarringItem = findObs('Scarring');
-  const deformityOptions = effectiveRegion ? (DEFORMITY_BY_REGION[effectiveRegion] ?? []) : [];
-  const selectedDeformities = obsList
-    .filter(
-      (o) =>
-        !['joint effusion', 'muscle bulk', 'pitting edema', ...OBS_SKIN_CHIPS.map((s) => s.toLowerCase())].includes(
-          o.finding.toLowerCase(),
-        ),
-    )
-    .map((o) => o.finding);
+  const postureOptions = effectiveRegion ? (DEFORMITY_BY_REGION[effectiveRegion] ?? []) : [];
+  const selectedPostures = extractPostureFindings(obj);
+  const postureOptionSet = new Set(postureOptions.map((p) => p.toLowerCase()));
+  const customSelectedPostures = selectedPostures.filter(
+    (p) => !postureOptionSet.has(p.toLowerCase()),
+  );
+
+  function addCustomPosture() {
+    const trimmed = customPostureDraft.trim();
+    if (!trimmed) return;
+    setCustomPostureDraft('');
+    patchObjective((cur) => {
+      const existing = cur.observation ?? [];
+      if (existing.some((o) => o.finding.toLowerCase() === trimmed.toLowerCase())) {
+        return cur;
+      }
+      return { ...cur, observation: [...existing, { finding: trimmed }] };
+    });
+  }
 
   /* ---- Palpation helpers ---- */
   const palpList = obj.palpation ?? [];
@@ -365,11 +377,11 @@ export function ObjectiveSection({
                 ['Muscle bulk', bulkItem?.grade],
                 ['Pitting edema', edemaItem?.grade],
                 [
-                  'Deformity',
-                  selectedDeformities.length
-                    ? selectedDeformities.length === 1
-                      ? selectedDeformities[0]
-                      : `${selectedDeformities.length}`
+                  'Posture / alignment',
+                  selectedPostures.length
+                    ? selectedPostures.length === 1
+                      ? selectedPostures[0]
+                      : `${selectedPostures.length}`
                     : undefined,
                 ],
               ] as readonly [GradedObsKey, string | undefined][]
@@ -475,14 +487,14 @@ export function ObjectiveSection({
             </div>
           )}
 
-          {openObsGrade === 'Deformity' && (
-            <div className="rounded-lg bg-[var(--paper)] px-3 py-2">
-              <div className="mb-1.5 text-xs font-semibold text-[var(--muted)]">
-                Deformity / alignment
+          {openObsGrade === 'Posture / alignment' && (
+            <div className="space-y-2 rounded-lg bg-[var(--paper)] px-3 py-2">
+              <div className="text-xs font-semibold text-[var(--muted)]">
+                Posture / alignment
               </div>
-              {deformityOptions.length > 0 ? (
+              {postureOptions.length > 0 || customSelectedPostures.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {deformityOptions.map((chip) => (
+                  {postureOptions.map((chip) => (
                     <ChipButton
                       key={chip}
                       selected={Boolean(findObs(chip))}
@@ -492,11 +504,48 @@ export function ObjectiveSection({
                       {chip}
                     </ChipButton>
                   ))}
+                  {customSelectedPostures.map((chip) => (
+                    <ChipButton
+                      key={chip}
+                      selected
+                      disabled={readOnly}
+                      onClick={() => toggleOneTapObs(chip)}
+                    >
+                      {chip}
+                    </ChipButton>
+                  ))}
                 </div>
               ) : (
                 <p className="text-xs text-[var(--muted)]">
-                  Select an anatomical region to see region-specific alignment options.
+                  Select an anatomical region to see region-specific alignment options, or add your
+                  own below.
                 </p>
+              )}
+              {!readOnly && (
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  <input
+                    type="text"
+                    aria-label="Other posture or alignment"
+                    placeholder="Other posture / alignment (e.g. Left rib flare)…"
+                    value={customPostureDraft}
+                    onChange={(e) => setCustomPostureDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addCustomPosture();
+                      }
+                    }}
+                    className={`${assessmentInputCls} max-w-xs !py-1 !text-xs`}
+                  />
+                  <Button
+                    type="button"
+                    disabled={!customPostureDraft.trim()}
+                    onClick={addCustomPosture}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)] disabled:opacity-40"
+                  >
+                    Add
+                  </Button>
+                </div>
               )}
             </div>
           )}
