@@ -1,0 +1,51 @@
+/**
+ * Re-assessment carry-forward of the Chief complaint (owner, 2026-11-27).
+ *
+ * On a re-assessment the editor starts from the last completed assessment's
+ * complaint and shows it as one summary with "Still the same" / "Update".
+ * Copied: everything the therapist recorded last time, except what changes
+ * between visits and must be asked fresh:
+ *   - pain now (`painProfile.nrs.current`)
+ *   - course (`trend`)
+ * "Since" is worked out again from the injury / surgery date when it was
+ * derived from one; otherwise last time's answer is kept.
+ * Red flags are never carried (they live in Safety, not here).
+ */
+import { deriveSinceFromIsoDate } from './catalogs';
+import type { ChiefComplaintV14 } from './payload';
+
+export function carryChiefComplaint(prev: ChiefComplaintV14, today: Date = new Date()): ChiefComplaintV14 {
+  const next: ChiefComplaintV14 = structuredClone(prev);
+  delete next.trend;
+  if (next.painProfile?.nrs) {
+    const nrs = { ...next.painProfile.nrs };
+    delete nrs.current;
+    next.painProfile = { ...next.painProfile, nrs };
+  }
+  const date =
+    next.sinceDerivedFrom === 'surgeryDate'
+      ? next.postSurgical?.surgeryDate
+      : next.sinceDerivedFrom === 'injuryDate'
+        ? next.injuryDate
+        : undefined;
+  if (date) {
+    const derived = deriveSinceFromIsoDate(date, today);
+    if (derived) {
+      next.since = derived.since;
+      next.sinceExact = derived.sinceExact;
+    }
+  }
+  return next;
+}
+
+/** Whether a previous complaint has anything worth carrying. */
+export function hasCarriableComplaint(cc: ChiefComplaintV14 | undefined): boolean {
+  if (!cc) return false;
+  return Boolean(
+    cc.presentingProblem?.trim() ||
+      cc.anatomicalRegion ||
+      cc.primaryComplaint?.length ||
+      cc.onset ||
+      cc.limitedActivities?.some((a) => a.trim()),
+  );
+}

@@ -452,6 +452,13 @@ count ("+ Notes · 1"), never a pill; the section strip keeps the filled current
 (the body chart uses the side), and collapsing answered choices to "Knee · Change". Sections move onto `Block` in P3
 slices 13–15 (Chief complaint gets Problem & region · Symptoms & onset · Pain · Function · More).
 
+Re-assessment carry-forward of the Chief complaint (`src/domain/assessment/carryForward.ts`, owner 2026-11-27): a
+new note in an ongoing episode (`noteMode` follow-up) starts with the last completed assessment's complaint copied in
+by `carryChiefComplaint` — except pain now (`painProfile.nrs.current`) and course (`trend`), asked fresh every visit;
+"Since" is recomputed from the surgery / injury date when it was derived from one, else kept. The payload records
+`chiefComplaintCarried: { from, confirmed }` (JSON only, like `historyCarried`). The editor shows it as last time's
+summary with "Still the same" / "Update" (P3 slice 13). Red flags are never carried.
+
 #### Impression and Visit Snapshot (P3 slice 9, 2026-11-26)
 
 - **Impression:** Irritability and Prognosis carry tones (Low / Favourable moss, Moderate / Guarded amber, High / Poor

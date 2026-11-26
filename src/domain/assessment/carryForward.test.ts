@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { carryChiefComplaint, hasCarriableComplaint } from './carryForward';
+import type { ChiefComplaintV14 } from './payload';
+
+const base = (): ChiefComplaintV14 => ({
+  presentingProblem: 'Right knee pain on stairs',
+  anatomicalRegion: 'Knee',
+  side: 'Right',
+  primaryComplaint: ['Pain'],
+  onset: 'Insidious',
+  since: '1-4 weeks',
+  episodePattern: 'First',
+  trend: 'Worsening',
+  painProfile: { nrs: { current: 5, worst: 7 }, aggravating: ['Stairs'], easing: ['Rest'] },
+  limitedActivities: ['Running 5 km'],
+  secondaryComplaints: [{ id: 's1', region: 'Hip' }],
+});
+
+describe('carryChiefComplaint', () => {
+  it('copies the complaint but asks pain now and course fresh', () => {
+    const prev = base();
+    const out = carryChiefComplaint(prev);
+    expect(out.trend).toBeUndefined();
+    expect(out.painProfile?.nrs).toEqual({ worst: 7 });
+    expect(out.painProfile?.aggravating).toEqual(['Stairs']);
+    expect(out.presentingProblem).toBe('Right knee pain on stairs');
+    expect(out.episodePattern).toBe('First');
+    expect(out.secondaryComplaints).toEqual([{ id: 's1', region: 'Hip' }]);
+    expect(out.since).toBe('1-4 weeks');
+    // the previous note is untouched
+    expect(prev.trend).toBe('Worsening');
+    expect(prev.painProfile?.nrs.current).toBe(5);
+  });
+
+  it('works Since out again from the surgery or injury date', () => {
+    const prev: ChiefComplaintV14 = {
+      ...base(),
+      onset: 'Post-Surgical',
+      postSurgical: { surgeryDate: '2026-10-01' },
+      since: '1-4 weeks',
+      sinceExact: { n: 3, unit: 'weeks' },
+      sinceDerivedFrom: 'surgeryDate',
+    };
+    const out = carryChiefComplaint(prev, new Date(2026, 10, 27));
+    expect(out.since).toBe('1-3 months');
+    expect(out.sinceExact).toEqual({ n: 8, unit: 'weeks' });
+  });
+
+  it('keeps a typed duration that had no date', () => {
+    const prev: ChiefComplaintV14 = { ...base(), sinceExact: { n: 2, unit: 'weeks' } };
+    expect(carryChiefComplaint(prev).sinceExact).toEqual({ n: 2, unit: 'weeks' });
+  });
+});
+
+describe('hasCarriableComplaint', () => {
+  it('needs something recorded', () => {
+    expect(hasCarriableComplaint(undefined)).toBe(false);
+    expect(hasCarriableComplaint({ anatomicalRegion: '' })).toBe(false);
+    expect(hasCarriableComplaint(base())).toBe(true);
+  });
+});

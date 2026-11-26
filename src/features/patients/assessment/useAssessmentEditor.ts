@@ -10,6 +10,7 @@ import {
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
 import { upcastToV14 } from '@/domain/assessment/upcast';
+import { carryChiefComplaint, hasCarriableComplaint } from '@/domain/assessment/carryForward';
 import type { Patient, Therapist } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
@@ -251,6 +252,14 @@ export function useAssessmentEditor({
         if (hasHistory) {
           fresh.history = prevPayload.history;
           fresh.historyCarried = {
+            from: latestSigned.updatedAt.slice(0, 10),
+            confirmed: false,
+          };
+        }
+        // Re-assessment: start from last time's complaint (pain now and course asked fresh; owner, 2026-11-27).
+        if (mode === 'followup' && hasCarriableComplaint(prevPayload.chiefComplaint)) {
+          fresh.chiefComplaint = carryChiefComplaint(prevPayload.chiefComplaint);
+          fresh.chiefComplaintCarried = {
             from: latestSigned.updatedAt.slice(0, 10),
             confirmed: false,
           };

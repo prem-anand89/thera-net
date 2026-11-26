@@ -380,6 +380,8 @@ export interface AssessmentPayloadV14 {
   };
   notes?: { subjective?: string; objective?: string };
   historyCarried?: { from: string; confirmed: boolean };
+  /** Re-assessment only: the Chief complaint was copied from the last assessment of `from` (see carryForward.ts). */
+  chiefComplaintCarried?: { from: string; confirmed: boolean };
   narrativeOverrides?: Partial<Record<NarrativeSectionId, { text: string; base: string }>>;
   /** Each module is versioned separately and never holds Core fields. */
   modules?: Record<string, { version: string; [k: string]: unknown }>;
