@@ -540,18 +540,19 @@ export function AssessmentPrintDocument({
           </div>
         </dl>
 
-        {/* Top summary card + read-only body map */}
+        {/* Top summary card + read-only body map: the card stretches to the map's height with its content centred, so the
+            two end on one line however short the impression is. */}
         {(showSummaryCard || showBodyMap) && (
           <div
-            className={`mt-3.5 grid items-start gap-3.5 ${
+            className={`mt-3.5 grid items-stretch gap-3.5 ${
               showSummaryCard && showBodyMap
-                ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_226px] print:grid-cols-[minmax(0,1fr)_226px]'
+                ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] print:grid-cols-[minmax(0,1fr)_200px]'
                 : 'grid-cols-1'
             }`}
           >
             {showSummaryCard && (
               <div
-                className="ap-summary rounded-r-md border border-[var(--teal-light)] border-l-[3px] border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5"
+                className="ap-summary flex flex-col justify-center rounded-r-md border border-[var(--teal-light)] border-l-[3px] border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5"
                 data-testid="print-summary-card"
               >
                 <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--teal)]">
