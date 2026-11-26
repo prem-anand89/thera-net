@@ -409,7 +409,14 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   shorthand such as IFT, mob, KT, MET; offers a typed add when nothing matches exactly), `usualTreatments` (the
   therapist's top 4 per category from their latest 50 assessments, counted once per note, only after 10 notes; read
   from notes on the device, no column), `sameAsLastTime` (the previous assessment's treatments not yet added, dose
-  copied, response cleared). The picker UI on these rules is P3 slice 11 (pending).
+  copied, response cleared). Picker UI (P3 slice 11, `InterventionSection.tsx`): a search / add bar (results show the
+  category or "Added"; no exact match offers "Add "<text>" as Manual · Modality · Exercise"; Enter picks the first
+  result, Escape clears), the three rows with "+ N more" drawers, "Your usual" / "Neuro lens" / "Cardio lens" under
+  the row label, "Same as last time (N)" with Undo on a re-assessment, the selected list with full names and a
+  "typed" tag for custom treatments, and "Or write today's treatment" — the Treatment notes box shown open while
+  nothing is added, folded behind "+ Notes" after the first pill. `useAssessmentEditor` loads `usual` from the
+  therapist's own non-session notes on the device (rows fall back to the defaults if that fails). The old quick chip
+  cloud, three drawers and three "+ Other treatment" boxes are gone.
 - `src/domain/assessment/treatmentDose.ts` (2026-11-26) — dose rules, payload fields in `assessment_payload` JSON
   only (no migration): `interventionDosage[].exercises[]` (`name, sets, reps, hold` seconds, `load, region, side`;
   an older note's single `exercise / sets / reps / load` reads as one line via `exerciseLines`), `region` + `side`

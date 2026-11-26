@@ -8,6 +8,7 @@ import {
   emptyPayloadV14,
 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import type { Patient, Therapist } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -45,6 +46,7 @@ export interface AssessmentEditorState {
   noteMode: 'initial' | 'followup';
   payload: AssessmentPayloadV14;
   previous: AssessmentPayloadV14 | null;
+  usual: Record<TreatmentCategory, string[]> | null;
   setPayload: React.Dispatch<React.SetStateAction<AssessmentPayloadV14>>;
   updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   status: 'draft' | 'completed';
@@ -97,6 +99,7 @@ export function useAssessmentEditor({
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
   const [previous, setPrevious] = useState<AssessmentPayloadV14 | null>(null);
+  const [usual, setUsual] = useState<Record<TreatmentCategory, string[]> | null>(null);
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -266,6 +269,37 @@ export function useAssessmentEditor({
     };
   }, [noteId, existingNote, clinic.id, patientId, notifyNoteId]);
 
+  useEffect(() => {
+    if (!therapistId) {
+      setUsual(null);
+      return;
+    }
+    let cancelled = false;
+    async function loadUsual() {
+      const notes = await repos.consultationNotes.listByClinic(clinic.id);
+      if (cancelled) return;
+      const payloads = notes
+        .filter(
+          (n) =>
+            n.therapistId === therapistId &&
+            n.id !== persistedNoteId &&
+            n.id !== noteId &&
+            n.noteMode !== 'session' &&
+            Boolean(n.assessmentPayload),
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map((n) => upcastToV14(n.assessmentPayload!));
+      setUsual(usualTreatments(payloads));
+    }
+    // "Your usual" is a convenience: if the notes can't be read, the rows fall back to the defaults.
+    loadUsual().catch(() => {
+      if (!cancelled) setUsual(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [clinic.id, therapistId, persistedNoteId, noteId]);
+
   const derived = computeDerivedFieldsV14(payload);
 
   const persistDraft = useCallback(
@@ -395,6 +429,7 @@ export function useAssessmentEditor({
     noteMode,
     payload,
     previous,
+    usual,
     setPayload,
     updatePayload,
     status,

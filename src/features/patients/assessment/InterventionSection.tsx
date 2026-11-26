@@ -7,6 +7,17 @@ import type {
   TreatmentV14,
 } from '@/domain/assessment/payload';
 import {
+  findTreatment,
+  moreTreatments,
+  sameAsLastTime,
+  searchTreatments,
+  TREATMENT_CATEGORIES,
+  treatmentLabel,
+  treatmentRows,
+  type RowSource,
+  type TreatmentCategory,
+} from '@/domain/assessment/treatmentCatalog';
+import {
   assessmentInputCls,
   ChipButton,
   FieldLabel,
@@ -16,129 +27,24 @@ import {
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
-type DoseCategory = InterventionDoseV14['category'];
+const ROW_LABEL: Readonly<Record<TreatmentCategory, string>> = {
+  'Manual therapy': 'Manual',
+  Modality: 'Modalities',
+  'Therapeutic exercise': 'Exercise',
+};
 
-const MANUAL_CHIPS = [
-  'Joint mobilisation',
-  'Manipulation',
-  'MFR',
-  'Taping/KT',
-  'Dry needling',
-  'Fascial Manipulation (FM)',
-  'Visceral Manipulation (VM)',
-  'Craniosacral Therapy (CST)',
-  'PNF',
-  'Muscle Energy Technique (METs)',
-  'Neurodynamic mobilization',
-  'Canalith repositioning (Epley / Semont / Lempert)',
-] as const;
+const CUSTOM_BUTTON_LABEL: Readonly<Record<TreatmentCategory, string>> = {
+  'Manual therapy': 'Manual',
+  Modality: 'Modality',
+  'Therapeutic exercise': 'Exercise',
+};
 
-const MODALITY_CHIPS = [
-  'Ultrasound',
-  'TENS',
-  'IFC',
-  'Heat/ice',
-  'Laser',
-  'Shockwave',
-  'Spinal Decompression',
-  'NMES',
-  'Pneumatic Compression',
-] as const;
-
-const EXERCISE_GROUPS: readonly { label: string; items: readonly string[] }[] = [
-  {
-    label: 'Strength-based',
-    items: [
-      'Strengthening (general)',
-      'Eccentric loading',
-      'Isometric loading',
-      'Closed-chain',
-      'Open-chain',
-    ],
-  },
-  {
-    label: 'Mobility-based',
-    items: ['Stretching', 'ROM exercises'],
-  },
-  {
-    label: 'Motor control / neuromuscular',
-    items: [
-      'Neuromuscular re-education',
-      'Motor control/stabilization',
-      'Proprioception/balance training',
-    ],
-  },
-  {
-    label: 'Neurorehabilitation / function',
-    items: [
-      'Gait training',
-      'Transfer & bed-mobility training',
-      'Task-specific / ADL training',
-      'Tone / spasticity management',
-      'Cueing & dual-task training',
-      'Mirror therapy / CIMT',
-      'Vestibular rehabilitation (VOR / habituation)',
-      'Facial neuromuscular re-education',
-    ],
-  },
-  {
-    label: 'Power / performance',
-    items: [
-      'Plyometric',
-      'Agility/change-of-direction',
-      'Sport-specific/return-to-activity drills',
-    ],
-  },
-  {
-    label: 'Cardiopulmonary',
-    items: [
-      'Aerobic conditioning',
-      'Breathing exercises',
-      'Airway clearance techniques',
-      'ACBT',
-      'PEP / oscillatory PEP',
-      'Huff / FET',
-    ],
-  },
-];
-
-interface QuickTxItem {
-  type: string;
-  category: DoseCategory;
-  context?: 'core' | 'neuro' | 'cardio' | 'tendon';
-}
-
-const QUICK_TX: readonly QuickTxItem[] = [
-  { type: 'Joint mobilisation', category: 'Manual therapy', context: 'core' },
-  { type: 'MFR', category: 'Manual therapy', context: 'core' },
-  { type: 'Taping/KT', category: 'Manual therapy', context: 'core' },
-  { type: 'Dry needling', category: 'Manual therapy', context: 'core' },
-  { type: 'TENS', category: 'Modality', context: 'core' },
-  { type: 'Heat/ice', category: 'Modality', context: 'core' },
-  { type: 'Ultrasound', category: 'Modality', context: 'core' },
-  { type: 'Strengthening (general)', category: 'Therapeutic exercise', context: 'core' },
-  { type: 'ROM exercises', category: 'Therapeutic exercise', context: 'core' },
-  { type: 'Proprioception/balance training', category: 'Therapeutic exercise', context: 'core' },
-  // Neurological focus quick chips
-  { type: 'Gait training', category: 'Therapeutic exercise', context: 'neuro' },
-  { type: 'Transfer & bed-mobility training', category: 'Therapeutic exercise', context: 'neuro' },
-  { type: 'Task-specific / ADL training', category: 'Therapeutic exercise', context: 'neuro' },
-  { type: 'Tone / spasticity management', category: 'Therapeutic exercise', context: 'neuro' },
-  { type: 'Neuromuscular re-education', category: 'Therapeutic exercise', context: 'neuro' },
-  { type: 'Cueing & dual-task training', category: 'Therapeutic exercise', context: 'neuro' },
-  { type: 'PNF', category: 'Manual therapy', context: 'neuro' },
-  { type: 'NMES', category: 'Modality', context: 'neuro' },
-  // Tendon context
-  { type: 'Isometric loading', category: 'Therapeutic exercise', context: 'tendon' },
-  { type: 'Eccentric loading', category: 'Therapeutic exercise', context: 'tendon' },
-  // Cardiopulmonary context
-  { type: 'Breathing exercises', category: 'Therapeutic exercise', context: 'cardio' },
-  { type: 'Airway clearance techniques', category: 'Therapeutic exercise', context: 'cardio' },
-  { type: 'Aerobic conditioning', category: 'Therapeutic exercise', context: 'cardio' },
-  { type: 'ACBT', category: 'Therapeutic exercise', context: 'cardio' },
-  { type: 'PEP / oscillatory PEP', category: 'Therapeutic exercise', context: 'cardio' },
-  { type: 'Huff / FET', category: 'Therapeutic exercise', context: 'cardio' },
-];
+const SOURCE_NOTE: Readonly<Record<RowSource, string | null>> = {
+  default: null,
+  usual: 'Your usual',
+  neuro: 'Neuro lens',
+  cardio: 'Cardio lens',
+};
 
 const GRADE_OPTIONS = [
   { key: 'I' as const, label: 'I' },
@@ -254,45 +160,58 @@ function countLoadFields(lm?: TreatmentV14['loadManagement']): number {
 
 export function InterventionSection({
   payload,
+  previous,
+  usual,
   onChange,
   readOnly,
 }: {
   payload: AssessmentPayloadV14;
+  previous?: AssessmentPayloadV14 | null;
+  usual?: Record<TreatmentCategory, string[]> | null;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const tx = payload.treatment;
   const doses = useMemo(() => tx.interventionDosage ?? [], [tx.interventionDosage]);
-  const selectedTypes = useMemo(() => new Set(doses.map((d) => d.type)), [doses]);
+  const selectedLower = useMemo(
+    () => new Set(doses.map((d) => d.type.trim().toLowerCase())),
+    [doses],
+  );
+  const hasTreatments = doses.length > 0;
 
-  const [openManual, setOpenManual] = useState(false);
-  const [openModalities, setOpenModalities] = useState(false);
-  const [openExercises, setOpenExercises] = useState(false);
-  const [customDrafts, setCustomDrafts] = useState<Record<DoseCategory, string>>({
-    'Manual therapy': '',
-    Modality: '',
-    'Therapeutic exercise': '',
-  });
+  const [query, setQuery] = useState('');
+  const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
   const [showAllLoadFields, setShowAllLoadFields] = useState(false);
   const [showNotes, setShowNotes] = useState(() => Boolean(tx.notes?.trim()));
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const prevHasTreatmentsRef = useRef(hasTreatments);
 
-  const notesOpen = readOnly ? Boolean(tx.notes?.trim()) : showNotes;
+  // When the therapist adds a first treatment, fold the "Or write today's treatment" box behind "+ Notes".
+  useEffect(() => {
+    if (!prevHasTreatmentsRef.current && hasTreatments) {
+      setShowNotes(false);
+    }
+    prevHasTreatmentsRef.current = hasTreatments;
+  }, [hasTreatments]);
+
+  const inlineWriteNotesOpen = !readOnly && !hasTreatments;
+  const bottomNotesOpen = readOnly ? Boolean(tx.notes?.trim()) : showNotes;
+  const anyNotesVisible = inlineWriteNotesOpen || bottomNotesOpen;
 
   useEffect(() => {
     const el = notesRef.current;
-    if (!el || !notesOpen) return;
+    if (!el || !anyNotesVisible) return;
     el.style.height = 'auto';
     if (el.scrollHeight > 0) {
       el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
     }
-  }, [tx.notes, notesOpen]);
+  }, [tx.notes, anyNotesVisible]);
 
   const { alerts, hasAllergy } = useMemo(() => collectRiskAlerts(payload), [payload]);
-  const tapingSelected = selectedTypes.has('Taping/KT');
+  const tapingSelected = selectedLower.has('taping/kt');
 
   const isPostOpTemplate = Boolean(payload.template?.id?.startsWith('postop-'));
   const isPostSurg = payload.chiefComplaint.onset === 'Post-Surgical';
@@ -315,31 +234,26 @@ export function InterventionSection({
   );
   const hasTendonData = Boolean(tx.loadManagement?.painCeiling || tx.loadManagement?.volumeCap);
 
-  const visibleQuickTx = useMemo(() => {
-    const neuroOn = Boolean(payload.lenses?.neuro);
-    const cardioOn = Boolean(payload.lenses?.cardio);
-    const tendonOn = tplId === 'postop-achilles';
-    const items = QUICK_TX.filter((item) => {
-      if (item.context === 'core') return true;
-      if (selectedTypes.has(item.type)) return true;
-      if (item.context === 'neuro' && neuroOn) return true;
-      if (item.context === 'cardio' && cardioOn) return true;
-      if (item.context === 'tendon' && tendonOn) return true;
-      return false;
-    });
-    if (neuroOn) {
-      return [...items].sort((a, b) => {
-        const aRank = a.context === 'neuro' ? 0 : 1;
-        const bRank = b.context === 'neuro' ? 0 : 1;
-        return aRank - bRank;
-      });
-    }
-    return items;
-  }, [payload.lenses?.neuro, payload.lenses?.cardio, tplId, selectedTypes]);
+  const neuroOn = Boolean(payload.lenses?.neuro);
+  const cardioOn = Boolean(payload.lenses?.cardio);
 
-  const manualCount = doses.filter((d) => d.category === 'Manual therapy').length;
-  const modalityCount = doses.filter((d) => d.category === 'Modality').length;
-  const exerciseCount = doses.filter((d) => d.category === 'Therapeutic exercise').length;
+  const rows = useMemo(
+    () => treatmentRows({ usual: usual ?? null, neuro: neuroOn, cardio: cardioOn }),
+    [usual, neuroOn, cardioOn],
+  );
+  const searchResult = useMemo(() => searchTreatments(query), [query]);
+  const showSearchResults =
+    query.trim().length > 0 &&
+    (searchResult.hits.length > 0 || Boolean(searchResult.offerCustom));
+
+  const prevDoses = useMemo(
+    () => previous?.treatment?.interventionDosage ?? [],
+    [previous],
+  );
+  const toAddFromPrev = useMemo(
+    () => sameAsLastTime(prevDoses, doses),
+    [prevDoses, doses],
+  );
 
   function updateTreatment(updater: (cur: TreatmentV14) => TreatmentV14) {
     onChange((prev) => ({
@@ -350,24 +264,27 @@ export function InterventionSection({
 
   function removeTreatment(type: string) {
     if (readOnly) return;
-    const removedIdx = doses.findIndex((d) => d.type === type);
+    const key = type.trim().toLowerCase();
+    const removedIdx = doses.findIndex((d) => d.type.trim().toLowerCase() === key);
     if (removedIdx < 0) return;
     const removedDose = doses[removedIdx];
-    const wasOpen = openDoseTypes.has(type);
+    const wasOpen = openDoseTypes.has(removedDose.type);
     setOpenDoseTypes((prev) => {
-      if (!prev.has(type)) return prev;
+      if (!prev.has(removedDose.type)) return prev;
       const next = new Set(prev);
-      next.delete(type);
+      next.delete(removedDose.type);
       return next;
     });
     updateTreatment((cur) => {
-      const next = (cur.interventionDosage ?? []).filter((d) => d.type !== type);
+      const next = (cur.interventionDosage ?? []).filter(
+        (d) => d.type.trim().toLowerCase() !== key,
+      );
       return { ...cur, interventionDosage: next.length ? next : undefined };
     });
     notifyRemove(removedDose.type, () => {
       updateTreatment((cur) => {
         const list = [...(cur.interventionDosage ?? [])];
-        if (list.some((d) => d.type === removedDose.type)) return cur;
+        if (list.some((d) => d.type.trim().toLowerCase() === key)) return cur;
         list.splice(Math.min(removedIdx, list.length), 0, removedDose);
         return { ...cur, interventionDosage: list };
       });
@@ -377,32 +294,65 @@ export function InterventionSection({
     });
   }
 
-  function toggleTreatment(category: DoseCategory, type: string) {
+  function addTreatmentIfMissing(category: TreatmentCategory, type: string) {
     if (readOnly) return;
-    if (selectedTypes.has(type)) {
+    const trimmed = type.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (selectedLower.has(key)) return;
+    updateTreatment((cur) => {
+      const existing = cur.interventionDosage ?? [];
+      if (existing.some((d) => d.type.trim().toLowerCase() === key)) return cur;
+      return {
+        ...cur,
+        interventionDosage: [...existing, { category, type: trimmed }],
+      };
+    });
+  }
+
+  function toggleTreatment(category: TreatmentCategory, type: string) {
+    if (readOnly) return;
+    if (selectedLower.has(type.trim().toLowerCase())) {
       removeTreatment(type);
     } else {
-      updateTreatment((cur) => ({
-        ...cur,
-        interventionDosage: [...(cur.interventionDosage ?? []), { category, type }],
-      }));
+      addTreatmentIfMissing(category, type);
     }
   }
 
-  function addCustomTreatment(category: DoseCategory) {
-    if (readOnly) return;
-    const trimmed = customDrafts[category].trim();
-    if (!trimmed) return;
-    const isDuplicate = doses.some((d) => d.type.trim().toLowerCase() === trimmed.toLowerCase());
-    if (isDuplicate) {
-      setCustomDrafts((prev) => ({ ...prev, [category]: '' }));
-      return;
-    }
-    updateTreatment((cur) => ({
-      ...cur,
-      interventionDosage: [...(cur.interventionDosage ?? []), { category, type: trimmed }],
-    }));
-    setCustomDrafts((prev) => ({ ...prev, [category]: '' }));
+  function handleSameAsLastTime() {
+    if (readOnly || toAddFromPrev.length === 0) return;
+    const added = toAddFromPrev;
+    const addedKeys = new Set(added.map((d) => d.type.trim().toLowerCase()));
+    updateTreatment((cur) => {
+      const existing = cur.interventionDosage ?? [];
+      const toAppend = sameAsLastTime(prevDoses, existing);
+      if (toAppend.length === 0) return cur;
+      return {
+        ...cur,
+        interventionDosage: [...existing, ...toAppend],
+      };
+    });
+    notifyRemove(
+      `${added.length} from last time`,
+      () => {
+        updateTreatment((cur) => {
+          const next = (cur.interventionDosage ?? []).filter(
+            (d) => !addedKeys.has(d.type.trim().toLowerCase()),
+          );
+          return { ...cur, interventionDosage: next.length ? next : undefined };
+        });
+      },
+      'Added',
+    );
+  }
+
+  function toggleMore(category: TreatmentCategory) {
+    setOpenMore((prev) => {
+      const next = new Set(prev);
+      if (next.has(category)) next.delete(category);
+      else next.add(category);
+      return next;
+    });
   }
 
   function setTreatmentNotes(raw: string) {
@@ -480,23 +430,221 @@ export function InterventionSection({
         </div>
       )}
 
-      {/* Treatment today: quick chip row + "+ dose" per selected treatment */}
+      {/* Treatment today: Same as last time, Search/add bar, 3 rows, and selected list */}
       <div className="space-y-3">
-        <div>
-          <FieldLabel hint="tap what you did — dosage is optional">Treatment today</FieldLabel>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Treatment today">
-            {visibleQuickTx.map((item) => (
-              <ChipButton
-                key={item.type}
-                selected={selectedTypes.has(item.type)}
-                disabled={readOnly}
-                onClick={() => toggleTreatment(item.category, item.type)}
-              >
-                {item.type}
-              </ChipButton>
-            ))}
-          </div>
-        </div>
+        {!readOnly && (
+          <>
+            <div>
+              <FieldLabel hint="tap what you did — dosage is optional">Treatment today</FieldLabel>
+
+              {/* Same as last time */}
+              {prevDoses.length > 0 && (
+                <div
+                  data-testid="same-as-last-time"
+                  className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs"
+                >
+                  <span className="min-w-0 flex-1 text-[var(--ink)]">
+                    <span className="font-semibold text-[var(--muted)]">Last assessment: </span>
+                    {prevDoses.map((d) => treatmentLabel(d.type)).join(', ')}
+                  </span>
+                  <Button
+                    type="button"
+                    disabled={toAddFromPrev.length === 0}
+                    onClick={handleSameAsLastTime}
+                    className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)] disabled:opacity-50"
+                  >
+                    {toAddFromPrev.length > 0
+                      ? `Same as last time (${toAddFromPrev.length})`
+                      : 'All added'}
+                  </Button>
+                </div>
+              )}
+
+              {/* Search / add bar */}
+              <div className="relative">
+                <input
+                  type="search"
+                  aria-label="Search or add a treatment"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setQuery('');
+                    } else if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (searchResult.hits.length > 0) {
+                        const first = searchResult.hits[0];
+                        addTreatmentIfMissing(first.category, first.full);
+                        setQuery('');
+                      }
+                    }
+                  }}
+                  placeholder="Search or add a treatment (IFT, mob, eccentric, cupping)"
+                  className={assessmentInputCls}
+                />
+
+                {showSearchResults && (
+                  <div
+                    data-testid="treatment-search-results"
+                    className="mt-1.5 divide-y divide-[var(--border)]/70 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xs"
+                  >
+                    {searchResult.hits.map((hit) => {
+                      const alreadyAdded = selectedLower.has(hit.full.toLowerCase());
+                      return (
+                        <Button
+                          key={hit.full}
+                          type="button"
+                          onClick={() => {
+                            addTreatmentIfMissing(hit.category, hit.full);
+                            setQuery('');
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--paper)]"
+                        >
+                          <span className="font-medium text-[var(--ink)]">{hit.full}</span>
+                          <span
+                            className={`shrink-0 text-[11px] ${
+                              alreadyAdded
+                                ? 'font-semibold text-[var(--teal-strong)]'
+                                : 'text-[var(--muted)]'
+                            }`}
+                          >
+                            {alreadyAdded ? 'Added' : CUSTOM_BUTTON_LABEL[hit.category]}
+                          </span>
+                        </Button>
+                      );
+                    })}
+
+                    {searchResult.offerCustom && (
+                      <div
+                        data-testid="treatment-custom-offer"
+                        className="flex flex-wrap items-center justify-between gap-2 bg-[var(--paper)]/60 px-3 py-2 text-xs"
+                      >
+                        <span className="text-[var(--muted)]">
+                          Add &ldquo;{searchResult.offerCustom}&rdquo; as
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {TREATMENT_CATEGORIES.map((cat) => (
+                            <Button
+                              key={cat}
+                              type="button"
+                              onClick={() => {
+                                addTreatmentIfMissing(cat, searchResult.offerCustom!);
+                                setQuery('');
+                              }}
+                              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)]"
+                            >
+                              {CUSTOM_BUTTON_LABEL[cat]}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Three category rows: Manual, Modalities, Exercise */}
+            <div className="space-y-2.5" data-testid="treatment-picker-rows">
+              {rows.map((row) => {
+                const label = ROW_LABEL[row.category];
+                const sourceNote = SOURCE_NOTE[row.source];
+                const isMoreOpen = openMore.has(row.category);
+                const moreGroups = moreTreatments(row, { neuro: neuroOn, cardio: cardioOn });
+                const moreCount = moreGroups.reduce((sum, g) => sum + g.items.length, 0);
+
+                return (
+                  <div
+                    key={row.category}
+                    data-testid={`treatment-row-${row.category}`}
+                    className="flex flex-col gap-1.5 min-[520px]:flex-row min-[520px]:items-start min-[520px]:gap-3"
+                  >
+                    <div className="flex items-baseline gap-2 min-[520px]:w-24 min-[520px]:shrink-0 min-[520px]:flex-col min-[520px]:gap-0 min-[520px]:pt-1">
+                      <span className="text-xs font-semibold text-[var(--ink)]">{label}</span>
+                      {sourceNote && (
+                        <span className="text-[10px] font-medium text-[var(--muted)]">
+                          {sourceNote}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div
+                        className="flex flex-wrap items-center gap-1.5"
+                        role="group"
+                        aria-label={label}
+                      >
+                        {row.items.map((full) => (
+                          <ChipButton
+                            key={full}
+                            selected={selectedLower.has(full.toLowerCase())}
+                            onClick={() => toggleTreatment(row.category, full)}
+                          >
+                            {treatmentLabel(full)}
+                          </ChipButton>
+                        ))}
+                        {moreCount > 0 && (
+                          <ChipButton
+                            selected={false}
+                            dashed
+                            onClick={() => toggleMore(row.category)}
+                          >
+                            {isMoreOpen ? 'Less' : `+ ${moreCount} more`}
+                          </ChipButton>
+                        )}
+                      </div>
+
+                      {isMoreOpen && moreGroups.length > 0 && (
+                        <div
+                          data-testid={`treatment-more-${row.category}`}
+                          className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-2.5"
+                        >
+                          {moreGroups.map((grp, idx) => (
+                            <div key={grp.group ?? idx}>
+                              {grp.group && (
+                                <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
+                                  {grp.group}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap gap-1.5">
+                                {grp.items.map((full) => (
+                                  <ChipButton
+                                    key={full}
+                                    selected={selectedLower.has(full.toLowerCase())}
+                                    onClick={() => toggleTreatment(row.category, full)}
+                                  >
+                                    {treatmentLabel(full)}
+                                  </ChipButton>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* "Or write today's treatment" — open directly under rows until a treatment is added */}
+            {inlineWriteNotesOpen && (
+              <div className="pt-1">
+                <FieldLabel htmlFor="tx-notes">Or write today&apos;s treatment</FieldLabel>
+                <textarea
+                  ref={notesRef}
+                  id="tx-notes"
+                  rows={2}
+                  value={tx.notes ?? ''}
+                  onChange={(e) => setTreatmentNotes(e.target.value)}
+                  placeholder="e.g. Mobilised R knee, IFC to lumbar spine 15 min, taught quad sets"
+                  className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+                />
+              </div>
+            )}
+          </>
+        )}
 
         {/* Taping caution when Taping/KT is selected and patient has allergies */}
         {tapingSelected && hasAllergy && (
@@ -508,17 +656,26 @@ export function InterventionSection({
           </div>
         )}
 
-        {/* Selected treatments: "+ dose" opens dose fields directly below each selected item */}
+        {/* Selected treatments: full name + category (+ "typed" tag for custom), "+ dose" and × */}
         {doses.length > 0 && (
-          <div className="divide-y divide-[var(--border)]/80 rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div
+            data-testid="selected-treatments-list"
+            className="divide-y divide-[var(--border)]/80 rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+          >
             {doses.map((dose) => {
               const isOpen = openDoseTypes.has(dose.type) || doseHasDetails(dose);
+              const isTyped = !findTreatment(dose.type);
               return (
                 <div key={dose.type} className="px-3 py-2.5" data-testid={`dose-slot-${dose.type}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-[var(--ink)]">{dose.type}</span>
                       <span className="text-[11px] text-[var(--muted)]">{dose.category}</span>
+                      {isTyped && (
+                        <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                          typed
+                        </span>
+                      )}
                     </div>
                     {!readOnly && (
                       <div className="flex items-center gap-2">
@@ -820,178 +977,6 @@ export function InterventionSection({
             })}
           </div>
         )}
-
-        {/* Grouped "+ more" toggles (Manual / Modalities / Exercise) */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <InlinePlusToggle
-            open={openManual}
-            label="Manual"
-            count={manualCount}
-            disabled={readOnly}
-            onToggle={() => setOpenManual((v) => !v)}
-          />
-          <InlinePlusToggle
-            open={openModalities}
-            label="Modalities"
-            count={modalityCount}
-            disabled={readOnly}
-            onToggle={() => setOpenModalities((v) => !v)}
-          />
-          <InlinePlusToggle
-            open={openExercises}
-            label="Exercise"
-            count={exerciseCount}
-            disabled={readOnly}
-            onToggle={() => setOpenExercises((v) => !v)}
-          />
-        </div>
-
-        {openManual && (
-          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-            <FieldLabel>All manual therapy</FieldLabel>
-            <div className="flex flex-wrap gap-1.5">
-              {MANUAL_CHIPS.map((name) => (
-                <ChipButton
-                  key={name}
-                  selected={selectedTypes.has(name)}
-                  disabled={readOnly}
-                  onClick={() => toggleTreatment('Manual therapy', name)}
-                >
-                  {name}
-                </ChipButton>
-              ))}
-            </div>
-            {!readOnly && (
-              <div className="flex items-center gap-2 border-t border-[var(--border)]/60 pt-2.5">
-                <input
-                  type="text"
-                  aria-label="Other manual therapy"
-                  value={customDrafts['Manual therapy']}
-                  onChange={(e) =>
-                    setCustomDrafts((prev) => ({ ...prev, 'Manual therapy': e.target.value }))
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addCustomTreatment('Manual therapy');
-                    }
-                  }}
-                  placeholder="+ Other treatment (e.g. Cupping, IASTM)"
-                  className={`${assessmentInputCls} text-xs`}
-                />
-                <Button
-                  type="button"
-                  onClick={() => addCustomTreatment('Manual therapy')}
-                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
-                >
-                  Add
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {openModalities && (
-          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-            <FieldLabel>All modalities</FieldLabel>
-            <div className="flex flex-wrap gap-1.5">
-              {MODALITY_CHIPS.map((name) => (
-                <ChipButton
-                  key={name}
-                  selected={selectedTypes.has(name)}
-                  disabled={readOnly}
-                  onClick={() => toggleTreatment('Modality', name)}
-                >
-                  {name}
-                </ChipButton>
-              ))}
-            </div>
-            {!readOnly && (
-              <div className="flex items-center gap-2 border-t border-[var(--border)]/60 pt-2.5">
-                <input
-                  type="text"
-                  aria-label="Other modality"
-                  value={customDrafts.Modality}
-                  onChange={(e) =>
-                    setCustomDrafts((prev) => ({ ...prev, Modality: e.target.value }))
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addCustomTreatment('Modality');
-                    }
-                  }}
-                  placeholder="+ Other treatment (e.g. CPM, Cryocuff)"
-                  className={`${assessmentInputCls} text-xs`}
-                />
-                <Button
-                  type="button"
-                  onClick={() => addCustomTreatment('Modality')}
-                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
-                >
-                  Add
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {openExercises && (
-          <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-            <FieldLabel>All therapeutic exercises</FieldLabel>
-            <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
-              {EXERCISE_GROUPS.map((grp) => (
-                <div key={grp.label}>
-                  <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
-                    {grp.label}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {grp.items.map((name) => (
-                      <ChipButton
-                        key={name}
-                        selected={selectedTypes.has(name)}
-                        disabled={readOnly}
-                        onClick={() => toggleTreatment('Therapeutic exercise', name)}
-                      >
-                        {name}
-                      </ChipButton>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            {!readOnly && (
-              <div className="flex items-center gap-2 border-t border-[var(--border)]/60 pt-2.5">
-                <input
-                  type="text"
-                  aria-label="Other therapeutic exercise"
-                  value={customDrafts['Therapeutic exercise']}
-                  onChange={(e) =>
-                    setCustomDrafts((prev) => ({
-                      ...prev,
-                      'Therapeutic exercise': e.target.value,
-                    }))
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      addCustomTreatment('Therapeutic exercise');
-                    }
-                  }}
-                  placeholder="+ Other treatment (e.g. Hydrotherapy, Tilt table)"
-                  className={`${assessmentInputCls} text-xs`}
-                />
-                <Button
-                  type="button"
-                  onClick={() => addCustomTreatment('Therapeutic exercise')}
-                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
-                >
-                  Add
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Response to treatment (session-level) */}
@@ -1171,32 +1156,34 @@ export function InterventionSection({
         )}
       </div>
 
-      {/* "+ Notes" — free-text treatment notes (`treatment.notes`), grows with content */}
-      <div className="space-y-2 border-t border-[var(--border)]/60 pt-3">
-        {!readOnly && (
-          <InlinePlusToggle
-            open={notesOpen}
-            label="Notes"
-            count={tx.notes?.trim() ? 1 : 0}
-            onToggle={() => setShowNotes((v) => !v)}
-          />
-        )}
-        {notesOpen && (
-          <div>
-            <FieldLabel htmlFor="tx-notes">Treatment notes</FieldLabel>
-            <textarea
-              ref={notesRef}
-              id="tx-notes"
-              rows={2}
-              disabled={readOnly}
-              value={tx.notes ?? ''}
-              onChange={(e) => setTreatmentNotes(e.target.value)}
-              placeholder="e.g. Tolerated well; stairs less painful after taping"
-              className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+      {/* "+ Notes" — shown once treatments are added (or on read-only notes with saved notes) */}
+      {(!inlineWriteNotesOpen && (!readOnly || bottomNotesOpen)) && (
+        <div className="space-y-2 border-t border-[var(--border)]/60 pt-3">
+          {!readOnly && (
+            <InlinePlusToggle
+              open={bottomNotesOpen}
+              label="Notes"
+              count={tx.notes?.trim() ? 1 : 0}
+              onToggle={() => setShowNotes((v) => !v)}
             />
-          </div>
-        )}
-      </div>
+          )}
+          {bottomNotesOpen && (
+            <div>
+              <FieldLabel htmlFor="tx-notes">Treatment notes</FieldLabel>
+              <textarea
+                ref={notesRef}
+                id="tx-notes"
+                rows={2}
+                disabled={readOnly}
+                value={tx.notes ?? ''}
+                onChange={(e) => setTreatmentNotes(e.target.value)}
+                placeholder="e.g. Tolerated well; stairs less painful after taping"
+                className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+              />
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

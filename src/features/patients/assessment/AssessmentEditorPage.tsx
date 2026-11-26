@@ -1068,6 +1068,8 @@ function AssessmentEditorInner() {
             >
               <InterventionSection
                 payload={editor.payload}
+                previous={editor.previous ?? null}
+                usual={editor.usual ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />
