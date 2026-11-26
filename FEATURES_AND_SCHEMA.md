@@ -399,6 +399,17 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
 - `src/domain/assessment/pins.ts` — pin ids (`makePinId`, `pinSlug`, moved from the editor catalogs) and
   `pinnedMeasures(p)`: each pinned finding by name with today's values ("Knee flexion — R 110°* · L 135°"); a pin
   whose finding was removed keeps its name.
+- `src/domain/assessment/treatmentCatalog.ts` (2026-11-26) — the one treatment list for "Treatment today": each
+  entry's `full` name is what is saved in `interventionDosage[].type` and printed (never rename one: old notes, the
+  duplicate check and "Same as last time" match on it); `short` is the pill label only. Includes SWD (shortwave
+  diathermy) and "Traction / spinal decompression" (replaces "Spinal Decompression"; old notes keep their text).
+  Rules: `treatmentRows` (three rows of 4 — Manual, Modalities, Exercise; the Neuro lens, else Cardio, swaps only
+  the Exercise row; a full row of the therapist's habits replaces the defaults, shown in fixed list order),
+  `moreTreatments` (the rest of a category, never what the row shows), `searchTreatments` (names plus clinic
+  shorthand such as IFT, mob, KT, MET; offers a typed add when nothing matches exactly), `usualTreatments` (the
+  therapist's top 4 per category from their latest 50 assessments, counted once per note, only after 10 notes; read
+  from notes on the device, no column), `sameAsLastTime` (the previous assessment's treatments not yet added, dose
+  copied, response cleared). The picker UI on these rules is P3 slice 11 (pending).
 
 #### Impression and Visit Snapshot (P3 slice 9, 2026-11-26)
 
