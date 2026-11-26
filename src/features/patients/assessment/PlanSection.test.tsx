@@ -1,30 +1,103 @@
 // @vitest-environment jsdom
 import fs from 'node:fs';
 import path from 'node:path';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClinicContext } from '@/app/clinicContext';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { planSentence } from '@/domain/assessment/sentences/plan';
+import type { Clinic } from '@/domain/types';
+import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { PlanSection } from './PlanSection';
+
+let canUseExercises = true;
+const listPatientPrograms = vi.fn().mockResolvedValue([]);
+
+vi.mock('@/services/hepService', () => ({
+  hepService: {
+    listPatientPrograms: (...args: unknown[]) => listPatientPrograms(...args),
+  },
+}));
+vi.mock('@/app/usePermissions', () => ({
+  usePermissions: () => ({ canUseExercises }),
+}));
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
+}));
+vi.mock('@/features/hep/ProgramSheet', () => ({
+  ProgramSheet: ({
+    open,
+    patientId,
+    startDate,
+    onClose,
+  }: {
+    open: boolean;
+    patientId?: string;
+    startDate?: string;
+    onClose: () => void;
+  }) =>
+    open ? (
+      <div role="dialog" aria-label="Home program sheet">
+        <span>
+          {patientId} {startDate ?? ''}
+        </span>
+        <button type="button" onClick={onClose}>
+          Close program sheet
+        </button>
+      </div>
+    ) : null,
+}));
+
+const testClinic = { id: 'c1', name: 'Test Clinic', timezone: 'UTC' } as unknown as Clinic;
+
+beforeEach(() => {
+  canUseExercises = true;
+  listPatientPrograms.mockReset().mockResolvedValue([]);
+  Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+});
 
 afterEach(cleanup);
 
-function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+function Harness({
+  initial,
+  previous,
+  patientId,
+  visitDate,
+  readOnly = false,
+  onChangeSpy,
+}: {
+  initial?: AssessmentPayloadV14;
+  previous?: AssessmentPayloadV14 | null;
+  patientId?: string;
+  visitDate?: string | null;
+  readOnly?: boolean;
+  onChangeSpy?: () => void;
+}) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
-    <div>
-      <PlanSection
-        payload={payload}
-        onChange={(updater) => setPayload(updater)}
-        readOnly={false}
-      />
-      <output data-testid="plan-fold">{planSentence(payload, 'fold')}</output>
-      <output data-testid="plan-print">{planSentence(payload, 'print')}</output>
-      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
-    </div>
+    <ClinicContext.Provider value={testClinic}>
+      <AssessmentUndoProvider>
+        <div>
+          <PlanSection
+            payload={payload}
+            previous={previous}
+            patientId={patientId}
+            visitDate={visitDate}
+            onChange={(updater) => {
+              onChangeSpy?.();
+              setPayload(updater);
+            }}
+            readOnly={readOnly}
+          />
+          <output data-testid="plan-fold">{planSentence(payload, 'fold')}</output>
+          <output data-testid="plan-print">{planSentence(payload, 'print')}</output>
+          <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+        </div>
+      </AssessmentUndoProvider>
+    </ClinicContext.Provider>
   );
 }
 
@@ -186,5 +259,153 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
     );
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.plan.phase).toBe('RTS prep');
+  });
+});
+
+describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
+  it('hides the quick Goal 1 box while Goal detail is open and restores it with the same text when closed', () => {
+    render(<Harness />);
+
+    fireEvent.change(screen.getByLabelText('What should the patient be able to do?'), {
+      target: { value: 'Walk 30 minutes' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '+ Goal detail & more goals' }));
+
+    // Only the detailed Goal 1 description input exists while detail is open
+    expect(screen.queryByLabelText('What should the patient be able to do?')).toBeNull();
+    const detailInput = screen.getByLabelText('Goal 1 description') as HTMLInputElement;
+    expect(detailInput.value).toBe('Walk 30 minutes');
+
+    // Edit inside detail card, then close -> quick box returns with updated text
+    fireEvent.change(detailInput, { target: { value: 'Walk 45 minutes pain-free' } });
+    fireEvent.click(screen.getByRole('button', { name: /− Goal detail & more goals/ }));
+    expect(screen.queryByLabelText('Goal 1 description')).toBeNull();
+    expect(
+      (screen.getByLabelText('What should the patient be able to do?') as HTMLInputElement).value,
+    ).toBe('Walk 45 minutes pain-free');
+  });
+
+  it('renders the Home Program doorway for a permitted online user and leaves the payload unchanged when opened and closed', async () => {
+    const onChangeSpy = vi.fn();
+    render(<Harness patientId="pt-1" visitDate="2026-11-10" onChangeSpy={onChangeSpy} />);
+
+    const line = await screen.findByTestId('home-program-note-line');
+    fireEvent.click(within(line).getByRole('button', { name: 'Home program' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Home program sheet' });
+    expect(dialog.textContent).toContain('pt-1 2026-11-10');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close program sheet' }));
+    expect(screen.queryByRole('dialog', { name: 'Home program sheet' })).toBeNull();
+    expect(onChangeSpy).not.toHaveBeenCalled();
+
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises).toBeUndefined();
+  });
+
+  it("shows Last plan's memo only when a previous memo exists and never on read-only notes", () => {
+    const prev = emptyPayloadV14();
+    prev.plan.nextVisitMemo = 'Re-check knee flexion ROM and GP feedback';
+
+    const { unmount } = render(<Harness previous={prev} />);
+    expect(screen.getByTestId('plan-previous-memo').textContent).toBe(
+      "Last plan's memo: Re-check knee flexion ROM and GP feedback",
+    );
+    unmount();
+
+    // Hidden on read-only
+    const { unmount: unmountRo } = render(<Harness previous={prev} readOnly />);
+    expect(screen.queryByTestId('plan-previous-memo')).toBeNull();
+    unmountRo();
+
+    // Hidden when previous has no memo
+    render(<Harness previous={emptyPayloadV14()} />);
+    expect(screen.queryByTestId('plan-previous-memo')).toBeNull();
+  });
+
+  it('carries forward previous goals as Active after typed goals, reverses via Undo, and hides when absent', () => {
+    const prev = emptyPayloadV14();
+    prev.plan.goals = [
+      {
+        description: 'Run 5 km pain-free',
+        term: 'Long-term',
+        status: 'Progressing',
+        measureBaseline: '1 km',
+        target: '5 km',
+      },
+      {
+        description: 'Descend stairs',
+        term: 'Short-term',
+        status: 'Revised',
+        reason: 'Changed target',
+      },
+    ];
+
+    const today = emptyPayloadV14();
+    today.plan.goals = [{ description: 'Sleep undisturbed', term: 'Short-term', status: 'Active' }];
+
+    const { unmount } = render(<Harness initial={today} previous={prev} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Carry forward 2 goals' }));
+
+    const afterCarry = JSON.parse(
+      screen.getByTestId('payload-json').textContent!,
+    ) as AssessmentPayloadV14;
+    expect(afterCarry.plan.goals).toEqual([
+      { description: 'Sleep undisturbed', term: 'Short-term', status: 'Active' },
+      {
+        description: 'Run 5 km pain-free',
+        term: 'Long-term',
+        status: 'Active',
+        measureBaseline: '1 km',
+        target: '5 km',
+      },
+      {
+        description: 'Descend stairs',
+        term: 'Short-term',
+        status: 'Active',
+      },
+    ]);
+
+    // Undo toast reverses carry-forward, leaving typed goal intact
+    const toast = screen.getByTestId('undo-toast');
+    expect(toast.textContent).toContain('Carried forward 2 goals');
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+
+    const afterUndo = JSON.parse(
+      screen.getByTestId('payload-json').textContent!,
+    ) as AssessmentPayloadV14;
+    expect(afterUndo.plan.goals).toEqual([
+      { description: 'Sleep undisturbed', term: 'Short-term', status: 'Active' },
+    ]);
+    unmount();
+
+    // Absent with no previous goals
+    render(<Harness previous={emptyPayloadV14()} />);
+    expect(screen.queryByRole('button', { name: /Carry forward/ })).toBeNull();
+  });
+
+  it('fills Visits, Duration, and Next review from schedule presets relative to the visit date', () => {
+    render(<Harness visitDate="2026-11-10" />);
+
+    // Visits: 1x, 2x, 3x, 5x/wk
+    fireEvent.click(screen.getByRole('button', { name: '5×/wk' }));
+    // Duration: 2, 4, 6, 8 wks
+    fireEvent.click(screen.getByRole('button', { name: '2 wks' }));
+    // Next review: +1 wk, +2 wks, +4 wks (no +6 wks duplicate)
+    expect(screen.queryByRole('button', { name: '+6 wks' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+2 wks' }));
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.plan.frequencyPerWeek).toBe(5);
+    expect(p.plan.durationWeeks).toBe(2);
+    expect(p.plan.nextReview).toBe('2026-11-24');
+
+    fireEvent.click(screen.getByRole('button', { name: '+1 wk' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.plan.nextReview).toBe('2026-11-17');
+
+    fireEvent.click(screen.getByRole('button', { name: '+4 wks' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.plan.nextReview).toBe('2026-12-08');
   });
 });

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
+import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
 import type {
   AssessmentPayloadV14,
@@ -6,6 +7,7 @@ import type {
   HepLineV14,
   PlanV14,
 } from '@/domain/assessment/payload';
+import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -33,13 +35,13 @@ const DISCHARGE_REASON_OPTIONS = [
   { key: 'Referred back' as const, label: 'Referred back', tone: 'caution' as const },
 ] as const;
 
-const FREQ_PRESETS = [1, 2, 3] as const;
-const DURATION_PRESETS = [4, 6, 8, 12] as const;
+const FREQ_PRESETS = [1, 2, 3, 5] as const;
+const DURATION_PRESETS = [2, 4, 6, 8] as const;
 
 const REVIEW_PRESETS = [
+  { label: '+1 wk', days: 7 },
   { label: '+2 wks', days: 14 },
   { label: '+4 wks', days: 28 },
-  { label: '+6 wks', days: 42 },
 ] as const;
 
 const EDUCATION_TOPICS = [
@@ -95,7 +97,12 @@ const SINCE_TO_PHASE: Readonly<Record<string, NonNullable<PlanV14['phase']>>> = 
   Years: 'Chronic',
 };
 
-function addDaysIso(days: number): string {
+function addDaysFromDate(baseDate: string | null | undefined, days: number): string {
+  const m = baseDate ? /^(\d{4})-(\d{2})-(\d{2})/.exec(baseDate) : null;
+  if (m) {
+    const utc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days));
+    return utc.toISOString().slice(0, 10);
+  }
   const dt = new Date();
   dt.setDate(dt.getDate() + days);
   return new Date(dt.getTime() - dt.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -129,19 +136,29 @@ function newEmptyGoal(description = ''): GoalV14 {
 
 export function PlanSection({
   payload,
+  previous,
+  patientId,
+  visitDate,
   onChange,
   readOnly,
 }: {
   payload: AssessmentPayloadV14;
+  previous?: AssessmentPayloadV14 | null;
+  patientId?: string;
+  visitDate?: string | null;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
+  const clinic = useContext(ClinicContext);
   const notifyRemove = useUndoRemove();
   const pl = payload.plan;
   const goals = useMemo(() => pl.goals ?? [], [pl.goals]);
   const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
 
-  const [showGoalDetail, setShowGoalDetail] = useState(false);
+  const [showGoalDetail, setShowGoalDetail] = useState(
+    () => goals.length > 1 || goals.some(goalHasDetail),
+  );
+  const [goalsCarried, setGoalsCarried] = useState(false);
   const [showHep, setShowHep] = useState(false);
   const [openHepMoreIdx, setOpenHepMoreIdx] = useState<Set<number>>(() => new Set());
   const [showCriteria, setShowCriteria] = useState(false);
@@ -154,12 +171,20 @@ export function PlanSection({
   );
 
   const isDischarge = pl.phase === 'Discharge';
-  const goalDetailOpen = showGoalDetail || goals.length > 1 || goals.some(goalHasDetail);
+  const goalDetailOpen = readOnly
+    ? goals.length > 1 || goals.some(goalHasDetail)
+    : showGoalDetail;
   const hepOpen = showHep || hepExercises.length > 0;
   const criteriaOpen =
     showCriteria || Boolean(pl.criteria?.trim()) || hasRedFlagYes || isDischarge;
   const educationOpen = showEducation || Boolean(pl.education?.length);
   const memoOpen = showMemo || Boolean(pl.nextVisitMemo?.trim());
+
+  const prevMemo = previous?.plan.nextVisitMemo?.trim() ?? '';
+  const prevGoals = useMemo(
+    () => (previous?.plan.goals ?? []).filter((g) => g.description.trim()),
+    [previous?.plan.goals],
+  );
 
   const linkedPriorities = useMemo(() => {
     const out: string[] = [];
@@ -293,6 +318,47 @@ export function PlanSection({
     );
   }
 
+  function handleCarryForwardGoals() {
+    if (readOnly || prevGoals.length === 0) return;
+    const carried: GoalV14[] = prevGoals.map((g) => ({
+      description: g.description.trim(),
+      term: g.term,
+      status: 'Active',
+      ...(g.linkedPriority?.trim() ? { linkedPriority: g.linkedPriority.trim() } : {}),
+      ...(g.measureBaseline?.trim() ? { measureBaseline: g.measureBaseline.trim() } : {}),
+      ...(g.target?.trim() ? { target: g.target.trim() } : {}),
+      ...(g.targetDate?.trim() ? { targetDate: g.targetDate.trim() } : {}),
+    }));
+    const existingKept = goals.filter((g) => g.description.trim() || goalHasDetail(g));
+    const startIdx = existingKept.length;
+    const addedCount = carried.length;
+    const hadDetailOpen = showGoalDetail;
+
+    updatePlan((cur) => {
+      const kept = (cur.goals ?? []).filter((g) => g.description.trim() || goalHasDetail(g));
+      return { ...cur, goals: [...kept, ...carried] };
+    });
+    setGoalsCarried(true);
+    if (startIdx + addedCount > 1 || carried.some(goalHasDetail)) {
+      setShowGoalDetail(true);
+    }
+
+    const label = `${addedCount} ${addedCount === 1 ? 'goal' : 'goals'}`;
+    notifyRemove(
+      label,
+      () => {
+        updatePlan((cur) => {
+          const list = [...(cur.goals ?? [])];
+          list.splice(startIdx, addedCount);
+          return { ...cur, goals: list.length ? list : undefined };
+        });
+        setGoalsCarried(false);
+        setShowGoalDetail(hadDetailOpen);
+      },
+      'Carried forward',
+    );
+  }
+
   const showOngoingSchedule =
     !isDischarge ||
     pl.frequencyPerWeek !== undefined ||
@@ -301,54 +367,78 @@ export function PlanSection({
 
   return (
     <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
+      {/* Last plan's memo on a re-assessment */}
+      {!readOnly && prevMemo && (
+        <div
+          data-testid="plan-previous-memo"
+          className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)]"
+        >
+          <span className="font-semibold text-[var(--muted)]">Last plan&apos;s memo: </span>
+          {prevMemo}
+        </div>
+      )}
+
       {/* 1. One-line fast Goal + expandable Goal detail & more goals */}
       <div className="space-y-2.5">
-        <div>
-          <FieldLabel htmlFor="plan-fast-goal">What should the patient be able to do?</FieldLabel>
-          <input
-            id="plan-fast-goal"
-            type="text"
-            disabled={readOnly}
-            value={goals[0]?.description ?? ''}
-            onChange={(e) => handleFastGoalChange(e.target.value)}
-            placeholder="e.g. Walk 30 minutes without pain"
-            className={assessmentInputCls}
-          />
-          {!readOnly && suggestedGoalText && (
-            <div className="mt-1.5">
-              <ChipButton
-                selected={false}
-                dashed
-                onClick={() => {
-                  updatePlan((cur) => ({
-                    ...cur,
-                    goals: [
-                      {
-                        ...newEmptyGoal(suggestedGoalText),
-                        ...(primaryLimited ? { linkedPriority: primaryLimited } : {}),
-                      },
-                    ],
-                  }));
-                }}
-              >
-                + Goal: {suggestedGoalText}
-              </ChipButton>
-            </div>
-          )}
-        </div>
+        {!goalDetailOpen && (
+          <div>
+            <FieldLabel htmlFor="plan-fast-goal">What should the patient be able to do?</FieldLabel>
+            <input
+              id="plan-fast-goal"
+              type="text"
+              disabled={readOnly}
+              value={goals[0]?.description ?? ''}
+              onChange={(e) => handleFastGoalChange(e.target.value)}
+              placeholder="e.g. Walk 30 minutes without pain"
+              className={assessmentInputCls}
+            />
+            {!readOnly && suggestedGoalText && (
+              <div className="mt-1.5">
+                <ChipButton
+                  selected={false}
+                  dashed
+                  onClick={() => {
+                    updatePlan((cur) => ({
+                      ...cur,
+                      goals: [
+                        {
+                          ...newEmptyGoal(suggestedGoalText),
+                          ...(primaryLimited ? { linkedPriority: primaryLimited } : {}),
+                        },
+                      ],
+                    }));
+                  }}
+                >
+                  + Goal: {suggestedGoalText}
+                </ChipButton>
+              </div>
+            )}
+          </div>
+        )}
 
         {!readOnly && (
-          <InlinePlusToggle
-            open={goalDetailOpen}
-            label="Goal detail & more goals"
-            count={goals.length > 1 || goals.some(goalHasDetail) ? goals.length : 0}
-            onToggle={() => {
-              if (!goalDetailOpen && goals.length === 0) {
-                updatePlan((cur) => ({ ...cur, goals: [newEmptyGoal()] }));
-              }
-              setShowGoalDetail((v) => !v);
-            }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <InlinePlusToggle
+              open={goalDetailOpen}
+              label="Goal detail & more goals"
+              count={goals.length > 1 || goals.some(goalHasDetail) ? goals.length : 0}
+              onToggle={() => {
+                if (!goalDetailOpen && goals.length === 0) {
+                  updatePlan((cur) => ({ ...cur, goals: [newEmptyGoal()] }));
+                }
+                setShowGoalDetail((v) => !v);
+              }}
+            />
+            {prevGoals.length > 0 && !goalsCarried && (
+              <Button
+                type="button"
+                onClick={handleCarryForwardGoals}
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)]"
+              >
+                Carry forward {prevGoals.length} {prevGoals.length === 1 ? 'goal' : 'goals'}
+              </Button>
+            )}
+          </div>
         )}
 
         {goalDetailOpen && (
@@ -678,17 +768,20 @@ export function PlanSection({
               />
               {!readOnly && (
                 <div className="flex flex-wrap gap-1.5">
-                  {REVIEW_PRESETS.map((preset) => (
-                    <ChipButton
-                      key={preset.label}
-                      selected={false}
-                      onClick={() =>
-                        updatePlan((cur) => ({ ...cur, nextReview: addDaysIso(preset.days) }))
-                      }
-                    >
-                      {preset.label}
-                    </ChipButton>
-                  ))}
+                  {REVIEW_PRESETS.map((preset) => {
+                    const targetDate = addDaysFromDate(visitDate, preset.days);
+                    return (
+                      <ChipButton
+                        key={preset.label}
+                        selected={pl.nextReview === targetDate}
+                        onClick={() =>
+                          updatePlan((cur) => ({ ...cur, nextReview: targetDate }))
+                        }
+                      >
+                        {preset.label}
+                      </ChipButton>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -698,6 +791,9 @@ export function PlanSection({
 
       {/* 4. Optional additions behind "+" (HEP, Criteria, Education, Next-visit memo) */}
       <div className="space-y-3 border-t border-[var(--border)]/60 pt-3">
+        {patientId && clinic && (
+          <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <InlinePlusToggle
             open={hepOpen}

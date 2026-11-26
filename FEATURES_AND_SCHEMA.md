@@ -415,6 +415,16 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   in rust), pinned measures by name with today's values (`pinnedMeasures`), the first goal with "+N more goals" and the
   next review as "9 Dec 2026", then the red-flag status (clear / incomplete / not recorded from `redFlagStatus`).
 
+#### Intervention and Plan & goals (P3 slice 10, 2026-11-26)
+
+- **Intervention:** "+ Notes" opens a growing Treatment notes box (`treatment.notes`, printed); each "+ more" category
+  has "+ Other treatment" (free text becomes a treatment row; blank and duplicates ignored).
+- **Plan & goals:** only one Goal 1 editor (the quick box hides while Goal detail is open); the digital Home Program
+  doorway (`HomeProgramNoteLine`) sits in Home exercises and reads or writes nothing in the note; on a re-assessment a
+  read-only "Last plan's memo: …" and **Carry forward N goals** (copied as Active after typed goals, Undo reverses it);
+  schedule presets — visits 1× / 2× / 3× / 5× a week, duration 2 / 4 / 6 / 8 weeks, next review +1 / +2 / +4 weeks from
+  the visit date.
+
 #### Printed Assessment (P5)
 
 `src/domain/assessment/printModel.ts` — `assessmentPrintModel(payload, { noteId })` is the single source of what a

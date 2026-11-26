@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { assessmentPrintModel } from '@/domain/assessment/printModel';
 import { interventionSentence } from '@/domain/assessment/sentences/intervention';
 import { InterventionSection } from './InterventionSection';
 
@@ -129,5 +130,73 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
 
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.treatment).toEqual({});
+  });
+});
+
+describe('InterventionSection (P3 slice 10)', { timeout: 60_000 }, () => {
+  it('saves Treatment notes, removes the field when emptied, toggles with count, and prints in Treatment section', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Notes' }));
+    const notesBox = screen.getByLabelText('Treatment notes');
+    expect(notesBox.tagName).toBe('TEXTAREA');
+    fireEvent.change(notesBox, {
+      target: { value: 'Tolerated standing well; pain eased after taping' },
+    });
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.notes).toBe('Tolerated standing well; pain eased after taping');
+
+    // Prints in the Treatment section of assessmentPrintModel
+    const model = assessmentPrintModel(p, { noteId: 'note-1' });
+    const txSec = model.sections.find((s) => s.id === 'treatment');
+    expect(txSec?.rows.some((r) => r.label === 'Notes' && r.lines[0]?.[0]?.text === p.treatment.notes)).toBe(true);
+
+    // Collapsing keeps "· 1" count and hides textarea
+    fireEvent.click(screen.getByRole('button', { name: '− Notes · 1' }));
+    expect(screen.queryByLabelText('Treatment notes')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Notes · 1' }));
+
+    // Emptying removes treatment.notes completely
+    fireEvent.change(screen.getByLabelText('Treatment notes'), { target: { value: '   ' } });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect('notes' in p.treatment).toBe(false);
+  });
+
+  it('adds custom "+ Other treatment" rows via Add or Enter and ignores blanks and duplicates', () => {
+    render(<Harness />);
+
+    // Open "+ Modalities" and add "CPM" via Enter
+    fireEvent.click(screen.getByRole('button', { name: '+ Modalities' }));
+    const modInput = screen.getByLabelText('Other modality');
+    fireEvent.change(modInput, { target: { value: '   ' } });
+    fireEvent.keyDown(modInput, { key: 'Enter' });
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage).toBeUndefined();
+
+    fireEvent.change(modInput, { target: { value: 'CPM' } });
+    fireEvent.keyDown(modInput, { key: 'Enter' });
+
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage).toEqual([{ category: 'Modality', type: 'CPM' }]);
+
+    // Case-insensitive duplicate is ignored
+    fireEvent.change(modInput, { target: { value: 'cpm' } });
+    fireEvent.keyDown(modInput, { key: 'Enter' });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage).toHaveLength(1);
+
+    // Open "+ Manual" and add "Cupping" via Add button
+    fireEvent.click(screen.getByRole('button', { name: '+ Manual' }));
+    const manualInput = screen.getByLabelText('Other manual therapy');
+    fireEvent.change(manualInput, { target: { value: 'Cupping' } });
+    fireEvent.click(within(manualInput.parentElement!).getByRole('button', { name: 'Add' }));
+
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage).toEqual([
+      { category: 'Modality', type: 'CPM' },
+      { category: 'Manual therapy', type: 'Cupping' },
+    ]);
   });
 });

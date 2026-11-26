@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import type {
   AssessmentPayloadV14,
@@ -269,9 +269,27 @@ export function InterventionSection({
   const [openManual, setOpenManual] = useState(false);
   const [openModalities, setOpenModalities] = useState(false);
   const [openExercises, setOpenExercises] = useState(false);
+  const [customDrafts, setCustomDrafts] = useState<Record<DoseCategory, string>>({
+    'Manual therapy': '',
+    Modality: '',
+    'Therapeutic exercise': '',
+  });
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
   const [showAllLoadFields, setShowAllLoadFields] = useState(false);
+  const [showNotes, setShowNotes] = useState(() => Boolean(tx.notes?.trim()));
+  const notesRef = useRef<HTMLTextAreaElement>(null);
+
+  const notesOpen = readOnly ? Boolean(tx.notes?.trim()) : showNotes;
+
+  useEffect(() => {
+    const el = notesRef.current;
+    if (!el || !notesOpen) return;
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+    }
+  }, [tx.notes, notesOpen]);
 
   const { alerts, hasAllergy } = useMemo(() => collectRiskAlerts(payload), [payload]);
   const tapingSelected = selectedTypes.has('Taping/KT');
@@ -369,6 +387,34 @@ export function InterventionSection({
         interventionDosage: [...(cur.interventionDosage ?? []), { category, type }],
       }));
     }
+  }
+
+  function addCustomTreatment(category: DoseCategory) {
+    if (readOnly) return;
+    const trimmed = customDrafts[category].trim();
+    if (!trimmed) return;
+    const isDuplicate = doses.some((d) => d.type.trim().toLowerCase() === trimmed.toLowerCase());
+    if (isDuplicate) {
+      setCustomDrafts((prev) => ({ ...prev, [category]: '' }));
+      return;
+    }
+    updateTreatment((cur) => ({
+      ...cur,
+      interventionDosage: [...(cur.interventionDosage ?? []), { category, type: trimmed }],
+    }));
+    setCustomDrafts((prev) => ({ ...prev, [category]: '' }));
+  }
+
+  function setTreatmentNotes(raw: string) {
+    updateTreatment((cur) => {
+      if (!raw.trim()) {
+        if (cur.notes === undefined) return cur;
+        const rest = { ...cur };
+        delete rest.notes;
+        return rest;
+      }
+      return { ...cur, notes: raw };
+    });
   }
 
   function patchDose(type: string, patch: Partial<InterventionDoseV14>) {
@@ -801,7 +847,7 @@ export function InterventionSection({
         </div>
 
         {openManual && (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
             <FieldLabel>All manual therapy</FieldLabel>
             <div className="flex flex-wrap gap-1.5">
               {MANUAL_CHIPS.map((name) => (
@@ -815,11 +861,38 @@ export function InterventionSection({
                 </ChipButton>
               ))}
             </div>
+            {!readOnly && (
+              <div className="flex items-center gap-2 border-t border-[var(--border)]/60 pt-2.5">
+                <input
+                  type="text"
+                  aria-label="Other manual therapy"
+                  value={customDrafts['Manual therapy']}
+                  onChange={(e) =>
+                    setCustomDrafts((prev) => ({ ...prev, 'Manual therapy': e.target.value }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCustomTreatment('Manual therapy');
+                    }
+                  }}
+                  placeholder="+ Other treatment (e.g. Cupping, IASTM)"
+                  className={`${assessmentInputCls} text-xs`}
+                />
+                <Button
+                  type="button"
+                  onClick={() => addCustomTreatment('Manual therapy')}
+                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
+                >
+                  Add
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
         {openModalities && (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
             <FieldLabel>All modalities</FieldLabel>
             <div className="flex flex-wrap gap-1.5">
               {MODALITY_CHIPS.map((name) => (
@@ -833,6 +906,33 @@ export function InterventionSection({
                 </ChipButton>
               ))}
             </div>
+            {!readOnly && (
+              <div className="flex items-center gap-2 border-t border-[var(--border)]/60 pt-2.5">
+                <input
+                  type="text"
+                  aria-label="Other modality"
+                  value={customDrafts.Modality}
+                  onChange={(e) =>
+                    setCustomDrafts((prev) => ({ ...prev, Modality: e.target.value }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCustomTreatment('Modality');
+                    }
+                  }}
+                  placeholder="+ Other treatment (e.g. CPM, Cryocuff)"
+                  className={`${assessmentInputCls} text-xs`}
+                />
+                <Button
+                  type="button"
+                  onClick={() => addCustomTreatment('Modality')}
+                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
+                >
+                  Add
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
@@ -860,6 +960,36 @@ export function InterventionSection({
                 </div>
               ))}
             </div>
+            {!readOnly && (
+              <div className="flex items-center gap-2 border-t border-[var(--border)]/60 pt-2.5">
+                <input
+                  type="text"
+                  aria-label="Other therapeutic exercise"
+                  value={customDrafts['Therapeutic exercise']}
+                  onChange={(e) =>
+                    setCustomDrafts((prev) => ({
+                      ...prev,
+                      'Therapeutic exercise': e.target.value,
+                    }))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addCustomTreatment('Therapeutic exercise');
+                    }
+                  }}
+                  placeholder="+ Other treatment (e.g. Hydrotherapy, Tilt table)"
+                  className={`${assessmentInputCls} text-xs`}
+                />
+                <Button
+                  type="button"
+                  onClick={() => addCustomTreatment('Therapeutic exercise')}
+                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
+                >
+                  Add
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1037,6 +1167,33 @@ export function InterventionSection({
                 </div>
               </div>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* "+ Notes" — free-text treatment notes (`treatment.notes`), grows with content */}
+      <div className="space-y-2 border-t border-[var(--border)]/60 pt-3">
+        {!readOnly && (
+          <InlinePlusToggle
+            open={notesOpen}
+            label="Notes"
+            count={tx.notes?.trim() ? 1 : 0}
+            onToggle={() => setShowNotes((v) => !v)}
+          />
+        )}
+        {notesOpen && (
+          <div>
+            <FieldLabel htmlFor="tx-notes">Treatment notes</FieldLabel>
+            <textarea
+              ref={notesRef}
+              id="tx-notes"
+              rows={2}
+              disabled={readOnly}
+              value={tx.notes ?? ''}
+              onChange={(e) => setTreatmentNotes(e.target.value)}
+              placeholder="e.g. Tolerated well; stairs less painful after taping"
+              className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+            />
           </div>
         )}
       </div>
