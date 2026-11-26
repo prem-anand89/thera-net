@@ -394,11 +394,26 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   (precaution, allergy without NKDA, blood thinner, implant, pregnancy, positive red flags by their short name), and
   `redFlagStatus(p)` says where red-flag screening stands (positive / clear / incomplete / not recorded / not
   screened — "clear" only when every flag that applies to the note is answered No). The printed summary uses them;
-  the Visit Snapshot, the editor header and the reminder beside Precautions are to use them too (design pattern: never
-  rebuild this list on a screen).
+  the Visit Snapshot, the editor header (first alert, a positive red flag first, then +N) and the reminder beside
+  Precautions use them too (design pattern: never rebuild this list on a screen).
 - `src/domain/assessment/pins.ts` — pin ids (`makePinId`, `pinSlug`, moved from the editor catalogs) and
   `pinnedMeasures(p)`: each pinned finding by name with today's values ("Knee flexion — R 110°* · L 135°"); a pin
   whose finding was removed keeps its name.
+
+#### Impression and Visit Snapshot (P3 slice 9, 2026-11-26)
+
+- **Impression:** Irritability and Prognosis carry tones (Low / Favourable moss, Moderate / Guarded amber, High / Poor
+  rust; the stored value stays `'Favorable'`, the button reads "Favourable"); the Precautions and Reasoning toggles
+  open and close (a count shows when closed with text); Precautions is a growing text box with a read-only "Already
+  noted" line from `safetyAlerts` (without the precaution); the Working diagnosis placeholder follows the region and a
+  condition template offers "Use as working diagnosis"; Key findings and Observed share one card, positive tests in
+  rust. On a re-assessment "Previous: diagnosis · irritability · prognosis" with **Carry forward**, which fills only
+  those three fields when empty — never precautions (often time-limited) or reasoning — and Undo reverses it (the
+  Undo toast takes a verb: "Carried forward …").
+- **Visit Snapshot** (`AssessmentRightRail`) computes nothing itself: a positive red flag first (rust, short name and
+  action), Active precautions from `safetyAlerts`, the working impression with prognosis, key findings (positive tests
+  in rust), pinned measures by name with today's values (`pinnedMeasures`), the first goal with "+N more goals" and the
+  next review as "9 Dec 2026", then the red-flag status (clear / incomplete / not recorded from `redFlagStatus`).
 
 #### Printed Assessment (P5)
 

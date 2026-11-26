@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { keyFindings } from '@/domain/assessment/keyFindings';
+import { pinnedMeasures } from '@/domain/assessment/pins';
+import { redFlagStatus, safetyAlerts } from '@/domain/assessment/safetyAlerts';
+import { dmy } from '@/domain/assessment/sentences/secondary';
 import type {
   AssessmentPayloadV14,
   BodyChartMarkV14,
@@ -10,22 +13,14 @@ import type {
 import { SegmentedBodyChart } from './SegmentedBodyChart';
 import type { AssessmentSectionKey } from './useAssessmentEditor';
 
-export function collectActivePrecautions(p: AssessmentPayloadV14): string[] {
-  const items: string[] = [];
-  if (p.impression?.precautions?.trim()) {
-    items.push(p.impression.precautions.trim());
-  }
-  if (p.screening.bloodThinner?.yes) {
-    const det = p.screening.bloodThinner.details?.trim();
-    items.push(det ? `Blood thinner (${det})` : 'On a blood thinner');
-  }
-  if (p.screening.implants?.yes) {
-    const det = p.screening.implants.details?.trim();
-    items.push(det ? `Implant / pacemaker (${det})` : 'Has implant / pacemaker');
-  }
-  return items;
-}
+const CARD =
+  'block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]';
+const CARD_TITLE = 'text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]';
 
+/**
+ * Visit Snapshot: a read-only digest of the note. It computes nothing itself — safety comes from `safetyAlerts` /
+ * `redFlagStatus`, pins from `pinnedMeasures`, findings from `keyFindings` — so it matches the header and the print.
+ */
 function VisitSnapshotPane({
   payload,
   onJump,
@@ -33,32 +28,23 @@ function VisitSnapshotPane({
   payload: AssessmentPayloadV14;
   onJump: (key: AssessmentSectionKey) => void;
 }) {
-  const precautions = collectActivePrecautions(payload);
+  const alerts = safetyAlerts(payload).filter((a) => a.label !== 'Red flag');
+  const red = redFlagStatus(payload);
   const impression = payload.impression;
   const findings = keyFindings(payload).filter((f) => f.kind !== 'subj');
-  const pins = payload.pinnedFindingIds ?? [];
-  const firstGoal = payload.plan.goals?.[0];
-  const nextReview = payload.plan.nextReview;
-
-  const redYes = Object.values(payload.screening.redFlags ?? {}).filter((v) => v === 'Yes').length;
-  const redAnswered = Object.keys(payload.screening.redFlags ?? {}).length;
-  let safetyLine = '';
-  if (redYes > 0) {
-    const action = payload.screening.disposition?.action;
-    safetyLine = `${redYes} red flag${redYes > 1 ? 's' : ''}${action ? ` — ${action}` : ''}`;
-  } else if (payload.statements?.noRedFlagsReviewed || redAnswered > 0) {
-    safetyLine = 'No red flags reported';
-  }
+  const pins = pinnedMeasures(payload);
+  const goals = (payload.plan.goals ?? []).filter((g) => g.description.trim());
+  const nextReview = payload.plan.nextReview?.trim();
+  const impressionLine = [
+    impression?.workingDiagnosis?.trim(),
+    impression?.irritability ? `${impression.irritability} irritability` : '',
+    impression?.prognosis ? `${impression.prognosis === 'Favorable' ? 'Favourable' : impression.prognosis} prognosis` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const hasAny = Boolean(
-    precautions.length ||
-      impression?.workingDiagnosis?.trim() ||
-      impression?.irritability ||
-      findings.length ||
-      pins.length ||
-      firstGoal?.description ||
-      nextReview ||
-      safetyLine,
+    alerts.length || red.text || impressionLine || findings.length || pins.length || goals.length || nextReview,
   );
 
   if (!hasAny) {
@@ -72,7 +58,21 @@ function VisitSnapshotPane({
 
   return (
     <div className="space-y-2">
-      {precautions.length > 0 && (
+      {red.state === 'positive' && (
+        <Button
+          type="button"
+          data-testid="snapshot-red-flag"
+          onClick={() => onJump('safety')}
+          className="block w-full rounded-lg border border-[var(--rust)]/45 bg-[var(--rust-light)] p-2.5 text-left transition-colors hover:border-[var(--rust)]"
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--rust)]">
+            Red flag{red.positives.length > 1 ? 's' : ''}
+          </div>
+          <div className="mt-0.5 text-xs font-semibold text-[var(--rust)]">{red.text}</div>
+        </Button>
+      )}
+
+      {alerts.length > 0 && (
         <Button
           type="button"
           onClick={() => onJump('impression')}
@@ -81,100 +81,90 @@ function VisitSnapshotPane({
           <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--amber-strong)]">
             Active precautions
           </div>
-          <div className="mt-0.5 text-xs font-medium text-[var(--ink)]">{precautions.join(' · ')}</div>
+          <ul className="mt-0.5 space-y-0.5 text-xs font-medium text-[var(--ink)]">
+            {alerts.map((a, i) => (
+              <li key={`${a.label}-${i}`}>
+                <span className="text-[var(--amber-strong)]">{a.label}:</span> {a.text}
+              </li>
+            ))}
+          </ul>
         </Button>
       )}
 
-      {(impression?.workingDiagnosis?.trim() || impression?.irritability) && (
-        <Button
-          type="button"
-          onClick={() => onJump('impression')}
-          className="block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Working impression
-          </div>
-          <div className="mt-0.5 text-xs text-[var(--ink)]">
-            {[
-              impression.workingDiagnosis?.trim(),
-              impression.irritability ? `${impression.irritability} irritability` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </div>
+      {impressionLine && (
+        <Button type="button" onClick={() => onJump('impression')} className={CARD}>
+          <div className={CARD_TITLE}>Working impression</div>
+          <div className="mt-0.5 text-xs text-[var(--ink)]">{impressionLine}</div>
         </Button>
       )}
 
       {findings.length > 0 && (
-        <Button
-          type="button"
-          onClick={() => onJump('objective')}
-          className="block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Key findings
-          </div>
+        <Button type="button" onClick={() => onJump('objective')} className={CARD}>
+          <div className={CARD_TITLE}>Key findings</div>
           <ul className="mt-1 space-y-0.5 text-xs text-[var(--ink)]">
             {findings.slice(0, 6).map((f, i) => (
-              <li key={`${f.kind}-${i}`} className="font-num tabular-nums">
+              <li
+                key={`${f.kind}-${i}`}
+                data-tone={f.kind === 'test' ? 'concern' : undefined}
+                className={`font-num tabular-nums ${f.kind === 'test' ? 'font-semibold text-[var(--rust)]' : ''}`}
+              >
                 {f.text}
               </li>
             ))}
-            {findings.length > 6 && (
-              <li className="text-[var(--muted)]">+{findings.length - 6} more</li>
-            )}
+            {findings.length > 6 && <li className="text-[var(--muted)]">+{findings.length - 6} more</li>}
           </ul>
         </Button>
       )}
 
       {pins.length > 0 && (
-        <Button
-          type="button"
-          onClick={() => onJump('objective')}
-          className="block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Pinned measures
-          </div>
-          <div className="mt-0.5 text-xs text-[var(--ink)]">{pins.join(', ')}</div>
+        <Button type="button" onClick={() => onJump('objective')} className={CARD}>
+          <div className={CARD_TITLE}>Pinned measures</div>
+          <ul className="mt-1 space-y-0.5 text-xs text-[var(--ink)]">
+            {pins.map((pin) => (
+              <li key={pin.id} data-testid="snapshot-pin">
+                <span className="font-medium">{pin.name}</span>
+                {' — '}
+                {pin.value ? (
+                  <span className="font-num tabular-nums">{pin.value}</span>
+                ) : (
+                  <span className="text-[var(--muted)]">not measured yet</span>
+                )}
+              </li>
+            ))}
+          </ul>
         </Button>
       )}
 
-      {(firstGoal?.description || nextReview) && (
-        <Button
-          type="button"
-          onClick={() => onJump('plan')}
-          className="block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Goal &amp; review
-          </div>
+      {(goals.length > 0 || nextReview) && (
+        <Button type="button" onClick={() => onJump('plan')} className={CARD}>
+          <div className={CARD_TITLE}>Goal &amp; review</div>
           <div className="mt-0.5 text-xs text-[var(--ink)]">
-            {firstGoal?.description && <div>{firstGoal.description}</div>}
-            {nextReview && (
-              <div className="font-num mt-0.5 text-[var(--muted)] tabular-nums">
-                Next review: {nextReview}
+            {goals[0] && <div>{goals[0].description.trim()}</div>}
+            {goals.length > 1 && (
+              <div className="text-[var(--muted)]">
+                +{goals.length - 1} more goal{goals.length > 2 ? 's' : ''}
               </div>
+            )}
+            {nextReview && (
+              <div className="font-num mt-0.5 text-[var(--muted)] tabular-nums">Next review: {dmy(nextReview)}</div>
             )}
           </div>
         </Button>
       )}
 
-      {safetyLine && (
-        <Button
-          type="button"
-          onClick={() => onJump('safety')}
-          className="block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]"
-        >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Safety
-          </div>
+      {red.state !== 'positive' && red.text && (
+        <Button type="button" data-testid="snapshot-red-flag-status" onClick={() => onJump('safety')} className={CARD}>
+          <div className={CARD_TITLE}>Safety</div>
           <div
             className={`mt-0.5 text-xs font-medium ${
-              redYes > 0 ? 'text-[var(--rust)]' : 'text-[var(--moss-strong)]'
+              red.state === 'clear'
+                ? 'text-[var(--moss-strong)]'
+                : red.state === 'incomplete'
+                  ? 'text-[var(--amber-strong)]'
+                  : 'text-[var(--muted)]'
             }`}
           >
-            {safetyLine}
+            {red.text}
           </div>
         </Button>
       )}

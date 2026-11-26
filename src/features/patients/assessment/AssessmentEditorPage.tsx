@@ -22,7 +22,8 @@ import {
   handleNumberEnterNav,
   useUndoRemove,
 } from './AssessmentRefinements';
-import { AssessmentRightRail, collectActivePrecautions } from './AssessmentRightRail';
+import { AssessmentRightRail } from './AssessmentRightRail';
+import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
@@ -299,7 +300,11 @@ function AssessmentEditorInner() {
     pillWrap?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   }, [activeSection, isPhone]);
 
-  const precautions = useMemo(() => collectActivePrecautions(editor.payload), [editor.payload]);
+  // The shared alerts rule; a positive red flag first (Claude, slice 9 review).
+  const alerts = useMemo(() => {
+    const all = safetyAlerts(editor.payload);
+    return [...all.filter((a) => a.tone === 'concern'), ...all.filter((a) => a.tone !== 'concern')];
+  }, [editor.payload]);
 
   const safetyHeaderState = useMemo<'concern' | 'clear' | undefined>(() => {
     const rf = editor.payload.screening.redFlags;
@@ -616,11 +621,18 @@ function AssessmentEditorInner() {
               />
             </div>
 
-            {/* Quiet read-only Precautions pill */}
-            {precautions.length > 0 && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">
-                Precaution: {precautions[0]}
-                {precautions.length > 1 ? ` +${precautions.length - 1}` : ''}
+            {/* Quiet read-only safety pill: the first alert, then +N */}
+            {alerts.length > 0 && (
+              <span
+                data-testid="header-safety-alert"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                  alerts[0].tone === 'concern'
+                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
+                    : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                }`}
+              >
+                {alerts[0].label}: {alerts[0].text}
+                {alerts.length > 1 ? ` +${alerts.length - 1}` : ''}
               </span>
             )}
 
@@ -740,9 +752,9 @@ function AssessmentEditorInner() {
                   emptyText="not set"
                 />
               </div>
-              {precautions.length > 0 && (
+              {alerts.length > 0 && (
                 <div className="mt-2 rounded-lg border border-[var(--amber)]/35 bg-[var(--amber-light)] px-2.5 py-1 text-xs font-semibold text-[var(--amber-strong)]">
-                  Precaution: {precautions.join(' · ')}
+                  {alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
                 </div>
               )}
             </div>
@@ -1035,6 +1047,7 @@ function AssessmentEditorInner() {
             >
               <ImpressionSection
                 payload={editor.payload}
+                previous={editor.previous ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
                 onJump={jumpTo}

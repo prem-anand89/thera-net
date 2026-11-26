@@ -18,11 +18,13 @@ import type { AssessmentSectionKey } from './useAssessmentEditor';
 
 const UNDO_TOAST_MS = 6000;
 
-export type NotifyRemoveFn = (label: string, undo: () => void) => void;
+/** `verb` starts the toast text (default "Removed"; e.g. "Carried forward" for a one-tap copy that Undo reverses). */
+export type NotifyRemoveFn = (label: string, undo: () => void, verb?: string) => void;
 
 interface ActiveUndoToast {
   id: number;
   label: string;
+  verb: string;
   undo: () => void;
 }
 
@@ -53,11 +55,11 @@ export function AssessmentUndoProvider({ children }: { children: ReactNode }) {
   useEffect(() => clearTimer, [clearTimer]);
 
   const notifyRemove = useCallback<NotifyRemoveFn>(
-    (label, undo) => {
+    (label, undo, verb = 'Removed') => {
       clearTimer();
       const id = nextIdRef.current++;
       const cleanLabel = label.trim() || 'item';
-      setToast({ id, label: cleanLabel, undo });
+      setToast({ id, label: cleanLabel, verb, undo });
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
         setToast((cur) => (cur && cur.id === id ? null : cur));
@@ -84,7 +86,7 @@ export function AssessmentUndoProvider({ children }: { children: ReactNode }) {
           data-testid="undo-toast"
           className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--ink)] px-3.5 py-2 text-xs font-medium text-[var(--surface)] shadow-lg tab:bottom-6"
         >
-          <span className="truncate">Removed {toast.label}</span>
+          <span className="truncate">{toast.verb} {toast.label}</span>
           <span aria-hidden="true" className="opacity-60">
             ·
           </span>
