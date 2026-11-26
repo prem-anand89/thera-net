@@ -421,12 +421,14 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
 
     // Clicking Front switches to front-only; Back switches to back-only; Both restores both figures
     const toggleGroup = screen.getByRole('group', { name: 'Body chart view' });
-    fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Front' }));
+    fireEvent.click(within(toggleGroup).getByRole('button', { name: /^Front( · \d+)?$/ }));
     expect(container.querySelector('svg[data-chart-view]')!.getAttribute('data-chart-view')).toBe('front');
+    // A single figure keeps its own proportions, so it fills the rail's width (owner: bigger single view)
+    expect(container.querySelector('svg[data-chart-view]')!.parentElement?.className).toContain('aspect-[300/472]');
     expect(container.querySelectorAll('path[data-view="front"]').length).toBeGreaterThan(0);
     expect(container.querySelectorAll('path[data-view="back"]')).toHaveLength(0);
 
-    fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Back' }));
+    fireEvent.click(within(toggleGroup).getByRole('button', { name: /^Back( · \d+)?$/ }));
     expect(container.querySelector('svg[data-chart-view]')!.getAttribute('data-chart-view')).toBe('back');
     expect(container.querySelectorAll('path[data-view="back"]').length).toBeGreaterThan(0);
     expect(container.querySelectorAll('path[data-view="front"]')).toHaveLength(0);

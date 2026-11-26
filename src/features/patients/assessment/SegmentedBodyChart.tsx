@@ -214,17 +214,17 @@ function BodyChartCanvas({
   const viewBox = `${frameRect.x} ${frameRect.y} ${frameRect.w} ${frameRect.h}`;
   const tile = CHART_HISTORY.tile;
 
-  // On desktop/tablet non-enlarged "Both", hug the 595:472 figure aspect ratio instead of stretching
-  // vertically with empty whitespace above the heads and below the feet, leaving more room for findings.
+  // Non-enlarged views hug the figures' own proportions (no empty band above the heads or below the feet). "Both" is
+  // 595:472; a single Front or Back figure is 300:472, so it fills the rail's width and is about twice as tall as
+  // either figure in "Both" (owner, 2026-11-26), capped at 520 px or 60% of the screen height on short screens.
   const outerCls = enlarged
     ? 'flex min-h-[240px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]'
+    : 'flex shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]';
+  const canvasWrapCls = enlarged
+    ? 'relative min-h-0 flex-1 overflow-hidden'
     : singleView
-      ? 'flex min-h-[220px] max-h-[360px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]'
-      : 'flex shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]';
-  const canvasWrapCls =
-    !enlarged && !singleView
-      ? 'relative aspect-[595/472] w-full overflow-hidden'
-      : 'relative min-h-0 flex-1 overflow-hidden';
+      ? 'relative aspect-[300/472] max-h-[min(520px,60vh)] w-full overflow-hidden'
+      : 'relative aspect-[595/472] w-full overflow-hidden';
 
   const viewOptions: readonly ('both' | 'front' | 'back')[] = isPhone
     ? ['front', 'back']
@@ -245,7 +245,8 @@ function BodyChartCanvas({
                 v === 'front' ? (viewCounts?.front ?? 0) : v === 'back' ? (viewCounts?.back ?? 0) : 0;
               const baseLabel = v === 'both' ? 'Both' : v === 'front' ? 'Front' : 'Back';
               const label =
-                isPhone && !active && sideCount > 0 ? `${baseLabel} · ${sideCount}` : baseLabel;
+                // The hidden side's marks, so a single view never hides findings unnoticed (phone and desktop).
+                v !== 'both' && !active && viewMode !== 'both' && sideCount > 0 ? `${baseLabel} · ${sideCount}` : baseLabel;
               return (
                 <Button
                   key={v}
