@@ -529,18 +529,32 @@ const CATEGORY_LABEL: Readonly<Record<InterventionDoseV14['category'], string>> 
   'Therapeutic exercise': 'Exercise',
 };
 
+/**
+ * One treatment as printed: "Strengthening (general): Quad sets — 3 × 12, light band, RPE 6 · response better";
+ * "Joint mobilisation (right knee) — grade III, 5 mins · contraindications checked". Every field the therapist
+ * entered prints (owner, 2026-11-26).
+ */
 function doseLine(d: InterventionDoseV14): string {
   const sets = d.sets !== undefined ? String(d.sets) : '';
   const reps = d.reps !== undefined ? String(d.reps) : '';
+  const exercise = trimmed(d.exercise);
+  const region = trimmed(d.region);
+  const head = `${d.type.trim()}${exercise ? `: ${exercise}` : ''}${region ? ` (${region})` : ''}`;
   const bits = [
     d.grade ? `grade ${d.grade}` : '',
     sets && reps ? `${sets} × ${reps}` : sets || reps,
     trimmed(d.duration),
     trimmed(d.load),
+    d.rpe !== undefined ? `RPE ${d.rpe}` : '',
+    trimmed(d.assistance),
     trimmed(d.parameters),
     trimmed(d.location),
   ].filter(Boolean);
-  return `${d.type.trim()}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
+  const tail = [
+    d.contraindicationsChecked ? 'contraindications checked' : '',
+    d.response ? `response ${d.response.toLowerCase()}` : '',
+  ].filter(Boolean);
+  return `${head}${bits.length ? ` — ${bits.join(', ')}` : ''}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
 }
 
 function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
@@ -589,7 +603,8 @@ function hepLine(e: HepLineV14): string {
   ].filter(Boolean);
   const freq = e.frequency === 'EOD' ? 'every other day' : e.frequency === 'PRN' ? 'as needed' : e.frequency?.toLowerCase() ?? '';
   const bits = [dose.join(', '), freq].filter(Boolean).join(', ');
-  return `${e.name.trim()}${bits ? ` — ${bits}` : ''}`;
+  const cue = trimmed(e.cue);
+  return `${e.name.trim()}${bits ? ` — ${bits}` : ''}${cue ? ` · cue: ${cue}` : ''}`;
 }
 
 function planSection(p: AssessmentPayloadV14): PrintSection | null {
@@ -625,6 +640,7 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
             trimmed(g.target) ? `target ${trimmed(g.target)}` : '',
             trimmed(g.targetDate) ? `by ${dmy(trimmed(g.targetDate))}` : '',
             g.status && g.status !== 'Active' ? g.status.toLowerCase() : '',
+            (g.status === 'Revised' || g.status === 'Discontinued') && trimmed(g.reason) ? `reason: ${trimmed(g.reason)}` : '',
           ].filter(Boolean);
           return [t(`${g.description.trim()}${bits.length ? ` (${bits.join('; ')})` : ''}`)];
         }),

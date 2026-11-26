@@ -213,6 +213,24 @@ describe('assessmentPrintModel', () => {
     expect(rowText(ob, 'Muscle length')).toBe('Hamstrings L WNL');
   });
 
+  it('treatment and home program print every entered field; a revised goal prints its reason', () => {
+    const p = sample();
+    p.treatment = {
+      interventionDosage: [
+        { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercise: 'Quad sets', sets: 3, reps: 12, load: 'light band', rpe: 6, assistance: 'Assisted', response: 'Better' },
+        { category: 'Manual therapy', type: 'Joint mobilisation', region: 'right knee', grade: 'III', duration: '5 mins', contraindicationsChecked: true },
+      ],
+    };
+    p.hep = { exercises: [{ name: 'Wall squat', sets: 3, reps: 10, frequency: 'Daily', cue: 'knees over toes' }] };
+    p.plan.goals = [{ description: 'Run 5 km', term: 'Short-term', status: 'Revised', reason: 'knee flare' }];
+    const tr = section(p, 'treatment');
+    expect(rowText(tr, 'Exercise')).toBe('Strengthening (general): Quad sets — 3 × 12, light band, RPE 6, Assisted · response better');
+    expect(rowText(tr, 'Manual therapy')).toBe('Joint mobilisation (right knee) — grade III, 5 mins · contraindications checked');
+    const pl = section(p, 'plan');
+    expect(rowText(pl, 'Home program')).toBe('Wall squat — 3 × 10, daily · cue: knees over toes');
+    expect(rowText(pl, 'Goal')).toBe('Run 5 km (revised; reason: knee flare)');
+  });
+
   it('an empty note prints no sections', () => {
     expect(assessmentPrintModel(emptyPayloadV14(), { noteId: NOTE_ID }).sections).toEqual([]);
   });
