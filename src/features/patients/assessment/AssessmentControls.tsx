@@ -23,12 +23,10 @@ export function FieldLabel({
   htmlFor?: string;
   action?: ReactNode;
 }) {
-  const inner = (
-    <>
-      <span className="text-[13px] font-semibold text-[var(--ink)]">{children}</span>
-      {hint && <span className="ml-1.5 text-[11px] font-normal text-[var(--muted)]/70">{hint}</span>}
-    </>
-  );
+  // Owner, 2026-11-27: field labels are the third heading level (section title > block heading > label), so
+  // they are medium weight, and grey hints are no longer shown (examples live in placeholders instead).
+  void hint;
+  const inner = <span className="text-[13px] font-medium text-[var(--ink)]">{children}</span>;
   return (
     <div className="mb-1.5 flex items-center justify-between gap-2">
       {htmlFor ? (
@@ -39,6 +37,19 @@ export function FieldLabel({
         <span className="block">{inner}</span>
       )}
       {action}
+    </div>
+  );
+}
+
+/**
+ * A titled group of fields inside a section (owner, 2026-11-27): the second heading level, small capitals,
+ * with a rule and space above every block but the first. Layout only.
+ */
+export function Block({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
+  return (
+    <div data-testid={testId} className="border-t border-[var(--border)]/70 py-4 first:border-t-0 first:pt-2 last:pb-1">
+      <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">{title}</h3>
+      <div className="space-y-3.5">{children}</div>
     </div>
   );
 }
@@ -162,16 +173,14 @@ export function InlinePlusToggle({
 }) {
   const hasCount = typeof count === 'number' && count > 0;
   const text = open ? (openLabel ?? `− ${label}`) : `+ ${label}`;
+  // Owner, 2026-11-27: reveals are plain teal text (not pills), so they never look like an answer.
   return (
     <Button
       type="button"
       disabled={disabled}
       aria-expanded={open}
       onClick={onToggle}
-      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${open || hasCount
-          ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-          : 'border-dashed border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
-        }`}
+      className="inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-[13px] font-semibold text-[var(--teal)] transition-colors hover:text-[var(--teal-strong)] hover:underline disabled:opacity-50"
     >
       {hasCount ? `${text} · ${count}` : text}
     </Button>
@@ -278,22 +287,30 @@ export function SectionShell({
   return (
     <section
       id={id}
-      className="scroll-mt-[calc(var(--app-header-h,3.5rem)+5.25rem)] border-b border-[var(--border)] last:border-b-0"
+      className="scroll-mt-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem)+0.5rem)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs"
     >
-      <div data-header-state={headerState ?? 'none'}>
+      {/* The open section's header stays pinned under the assessment bar while you scroll inside it. */}
+      <div
+        data-header-state={headerState ?? 'none'}
+        className={
+          folded
+            ? 'rounded-2xl'
+            : 'sticky top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem))] z-10 rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]'
+        }
+      >
         <Button
           type="button"
           onClick={onToggleFold}
           aria-expanded={!folded}
           aria-label={folded ? `Expand ${title}` : `Collapse ${title}`}
-          className={`flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors sm:px-6 ${headerBg}`}
+          className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors sm:px-6 ${folded ? 'rounded-2xl' : 'rounded-t-2xl'} ${headerBg}`}
         >
           <span
-            className={`font-num inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold tabular-nums ${badgeCls}`}
+            className={`font-num inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold tabular-nums ${badgeCls}`}
           >
             {number}
           </span>
-          <h2 className="font-display shrink-0 text-sm font-semibold text-[var(--ink)]">
+          <h2 className="font-display shrink-0 text-lg font-semibold leading-tight text-[var(--ink)]">
             {title}
           </h2>
           <span
@@ -311,7 +328,7 @@ export function SectionShell({
         <div
           data-testid={`${id}-folded`}
           onClick={onToggleFold}
-          className="cursor-pointer px-4 pb-3.5 pl-11 text-sm leading-relaxed sm:px-6 sm:pl-14"
+          className="cursor-pointer px-4 pb-3.5 pl-14 text-sm leading-relaxed sm:px-6 sm:pl-16"
         >
           {hasSummary ? (
             <div className="space-y-1 text-[var(--ink)]">
@@ -328,7 +345,7 @@ export function SectionShell({
           )}
         </div>
       ) : (
-        <div className="px-4 pb-5 pt-1 sm:px-6">
+        <div className="px-4 pb-5 pt-2 sm:px-6">
           {children}
           {nextLabel && onNext && (
             <div className="mt-4 flex justify-end border-t border-dashed border-[var(--border)] pt-3">

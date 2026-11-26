@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
@@ -184,6 +184,19 @@ function AssessmentEditorInner() {
   const [stripHasRightOverflow, setStripHasRightOverflow] = useState(false);
   const skipSpyUntilRef = useRef<number>(0);
   const stripNavRef = useRef<HTMLElement | null>(null);
+  // The open section's header pins under this bar; its live height feeds --assess-bar-h (phone, iPad and
+  // short-landscape bars differ in height).
+  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
+  const [barHeight, setBarHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!barEl) return;
+    const measure = () => setBarHeight(barEl.getBoundingClientRect().height);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(barEl);
+    return () => ro.disconnect();
+  }, [barEl]);
   const pillRefs = useRef<Map<AssessmentSectionKey, HTMLSpanElement>>(new Map());
   const initializedOpenRef = useRef(false);
   const pendingScrollKeyRef = useRef<AssessmentSectionKey | null>(null);
@@ -530,13 +543,25 @@ function AssessmentEditorInner() {
           />
         )}
       </div>
+      {!isPhone && (
+        <span
+          data-testid="strip-position"
+          className="font-num ml-2 shrink-0 text-xs tabular-nums text-[var(--muted)]"
+        >
+          {ALL_SECTION_KEYS.indexOf(activeSection) + 1} of {ALL_SECTION_KEYS.length}
+        </span>
+      )}
     </div>
   );
 
   return (
-    <div className={isPhone ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))]' : 'pb-16'}>
+    <div
+      className={isPhone ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))]' : 'pb-16'}
+      style={barHeight ? ({ '--assess-bar-h': `${barHeight}px` } as CSSProperties) : undefined}
+    >
       {/* Sticky assessment sub-bar (opaque surface so scrolled text never bleeds behind buttons) */}
       <header
+        ref={setBarEl}
         className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
           }`}
       >
@@ -950,8 +975,9 @@ function AssessmentEditorInner() {
             )}
           </div>
 
-          {/* Single continuous document sheet — accordion by default, or all expanded/collapsed */}
-          <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
+          {/* One card per section (owner, 2026-11-27) — accordion by default, or all expanded/collapsed.
+              No overflow clipping here: it would stop the open section's header from pinning. */}
+          <div className="flex flex-col gap-3">
             {/* 1. Chief complaint */}
             <SectionShell
               id="sec-chiefComplaint"

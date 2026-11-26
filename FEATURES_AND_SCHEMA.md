@@ -429,8 +429,28 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   the rest head to foot, then General), `startsOnGeneral` (cardio, gait, transfers), `DURATION_PRESETS` (5–20 min),
   `MODALITY_SETTINGS` + `toggleSetting` (owner-approved tap-to-fill settings that write into the typed Parameters
   text: IFC, ultrasound, TENS, SWD, traction, heat/ice, shockwave, laser), `asksContraindicationCheck` (every
-  modality, Manipulation, Dry needling). The settings print on the clinical note when entered. The editor UI for
-  these is P3 slice 12 (pending).
+  modality, Manipulation, Dry needling). The settings print on the clinical note when entered. Editor UI (P3 slice
+  12): a Better / Same / Worse beside each category heading in "Added today" (the per-treatment response is gone;
+  older notes' responses are kept and read through `categoryResponse`); "Response to treatment (whole visit)"; a
+  region button on every treatment and exercise line (main region shown when unset, note's regions first, "Other
+  region…", General, R / L / Both for limbs); exercise treatments hold several lines (name, sets, reps, hold, load,
+  region) with "+ Exercise", name suggestions from this note's and the last assessment's home exercises and the
+  clinic's cached exercise library (HEP permission only), and "+ Home", which copies a line into Plan's home
+  exercises (a copy, not a link; then "✓ In home exercises"); an older single exercise converts to a line on first
+  edit; duration presets; modality setting buttons that write into Parameters; "Contraindications checked" with
+  the patient's safety alerts beside it.
+
+#### Assessment editor layout (2026-11-27)
+
+Owner decisions: each section is its own card (`SectionShell`) on the page, spaced apart — no single sheet; the open
+section's header stays pinned under the assessment bar while you scroll inside it (the bar's live height is kept in
+`--assess-bar-h`); three heading levels — section title 18 px with a larger number badge, `Block` headings in small
+capitals for groups of fields inside a section, field labels (`FieldLabel`) in medium weight; `FieldLabel` hints are
+no longer shown (examples go in placeholders); every "+" reveal (`InlinePlusToggle`) is plain teal text with its
+count ("+ Notes · 1"), never a pill; the section strip keeps the filled current section and content dots and adds
+"n of 7" beside it (phones keep "n/7 recorded"). Not adopted: a one-section-at-a-time layout or a second side menu
+(the body chart uses the side), and collapsing answered choices to "Knee · Change". Sections move onto `Block` in P3
+slices 13–15 (Chief complaint gets Problem & region · Symptoms & onset · Pain · Function · More).
 
 #### Impression and Visit Snapshot (P3 slice 9, 2026-11-26)
 
