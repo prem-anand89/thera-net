@@ -8,7 +8,10 @@ import { assessmentPrintModel, printRef, type PrintSection, type Span } from './
 const NOTE_ID = '3f9a2c1b-0000-4000-8000-000000000000';
 const text = (spans: Span[] | undefined) => (spans ?? []).map((s) => s.text).join('');
 const rowText = (s: PrintSection | undefined, label: string) =>
-  s?.rows.find((r) => r.label === label)?.lines.map((l) => text(l)).join(' | ');
+  s?.rows
+    .find((r) => r.label === label)
+    ?.lines.map((l) => text(l))
+    .join(' | ');
 const section = (p: AssessmentPayloadV14, id: PrintSection['id']) =>
   assessmentPrintModel(p, { noteId: NOTE_ID }).sections.find((s) => s.id === id);
 
@@ -25,7 +28,12 @@ function sample(): AssessmentPayloadV14 {
     since: '1-4 weeks',
     episodePattern: 'First',
     trend: 'Worsening',
-    painProfile: { nrs: { current: 5, worst: 7 }, aggravating: ['Squatting'], easing: ['Rest'], worseTimeOfDay: ['PM'] },
+    painProfile: {
+      nrs: { current: 5, worst: 7 },
+      aggravating: ['Squatting'],
+      easing: ['Rest'],
+      worseTimeOfDay: ['PM'],
+    },
     limitedActivities: ['Running 5 km'],
   };
   p.history = { ...p.history, allergies: 'Adhesive tape' };
@@ -34,14 +42,38 @@ function sample(): AssessmentPayloadV14 {
   p.screening.redFlags = Object.fromEntries(RED_FLAGS.map((f) => [f.id, 'No' as const]));
   p.objective = {
     rom: [
-      { region: 'Knee', movement: 'Flexion', side: 'R', active: 110, passive: 120, endFeel: 'Capsular', painful: true, unit: 'deg' },
+      {
+        region: 'Knee',
+        movement: 'Flexion',
+        side: 'R',
+        active: 110,
+        passive: 120,
+        endFeel: 'Capsular',
+        painful: true,
+        unit: 'deg',
+      },
       { region: 'Knee', movement: 'Flexion', side: 'L', active: 135, unit: 'deg' },
       { region: 'Hip', movement: 'Hip flexion', side: 'R', active: 120, unit: 'deg' },
-      { region: 'Hip', movement: 'Hip flexion', side: 'L', active: 105, painful: true, unit: 'deg' },
+      {
+        region: 'Hip',
+        movement: 'Hip flexion',
+        side: 'L',
+        active: 105,
+        painful: true,
+        unit: 'deg',
+      },
       { region: 'Lumbar Spine', movement: 'Lumbar flexion', side: 'Value', active: 40, unit: 'cm' },
     ],
     strength: [
-      { region: 'Knee', muscle: 'Quadriceps', side: 'R', peak: 198, unit: 'N', method: 'make', position: 'seated, knee 90°' },
+      {
+        region: 'Knee',
+        muscle: 'Quadriceps',
+        side: 'R',
+        peak: 198,
+        unit: 'N',
+        method: 'make',
+        position: 'seated, knee 90°',
+      },
       { region: 'Knee', muscle: 'Quadriceps', side: 'L', peak: 268, unit: 'N' },
       { region: 'Hip', muscle: 'Hip abductors', side: 'R', grade: '4' },
       { region: 'Hip', muscle: 'Hip abductors', side: 'L', grade: '5' },
@@ -52,19 +84,53 @@ function sample(): AssessmentPayloadV14 {
       { test: 'FADIR', side: 'L', result: 'Negative', region: 'Hip' },
     ],
     muscleLength: [{ name: 'Hip flexors (Thomas test)', side: 'L', value: 'Tight' }],
-    functionalScreen: [{ name: 'Step-down', faults: [{ fault: 'Dynamic knee valgus', side: 'R' }, { fault: 'Trunk lean' }] }],
+    functionalScreen: [
+      {
+        name: 'Step-down',
+        faults: [{ fault: 'Dynamic knee valgus', side: 'R' }, { fault: 'Trunk lean' }],
+      },
+    ],
   };
   p.notes = { objective: 'Guarded on deep flexion.' };
-  p.impression = { workingDiagnosis: 'Right patellofemoral pain', irritability: 'Moderate', prognosis: 'Favorable', precautions: 'Avoid deep loaded knee flexion for 2 weeks', reasoning: 'Pain on loaded flexion.' };
-  p.treatment = { interventionDosage: [
-    { category: 'Therapeutic exercise', type: 'Quadriceps strengthening', sets: 3, reps: 12, load: 'light band' },
-    { category: 'Therapeutic exercise', type: 'Side-lying hip abduction', sets: 3, reps: 12 },
-  ], session: { response: 'Better' } };
+  p.impression = {
+    workingDiagnosis: 'Right patellofemoral pain',
+    irritability: 'Moderate',
+    prognosis: 'Favorable',
+    precautions: 'Avoid deep loaded knee flexion for 2 weeks',
+    reasoning: 'Pain on loaded flexion.',
+  };
+  p.treatment = {
+    interventionDosage: [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Quadriceps strengthening',
+        sets: 3,
+        reps: 12,
+        load: 'light band',
+      },
+      { category: 'Therapeutic exercise', type: 'Side-lying hip abduction', sets: 3, reps: 12 },
+    ],
+    session: { response: 'Better' },
+  };
   p.hep = { exercises: [{ name: 'Wall squat to 45°', sets: 3, reps: 10, frequency: 'Daily' }] };
-  p.plan = { phase: 'Subacute', frequencyPerWeek: 2, durationWeeks: 6, nextReview: '2026-12-09', goals: [
-    { description: 'Run 5 km without pain', measureBaseline: '1 km', targetDate: '2027-01-15', term: 'Short-term', status: 'Active' },
-    { description: 'Descend stairs without pain', term: 'Short-term', status: 'Active' },
-  ], criteria: 'step-down pain-free and quadriceps LSI ≥ 90%', education: ['Load management'] };
+  p.plan = {
+    phase: 'Subacute',
+    frequencyPerWeek: 2,
+    durationWeeks: 6,
+    nextReview: '2026-12-09',
+    goals: [
+      {
+        description: 'Run 5 km without pain',
+        measureBaseline: '1 km',
+        targetDate: '2027-01-15',
+        term: 'Short-term',
+        status: 'Active',
+      },
+      { description: 'Descend stairs without pain', term: 'Short-term', status: 'Active' },
+    ],
+    criteria: 'step-down pain-free and quadriceps LSI ≥ 90%',
+    education: ['Load management'],
+  };
   return p;
 }
 
@@ -82,7 +148,9 @@ describe('assessmentPrintModel', () => {
     expect(m.kind).toBe('Initial Assessment');
     expect(m.ref).toBe('A-3F9A2C');
     expect(m.complaintSide).toBe('R');
-    expect(assessmentPrintModel(emptyPayloadV14('', 'followup'), { noteId: NOTE_ID }).kind).toBe('Re-assessment');
+    expect(assessmentPrintModel(emptyPayloadV14('', 'followup'), { noteId: NOTE_ID }).kind).toBe(
+      'Re-assessment'
+    );
     expect(printRef('ab-cd-ef-12')).toBe('A-ABCDEF');
   });
 
@@ -93,7 +161,9 @@ describe('assessmentPrintModel', () => {
     expect(s.safety.map((x) => x.label)).toEqual(['Precaution', 'Allergy']);
     expect(s.keyFindings.map((k) => k.text)).toContain('Patellar grind R positive');
     expect(s.keyFindings.every((k) => !k.text.includes('⚡'))).toBe(true);
-    expect(s.keyFindings.map((k) => k.text)).toContain('Flexion R 110° painful, L 135° (25° difference)');
+    expect(s.keyFindings.map((k) => k.text)).toContain(
+      'Flexion R 110° painful, L 135° (25° difference)'
+    );
     expect(s.keyFindings.every((k) => !k.text.includes('Δ'))).toBe(true);
     expect(s.keyFindings.find((k) => k.text === 'Patellar grind R positive')?.flagged).toBe(true);
     expect(s.keyFindings.find((k) => k.text.startsWith('Flexion'))?.flagged).toBe(false);
@@ -119,14 +189,25 @@ describe('assessmentPrintModel', () => {
     const p = sample();
     p.history = {
       ...p.history,
-      traumas: [{ detail: 'Ankle sprain', region: 'Ankle / Foot', side: 'Right', date: '2022', recovery: 'Full' }],
+      traumas: [
+        {
+          detail: 'Ankle sprain',
+          region: 'Ankle / Foot',
+          side: 'Right',
+          date: '2022',
+          recovery: 'Full',
+        },
+      ],
       medications: 'Paracetamol as needed',
     };
     const hs = section(p, 'history-safety');
     expect(hs?.lead).toBeUndefined();
     expect(rowText(hs, 'Past injury')).toMatch(/^Ankle sprain, right ankle/);
     expect(rowText(hs, 'Medications')).toBe('Paracetamol as needed');
-    expect(hs?.rows.find((r) => r.label === 'Allergies')?.lines[0][0]).toEqual({ text: 'Adhesive tape', strong: true });
+    expect(hs?.rows.find((r) => r.label === 'Allergies')?.lines[0][0]).toEqual({
+      text: 'Adhesive tape',
+      strong: true,
+    });
     expect(rowText(hs, 'Safety')).toBe('Not on a blood thinner. No implants or pacemaker');
     expect(rowText(hs, 'Safety')).not.toMatch(/red flag/i);
     expect(hs?.noRedFlags).toEqual({ reviewed: true });
@@ -135,22 +216,38 @@ describe('assessmentPrintModel', () => {
 
   it('history: several surgeries print under one plural label, newest first', () => {
     const p = sample();
-    p.history = { surgeries: [{ detail: 'Arthroscopy', date: '2019' }, { detail: 'ACL reconstruction', date: '2023' }] };
+    p.history = {
+      surgeries: [
+        { detail: 'Arthroscopy', date: '2019' },
+        { detail: 'ACL reconstruction', date: '2023' },
+      ],
+    };
     const row = section(p, 'history-safety')?.rows.find((r) => r.label === 'Past surgeries');
-    expect(row?.lines.map((l) => text(l))).toEqual(['ACL reconstruction (2023)', 'Arthroscopy (2019)']);
+    expect(row?.lines.map((l) => text(l))).toEqual([
+      'ACL reconstruction (2023)',
+      'Arthroscopy (2019)',
+    ]);
   });
 
   it('history & safety: a positive red flag prints as a callout and a summary pill', () => {
     const p = sample();
     p.statements = {};
-    p.screening = { ...p.screening, redFlags: { night_pain: 'Yes' }, disposition: { action: 'GP / specialist contact', advice: 'seek care if fever' } };
+    p.screening = {
+      ...p.screening,
+      redFlags: { night_pain: 'Yes' },
+      disposition: { action: 'GP / specialist contact', advice: 'seek care if fever' },
+    };
     const hs = section(p, 'history-safety');
     // Whichever id the list uses, a Yes answer under a known label must surface.
     const flagged = hs?.redFlags ?? [];
-    const pills = assessmentPrintModel(p, { noteId: NOTE_ID }).summary.safety.filter((x) => x.label === 'Red flag');
+    const pills = assessmentPrintModel(p, { noteId: NOTE_ID }).summary.safety.filter(
+      (x) => x.label === 'Red flag'
+    );
     expect(flagged.length).toBe(pills.length);
     // The pill carries the short name; the callout the full flag.
-    pills.forEach((pill, i) => expect(pill.text.length).toBeLessThanOrEqual(flagged[i].text.length));
+    pills.forEach((pill, i) =>
+      expect(pill.text.length).toBeLessThanOrEqual(flagged[i].text.length)
+    );
     if (flagged.length) {
       expect(flagged[0].action).toMatch(/GP \/ specialist contact/);
       expect(hs?.noRedFlags).toBeUndefined();
@@ -173,15 +270,24 @@ describe('assessmentPrintModel', () => {
     expect(text(quads?.difference)).toBe('LSI 74% (< 90%)');
     expect(quads?.note).toBe('Make test · seated, knee 90°');
     const hip = groups[1];
-    expect(hip.rows.find((r) => r.test === 'Hip flexion')?.l).toEqual({ text: '105°', painful: true, flagged: true });
-    expect(text(hip.rows.find((r) => r.test.startsWith('Hip abductors'))?.difference)).toBe('R weaker');
+    expect(hip.rows.find((r) => r.test === 'Hip flexion')?.l).toEqual({
+      text: '105°',
+      painful: true,
+      flagged: true,
+    });
+    expect(text(hip.rows.find((r) => r.test.startsWith('Hip abductors'))?.difference)).toBe(
+      'R weaker'
+    );
     expect(groups[2].rows[0].single).toEqual({ text: '40 cm' });
   });
 
   it('objective: special tests one line per region, then the other rows', () => {
     const ob = section(sample(), 'objective');
     const tests = ob?.rows.filter((r) => r.label === 'Special tests' || r.label === '') ?? [];
-    expect(tests.map((r) => text(r.lines[0]))).toEqual(['Knee (R): Patellar grind positive, Lachman negative', 'Hip / Pelvis (L): FADIR negative']);
+    expect(tests.map((r) => text(r.lines[0]))).toEqual([
+      'Knee (R): Patellar grind positive, Lachman negative',
+      'Hip / Pelvis (L): FADIR negative',
+    ]);
     expect(rowText(ob, 'Muscle length')).toBe('Hip flexors (Thomas test) L tight');
     expect(rowText(ob, 'Movement faults')).toBe('Step-down: R dynamic knee valgus, trunk lean');
     expect(rowText(ob, 'Exam notes')).toBe('Guarded on deep flexion.');
@@ -191,12 +297,22 @@ describe('assessmentPrintModel', () => {
     const p = sample();
     const tr = section(p, 'treatment');
     expect(tr?.rows.find((r) => r.label === 'Exercise')?.list).toBe('bullet');
-    expect(rowText(tr, 'Exercise')).toBe('Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12');
-    expect(tr?.rows.find((r) => r.label === 'Response')?.lines[0][0]).toEqual({ text: 'Better', strong: true, flag: 'clear' });
+    expect(rowText(tr, 'Exercise')).toBe(
+      'Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12'
+    );
+    expect(tr?.rows.find((r) => r.label === 'Response')?.lines[0][0]).toEqual({
+      text: 'Better',
+      strong: true,
+      flag: 'clear',
+    });
     const pl = section(p, 'plan');
-    expect(rowText(pl, 'Schedule')).toBe('Subacute phase · 2×/week for 6 weeks · review on 9 Dec 2026');
+    expect(rowText(pl, 'Schedule')).toBe(
+      'Subacute phase · 2×/week for 6 weeks · review on 9 Dec 2026'
+    );
     expect(pl?.rows.find((r) => r.label === 'Goals')?.list).toBe('number');
-    expect(rowText(pl, 'Goals')).toBe('Run 5 km without pain (baseline 1 km; by 15 Jan 2027) | Descend stairs without pain');
+    expect(rowText(pl, 'Goals')).toBe(
+      'Run 5 km without pain (baseline 1 km; by 15 Jan 2027) | Descend stairs without pain'
+    );
     expect(rowText(pl, 'Home program')).toBe('Wall squat to 45° — 3 × 10, daily');
     expect(rowText(pl, 'Progress when')).toBe('Step-down pain-free and quadriceps LSI ≥ 90%');
     expect(rowText(pl, 'Education')).toBe('Load management');
@@ -207,7 +323,9 @@ describe('assessmentPrintModel', () => {
     p.template = { id: 'postop-tkr', version: 'mvp-1', source: 'manual' };
     p.objective.jointMobility = [{ name: 'Tibiofemoral', side: 'R', value: 'II' }];
     p.objective.muscleLength = [{ name: 'Hamstrings', side: 'L', value: 'WNL' }];
-    expect(assessmentPrintModel(p, { noteId: NOTE_ID }).summary.template).toBe('Post-op Total Knee Replacement (TKR)');
+    expect(assessmentPrintModel(p, { noteId: NOTE_ID }).summary.template).toBe(
+      'Post-op Total Knee Replacement (TKR)'
+    );
     const ob = section(p, 'objective');
     expect(rowText(ob, 'Joint mobility')).toBe('Tibiofemoral R II');
     expect(rowText(ob, 'Muscle length')).toBe('Hamstrings L WNL');
@@ -217,18 +335,118 @@ describe('assessmentPrintModel', () => {
     const p = sample();
     p.treatment = {
       interventionDosage: [
-        { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercise: 'Quad sets', sets: 3, reps: 12, load: 'light band', rpe: 6, assistance: 'Assisted', response: 'Better' },
-        { category: 'Manual therapy', type: 'Joint mobilisation', region: 'right knee', grade: 'III', duration: '5 mins', contraindicationsChecked: true },
+        {
+          category: 'Therapeutic exercise',
+          type: 'Strengthening (general)',
+          exercise: 'Quad sets',
+          sets: 3,
+          reps: 12,
+          load: 'light band',
+          rpe: 6,
+          assistance: 'Assisted',
+          response: 'Better',
+        },
+        {
+          category: 'Manual therapy',
+          type: 'Joint mobilisation',
+          region: 'right knee',
+          grade: 'III',
+          duration: '5 mins',
+          contraindicationsChecked: true,
+        },
       ],
     };
-    p.hep = { exercises: [{ name: 'Wall squat', sets: 3, reps: 10, frequency: 'Daily', cue: 'knees over toes' }] };
-    p.plan.goals = [{ description: 'Run 5 km', term: 'Short-term', status: 'Revised', reason: 'knee flare' }];
+    p.hep = {
+      exercises: [
+        { name: 'Wall squat', sets: 3, reps: 10, frequency: 'Daily', cue: 'knees over toes' },
+      ],
+    };
+    p.plan.goals = [
+      { description: 'Run 5 km', term: 'Short-term', status: 'Revised', reason: 'knee flare' },
+    ];
     const tr = section(p, 'treatment');
-    expect(rowText(tr, 'Exercise')).toBe('Strengthening (general): Quad sets — 3 × 12, light band, RPE 6, Assisted · response better');
-    expect(rowText(tr, 'Manual therapy')).toBe('Joint mobilisation (right knee) — grade III, 5 mins · contraindications checked');
+    expect(rowText(tr, 'Exercise')).toBe(
+      'Strengthening (general): Quad sets — 3 × 12, light band · RPE 6, Assisted'
+    );
+    expect(rowText(tr, 'Response')).toBe('Exercise: Better');
+    expect(rowText(tr, 'Manual therapy')).toBe(
+      'Joint mobilisation (right knee) — grade III, 5 mins · contraindications checked'
+    );
     const pl = section(p, 'plan');
     expect(rowText(pl, 'Home program')).toBe('Wall squat — 3 × 10, daily · cue: knees over toes');
     expect(rowText(pl, 'Goal')).toBe('Run 5 km (revised; reason: knee flare)');
+  });
+
+  it('treatment: exercise lines, regions only when one differs, responses per category and visit', () => {
+    const p = sample();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.chiefComplaint.side = 'Right';
+    p.treatment = {
+      interventionDosage: [
+        { category: 'Manual therapy', type: 'Joint mobilisation', grade: 'III', duration: '5 min' },
+        {
+          category: 'Manual therapy',
+          type: 'Muscle Energy Technique (METs)',
+          region: 'Hip',
+          side: 'R',
+        },
+        {
+          category: 'Modality',
+          type: 'IFC',
+          region: 'Lumbar Spine',
+          duration: '15 min',
+          parameters: '4 kHz, 80–150 Hz',
+        },
+        {
+          category: 'Therapeutic exercise',
+          type: 'Strengthening (general)',
+          rpe: 6,
+          exercises: [
+            { name: 'Clamshells', sets: 3, reps: 12, region: 'Hip', side: 'R' },
+            { name: 'Step-ups', sets: 2, reps: 10, load: '5 kg' },
+            { name: 'Wall sit', sets: 3, hold: 30 },
+          ],
+        },
+        {
+          category: 'Therapeutic exercise',
+          type: 'Aerobic conditioning',
+          region: 'General',
+          duration: '10 min',
+        },
+      ],
+      categoryResponse: { 'Manual therapy': 'Better', Modality: 'Same' },
+      session: { response: 'Better' },
+    };
+    const tr = section(p, 'treatment');
+    expect(rowText(tr, 'Manual therapy')).toBe(
+      'Joint mobilisation (R knee) — grade III, 5 min | Muscle Energy Technique (METs) (R hip)'
+    );
+    expect(rowText(tr, 'Modalities')).toBe('IFC (lumbar spine) — 15 min, 4 kHz, 80–150 Hz');
+    expect(rowText(tr, 'Exercise')).toBe(
+      'Strengthening (general): Clamshells — 3 × 12 (R hip); Step-ups — 2 × 10, 5 kg (R knee); Wall sit — 3 sets, hold 30 s (R knee) · RPE 6 | Aerobic conditioning (general) — 10 min'
+    );
+    expect(rowText(tr, 'Response')).toBe(
+      'Better (whole visit) · Manual therapy: Better · Modalities: Same'
+    );
+  });
+
+  it('treatment: no region text when everything is on the main complaint region', () => {
+    const p = sample();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.chiefComplaint.side = 'Right';
+    p.treatment = {
+      interventionDosage: [
+        { category: 'Manual therapy', type: 'Joint mobilisation', region: 'Knee', side: 'R' },
+        {
+          category: 'Therapeutic exercise',
+          type: 'Strengthening (general)',
+          exercises: [{ name: 'Squats', sets: 3, reps: 10 }],
+        },
+      ],
+    };
+    const tr = section(p, 'treatment');
+    expect(rowText(tr, 'Manual therapy')).toBe('Joint mobilisation');
+    expect(rowText(tr, 'Exercise')).toBe('Strengthening (general): Squats — 3 × 10');
   });
 
   it('an empty note prints no sections', () => {

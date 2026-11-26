@@ -410,6 +410,20 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   therapist's top 4 per category from their latest 50 assessments, counted once per note, only after 10 notes; read
   from notes on the device, no column), `sameAsLastTime` (the previous assessment's treatments not yet added, dose
   copied, response cleared). The picker UI on these rules is P3 slice 11 (pending).
+- `src/domain/assessment/treatmentDose.ts` (2026-11-26) — dose rules, payload fields in `assessment_payload` JSON
+  only (no migration): `interventionDosage[].exercises[]` (`name, sets, reps, hold` seconds, `load, region, side`;
+  an older note's single `exercise / sets / reps / load` reads as one line via `exerciseLines`), `region` + `side`
+  (`'R' | 'L' | 'Both'`) per treatment and per exercise — where it was applied, which may differ from the
+  complaint; unset = the main complaint's region (`mainTreatmentPlace`); a region key, `General`, or typed text on
+  older notes — and `treatment.categoryResponse` (Better / Same / Worse per category; `session.response` stays the
+  whole visit; older per-treatment responses count when they agree, `categoryResponse()`). Treatments are always
+  grouped by category, never by region; the print names regions only when some picked region differs from the main
+  one (`treatmentRegionsDiffer`), and then on every item. Also: `treatmentRegionOptions` (note's regions first, then
+  the rest head to foot, then General), `startsOnGeneral` (cardio, gait, transfers), `DURATION_PRESETS` (5–20 min),
+  `MODALITY_SETTINGS` + `toggleSetting` (owner-approved tap-to-fill settings that write into the typed Parameters
+  text: IFC, ultrasound, TENS, SWD, traction, heat/ice, shockwave, laser), `asksContraindicationCheck` (every
+  modality, Manipulation, Dry needling). The settings print on the clinical note when entered. The editor UI for
+  these is P3 slice 12 (pending).
 
 #### Impression and Visit Snapshot (P3 slice 9, 2026-11-26)
 

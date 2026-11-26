@@ -26,6 +26,15 @@ import { TEMPLATE_LABEL } from './sentences/impression';
 import { findingsSummary } from './sentences/objective';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondarySentence, sentence } from './sentences/secondary';
+import {
+  categoryResponse,
+  exerciseDoseText,
+  exerciseLines,
+  isPickedPlace,
+  placeText,
+  resolvedPlace,
+  treatmentRegionsDiffer,
+} from './treatmentDose';
 import { HHD_LSI_FLAG, peakOf, romDifference, strengthLsi } from './symmetry';
 
 /* ---------------------------------------------------------------- types */
@@ -69,7 +78,8 @@ export interface RedFlagCallout {
   /** What was done and the advice given, one line. */
   action: string;
 }
-export type PrintSectionId = 'chief-complaint' | 'history-safety' | 'objective' | 'treatment' | 'plan';
+export type PrintSectionId =
+  'chief-complaint' | 'history-safety' | 'objective' | 'treatment' | 'plan';
 export interface PrintSection {
   id: PrintSectionId;
   title: string;
@@ -119,13 +129,23 @@ const upperFirst = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.sli
 /** A phrase as a printed value: first letter up, no trailing full stop. */
 const asValue = (s: string): string => upperFirst(s.trim().replace(/[.;,\s]+$/, ''));
 
-const PROGNOSIS_WORD: Readonly<Record<string, string>> = { Favorable: 'favourable', Guarded: 'guarded', Poor: 'poor' };
+const PROGNOSIS_WORD: Readonly<Record<string, string>> = {
+  Favorable: 'favourable',
+  Guarded: 'guarded',
+  Poor: 'poor',
+};
 
 export function printRef(noteId: string): string {
-  return `A-${noteId.replace(/[^0-9a-z]/gi, '').slice(0, 6).toUpperCase()}`;
+  return `A-${noteId
+    .replace(/[^0-9a-z]/gi, '')
+    .slice(0, 6)
+    .toUpperCase()}`;
 }
 
-function override(p: AssessmentPayloadV14, id: keyof NonNullable<AssessmentPayloadV14['narrativeOverrides']>): string {
+function override(
+  p: AssessmentPayloadV14,
+  id: keyof NonNullable<AssessmentPayloadV14['narrativeOverrides']>
+): string {
   return trimmed(p.narrativeOverrides?.[id]?.text);
 }
 
@@ -135,7 +155,9 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
   const imp = p.impression;
   const qualifiers = [
     imp?.irritability ? `${imp.irritability.toLowerCase()} irritability` : '',
-    imp?.prognosis ? `${PROGNOSIS_WORD[imp.prognosis] ?? imp.prognosis.toLowerCase()} prognosis` : '',
+    imp?.prognosis
+      ? `${PROGNOSIS_WORD[imp.prognosis] ?? imp.prognosis.toLowerCase()} prognosis`
+      : '',
   ].filter(Boolean);
 
   const safety: SafetyPill[] = safetyAlerts(p);
@@ -162,11 +184,19 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
 
 function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
   const edited = override(p, 'sec-chief-complaint');
-  if (edited) return { id: 'chief-complaint', title: 'Chief complaint', lead: [t(edited)], rows: [] };
+  if (edited)
+    return { id: 'chief-complaint', title: 'Chief complaint', lead: [t(edited)], rows: [] };
 
   const x = chiefComplaintParts(p, 'print');
   // On paper the lead starts with the problem itself, not "Presenting problem:".
-  const leadText = sentence([x.presenting.replace(/^presenting problem:\s*/i, ''), x.hpi, x.course, x.headFace, x.mechanism, x.surgery]);
+  const leadText = sentence([
+    x.presenting.replace(/^presenting problem:\s*/i, ''),
+    x.hpi,
+    x.course,
+    x.headFace,
+    x.mechanism,
+    x.surgery,
+  ]);
   const rows: PrintRow[] = [];
 
   const ppf = p.chiefComplaint.painProfile;
@@ -190,10 +220,15 @@ function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
     rows.push({ label: 'Pain', lines: one(...(scores.length ? scores : []), ...tail) });
   }
   if (x.modifiers) {
-    const [agg, ease] = [/aggravated by ([^;]+)/.exec(x.modifiers)?.[1], /eased by (.+)$/.exec(x.modifiers)?.[1]];
+    const [agg, ease] = [
+      /aggravated by ([^;]+)/.exec(x.modifiers)?.[1],
+      /eased by (.+)$/.exec(x.modifiers)?.[1],
+    ];
     rows.push({
       label: 'Aggravating / easing',
-      lines: one(t([agg ? upperFirst(agg) : '', ease ? `eased by ${ease}` : ''].filter(Boolean).join(' · '))),
+      lines: one(
+        t([agg ? upperFirst(agg) : '', ease ? `eased by ${ease}` : ''].filter(Boolean).join(' · '))
+      ),
     });
   }
   if (x.limitedActivities.length) {
@@ -202,19 +237,31 @@ function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
       lines: one(t(asValue(andList(x.limitedActivities)))),
     });
   }
-  if (x.associated) rows.push({ label: 'Associated symptoms', lines: one(t(asValue(x.associated))) });
+  if (x.associated)
+    rows.push({ label: 'Associated symptoms', lines: one(t(asValue(x.associated))) });
   const secondary = override(p, 'cc-secondary') || secondarySentence(p, 'print');
   if (secondary) {
-    rows.push({ label: 'Secondary complaint', lines: one(t(asValue(secondary.replace(/^secondary complaint:\s*/i, '')))) });
+    rows.push({
+      label: 'Secondary complaint',
+      lines: one(t(asValue(secondary.replace(/^secondary complaint:\s*/i, '')))),
+    });
   }
   if (x.psychosocial) {
-    rows.push({ label: 'Psychosocial', lines: one(t(asValue(x.psychosocial.replace(/^psychosocial:\s*/, '')))) });
+    rows.push({
+      label: 'Psychosocial',
+      lines: one(t(asValue(x.psychosocial.replace(/^psychosocial:\s*/, '')))),
+    });
   }
   const subj = trimmed(p.notes?.subjective);
   if (subj) rows.push({ label: 'Subjective notes', lines: one(t(subj)) });
 
   if (!leadText && !rows.length) return null;
-  return { id: 'chief-complaint', title: 'Chief complaint', ...(leadText ? { lead: [t(leadText)] } : {}), rows };
+  return {
+    id: 'chief-complaint',
+    title: 'Chief complaint',
+    ...(leadText ? { lead: [t(leadText)] } : {}),
+    rows,
+  };
 }
 
 /* ---------------------------------------------------------------- history & safety */
@@ -246,11 +293,15 @@ function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
         });
       }
     }
-    if (hx.conditions.length) rows.push({ label: 'Medical conditions', lines: one(t(hx.conditions.join(', '))) });
-    else if (hx.conditionsUnremarkable) rows.push({ label: 'Medical conditions', lines: one(t('None relevant')) });
+    if (hx.conditions.length)
+      rows.push({ label: 'Medical conditions', lines: one(t(hx.conditions.join(', '))) });
+    else if (hx.conditionsUnremarkable)
+      rows.push({ label: 'Medical conditions', lines: one(t('None relevant')) });
     if (hx.medications) rows.push({ label: 'Medications', lines: one(t(hx.medications)) });
-    if (hx.allergies) rows.push({ label: 'Allergies', lines: one(t(hx.allergies, { strong: true })) });
-    if (hx.family.length) rows.push({ label: 'Family history', lines: one(t(asValue(hx.family.join('; ')))) });
+    if (hx.allergies)
+      rows.push({ label: 'Allergies', lines: one(t(hx.allergies, { strong: true })) });
+    if (hx.family.length)
+      rows.push({ label: 'Family history', lines: one(t(asValue(hx.family.join('; ')))) });
     if (hx.lifestyle) rows.push({ label: 'Lifestyle', lines: one(t(asValue(hx.lifestyle))) });
     if (!rows.length && hx.noRelevantHistory) lead.push(t('No relevant history.'));
   }
@@ -258,7 +309,9 @@ function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
   // Safety without the red-flag phrase (red flags print as their own line or callout), unless the red-flag screening
   // is incomplete or not recorded — that phrase stays.
   const redInProse = !sp.positives.length && !sp.allClear ? sp.red : '';
-  const safetyText = safetyEdited || sentence([redInProse, sp.unableToAssess, sp.bloodThinner, sp.implants, sp.pregnancy]);
+  const safetyText =
+    safetyEdited ||
+    sentence([redInProse, sp.unableToAssess, sp.bloodThinner, sp.implants, sp.pregnancy]);
   if (safetyText) rows.push({ label: 'Safety', lines: one(t(safetyText.replace(/\.$/, ''))) });
 
   const redFlags: RedFlagCallout[] = sp.positives.map((label) => ({
@@ -301,7 +354,11 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
   const cell = (row: RomRowV14 | undefined, side: string): PrintCell | undefined => {
     const text = romValue(row);
     if (!row || (!text && !row.painful)) return undefined;
-    return { text: text || '—', ...(row.painful ? { painful: true } : {}), ...(lowSide && lowSide === side ? { flagged: true } : {}) };
+    return {
+      text: text || '—',
+      ...(row.painful ? { painful: true } : {}),
+      ...(lowSide && lowSide === side ? { flagged: true } : {}),
+    };
   };
   const notes = rows
     .slice()
@@ -337,8 +394,14 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
   return out.r || out.l || out.single || out.note ? out : null;
 }
 
-function strengthExamRow(muscle: string, rows: StrengthRowV14[], complaintSide: string | undefined): ExamRow | null {
-  const hhd = rows.some((r) => r.peak !== undefined || (r.trials?.length ?? 0) > 0 || r.gradeHidden);
+function strengthExamRow(
+  muscle: string,
+  rows: StrengthRowV14[],
+  complaintSide: string | undefined
+): ExamRow | null {
+  const hhd = rows.some(
+    (r) => r.peak !== undefined || (r.trials?.length ?? 0) > 0 || r.gradeHidden
+  );
   const r = rows.find((x) => x.side === 'R');
   const l = rows.find((x) => x.side === 'L');
   const v = rows.find((x) => x.side === 'Value' || !x.side);
@@ -349,8 +412,13 @@ function strengthExamRow(muscle: string, rows: StrengthRowV14[], complaintSide: 
     const lsi = strengthLsi(rows, complaintSide);
     const rv = r ? peakOf(r.trials, r.peak) : null;
     const lv = l ? peakOf(l.trials, l.peak) : null;
-    const weak = lsi?.flagged && rv !== null && lv !== null ? (rv < lv ? 'R' : lv < rv ? 'L' : '') : '';
-    const cell = (row: StrengthRowV14 | undefined, val: number | null, side: string): PrintCell | undefined =>
+    const weak =
+      lsi?.flagged && rv !== null && lv !== null ? (rv < lv ? 'R' : lv < rv ? 'L' : '') : '';
+    const cell = (
+      row: StrengthRowV14 | undefined,
+      val: number | null,
+      side: string
+    ): PrintCell | undefined =>
       row && (val !== null || row.painful)
         ? {
             text: val !== null ? `${val} ${unit}` : '—',
@@ -368,7 +436,10 @@ function strengthExamRow(muscle: string, rows: StrengthRowV14[], complaintSide: 
     }
     if (lsi) {
       out.difference = lsi.flagged
-        ? [t(`${lsi.label} ${lsi.pct}%`, { flag: 'concern', strong: true }), t(` (< ${HHD_LSI_FLAG}%)`)]
+        ? [
+            t(`${lsi.label} ${lsi.pct}%`, { flag: 'concern', strong: true }),
+            t(` (< ${HHD_LSI_FLAG}%)`),
+          ]
         : [t(`${lsi.label} ${lsi.pct}%`)];
     }
   } else {
@@ -390,12 +461,19 @@ function strengthExamRow(muscle: string, rows: StrengthRowV14[], complaintSide: 
       if (sc) out.single = sc;
     }
     if (r?.grade && l?.grade) {
-      out.difference = r.grade === l.grade ? [t('Symmetrical')] : gradeRank(r.grade) < gradeRank(l.grade) ? [t('R weaker')] : [t('L weaker')];
+      out.difference =
+        r.grade === l.grade
+          ? [t('Symmetrical')]
+          : gradeRank(r.grade) < gradeRank(l.grade)
+            ? [t('R weaker')]
+            : [t('L weaker')];
     }
   }
   const setup = rows.find((x) => x.method || trimmed(x.position));
   if (setup) {
-    out.note = [setup.method ? `${upperFirst(setup.method)} test` : '', trimmed(setup.position)].filter(Boolean).join(' · ');
+    out.note = [setup.method ? `${upperFirst(setup.method)} test` : '', trimmed(setup.position)]
+      .filter(Boolean)
+      .join(' · ');
   }
   return out.r || out.l || out.single ? out : null;
 }
@@ -434,11 +512,17 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
   const groups: ExamGroup[] = [];
   for (const region of regions) {
     const rows: ExamRow[] = [];
-    for (const [name, rs] of groupInOrder(rom.filter((r) => regionOf(r, r.movement) === region), (r) => r.movement.trim())) {
+    for (const [name, rs] of groupInOrder(
+      rom.filter((r) => regionOf(r, r.movement) === region),
+      (r) => r.movement.trim()
+    )) {
       const row = romExamRow(name, rs);
       if (row) rows.push(row);
     }
-    for (const [name, rs] of groupInOrder(str.filter((r) => regionOf(r, r.muscle) === region), (r) => r.muscle.trim())) {
+    for (const [name, rs] of groupInOrder(
+      str.filter((r) => regionOf(r, r.muscle) === region),
+      (r) => r.muscle.trim()
+    )) {
       const row = strengthExamRow(name, rs, side);
       if (row) rows.push(row);
     }
@@ -466,15 +550,24 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
   const rows: PrintRow[] = [];
 
   const observed = findingsSummary(obj);
-  if (observed.length) rows.push({ label: 'Observation & palp.', lines: one(t(asValue(andList(observed.map(lowerFirst))))) });
+  if (observed.length)
+    rows.push({
+      label: 'Observation & palp.',
+      lines: one(t(asValue(andList(observed.map(lowerFirst))))),
+    });
 
   // Special tests: one line per region, the region in bold ("Knee (R): patellar grind positive, Lachman negative").
   const primary = p.chiefComplaint.anatomicalRegion || '';
   const tests = (obj.specialTests ?? []).filter((s) => trimmed(s.test) && s.result);
-  const byRegion = groupInOrder(tests, (s) => s.region ?? inferRegionFromFindingName(s.test) ?? primary ?? '');
+  const byRegion = groupInOrder(
+    tests,
+    (s) => s.region ?? inferRegionFromFindingName(s.test) ?? primary ?? ''
+  );
   byRegion.forEach(([region, list], i) => {
     const sides = [...new Set(list.map((s) => s.side).filter(Boolean))];
-    const head = region ? `${regionLabel(region)}${sides.length === 1 ? ` (${sides[0]})` : ''}: ` : '';
+    const head = region
+      ? `${regionLabel(region)}${sides.length === 1 ? ` (${sides[0]})` : ''}: `
+      : '';
     const items = list.map((s) => {
       const sideTag = sides.length > 1 && s.side ? ` ${s.side}` : '';
       const res = s.result.toLowerCase();
@@ -494,7 +587,11 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
 
   const named = (label: string, list: NamedFindingV14[] | undefined, flagPositive = false) => {
     const withValue = (list ?? []).filter((r) => trimmed(r.name) && trimmed(r.value));
-    if (withValue.length) rows.push({ label, lines: one(...joinLines(withValue.map((r) => namedLine(r, flagPositive)))) });
+    if (withValue.length)
+      rows.push({
+        label,
+        lines: one(...joinLines(withValue.map((r) => namedLine(r, flagPositive)))),
+      });
   };
   named('Joint mobility', obj.jointMobility);
   named('Muscle length', obj.muscleLength);
@@ -506,13 +603,20 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
     .map((r) => {
       const faults = (r.faults ?? [])
         .filter((f) => f.fault.trim())
-        .map((f) => `${f.side === 'Bilateral' ? 'bilateral ' : f.side ? `${f.side} ` : ''}${lowerFirst(f.fault.trim())}`);
-      return faults.length && r.name.trim() ? [t(`${upperFirst(r.name.trim())}:`, { strong: true }), t(` ${faults.join(', ')}`)] : null;
+        .map(
+          (f) =>
+            `${f.side === 'Bilateral' ? 'bilateral ' : f.side ? `${f.side} ` : ''}${lowerFirst(f.fault.trim())}`
+        );
+      return faults.length && r.name.trim()
+        ? [t(`${upperFirst(r.name.trim())}:`, { strong: true }), t(` ${faults.join(', ')}`)]
+        : null;
     })
     .filter((x): x is Span[] => x !== null);
-  if (faultItems.length) rows.push({ label: 'Movement faults', lines: one(...joinLines(faultItems, ' · ')) });
+  if (faultItems.length)
+    rows.push({ label: 'Movement faults', lines: one(...joinLines(faultItems, ' · ')) });
 
-  if (p.statements?.screenedNoOtherDeficits) rows.push({ label: 'Screening', lines: one(t('Screened — no other deficits')) });
+  if (p.statements?.screenedNoOtherDeficits)
+    rows.push({ label: 'Screening', lines: one(t('Screened — no other deficits')) });
   const notes = trimmed(p.notes?.objective);
   if (notes) rows.push({ label: 'Exam notes', lines: one(t(notes)) });
 
@@ -530,21 +634,36 @@ const CATEGORY_LABEL: Readonly<Record<InterventionDoseV14['category'], string>> 
 };
 
 /**
- * One treatment as printed: "Strengthening (general): Quad sets — 3 × 12, light band, RPE 6 · response better";
- * "Joint mobilisation (right knee) — grade III, 5 mins · contraindications checked". Every field the therapist
- * entered prints (owner, 2026-11-26).
+ * One treatment as printed (owner, 2026-11-26): grouped by category, region on each item only when some item was
+ * applied away from the main complaint's region.
+ *   "Joint mobilisation (R knee) — grade III, 5 min · contraindications checked"
+ *   "Strengthening (general): clamshells — 3 × 12 (R hip); step-ups — 2 × 10, 5 kg (R knee) · RPE 6, Assisted"
+ * Older notes: typed region text always prints; a per-treatment response prints only when its category has none.
  */
-function doseLine(d: InterventionDoseV14): string {
-  const sets = d.sets !== undefined ? String(d.sets) : '';
-  const reps = d.reps !== undefined ? String(d.reps) : '';
-  const exercise = trimmed(d.exercise);
-  const region = trimmed(d.region);
-  const head = `${d.type.trim()}${exercise ? `: ${exercise}` : ''}${region ? ` (${region})` : ''}`;
+function doseLine(
+  p: AssessmentPayloadV14,
+  d: InterventionDoseV14,
+  showPlace: boolean,
+  catHasResponse: boolean
+): string {
+  const typedRegion =
+    trimmed(d.region) && !isPickedPlace(trimmed(d.region)) ? trimmed(d.region) : '';
+  const place = typedRegion || (showPlace ? placeText(resolvedPlace(p, d)) : '');
+  const lines = d.category === 'Therapeutic exercise' ? exerciseLines(d) : [];
+  const unnamedSingle = lines.length === 1 && !lines[0]!.name.trim();
+  const lineTexts = unnamedSingle
+    ? []
+    : lines.map((e) => {
+        const dose = exerciseDoseText(e);
+        const own = showPlace && !typedRegion ? placeText(resolvedPlace(p, d, e)) : '';
+        return `${e.name.trim()}${dose ? ` — ${dose}` : ''}${own ? ` (${own})` : ''}`;
+      });
+  const showHeadPlace = place && (lineTexts.length === 0 || typedRegion);
+  const head = `${d.type.trim()}${showHeadPlace ? ` (${place})` : ''}${lineTexts.length ? `: ${lineTexts.join('; ')}` : ''}`;
   const bits = [
+    unnamedSingle ? exerciseDoseText(lines[0]!) : '',
     d.grade ? `grade ${d.grade}` : '',
-    sets && reps ? `${sets} × ${reps}` : sets || reps,
     trimmed(d.duration),
-    trimmed(d.load),
     d.rpe !== undefined ? `RPE ${d.rpe}` : '',
     trimmed(d.assistance),
     trimmed(d.parameters),
@@ -552,24 +671,46 @@ function doseLine(d: InterventionDoseV14): string {
   ].filter(Boolean);
   const tail = [
     d.contraindicationsChecked ? 'contraindications checked' : '',
-    d.response ? `response ${d.response.toLowerCase()}` : '',
+    !catHasResponse && d.response ? `response ${d.response.toLowerCase()}` : '',
   ].filter(Boolean);
-  return `${head}${bits.length ? ` — ${bits.join(', ')}` : ''}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
+  const sep = lineTexts.length ? ' · ' : ' — ';
+  return `${head}${bits.length ? `${sep}${bits.join(', ')}` : ''}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
 }
 
 function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   const rows: PrintRow[] = [];
   const doses = (p.treatment.interventionDosage ?? []).filter((d) => trimmed(d.type));
+  const showPlace = treatmentRegionsDiffer(p);
+  const catResponses: string[] = [];
   for (const [cat, list] of groupInOrder(doses, (d) => d.category)) {
-    const lines = list.map((d) => [t(doseLine(d))]);
-    rows.push({ label: CATEGORY_LABEL[cat as InterventionDoseV14['category']] ?? cat, lines, ...(lines.length > 1 ? { list: 'bullet' as const } : {}) });
+    const category = cat as InterventionDoseV14['category'];
+    const catResp = categoryResponse(p.treatment, category);
+    if (catResp) catResponses.push(`${CATEGORY_LABEL[category] ?? cat}: ${catResp}`);
+    const lines = list.map((d) => [t(doseLine(p, d, showPlace, Boolean(catResp)))]);
+    rows.push({
+      label: CATEGORY_LABEL[category] ?? cat,
+      lines,
+      ...(lines.length > 1 ? { list: 'bullet' as const } : {}),
+    });
   }
   const resp = trimmed(p.treatment.session?.response);
-  if (resp) {
-    rows.push({
-      label: 'Response',
-      lines: one(t(resp, { strong: true, ...(resp === 'Better' ? { flag: 'clear' as const } : resp === 'Worse' ? { flag: 'concern' as const } : {}) })),
-    });
+  if (resp || catResponses.length) {
+    const spans: Span[] = [];
+    if (resp) {
+      spans.push(
+        t(resp, {
+          strong: true,
+          ...(resp === 'Better'
+            ? { flag: 'clear' as const }
+            : resp === 'Worse'
+              ? { flag: 'concern' as const }
+              : {}),
+        })
+      );
+    }
+    if (catResponses.length)
+      spans.push(t(`${resp ? ' (whole visit) · ' : ''}${catResponses.join(' · ')}`));
+    rows.push({ label: 'Response', lines: [spans] });
   }
   const lm = p.treatment.loadManagement;
   const load = (
@@ -587,7 +728,8 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   )
     .filter(([, v]) => trimmed(v))
     .map(([k, v]) => `${k}: ${trimmed(v)}`);
-  if (load.length) rows.push({ label: 'Load management', lines: one(t(upperFirst(load.join(' · ')))) });
+  if (load.length)
+    rows.push({ label: 'Load management', lines: one(t(upperFirst(load.join(' · ')))) });
   const notes = trimmed(p.treatment.notes);
   if (notes) rows.push({ label: 'Notes', lines: one(t(notes)) });
   return rows.length ? { id: 'treatment', title: 'Treatment today', rows } : null;
@@ -597,11 +739,22 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
 
 function hepLine(e: HepLineV14): string {
   const dose = [
-    e.sets && e.reps ? `${e.sets} × ${e.reps}` : e.sets ? `${e.sets} sets` : e.reps ? `${e.reps} reps` : '',
+    e.sets && e.reps
+      ? `${e.sets} × ${e.reps}`
+      : e.sets
+        ? `${e.sets} sets`
+        : e.reps
+          ? `${e.reps} reps`
+          : '',
     e.hold ? `${e.hold} s hold` : '',
     trimmed(e.load),
   ].filter(Boolean);
-  const freq = e.frequency === 'EOD' ? 'every other day' : e.frequency === 'PRN' ? 'as needed' : e.frequency?.toLowerCase() ?? '';
+  const freq =
+    e.frequency === 'EOD'
+      ? 'every other day'
+      : e.frequency === 'PRN'
+        ? 'as needed'
+        : (e.frequency?.toLowerCase() ?? '');
   const bits = [dose.join(', '), freq].filter(Boolean).join(', ');
   const cue = trimmed(e.cue);
   return `${e.name.trim()}${bits ? ` — ${bits}` : ''}${cue ? ` · cue: ${cue}` : ''}`;
@@ -619,13 +772,20 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
       schedule.push(...spans);
     };
     if (pl.phase) {
-      const dReason = pl.phase === 'Discharge' && pl.dischargeReason ? ` (${pl.dischargeReason.toLowerCase()})` : '';
+      const dReason =
+        pl.phase === 'Discharge' && pl.dischargeReason
+          ? ` (${pl.dischargeReason.toLowerCase()})`
+          : '';
       add([t(`${pl.phase} phase${dReason}`)]);
     }
     const freq = pl.frequencyPerWeek ? `${pl.frequencyPerWeek}×/week` : '';
-    const dur = pl.durationWeeks ? `${pl.durationWeeks} week${pl.durationWeeks === 1 ? '' : 's'}` : '';
-    if (freq || dur) add([t(freq && dur ? `${freq} for ${dur}` : freq || `for ${dur}`, { strong: true })]);
-    if (trimmed(pl.nextReview)) add([t('review on '), t(dmy(trimmed(pl.nextReview)), { strong: true })]);
+    const dur = pl.durationWeeks
+      ? `${pl.durationWeeks} week${pl.durationWeeks === 1 ? '' : 's'}`
+      : '';
+    if (freq || dur)
+      add([t(freq && dur ? `${freq} for ${dur}` : freq || `for ${dur}`, { strong: true })]);
+    if (trimmed(pl.nextReview))
+      add([t('review on '), t(dmy(trimmed(pl.nextReview)), { strong: true })]);
     if (schedule.length) rows.push({ label: 'Schedule', lines: [schedule] });
 
     const goals = (pl.goals ?? []).filter((g) => g.description.trim());
@@ -640,7 +800,9 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
             trimmed(g.target) ? `target ${trimmed(g.target)}` : '',
             trimmed(g.targetDate) ? `by ${dmy(trimmed(g.targetDate))}` : '',
             g.status && g.status !== 'Active' ? g.status.toLowerCase() : '',
-            (g.status === 'Revised' || g.status === 'Discontinued') && trimmed(g.reason) ? `reason: ${trimmed(g.reason)}` : '',
+            (g.status === 'Revised' || g.status === 'Discontinued') && trimmed(g.reason)
+              ? `reason: ${trimmed(g.reason)}`
+              : '',
           ].filter(Boolean);
           return [t(`${g.description.trim()}${bits.length ? ` (${bits.join('; ')})` : ''}`)];
         }),
@@ -650,10 +812,15 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
 
   const hep = (p.hep.exercises ?? []).filter((e) => e.name.trim());
   if (hep.length) {
-    rows.push({ label: 'Home program', lines: hep.map((e) => [t(hepLine(e))]), ...(hep.length > 1 ? { list: 'bullet' as const } : {}) });
+    rows.push({
+      label: 'Home program',
+      lines: hep.map((e) => [t(hepLine(e))]),
+      ...(hep.length > 1 ? { list: 'bullet' as const } : {}),
+    });
   }
   if (!edited) {
-    if (trimmed(pl.criteria)) rows.push({ label: 'Progress when', lines: one(t(asValue(trimmed(pl.criteria)))) });
+    if (trimmed(pl.criteria))
+      rows.push({ label: 'Progress when', lines: one(t(asValue(trimmed(pl.criteria)))) });
     const edu = (pl.education ?? []).map((e) => e.trim()).filter(Boolean);
     if (edu.length) rows.push({ label: 'Education', lines: one(t(asValue(edu.join('; ')))) });
   }
@@ -664,15 +831,26 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
 
 /* ---------------------------------------------------------------- model */
 
-export function assessmentPrintModel(p: AssessmentPayloadV14, ctx: PrintContext): AssessmentPrintModel {
+export function assessmentPrintModel(
+  p: AssessmentPayloadV14,
+  ctx: PrintContext
+): AssessmentPrintModel {
   const side = p.chiefComplaint.side;
-  const sections = [chiefComplaintSection(p), historySafetySection(p), objectiveSection(p), treatmentSection(p), planSection(p)].filter(
-    (s): s is PrintSection => s !== null
-  );
+  const sections = [
+    chiefComplaintSection(p),
+    historySafetySection(p),
+    objectiveSection(p),
+    treatmentSection(p),
+    planSection(p),
+  ].filter((s): s is PrintSection => s !== null);
   return {
     kind: p.noteMode === 'followup' ? 'Re-assessment' : 'Initial Assessment',
     ref: printRef(ctx.noteId),
-    ...(side === 'Right' ? { complaintSide: 'R' as const } : side === 'Left' ? { complaintSide: 'L' as const } : {}),
+    ...(side === 'Right'
+      ? { complaintSide: 'R' as const }
+      : side === 'Left'
+        ? { complaintSide: 'L' as const }
+        : {}),
     summary: summaryOf(p),
     sections,
   };

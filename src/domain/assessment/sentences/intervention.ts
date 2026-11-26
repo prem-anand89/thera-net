@@ -12,7 +12,7 @@ function alertRisks(p: AssessmentPayloadV14): string[] {
     .join(', ');
   if (allergies) {
     risks.push(
-      `allergy: ${allergies}${/latex|adhesive|tape|plaster|rubber/i.test(allergies) ? ' — check before taping' : ''}`,
+      `allergy: ${allergies}${/latex|adhesive|tape|plaster|rubber/i.test(allergies) ? ' — check before taping' : ''}`
     );
   }
 
@@ -36,7 +36,9 @@ export function interventionSentence(p: AssessmentPayloadV14, _mode: 'fold' | 'p
   const labelled = doses.map((d) => {
     const sets = d.sets !== undefined ? String(d.sets) : '';
     const reps = d.reps !== undefined ? String(d.reps) : '';
+    const exerciseNames = (d.exercises ?? []).map((e) => e.name.trim()).filter(Boolean);
     const bits = [
+      ...exerciseNames.map(lowerFirst),
       d.grade ? `grade ${d.grade}` : '',
       sets && reps ? `${sets}×${reps}` : sets || reps,
       (d.duration ?? '').trim(),

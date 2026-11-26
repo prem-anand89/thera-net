@@ -30,8 +30,10 @@ export const REGION_KEYS = [
 export type RegionKey = (typeof REGION_KEYS)[number];
 
 export type Side = 'Left' | 'Right' | 'Bilateral' | 'N/A';
-export type HeadFaceProblem = 'Headache' | 'Jaw (TMJ)' | 'Facial palsy' | 'Facial pain / TN' | 'Dizziness / vertigo';
-export type SinceBand = '<1 week' | '1-4 weeks' | '1-3 months' | '3-6 months' | '6+ months' | 'Years';
+export type HeadFaceProblem =
+  'Headache' | 'Jaw (TMJ)' | 'Facial palsy' | 'Facial pain / TN' | 'Dizziness / vertigo';
+export type SinceBand =
+  '<1 week' | '1-4 weeks' | '1-3 months' | '3-6 months' | '6+ months' | 'Years';
 export type SinceUnit = 'days' | 'weeks' | 'months' | 'years';
 export type Response3 = 'Better' | 'Same' | 'Worse';
 
@@ -43,7 +45,13 @@ export interface PainProfileV14 {
   pattern?: 'Constant' | 'Intermittent';
   worseTimeOfDay?: ('AM' | 'PM' | 'Night')[];
   sleepDisturbed?: boolean;
-  aggravatingNonMechanical?: ('After meals' | 'Deep breathing' | 'Stress or long screen time' | 'Lying flat' | 'Around menstruation')[];
+  aggravatingNonMechanical?: (
+    | 'After meals'
+    | 'Deep breathing'
+    | 'Stress or long screen time'
+    | 'Lying flat'
+    | 'Around menstruation'
+  )[];
 }
 
 export interface SecondaryComplaintV14 {
@@ -72,7 +80,12 @@ export interface ChiefComplaintV14 {
   onset?: 'Insidious' | 'Sudden' | 'Post-Surgical' | 'Flare-up';
   mechanism?: string;
   injuryDate?: string;
-  postSurgical?: { category?: string; procedure?: string; surgeryType?: string; surgeryDate?: string };
+  postSurgical?: {
+    category?: string;
+    procedure?: string;
+    surgeryType?: string;
+    surgeryDate?: string;
+  };
   since?: SinceBand;
   sinceExact?: { n: number; unit: SinceUnit };
   sinceDerivedFrom?: 'surgeryDate' | 'injuryDate';
@@ -133,12 +146,12 @@ export interface ScreeningV14 {
   redFlagBulkNegative?: boolean;
   disposition?: {
     action?:
-    | 'Emergency escalation'
-    | 'Urgent referral'
-    | 'Routine referral'
-    | 'GP / specialist contact'
-    | 'Monitor with safety-netting'
-    | 'Other';
+      | 'Emergency escalation'
+      | 'Urgent referral'
+      | 'Routine referral'
+      | 'GP / specialist contact'
+      | 'Monitor with safety-netting'
+      | 'Other';
     rationale?: string;
     advice?: string;
   };
@@ -187,7 +200,13 @@ export interface NamedFindingV14 {
 export interface ObjectiveV14 {
   rom?: RomRowV14[];
   strength?: StrengthRowV14[];
-  specialTests?: { test: string; side?: 'R' | 'L'; result: 'Positive' | 'Negative' | 'Equivocal'; note?: string; region?: RegionKey }[];
+  specialTests?: {
+    test: string;
+    side?: 'R' | 'L';
+    result: 'Positive' | 'Negative' | 'Equivocal';
+    note?: string;
+    region?: RegionKey;
+  }[];
   observation?: { finding: string; grade?: string }[];
   palpation?: { finding: string; site?: string[]; grade?: string }[];
   jointMobility?: NamedFindingV14[];
@@ -206,11 +225,30 @@ export interface ImpressionV14 {
   reasoning?: string;
 }
 
+/** Where a treatment or exercise was applied: a region key, 'General', or (older notes) typed text. */
+export type TreatmentSide = 'R' | 'L' | 'Both';
+/** One exercise inside an exercise treatment ("Strengthening: clamshells 3 × 12, R hip"). */
+export interface ExerciseLineV14 {
+  name: string;
+  sets?: number;
+  reps?: number;
+  /** Hold in seconds. */
+  hold?: number;
+  load?: string;
+  /** Absent = the treatment's own region. */
+  region?: string;
+  side?: TreatmentSide;
+}
 export interface InterventionDoseV14 {
   category: 'Manual therapy' | 'Modality' | 'Therapeutic exercise';
   type: string;
+  /** Older notes only: per-treatment response. New notes use `TreatmentV14.categoryResponse`. */
   response?: Response3;
+  /** Absent = the main complaint's region. A RegionKey, 'General', or typed text on older notes. */
   region?: string;
+  side?: TreatmentSide;
+  /** Exercise treatments: one line per exercise. Older notes use the single `exercise` / `sets` / `reps` / `load`. */
+  exercises?: ExerciseLineV14[];
   grade?: 'I' | 'II' | 'III' | 'IV' | 'V';
   duration?: string;
   parameters?: string;
@@ -227,6 +265,8 @@ export interface TreatmentV14 {
   /** v1.3 session block, kept on upcast (its `response` is mapped to Better / Same / Worse). */
   session?: Record<string, unknown> & { response?: Response3 | '' };
   interventionDosage?: InterventionDoseV14[];
+  /** Response per treatment category for this visit (owner, 2026-11-26). `session.response` is the whole visit. */
+  categoryResponse?: Partial<Record<InterventionDoseV14['category'], Response3>>;
   loadManagement?: {
     weightBearing?: string;
     brace?: string;
@@ -300,7 +340,13 @@ export const NARRATIVE_SECTION_IDS = [
 export type NarrativeSectionId = (typeof NARRATIVE_SECTION_IDS)[number];
 
 /** Symptoms the body chart colours. Other primary symptoms (instability, breathlessness …) are not coloured. */
-export const CHART_SYMPTOMS = ['Pain', 'Stiffness', 'Weakness', 'Numbness/tingling', 'Swelling'] as const;
+export const CHART_SYMPTOMS = [
+  'Pain',
+  'Stiffness',
+  'Weakness',
+  'Numbness/tingling',
+  'Swelling',
+] as const;
 export type ChartSymptom = (typeof CHART_SYMPTOMS)[number];
 
 /** A symptom area the therapist marked directly on the body chart ("Mark symptom here"), e.g. widespread pain.
@@ -336,9 +382,13 @@ export interface AssessmentPayloadV14 {
   historyCarried?: { from: string; confirmed: boolean };
   narrativeOverrides?: Partial<Record<NarrativeSectionId, { text: string; base: string }>>;
   /** Each module is versioned separately and never holds Core fields. */
-  modules?: Record<string, { version: string;[k: string]: unknown }>;
+  modules?: Record<string, { version: string; [k: string]: unknown }>;
   /** `marks` = v1.3 tap marks (read-only on old notes). `segments` = v1.4 "Mark symptom here" marks. */
-  bodyChart: { marks: unknown[]; dominantSide?: 'L' | 'R' | 'bilateral'; segments?: BodyChartMarkV14[] };
+  bodyChart: {
+    marks: unknown[];
+    dominantSide?: 'L' | 'R' | 'bilateral';
+    segments?: BodyChartMarkV14[];
+  };
   /** v1.3 data that has no home in 1.4 (kept, never dropped). Read-only. */
   legacy?: Record<string, unknown>;
   /** v1.3 fields kept as they are. */
