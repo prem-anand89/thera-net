@@ -269,7 +269,7 @@ export function AssessmentRightRail({
       {/* Desktop & iPad landscape sticky right rail (>= 1000px: 310px, >= 1130px: 330px, >= 1280px: 360px, >= 1440px: 440px) */}
       <aside
         aria-label="Body chart and visit snapshot"
-        className="sticky top-[calc(var(--app-header-h,3.5rem)+6.25rem)] hidden h-[calc(100vh-var(--app-header-h,3.5rem)-7.5rem)] max-h-[820px] w-[310px] min-[1130px]:w-[330px] xl:w-[360px] min-[1440px]:w-[440px] shrink-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs desktop:flex desktop:flex-col"
+        className="sticky top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem)+0.75rem)] hidden h-[calc(100vh-var(--app-header-h,3.5rem)-var(--assess-bar-h,5.25rem)-1.25rem)] max-h-[820px] w-[310px] min-[1130px]:w-[330px] xl:w-[360px] min-[1440px]:w-[440px] shrink-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs desktop:flex desktop:flex-col"
       >
         {content}
       </aside>

@@ -295,7 +295,8 @@ export function SectionShell({
         className={
           folded
             ? 'rounded-2xl'
-            : 'sticky top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem))] z-10 rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)]'
+            : // Not pinned on short landscape screens (<= 500 px tall): the bars would leave too little room to write.
+              'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem))] z-10 rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)] [@media(min-height:501px)]:sticky'
         }
       >
         <Button
