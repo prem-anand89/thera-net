@@ -246,44 +246,65 @@ function ClinicExerciseLibraryLoader({
   return null;
 }
 
-/** Compact region + optional limb side picker for a treatment or an exercise line. */
-function RegionPickerButton({
+/** Compact region pill trigger; pairs with `RegionChoicesPanel` rendered inline full-width below the row. */
+function RegionPickerTrigger({
+  place,
+  fallback,
+  open,
+  readOnly,
+  testId,
+  onToggle,
+}: {
+  place: TreatmentPlace;
+  fallback: TreatmentPlace;
+  open: boolean;
+  readOnly: boolean;
+  testId?: string;
+  onToggle: () => void;
+}) {
+  const effective: TreatmentPlace = place.region ? place : fallback;
+  const label = placeText(effective) || 'Region';
+  const isOverridden = Boolean(place.region);
+
+  return (
+    <Button
+      type="button"
+      disabled={readOnly}
+      data-testid={testId}
+      aria-expanded={open}
+      onClick={onToggle}
+      className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-70 ${
+        isOverridden
+          ? 'border-[var(--teal)]/50 bg-[var(--teal-light)]/60 text-[var(--teal-strong)]'
+          : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+      }`}
+    >
+      <span>{label}</span>
+    </Button>
+  );
+}
+
+/** Inline full-width region + optional limb side choices in normal page flow (never absolute / z-20). */
+function RegionChoicesPanel({
   place,
   fallback,
   options,
   inNote,
-  readOnly,
   testId,
   onPick,
+  onClose,
 }: {
   place: TreatmentPlace;
   fallback: TreatmentPlace;
   options: string[];
   inNote: number;
-  readOnly: boolean;
   testId?: string;
   onPick: (next: TreatmentPlace) => void;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [showOther, setShowOther] = useState(false);
-  const boxRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function onDocMouseDown(e: MouseEvent) {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setShowOther(false);
-      }
-    }
-    document.addEventListener('mousedown', onDocMouseDown);
-    return () => document.removeEventListener('mousedown', onDocMouseDown);
-  }, [open]);
 
   const effective: TreatmentPlace = place.region ? place : fallback;
-  const label = placeText(effective) || 'Region';
-  const isOverridden = Boolean(place.region);
-
   const noteOptions = options.slice(0, inNote);
   const hasGeneral = options[options.length - 1] === GENERAL_REGION;
   const otherOptions = options.slice(inNote, hasGeneral ? options.length - 1 : options.length);
@@ -313,8 +334,7 @@ function RegionPickerButton({
           : undefined;
     commit(opt, nextSide);
     if (!regionHasSide(opt)) {
-      setOpen(false);
-      setShowOther(false);
+      onClose();
     }
   }
 
@@ -325,100 +345,75 @@ function RegionPickerButton({
   }
 
   return (
-    <div ref={boxRef} className="relative inline-block">
-      <Button
-        type="button"
-        disabled={readOnly}
-        data-testid={testId}
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((v) => {
-            if (v) setShowOther(false);
-            return !v;
-          });
-        }}
-        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-70 ${
-          isOverridden
-            ? 'border-[var(--teal)]/50 bg-[var(--teal-light)]/60 text-[var(--teal-strong)]'
-            : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-        }`}
-      >
-        <span>{label}</span>
-      </Button>
+    <div
+      data-testid={testId}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      className="mt-2 w-full space-y-2 rounded-xl border border-[var(--border)] bg-[var(--paper)]/70 p-2.5"
+    >
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Region choices">
+        {noteOptions.map((opt) => (
+          <ChipButton
+            key={opt}
+            selected={effective.region === opt}
+            onClick={() => handleSelectRegion(opt)}
+          >
+            {opt}
+          </ChipButton>
+        ))}
 
-      {open && !readOnly && (
-        <div
-          data-testid={testId ? `${testId}-popover` : undefined}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              setOpen(false);
-              setShowOther(false);
-            }
-          }}
-          className="absolute left-0 z-20 mt-1 w-64 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5 shadow-md"
-        >
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Region choices">
-            {noteOptions.map((opt) => (
+        {noteOptions.length > 0 && otherOptions.length > 0 && !showOther && (
+          <ChipButton selected={false} dashed onClick={() => setShowOther(true)}>
+            Other region…
+          </ChipButton>
+        )}
+
+        {otherVisible &&
+          otherOptions.map((opt) => (
+            <ChipButton
+              key={opt}
+              selected={effective.region === opt}
+              onClick={() => handleSelectRegion(opt)}
+            >
+              {opt}
+            </ChipButton>
+          ))}
+
+        {hasGeneral && (
+          <ChipButton
+            selected={effective.region === GENERAL_REGION}
+            onClick={() => handleSelectRegion(GENERAL_REGION)}
+          >
+            {GENERAL_REGION}
+          </ChipButton>
+        )}
+      </div>
+
+      {regionHasSide(effective.region) && (
+        <div className="flex items-center gap-1.5 border-t border-[var(--border)]/60 pt-2">
+          <span className="text-[11px] font-semibold text-[var(--muted)]">Side</span>
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Treatment side">
+            {SIDE_OPTIONS.map((s) => (
               <ChipButton
-                key={opt}
-                selected={effective.region === opt}
-                onClick={() => handleSelectRegion(opt)}
+                key={s}
+                selected={effective.side === s}
+                onClick={() => handleSelectSide(s)}
               >
-                {opt}
+                {s}
               </ChipButton>
             ))}
-
-            {noteOptions.length > 0 && otherOptions.length > 0 && !showOther && (
-              <ChipButton selected={false} dashed onClick={() => setShowOther(true)}>
-                Other region…
-              </ChipButton>
-            )}
-
-            {otherVisible &&
-              otherOptions.map((opt) => (
-                <ChipButton
-                  key={opt}
-                  selected={effective.region === opt}
-                  onClick={() => handleSelectRegion(opt)}
-                >
-                  {opt}
-                </ChipButton>
-              ))}
-
-            {hasGeneral && (
-              <ChipButton
-                selected={effective.region === GENERAL_REGION}
-                onClick={() => handleSelectRegion(GENERAL_REGION)}
-              >
-                {GENERAL_REGION}
-              </ChipButton>
-            )}
           </div>
-
-          {regionHasSide(effective.region) && (
-            <div className="flex items-center gap-1.5 border-t border-[var(--border)]/60 pt-2">
-              <span className="text-[11px] font-semibold text-[var(--muted)]">Side</span>
-              <div className="flex flex-wrap gap-1" role="group" aria-label="Treatment side">
-                {SIDE_OPTIONS.map((s) => (
-                  <ChipButton
-                    key={s}
-                    selected={effective.side === s}
-                    onClick={() => handleSelectSide(s)}
-                  >
-                    {s}
-                  </ChipButton>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       )}
     </div>
   );
 }
 
-/** Exercise name box with typeahead suggestions (fills name only). */
+/** Exercise name box with inline full-width typeahead suggestions (fills name only). */
 function ExerciseLineNameInput({
   id,
   ariaLabel,
@@ -449,7 +444,7 @@ function ExerciseLineNameInput({
   }, [focused, disabled, suggestions, value]);
 
   return (
-    <div className="relative">
+    <div>
       <input
         id={id}
         type="text"
@@ -474,7 +469,7 @@ function ExerciseLineNameInput({
       {matches.length > 0 && (
         <div
           data-testid="exercise-name-suggestions"
-          className="absolute left-0 right-0 z-20 mt-1 divide-y divide-[var(--border)]/70 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-md"
+          className="mt-1.5 w-full divide-y divide-[var(--border)]/70 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
         >
           {matches.map((name) => (
             <Button
@@ -485,7 +480,7 @@ function ExerciseLineNameInput({
                 onChange(name);
                 setFocused(false);
               }}
-              className="block w-full px-2.5 py-1.5 text-left text-xs text-[var(--ink)] transition-colors hover:bg-[var(--paper)]"
+              className="block min-h-8 w-full px-2.5 py-1.5 text-left text-xs text-[var(--ink)] transition-colors hover:bg-[var(--paper)]"
             >
               {name}
             </Button>
@@ -503,6 +498,7 @@ function DurationField({
   value,
   disabled,
   placeholder,
+  className,
   onChange,
 }: {
   id: string;
@@ -510,10 +506,11 @@ function DurationField({
   value: string;
   disabled: boolean;
   placeholder: string;
+  className?: string;
   onChange: (next: string | undefined) => void;
 }) {
   return (
-    <div>
+    <div className={className}>
       <FieldLabel htmlFor={id}>Duration</FieldLabel>
       <div className="flex flex-wrap items-center gap-1.5">
         {DURATION_PRESETS.map((preset) => {
@@ -537,7 +534,7 @@ function DurationField({
           value={value}
           onChange={(e) => onChange(e.target.value || undefined)}
           placeholder={placeholder}
-          className={`${assessmentInputCls} !w-28 flex-1 text-xs`}
+          className={`${assessmentInputCls} !w-auto min-w-[6.5rem] flex-1 text-xs`}
         />
       </div>
     </div>
@@ -570,6 +567,7 @@ export function InterventionSection({
   const [query, setQuery] = useState('');
   const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
+  const [openRegionKey, setOpenRegionKey] = useState<string | null>(null);
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
   const [cachedExerciseNames, setCachedExerciseNames] = useState<string[]>([]);
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
@@ -732,6 +730,11 @@ export function InterventionSection({
       next.delete(removedDose.type);
       return next;
     });
+    setOpenRegionKey((cur) =>
+      cur && (cur === `dose:${removedDose.type}` || cur.startsWith(`ex:${removedDose.type}:`))
+        ? null
+        : cur,
+    );
     updateTreatment((cur) => {
       const next = (cur.interventionDosage ?? []).filter(
         (d) => d.type.trim().toLowerCase() !== key,
@@ -1023,11 +1026,11 @@ export function InterventionSection({
                           <span className="font-medium text-[var(--ink)]">{hit.full}</span>
                           <span
                             className={`shrink-0 text-[11px] ${alreadyAdded
-                                ? 'font-semibold text-[var(--teal-strong)]'
-                                : 'text-[var(--muted)]'
+                              ? 'font-semibold text-[var(--teal-strong)]'
+                              : 'text-[var(--muted)]'
                               }`}
                           >
-                            {alreadyAdded ? 'Added' : hit.category}
+                            {alreadyAdded ? 'Added' : CUSTOM_BUTTON_LABEL[hit.category]}
                           </span>
                         </Button>
                       );
@@ -1156,7 +1159,7 @@ export function InterventionSection({
                   rows={2}
                   value={tx.notes ?? ''}
                   onChange={(e) => setTreatmentNotes(e.target.value)}
-                  placeholder="e.g. Tolerated well; stairs less painful after taping"
+                  placeholder="e.g. Mobilised R knee, IFC to lumbar spine 15 min, taught quad sets"
                   className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
                 />
               </div>
@@ -1203,9 +1206,13 @@ export function InterventionSection({
                       const isOpen = openDoseTypes.has(dose.type) || doseHasDetails(dose);
                       const isTyped = !findTreatment(dose.type);
                       const canonical = findTreatment(dose.type)?.full ?? dose.type;
+                      const hasManualGrade =
+                        canonical === 'Joint mobilisation' || canonical === 'Manipulation';
                       const modSettings =
                         dose.category === 'Modality' ? MODALITY_SETTINGS[canonical] : undefined;
                       const doseResolvedPlace = resolvedPlace(payload, dose);
+                      const doseRegionKey = `dose:${dose.type}`;
+                      const doseRegionOpen = openRegionKey === doseRegionKey;
                       const storedLines =
                         dose.category === 'Therapeutic exercise'
                           ? dose.exercises !== undefined
@@ -1237,23 +1244,21 @@ export function InterventionSection({
                                   typed
                                 </span>
                               )}
-                              <RegionPickerButton
+                              <RegionPickerTrigger
                                 place={{ region: dose.region, side: dose.side }}
                                 fallback={mainPlace}
-                                options={regionChoices.options}
-                                inNote={regionChoices.inNote}
+                                open={doseRegionOpen}
                                 readOnly={readOnly}
                                 testId={`dose-region-${dose.type}`}
-                                onPick={(next) =>
-                                  patchDose(dose.type, {
-                                    region: next.region,
-                                    side: next.side,
-                                  })
+                                onToggle={() =>
+                                  setOpenRegionKey((cur) =>
+                                    cur === doseRegionKey ? null : doseRegionKey,
+                                  )
                                 }
                               />
                             </div>
                             {!readOnly && (
-                              <div className="flex items-center gap-2">
+                              <div className="ml-auto flex shrink-0 items-center gap-1.5">
                                 <Button
                                   type="button"
                                   aria-expanded={isOpen}
@@ -1266,7 +1271,7 @@ export function InterventionSection({
                                       return next;
                                     })
                                   }
-                                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                                  className="inline-flex min-h-8 items-center rounded-md px-2 text-xs font-semibold text-[var(--teal)] hover:underline"
                                 >
                                   {isOpen ? '− dose' : '+ dose'}
                                 </Button>
@@ -1274,7 +1279,7 @@ export function InterventionSection({
                                   type="button"
                                   aria-label={`Remove ${dose.type}`}
                                   onClick={() => removeTreatment(dose.type)}
-                                  className="rounded-md px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                                  className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-1.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
                                 >
                                   ✕
                                 </Button>
@@ -1282,12 +1287,28 @@ export function InterventionSection({
                             )}
                           </div>
 
+                          {doseRegionOpen && !readOnly && (
+                            <RegionChoicesPanel
+                              place={{ region: dose.region, side: dose.side }}
+                              fallback={mainPlace}
+                              options={regionChoices.options}
+                              inNote={regionChoices.inNote}
+                              testId={`dose-region-${dose.type}-popover`}
+                              onPick={(next) =>
+                                patchDose(dose.type, {
+                                  region: next.region,
+                                  side: next.side,
+                                })
+                              }
+                              onClose={() => setOpenRegionKey(null)}
+                            />
+                          )}
+
                           {isOpen && (
                             <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/60 pt-2.5 tab:grid-cols-2">
                               {dose.category === 'Manual therapy' && (
                                 <>
-                                  {(canonical === 'Joint mobilisation' ||
-                                    canonical === 'Manipulation') && (
+                                  {hasManualGrade && (
                                     <div>
                                       <FieldLabel>Grade</FieldLabel>
                                       <SegmentedChoice
@@ -1306,6 +1327,7 @@ export function InterventionSection({
                                     value={dose.duration ?? ''}
                                     disabled={readOnly}
                                     placeholder="e.g. 5 min"
+                                    className={hasManualGrade ? undefined : 'tab:col-span-2'}
                                     onChange={(duration) => patchDose(dose.type, { duration })}
                                   />
                                 </>
@@ -1472,6 +1494,9 @@ export function InterventionSection({
                                         }
                                       };
 
+                                      const exRegionKey = `ex:${dose.type}:${idx}`;
+                                      const exRegionOpen = openRegionKey === exRegionKey;
+
                                       return (
                                         <div
                                           key={idx}
@@ -1483,24 +1508,22 @@ export function InterventionSection({
                                               <span className="text-[11px] font-semibold text-[var(--muted)]">
                                                 Exercise {idx + 1}
                                               </span>
-                                              <RegionPickerButton
+                                              <RegionPickerTrigger
                                                 place={{ region: line.region, side: line.side }}
                                                 fallback={doseResolvedPlace}
-                                                options={regionChoices.options}
-                                                inNote={regionChoices.inNote}
+                                                open={exRegionOpen}
                                                 readOnly={readOnly}
                                                 testId={`exercise-region-${dose.type}-${idx}`}
-                                                onPick={(next) =>
-                                                  patchLine({
-                                                    region: next.region,
-                                                    side: next.side,
-                                                  })
+                                                onToggle={() =>
+                                                  setOpenRegionKey((cur) =>
+                                                    cur === exRegionKey ? null : exRegionKey,
+                                                  )
                                                 }
                                               />
                                             </div>
 
                                             {!readOnly && (
-                                              <div className="flex items-center gap-2">
+                                              <div className="ml-auto flex shrink-0 items-center gap-1.5">
                                                 {inHome ? (
                                                   <span className="text-[11px] font-medium text-[var(--moss-strong)]">
                                                     ✓ In home exercises
@@ -1510,7 +1533,7 @@ export function InterventionSection({
                                                     type="button"
                                                     disabled={!trimmedName}
                                                     onClick={() => addLineToHome(line)}
-                                                    className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)] disabled:opacity-40"
+                                                    className="inline-flex min-h-8 items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)] disabled:opacity-40"
                                                   >
                                                     + Home
                                                   </Button>
@@ -1519,7 +1542,7 @@ export function InterventionSection({
                                                   type="button"
                                                   aria-label={`Remove exercise ${idx + 1} from ${dose.type}`}
                                                   onClick={removeLine}
-                                                  className="rounded-md px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                                                  className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-1.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
                                                 >
                                                   ✕
                                                 </Button>
@@ -1527,8 +1550,25 @@ export function InterventionSection({
                                             )}
                                           </div>
 
-                                          <div className="grid grid-cols-1 gap-2 tab:grid-cols-[1.6fr_repeat(3,minmax(60px,0.5fr))_1fr]">
-                                            <div>
+                                          {exRegionOpen && !readOnly && (
+                                            <RegionChoicesPanel
+                                              place={{ region: line.region, side: line.side }}
+                                              fallback={doseResolvedPlace}
+                                              options={regionChoices.options}
+                                              inNote={regionChoices.inNote}
+                                              testId={`exercise-region-${dose.type}-${idx}-popover`}
+                                              onPick={(next) =>
+                                                patchLine({
+                                                  region: next.region,
+                                                  side: next.side,
+                                                })
+                                              }
+                                              onClose={() => setOpenRegionKey(null)}
+                                            />
+                                          )}
+
+                                          <div className="grid grid-cols-3 gap-2 tab:grid-cols-[1.6fr_repeat(3,minmax(58px,0.5fr))_1fr]">
+                                            <div className="col-span-3 tab:col-span-1">
                                               <FieldLabel htmlFor={`dose-ex-${dose.type}-${idx}`}>
                                                 Name
                                               </FieldLabel>
@@ -1565,7 +1605,7 @@ export function InterventionSection({
                                                   });
                                                 }}
                                                 placeholder="3"
-                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
+                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
                                               />
                                             </div>
 
@@ -1592,7 +1632,7 @@ export function InterventionSection({
                                                   });
                                                 }}
                                                 placeholder="10"
-                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
+                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
                                               />
                                             </div>
 
@@ -1619,11 +1659,11 @@ export function InterventionSection({
                                                   });
                                                 }}
                                                 placeholder="5"
-                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
+                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
                                               />
                                             </div>
 
-                                            <div>
+                                            <div className="col-span-3 tab:col-span-1">
                                               <FieldLabel htmlFor={`dose-load-${dose.type}-${idx}`}>
                                                 Load
                                               </FieldLabel>
@@ -1674,7 +1714,7 @@ export function InterventionSection({
                                     )}
                                   </div>
 
-                                  <div>
+                                  <div className="tab:col-span-2">
                                     <FieldLabel>RPE / intensity</FieldLabel>
                                     <SegmentedChoice
                                       ariaLabel={`${dose.type} RPE`}
@@ -1687,7 +1727,7 @@ export function InterventionSection({
                                     />
                                   </div>
 
-                                  <div>
+                                  <div className="tab:col-span-2">
                                     <FieldLabel>Assistance level</FieldLabel>
                                     <SegmentedChoice
                                       ariaLabel={`${dose.type} assistance`}

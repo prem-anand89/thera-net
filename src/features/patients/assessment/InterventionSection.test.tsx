@@ -691,4 +691,101 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
       'On blood thinner · Implant',
     );
   });
+
+  it('uses mobile-safe inline region/suggestion panels, duration min-width and span, 3-across exercise numbers, full-width RPE/Assistance, and min-h-8 touch targets', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    initial.hep.exercises = [{ name: 'Heel slides' }];
+
+    render(<Harness initial={initial} />);
+
+    // Manual without Grade (MFR): Duration spans 2 columns on tab and input has min-w-[6.5rem]
+    fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
+    const mfrDur = screen.getByLabelText('MFR duration');
+    expect(mfrDur.className).toContain('!w-auto');
+    expect(mfrDur.className).toContain('min-w-[6.5rem]');
+    expect(mfrDur.className).toContain('flex-1');
+    expect(mfrDur.parentElement?.parentElement?.className).toContain('tab:col-span-2');
+
+    // Manual with Grade (Joint mob): Duration does NOT span 2 columns
+    fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+    const jmDur = screen.getByLabelText('Joint mobilisation duration');
+    expect(jmDur.parentElement?.parentElement?.className ?? '').not.toContain('tab:col-span-2');
+
+    // Region choices render inline full-width in normal flow (no absolute / z-20)
+    const jmRegionBtn = screen.getByTestId('dose-region-Joint mobilisation');
+    expect(jmRegionBtn.className).toContain('min-h-8');
+    fireEvent.click(jmRegionBtn);
+    const regionPanel = screen.getByTestId('dose-region-Joint mobilisation-popover');
+    expect(regionPanel.className).toContain('w-full');
+    expect(regionPanel.className).not.toContain('absolute');
+    expect(regionPanel.className).not.toContain('z-20');
+
+    // Treatment action button group stays right-aligned and touch-sized
+    const hideDoseBtn = screen.getByRole('button', { name: 'Hide dose for Joint mobilisation' });
+    const removeDoseBtn = screen.getByRole('button', { name: 'Remove Joint mobilisation' });
+    expect(hideDoseBtn.className).toContain('min-h-8');
+    expect(removeDoseBtn.className).toContain('min-h-8');
+    expect(hideDoseBtn.parentElement?.className).toContain('ml-auto');
+    expect(hideDoseBtn.parentElement?.className).toContain('shrink-0');
+
+    // Exercise dose: 3-across Sets/Reps/Hold on phone, centered compact number boxes, inline suggestions, full-width RPE/Assistance, min-h-8 buttons
+    fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
+
+    const exName = screen.getByLabelText('Strengthening (general) exercise 1 name');
+    const exSets = screen.getByLabelText('Strengthening (general) exercise 1 sets');
+    const exReps = screen.getByLabelText('Strengthening (general) exercise 1 reps');
+    const exHold = screen.getByLabelText('Strengthening (general) exercise 1 hold');
+    const exLoad = screen.getByLabelText('Strengthening (general) exercise 1 load');
+
+    const grid = exSets.parentElement?.parentElement;
+    expect(grid?.className).toContain('grid-cols-3');
+    expect(exName.parentElement?.parentElement?.className).toContain('col-span-3');
+    expect(exName.parentElement?.parentElement?.className).toContain('tab:col-span-1');
+    expect(exLoad.parentElement?.className).toContain('col-span-3');
+    expect(exLoad.parentElement?.className).toContain('tab:col-span-1');
+
+    for (const numInput of [exSets, exReps, exHold]) {
+      expect(numInput.className).toContain('!px-2');
+      expect(numInput.className).toContain('text-center');
+    }
+
+    // Exercise name suggestions render inline full-width (no absolute / z-20)
+    fireEvent.focus(exName);
+    fireEvent.change(exName, { target: { value: 'Heel' } });
+    const suggestions = screen.getByTestId('exercise-name-suggestions');
+    expect(suggestions.className).toContain('w-full');
+    expect(suggestions.className).not.toContain('absolute');
+    expect(suggestions.className).not.toContain('z-20');
+
+    // Exercise-line region panel is inline full-width (no absolute / z-20)
+    const exRegionBtn = screen.getByTestId('exercise-region-Strengthening (general)-0');
+    expect(exRegionBtn.className).toContain('min-h-8');
+    fireEvent.click(exRegionBtn);
+    const exRegionPanel = screen.getByTestId('exercise-region-Strengthening (general)-0-popover');
+    expect(exRegionPanel.className).toContain('w-full');
+    expect(exRegionPanel.className).not.toContain('absolute');
+    expect(exRegionPanel.className).not.toContain('z-20');
+
+    // + Home and exercise remove button meet min-h-8 inside ml-auto shrink-0 group
+    const exLine = screen.getByTestId('exercise-line-Strengthening (general)-0');
+    const addHomeBtn = within(exLine).getByRole('button', { name: '+ Home' });
+    const removeExBtn = within(exLine).getByRole('button', {
+      name: 'Remove exercise 1 from Strengthening (general)',
+    });
+    expect(addHomeBtn.className).toContain('min-h-8');
+    expect(removeExBtn.className).toContain('min-h-8');
+    expect(addHomeBtn.parentElement?.className).toContain('ml-auto');
+    expect(addHomeBtn.parentElement?.className).toContain('shrink-0');
+
+    // RPE and Assistance span two columns on tablet/desktop
+    const rpeGroup = screen.getByRole('group', { name: 'Strengthening (general) RPE' });
+    const assistGroup = screen.getByRole('group', { name: 'Strengthening (general) assistance' });
+    expect(rpeGroup.parentElement?.className).toContain('tab:col-span-2');
+    expect(assistGroup.parentElement?.className).toContain('tab:col-span-2');
+  });
 });
