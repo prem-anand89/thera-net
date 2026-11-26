@@ -91,11 +91,11 @@ describe('assessmentPrintModel', () => {
     expect(s.diagnosis).toBe('Right patellofemoral pain');
     expect(s.qualifiers).toEqual(['moderate irritability', 'favourable prognosis']);
     expect(s.safety.map((x) => x.label)).toEqual(['Precaution', 'Allergy']);
-    expect(s.keyFindings.map((k) => k.text)).toContain('Patellar grind positive');
+    expect(s.keyFindings.map((k) => k.text)).toContain('Patellar grind R positive');
     expect(s.keyFindings.every((k) => !k.text.includes('⚡'))).toBe(true);
     expect(s.keyFindings.map((k) => k.text)).toContain('Flexion R 110° painful, L 135° (25° difference)');
     expect(s.keyFindings.every((k) => !k.text.includes('Δ'))).toBe(true);
-    expect(s.keyFindings.find((k) => k.text === 'Patellar grind positive')?.flagged).toBe(true);
+    expect(s.keyFindings.find((k) => k.text === 'Patellar grind R positive')?.flagged).toBe(true);
     expect(s.keyFindings.find((k) => k.text.startsWith('Flexion'))?.flagged).toBe(false);
   });
 

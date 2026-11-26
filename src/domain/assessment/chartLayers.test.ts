@@ -113,7 +113,7 @@ describe('chartLayers', () => {
     expect(l.get('HU|Right')?.findings).toEqual([]);
     expect(l.get('SC|Right')?.findings).toEqual([]);
     // Ankle findings land only on Right Ankle (not Left, not duplicated on Foot)
-    expect(l.get('TA|Right')?.findings).toEqual(['Dorsiflexion R 5° ⚡', 'Talar tilt positive']);
+    expect(l.get('TA|Right')?.findings).toEqual(['Dorsiflexion R 5° ⚡', 'Talar tilt R positive']);
     expect(l.get('TA|Left')).toBeUndefined();
     expect(l.get('PE|Right')).toBeUndefined();
     // Posterior oblique sling: Left glute on Left Hip, Lower trap on Thoracic Spine
@@ -125,7 +125,7 @@ describe('chartLayers', () => {
     p.chiefComplaint.anatomicalRegion = 'Cervical Spine';
     const l2 = chartLayers(p, TODAY);
     expect(l2.get('CL|N/A')?.findings).toEqual([]);
-    expect(l2.get('TA|Right')?.findings).toEqual(['Dorsiflexion R 5° ⚡', 'Talar tilt positive']);
+    expect(l2.get('TA|Right')?.findings).toEqual(['Dorsiflexion R 5° ⚡', 'Talar tilt R positive']);
     expect(l2.get('CX|Left')?.findings).toEqual(['Glute med L 3/5']);
     expect(l2.get('TH|N/A')?.findings).toEqual(['Lower trap R 4/5']);
   });

@@ -224,8 +224,10 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
         kind: 'test',
         region: st.region ?? inferRegionFromFindingName(name),
         ...(stSide ? { side: stSide } : {}),
-        text: `${name} positive`,
-        phrase: `${name} positive`,
+        // With its side, as neurodynamic tests already do, so a bilateral or multi-region exam says which side
+        // tested positive (Gemini review, 2026-11-26).
+        text: `${name}${st.side ? ` ${st.side}` : ''} positive`,
+        phrase: `${name}${st.side ? ` ${st.side}` : ''} positive`,
       });
     }
   }
