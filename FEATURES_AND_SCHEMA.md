@@ -388,6 +388,18 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   to the server; an admin can remove one. Enforced in the database too (`guard_therapists_self_update`).
 - **GSTIN** never prints on clinical documents (`PrintLetterhead hideGst`): the note print passes it; bills do not.
 
+#### Shared Assessment rules: safety alerts and pinned measures (2026-11-26)
+
+- `src/domain/assessment/safetyAlerts.ts` — `safetyAlerts(p)` is the one list of what a reader must not miss
+  (precaution, allergy without NKDA, blood thinner, implant, pregnancy, positive red flags by their short name), and
+  `redFlagStatus(p)` says where red-flag screening stands (positive / clear / incomplete / not recorded / not
+  screened — "clear" only when every flag that applies to the note is answered No). The printed summary uses them;
+  the Visit Snapshot, the editor header and the reminder beside Precautions are to use them too (design pattern: never
+  rebuild this list on a screen).
+- `src/domain/assessment/pins.ts` — pin ids (`makePinId`, `pinSlug`, moved from the editor catalogs) and
+  `pinnedMeasures(p)`: each pinned finding by name with today's values ("Knee flexion — R 110°* · L 135°"); a pin
+  whose finding was removed keeps its name.
+
 #### Printed Assessment (P5)
 
 `src/domain/assessment/printModel.ts` — `assessmentPrintModel(payload, { noteId })` is the single source of what a

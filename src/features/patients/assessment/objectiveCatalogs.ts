@@ -12,16 +12,8 @@ export function sidesForRegion(region: string): readonly ('R' | 'L')[] | readonl
   return SPINE_REGIONS.has(region) ? (['Value'] as const) : (['R', 'L'] as const);
 }
 
-export function pinSlug(s: string): string {
-  return String(s || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
-
-export function makePinId(kind: 'rom' | 'mmt' | 'func', region: string, name: string): string {
-  return `${kind}:${pinSlug(region)}:${pinSlug(name)}`;
-}
+/** Pin ids live in the domain (`pins.ts`), which also names pins for the Visit Snapshot. */
+export { makePinId, pinSlug } from '@/domain/assessment/pins';
 
 export function isImplausibleDeg(val: number | undefined): boolean {
   return typeof val === 'number' && Number.isFinite(val) && (val < -40 || val > 200);

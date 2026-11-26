@@ -19,6 +19,7 @@ import type {
   StrengthRowV14,
 } from './payload';
 import { regionLabel } from './regions';
+import { safetyAlerts, type SafetyAlert } from './safetyAlerts';
 import { chiefComplaintParts } from './sentences/chiefComplaint';
 import { historyParts } from './sentences/history';
 import { TEMPLATE_LABEL } from './sentences/impression';
@@ -82,11 +83,8 @@ export interface PrintSection {
   /** History & safety only: every flag answered No. `reviewed` adds "— reviewed with the patient". */
   noRedFlags?: { reviewed: boolean };
 }
-export interface SafetyPill {
-  label: 'Precaution' | 'Allergy' | 'Blood thinner' | 'Implant' | 'Pregnancy' | 'Red flag';
-  text: string;
-  tone: 'caution' | 'concern';
-}
+/** The printed summary's safety pills — the shared rule in `safetyAlerts.ts`. */
+export type SafetyPill = SafetyAlert;
 export interface AssessmentPrintModel {
   /** Title line ("INITIAL ASSESSMENT"). */
   kind: 'Initial Assessment' | 'Re-assessment';
@@ -131,15 +129,6 @@ function override(p: AssessmentPayloadV14, id: keyof NonNullable<AssessmentPaylo
   return trimmed(p.narrativeOverrides?.[id]?.text);
 }
 
-/** Allergies that mean something (NKDA and blanks dropped). */
-function allergyText(p: AssessmentPayloadV14): string {
-  return trimmed(p.history.allergies)
-    .split(',')
-    .map((x) => x.trim())
-    .filter((x) => x && x.toUpperCase() !== 'NKDA')
-    .join(', ');
-}
-
 /* ---------------------------------------------------------------- summary */
 
 function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
@@ -149,18 +138,7 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
     imp?.prognosis ? `${PROGNOSIS_WORD[imp.prognosis] ?? imp.prognosis.toLowerCase()} prognosis` : '',
   ].filter(Boolean);
 
-  const safety: SafetyPill[] = [];
-  const prec = trimmed(imp?.precautions);
-  if (prec) safety.push({ label: 'Precaution', text: prec, tone: 'caution' });
-  const allergies = allergyText(p);
-  if (allergies) safety.push({ label: 'Allergy', text: allergies, tone: 'caution' });
-  const bt = p.screening.bloodThinner;
-  if (bt?.yes) safety.push({ label: 'Blood thinner', text: trimmed(bt.details) || 'yes', tone: 'caution' });
-  const im = p.screening.implants;
-  if (im?.yes) safety.push({ label: 'Implant', text: trimmed(im.details) || 'implant or pacemaker', tone: 'caution' });
-  if (p.screening.pregnancy === 'Yes') safety.push({ label: 'Pregnancy', text: 'currently pregnant', tone: 'caution' });
-  // The short name in the pill; the full flag prints in the History & safety callout.
-  for (const short of safetyParts(p, 'print').positivesShort) safety.push({ label: 'Red flag', text: short, tone: 'concern' });
+  const safety: SafetyPill[] = safetyAlerts(p);
 
   // Examination findings only; the subjective pill repeats the Chief complaint (owner: movement faults stay out too).
   const keyFindings = collectKeyFindings(p)

@@ -138,6 +138,12 @@ export interface SafetyParts {
   positivesShort: string[];
   /** Answered, every active flag answered, none Yes. */
   allClear: boolean;
+  /** Where red-flag screening stands: a Yes, all No, partly answered, not answered (but other safety items are),
+   *  or nothing at all. */
+  state: 'positive' | 'clear' | 'incomplete' | 'not-recorded' | 'not-screened';
+  /** Answered so far, out of the flags that apply to this note. */
+  answered: number;
+  applicable: number;
   reviewed: boolean;
   action: string;
   rationale: string;
@@ -208,6 +214,17 @@ export function safetyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): Sa
     positives: yes.map((x) => x.def.label),
     positivesShort: yes.map((x) => x.def.short),
     allClear: !yes.length && active.length > 0 && answered === active.length,
+    state: yes.length
+      ? 'positive'
+      : active.length && answered === active.length
+        ? 'clear'
+        : answered
+          ? 'incomplete'
+          : anyOther
+            ? 'not-recorded'
+            : 'not-screened',
+    answered,
+    applicable: active.length,
     reviewed,
     action,
     rationale,
