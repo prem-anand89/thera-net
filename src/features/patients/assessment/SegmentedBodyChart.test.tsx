@@ -402,4 +402,38 @@ describe('SegmentedBodyChart (P3 slices 3 & 5)', () => {
 
     expect(JSON.stringify(payload)).toBe(before);
   });
+
+  it('supports Both / Front / Back view switching on desktop and gives the detail card flexible height without vertical whitespace', () => {
+    const payload = emptyPayloadV14();
+    payload.chiefComplaint.anatomicalRegion = 'Knee';
+    payload.chiefComplaint.side = 'Right';
+    payload.chiefComplaint.primaryComplaint = ['Pain'];
+
+    const { container } = render(
+      <SegmentedBodyChart payload={payload} readOnly={false} isPhone={false} today="2026-11-24" />,
+    );
+
+    // Defaults to Both with tight aspect ratio (no wasted vertical void) and flex-1 detail card
+    const svg = container.querySelector('svg[data-chart-view]')!;
+    expect(svg.getAttribute('data-chart-view')).toBe('both');
+    expect(svg.parentElement?.className).toContain('aspect-[595/472]');
+    expect(screen.getByTestId('body-chart-detail').className).toContain('flex-1');
+
+    // Clicking Front switches to front-only; Back switches to back-only; Both restores both figures
+    const toggleGroup = screen.getByRole('group', { name: 'Body chart view' });
+    fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Front' }));
+    expect(container.querySelector('svg[data-chart-view]')!.getAttribute('data-chart-view')).toBe('front');
+    expect(container.querySelectorAll('path[data-view="front"]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('path[data-view="back"]')).toHaveLength(0);
+
+    fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Back' }));
+    expect(container.querySelector('svg[data-chart-view]')!.getAttribute('data-chart-view')).toBe('back');
+    expect(container.querySelectorAll('path[data-view="back"]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('path[data-view="front"]')).toHaveLength(0);
+
+    fireEvent.click(within(toggleGroup).getByRole('button', { name: 'Both' }));
+    expect(container.querySelector('svg[data-chart-view]')!.getAttribute('data-chart-view')).toBe('both');
+    expect(container.querySelectorAll('path[data-view="front"]').length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('path[data-view="back"]').length).toBeGreaterThan(0);
+  });
 });

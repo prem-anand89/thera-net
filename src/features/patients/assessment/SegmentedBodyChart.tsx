@@ -175,9 +175,10 @@ function BodyChartCanvas({
   activeKey,
   onSelectSegment,
   enlarged,
-  singleView,
-  phoneCounts,
-  onChangePhoneView,
+  viewMode,
+  isPhone,
+  viewCounts,
+  onChangeViewMode,
   onOpenEnlarge,
   enlargeBtnWrapRef,
 }: {
@@ -187,10 +188,10 @@ function BodyChartCanvas({
   activeKey: string | null;
   onSelectSegment: (segKey: string) => void;
   enlarged: boolean;
-  /** On phones (< 744 px, non-enlarged), show one figure at a time. */
-  singleView?: 'front' | 'back';
-  phoneCounts?: { front: number; back: number };
-  onChangePhoneView?: (v: 'front' | 'back') => void;
+  viewMode: 'both' | 'front' | 'back';
+  isPhone?: boolean;
+  viewCounts?: { front: number; back: number };
+  onChangeViewMode?: (v: 'both' | 'front' | 'back') => void;
   onOpenEnlarge?: () => void;
   enlargeBtnWrapRef?: RefObject<HTMLSpanElement>;
 }) {
@@ -198,6 +199,7 @@ function BodyChartCanvas({
   const frameClipId = `bc-frame-${uid}`;
   const surgId = `bc-surg-${uid}`;
   const injId = `bc-inj-${uid}`;
+  const singleView = viewMode === 'both' ? undefined : viewMode;
   const views: readonly ('front' | 'back')[] = singleView ? [singleView] : ['front', 'back'];
   const [hovered, setHovered] = useState<{ segKey: string; view: 'front' | 'back' } | null>(null);
 
@@ -212,28 +214,45 @@ function BodyChartCanvas({
   const viewBox = `${frameRect.x} ${frameRect.y} ${frameRect.w} ${frameRect.h}`;
   const tile = CHART_HISTORY.tile;
 
+  // On desktop/tablet non-enlarged "Both", hug the 595:472 figure aspect ratio instead of stretching
+  // vertically with empty whitespace above the heads and below the feet, leaving more room for findings.
+  const outerCls = enlarged
+    ? 'flex min-h-[240px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]'
+    : singleView
+      ? 'flex min-h-[220px] max-h-[360px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]'
+      : 'flex shrink-0 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]';
+  const canvasWrapCls =
+    !enlarged && !singleView
+      ? 'relative aspect-[595/472] w-full overflow-hidden'
+      : 'relative min-h-0 flex-1 overflow-hidden';
+
+  const viewOptions: readonly ('both' | 'front' | 'back')[] = isPhone
+    ? ['front', 'back']
+    : ['both', 'front', 'back'];
+
   return (
-    <div className="flex min-h-[240px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+    <div className={outerCls}>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1">
-        {singleView && onChangePhoneView ? (
+        {!enlarged && onChangeViewMode ? (
           <div
             role="group"
             aria-label="Body chart view"
             className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
           >
-            {(['front', 'back'] as const).map((v, idx) => {
-              const active = singleView === v;
-              const otherCount =
-                v === 'front' ? (phoneCounts?.front ?? 0) : (phoneCounts?.back ?? 0);
-              const baseLabel = v === 'front' ? 'Front' : 'Back';
-              const label = !active && otherCount > 0 ? `${baseLabel} · ${otherCount}` : baseLabel;
+            {viewOptions.map((v, idx) => {
+              const active = viewMode === v;
+              const sideCount =
+                v === 'front' ? (viewCounts?.front ?? 0) : v === 'back' ? (viewCounts?.back ?? 0) : 0;
+              const baseLabel = v === 'both' ? 'Both' : v === 'front' ? 'Front' : 'Back';
+              const label =
+                isPhone && !active && sideCount > 0 ? `${baseLabel} · ${sideCount}` : baseLabel;
               return (
                 <Button
                   key={v}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => onChangePhoneView(v)}
-                  className={`px-2.5 py-0.5 text-[11px] font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                  onClick={() => onChangeViewMode(v)}
+                  className={`px-2 py-0.5 text-[11px] font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
                     } ${active
                       ? 'bg-[var(--teal-mid)] text-white'
                       : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
@@ -263,8 +282,8 @@ function BodyChartCanvas({
         )}
       </div>
 
-      {/* Absolute-positioned SVG inside relative flex-1 guarantees head-to-toe fit with zero overflow in both Chrome & Firefox */}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      {/* Absolute-positioned SVG inside relative wrapper guarantees head-to-toe fit with zero overflow in Chrome & Firefox */}
+      <div className={canvasWrapCls}>
         <svg
           viewBox={viewBox}
           preserveAspectRatio="xMidYMid meet"
@@ -274,7 +293,7 @@ function BodyChartCanvas({
               ? `Segmented anatomical body chart (${singleView})`
               : 'Segmented anatomical body chart (front and back)'
           }
-          data-chart-view={singleView ?? 'both'}
+          data-chart-view={viewMode}
           className="absolute inset-1 h-[calc(100%-0.5rem)] w-[calc(100%-0.5rem)] select-none"
         >
           <defs>
@@ -543,6 +562,7 @@ export function SegmentedBodyChart({
   const [inspectedKey, setInspectedKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
   const [phoneView, setPhoneView] = useState<'front' | 'back'>('front');
+  const [desktopView, setDesktopView] = useState<'both' | 'front' | 'back'>('both');
   const [layerFlags, setLayerFlags] = useState<LayerFlags>({
     complaints: true,
     history: true,
@@ -720,10 +740,14 @@ export function SegmentedBodyChart({
   const actionBtnCls =
     'inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal-strong)] disabled:cursor-not-allowed disabled:opacity-50';
 
-  const detailCard = (
+  const renderDetailCard = (compact: boolean) => (
     <div
       data-testid="body-chart-detail"
-      className="h-[118px] shrink-0 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2 text-xs"
+      className={
+        compact
+          ? 'max-h-[150px] min-h-[110px] shrink-0 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-xs'
+          : 'min-h-[140px] flex-1 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-xs'
+      }
     >
       {activeKey ? (
         <div className="space-y-1.5">
@@ -732,7 +756,7 @@ export function SegmentedBodyChart({
           </div>
 
           {complaintItems.length + historyItems.length + findingItems.length > 0 ? (
-            <div className="space-y-0.5 text-[11px] leading-snug">
+            <div className="space-y-1 text-[11px] leading-snug">
               {complaintItems.length > 0 && (
                 <div>
                   <span className="font-semibold text-[var(--muted)]">Complaint: </span>
@@ -752,9 +776,17 @@ export function SegmentedBodyChart({
               {findingItems.length > 0 && (
                 <div>
                   <span className="font-semibold text-[var(--muted)]">Finding: </span>
-                  <span className="font-num text-[var(--ink)] tabular-nums">
-                    {findingItems.map((i) => i.text.replace(/\s*⚡/g, ' (painful)')).join('; ')}
-                  </span>
+                  {findingItems.length === 1 ? (
+                    <span className="font-num text-[var(--ink)] tabular-nums">
+                      {findingItems[0].text.replace(/\s*⚡/g, ' (painful)')}
+                    </span>
+                  ) : (
+                    <ul className="font-num mt-0.5 list-disc space-y-0.5 pl-4 text-[var(--ink)] tabular-nums">
+                      {findingItems.map((i, idx) => (
+                        <li key={idx}>{i.text.replace(/\s*⚡/g, ' (painful)')}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </div>
@@ -928,15 +960,22 @@ export function SegmentedBodyChart({
           activeKey={activeKey}
           onSelectSegment={handleSelectSegment}
           enlarged={false}
-          singleView={isPhone ? phoneView : undefined}
-          phoneCounts={phoneCounts}
-          onChangePhoneView={setPhoneView}
+          viewMode={isPhone ? phoneView : desktopView}
+          isPhone={isPhone}
+          viewCounts={phoneCounts}
+          onChangeViewMode={(v) => {
+            if (isPhone) {
+              if (v === 'front' || v === 'back') setPhoneView(v);
+            } else {
+              setDesktopView(v);
+            }
+          }}
           onOpenEnlarge={() => setEnlarged(true)}
           enlargeBtnWrapRef={enlargeBtnWrapRef}
         />
         {layerSwitches}
         {legend}
-        {detailCard}
+        {renderDetailCard(false)}
       </div>
 
       {/* Enlarged overlay: portalled to document.body so it sits above the sticky assessment header */}
@@ -970,10 +1009,11 @@ export function SegmentedBodyChart({
                 activeKey={activeKey}
                 onSelectSegment={handleSelectSegment}
                 enlarged
+                viewMode="both"
               />
               {layerSwitches}
               {legend}
-              {detailCard}
+              {renderDetailCard(true)}
             </div>
           </div>,
           document.body,
