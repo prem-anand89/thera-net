@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ClinicContext } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
 import { Button } from '@/components/Button';
 import type {
   AssessmentPayloadV14,
+  ExerciseLineV14,
+  HepLineV14,
   InterventionDoseV14,
   Response3,
+  TreatmentSide,
   TreatmentV14,
 } from '@/domain/assessment/payload';
+import { safetyAlerts, type SafetyAlert } from '@/domain/assessment/safetyAlerts';
 import {
   findTreatment,
   moreTreatments,
@@ -18,6 +24,24 @@ import {
   type TreatmentCategory,
 } from '@/domain/assessment/treatmentCatalog';
 import {
+  asksContraindicationCheck,
+  categoryResponse,
+  DURATION_PRESETS,
+  exerciseLines,
+  GENERAL_REGION,
+  mainTreatmentPlace,
+  MODALITY_SETTINGS,
+  placeText,
+  regionHasSide,
+  resolvedPlace,
+  settingSelected,
+  startsOnGeneral,
+  toggleSetting,
+  treatmentRegionOptions,
+  type TreatmentPlace,
+} from '@/domain/assessment/treatmentDose';
+import { hepService } from '@/services/hepService';
+import {
   assessmentInputCls,
   ChipButton,
   FieldLabel,
@@ -29,6 +53,12 @@ import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
 const ROW_LABEL: Readonly<Record<TreatmentCategory, string>> = {
   'Manual therapy': 'Manual',
+  Modality: 'Modalities',
+  'Therapeutic exercise': 'Exercise',
+};
+
+const CATEGORY_HEADING: Readonly<Record<TreatmentCategory, string>> = {
+  'Manual therapy': 'Manual therapy',
   Modality: 'Modalities',
   'Therapeutic exercise': 'Exercise',
 };
@@ -59,6 +89,8 @@ const RESPONSE_OPTIONS = [
   { key: 'Same' as const, label: 'Same', tone: 'quiet' as const },
   { key: 'Worse' as const, label: 'Worse', tone: 'concern' as const },
 ] as const;
+
+const SIDE_OPTIONS: readonly TreatmentSide[] = ['R', 'L', 'Both'];
 
 const RPE_OPTIONS = [
   { key: '4', label: 'RPE 3–4 (Light)' },
@@ -118,22 +150,45 @@ function collectRiskAlerts(p: AssessmentPayloadV14): { alerts: string[]; hasAlle
   return { alerts, hasAllergy: Boolean(allergies) };
 }
 
+function formatSafetyAlert(a: SafetyAlert): string {
+  if (a.label === 'Pregnancy') return 'Pregnancy';
+  if (a.label === 'Blood thinner') {
+    return a.text === 'yes' ? 'On blood thinner' : `On blood thinner (${a.text})`;
+  }
+  if (a.label === 'Implant') {
+    return a.text === 'implant or pacemaker' ? 'Implant' : `Implant (${a.text})`;
+  }
+  return `${a.label}: ${a.text}`;
+}
+
 function doseHasDetails(d: InterventionDoseV14): boolean {
   return Boolean(
-    d.region?.trim() ||
-      d.grade ||
-      d.duration?.trim() ||
-      d.parameters?.trim() ||
-      d.location?.trim() ||
-      d.contraindicationsChecked ||
-      d.exercise?.trim() ||
-      d.sets !== undefined ||
-      d.reps !== undefined ||
-      d.load?.trim() ||
-      d.rpe !== undefined ||
-      d.assistance ||
-      d.response,
+    d.grade ||
+    d.duration?.trim() ||
+    d.parameters?.trim() ||
+    d.location?.trim() ||
+    d.contraindicationsChecked ||
+    (d.exercises && d.exercises.length > 0) ||
+    d.exercise?.trim() ||
+    d.sets !== undefined ||
+    d.reps !== undefined ||
+    d.load?.trim() ||
+    d.rpe !== undefined ||
+    d.assistance,
   );
+}
+
+function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
+  const next: ExerciseLineV14 = { name: line.name };
+  if (line.sets !== undefined && Number.isFinite(line.sets)) next.sets = line.sets;
+  if (line.reps !== undefined && Number.isFinite(line.reps)) next.reps = line.reps;
+  if (line.hold !== undefined && Number.isFinite(line.hold)) next.hold = line.hold;
+  if (line.load?.trim()) next.load = line.load;
+  if (line.region?.trim()) {
+    next.region = line.region.trim();
+    if (line.side && regionHasSide(next.region)) next.side = line.side;
+  }
+  return next;
 }
 
 function cleanLoadManagement(
@@ -158,6 +213,337 @@ function countLoadFields(lm?: TreatmentV14['loadManagement']): number {
   return Object.values(lm).filter((v) => typeof v === 'string' && v.trim().length > 0).length;
 }
 
+/** Loads cached clinic HEP exercise names offline when the user has HEP permission. Mounted only inside ClinicContext. */
+function ClinicExerciseLibraryLoader({
+  clinicId,
+  onLoaded,
+}: {
+  clinicId: string;
+  onLoaded: (names: string[]) => void;
+}) {
+  const { canUseExercises } = usePermissions();
+
+  useEffect(() => {
+    if (!canUseExercises) {
+      onLoaded([]);
+      return;
+    }
+    let live = true;
+    hepService
+      .listCachedExercises(clinicId)
+      .then((list) => {
+        if (!live) return;
+        onLoaded(list.map((e) => e.title.trim()).filter(Boolean));
+      })
+      .catch(() => {
+        if (live) onLoaded([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [clinicId, canUseExercises, onLoaded]);
+
+  return null;
+}
+
+/** Compact region + optional limb side picker for a treatment or an exercise line. */
+function RegionPickerButton({
+  place,
+  fallback,
+  options,
+  inNote,
+  readOnly,
+  testId,
+  onPick,
+}: {
+  place: TreatmentPlace;
+  fallback: TreatmentPlace;
+  options: string[];
+  inNote: number;
+  readOnly: boolean;
+  testId?: string;
+  onPick: (next: TreatmentPlace) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [showOther, setShowOther] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDocMouseDown(e: MouseEvent) {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setShowOther(false);
+      }
+    }
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, [open]);
+
+  const effective: TreatmentPlace = place.region ? place : fallback;
+  const label = placeText(effective) || 'Region';
+  const isOverridden = Boolean(place.region);
+
+  const noteOptions = options.slice(0, inNote);
+  const hasGeneral = options[options.length - 1] === GENERAL_REGION;
+  const otherOptions = options.slice(inNote, hasGeneral ? options.length - 1 : options.length);
+  const otherVisible = showOther || noteOptions.length === 0;
+
+  function commit(region: string | undefined, side: TreatmentSide | undefined) {
+    const normalizedSide = region && regionHasSide(region) ? side : undefined;
+    const matchesFallback =
+      (region ?? '') === (fallback.region ?? '') &&
+      (normalizedSide ?? '') === (fallback.side ?? '');
+    if (matchesFallback) {
+      onPick({});
+    } else {
+      onPick({
+        ...(region ? { region } : {}),
+        ...(normalizedSide ? { side: normalizedSide } : {}),
+      });
+    }
+  }
+
+  function handleSelectRegion(opt: string) {
+    const nextSide =
+      opt === fallback.region
+        ? fallback.side
+        : opt === effective.region
+          ? effective.side
+          : undefined;
+    commit(opt, nextSide);
+    if (!regionHasSide(opt)) {
+      setOpen(false);
+      setShowOther(false);
+    }
+  }
+
+  function handleSelectSide(side: TreatmentSide) {
+    if (!effective.region || !regionHasSide(effective.region)) return;
+    const nextSide = effective.side === side ? undefined : side;
+    commit(effective.region, nextSide);
+  }
+
+  return (
+    <div ref={boxRef} className="relative inline-block">
+      <Button
+        type="button"
+        disabled={readOnly}
+        data-testid={testId}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((v) => {
+            if (v) setShowOther(false);
+            return !v;
+          });
+        }}
+        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-70 ${
+          isOverridden
+            ? 'border-[var(--teal)]/50 bg-[var(--teal-light)]/60 text-[var(--teal-strong)]'
+            : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+        }`}
+      >
+        <span>{label}</span>
+      </Button>
+
+      {open && !readOnly && (
+        <div
+          data-testid={testId ? `${testId}-popover` : undefined}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setOpen(false);
+              setShowOther(false);
+            }
+          }}
+          className="absolute left-0 z-20 mt-1 w-64 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5 shadow-md"
+        >
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Region choices">
+            {noteOptions.map((opt) => (
+              <ChipButton
+                key={opt}
+                selected={effective.region === opt}
+                onClick={() => handleSelectRegion(opt)}
+              >
+                {opt}
+              </ChipButton>
+            ))}
+
+            {noteOptions.length > 0 && otherOptions.length > 0 && !showOther && (
+              <ChipButton selected={false} dashed onClick={() => setShowOther(true)}>
+                Other region…
+              </ChipButton>
+            )}
+
+            {otherVisible &&
+              otherOptions.map((opt) => (
+                <ChipButton
+                  key={opt}
+                  selected={effective.region === opt}
+                  onClick={() => handleSelectRegion(opt)}
+                >
+                  {opt}
+                </ChipButton>
+              ))}
+
+            {hasGeneral && (
+              <ChipButton
+                selected={effective.region === GENERAL_REGION}
+                onClick={() => handleSelectRegion(GENERAL_REGION)}
+              >
+                {GENERAL_REGION}
+              </ChipButton>
+            )}
+          </div>
+
+          {regionHasSide(effective.region) && (
+            <div className="flex items-center gap-1.5 border-t border-[var(--border)]/60 pt-2">
+              <span className="text-[11px] font-semibold text-[var(--muted)]">Side</span>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Treatment side">
+                {SIDE_OPTIONS.map((s) => (
+                  <ChipButton
+                    key={s}
+                    selected={effective.side === s}
+                    onClick={() => handleSelectSide(s)}
+                  >
+                    {s}
+                  </ChipButton>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Exercise name box with typeahead suggestions (fills name only). */
+function ExerciseLineNameInput({
+  id,
+  ariaLabel,
+  value,
+  disabled,
+  suggestions,
+  onChange,
+}: {
+  id: string;
+  ariaLabel: string;
+  value: string;
+  disabled: boolean;
+  suggestions: string[];
+  onChange: (name: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+
+  const matches = useMemo(() => {
+    if (!focused || disabled || suggestions.length === 0) return [];
+    const q = value.trim().toLowerCase();
+    if (!q) return suggestions.slice(0, 6);
+    return suggestions
+      .filter((s) => {
+        const lower = s.toLowerCase();
+        return lower.includes(q) && lower !== q;
+      })
+      .slice(0, 8);
+  }, [focused, disabled, suggestions, value]);
+
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        value={value}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            setFocused(false);
+          }
+        }}
+        onChange={(e) => {
+          setFocused(true);
+          onChange(e.target.value);
+        }}
+        placeholder="e.g. Bulgarian split squats"
+        className={`${assessmentInputCls} text-xs`}
+      />
+      {matches.length > 0 && (
+        <div
+          data-testid="exercise-name-suggestions"
+          className="absolute left-0 right-0 z-20 mt-1 divide-y divide-[var(--border)]/70 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-md"
+        >
+          {matches.map((name) => (
+            <Button
+              key={name}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange(name);
+                setFocused(false);
+              }}
+              className="block w-full px-2.5 py-1.5 text-left text-xs text-[var(--ink)] transition-colors hover:bg-[var(--paper)]"
+            >
+              {name}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Duration input + tap-to-fill/clear DURATION_PRESETS chips. */
+function DurationField({
+  id,
+  ariaLabel,
+  value,
+  disabled,
+  placeholder,
+  onChange,
+}: {
+  id: string;
+  ariaLabel: string;
+  value: string;
+  disabled: boolean;
+  placeholder: string;
+  onChange: (next: string | undefined) => void;
+}) {
+  return (
+    <div>
+      <FieldLabel htmlFor={id}>Duration</FieldLabel>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {DURATION_PRESETS.map((preset) => {
+          const active = value.trim() === preset;
+          return (
+            <ChipButton
+              key={preset}
+              selected={active}
+              disabled={disabled}
+              onClick={() => onChange(active ? undefined : preset)}
+            >
+              {preset}
+            </ChipButton>
+          );
+        })}
+        <input
+          id={id}
+          type="text"
+          disabled={disabled}
+          aria-label={ariaLabel}
+          value={value}
+          onChange={(e) => onChange(e.target.value || undefined)}
+          placeholder={placeholder}
+          className={`${assessmentInputCls} !w-28 flex-1 text-xs`}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function InterventionSection({
   payload,
   previous,
@@ -171,6 +557,7 @@ export function InterventionSection({
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
+  const clinic = useContext(ClinicContext);
   const notifyRemove = useUndoRemove();
   const tx = payload.treatment;
   const doses = useMemo(() => tx.interventionDosage ?? [], [tx.interventionDosage]);
@@ -183,6 +570,8 @@ export function InterventionSection({
   const [query, setQuery] = useState('');
   const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
+  const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
+  const [cachedExerciseNames, setCachedExerciseNames] = useState<string[]>([]);
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
   const [showAllLoadFields, setShowAllLoadFields] = useState(false);
   const [showNotes, setShowNotes] = useState(() => Boolean(tx.notes?.trim()));
@@ -211,7 +600,51 @@ export function InterventionSection({
   }, [tx.notes, anyNotesVisible]);
 
   const { alerts, hasAllergy } = useMemo(() => collectRiskAlerts(payload), [payload]);
+  const contraAlertText = useMemo(
+    () => safetyAlerts(payload).map(formatSafetyAlert).join(' · '),
+    [payload],
+  );
   const tapingSelected = selectedLower.has('taping/kt');
+
+  const mainPlace = useMemo(() => mainTreatmentPlace(payload), [payload]);
+  const regionChoices = useMemo(() => treatmentRegionOptions(payload), [payload]);
+
+  const hepNamesLower = useMemo(
+    () =>
+      new Set(
+        (payload.hep.exercises ?? [])
+          .map((e) => e.name.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    [payload.hep.exercises],
+  );
+
+  // Exercise name suggestions in priority order: this note's HEP -> previous assessment's HEP -> cached clinic library.
+  const exerciseNameSuggestions = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const add = (raw: string | undefined) => {
+      const name = (raw ?? '').trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(name);
+    };
+    for (const e of payload.hep.exercises ?? []) add(e.name);
+    for (const e of previous?.hep.exercises ?? []) add(e.name);
+    for (const title of cachedExerciseNames) add(title);
+    return out;
+  }, [payload.hep.exercises, previous?.hep.exercises, cachedExerciseNames]);
+
+  const dosesByCategory = useMemo(
+    () =>
+      TREATMENT_CATEGORIES.map((category) => ({
+        category,
+        items: doses.filter((d) => d.category === category),
+      })).filter((g) => g.items.length > 0),
+    [doses],
+  );
 
   const isPostOpTemplate = Boolean(payload.template?.id?.startsWith('postop-'));
   const isPostSurg = payload.chiefComplaint.onset === 'Post-Surgical';
@@ -262,6 +695,24 @@ export function InterventionSection({
     }));
   }
 
+  function setCategoryResponse(category: TreatmentCategory, response: Response3 | undefined) {
+    if (readOnly) return;
+    updateTreatment((cur) => {
+      const nextMap = { ...cur.categoryResponse };
+      if (!response) {
+        delete nextMap[category];
+      } else {
+        nextMap[category] = response;
+      }
+      if (Object.keys(nextMap).length === 0) {
+        const rest = { ...cur };
+        delete rest.categoryResponse;
+        return rest;
+      }
+      return { ...cur, categoryResponse: nextMap };
+    });
+  }
+
   function removeTreatment(type: string) {
     if (readOnly) return;
     const key = type.trim().toLowerCase();
@@ -270,6 +721,12 @@ export function InterventionSection({
     const removedDose = doses[removedIdx];
     const wasOpen = openDoseTypes.has(removedDose.type);
     setOpenDoseTypes((prev) => {
+      if (!prev.has(removedDose.type)) return prev;
+      const next = new Set(prev);
+      next.delete(removedDose.type);
+      return next;
+    });
+    setDismissedStarter((prev) => {
       if (!prev.has(removedDose.type)) return prev;
       const next = new Set(prev);
       next.delete(removedDose.type);
@@ -300,12 +757,15 @@ export function InterventionSection({
     if (!trimmed) return;
     const key = trimmed.toLowerCase();
     if (selectedLower.has(key)) return;
+    const initialDose: InterventionDoseV14 = startsOnGeneral(trimmed)
+      ? { category, type: trimmed, region: GENERAL_REGION }
+      : { category, type: trimmed };
     updateTreatment((cur) => {
       const existing = cur.interventionDosage ?? [];
       if (existing.some((d) => d.type.trim().toLowerCase() === key)) return cur;
       return {
         ...cur,
-        interventionDosage: [...existing, { category, type: trimmed }],
+        interventionDosage: [...existing, initialDose],
       };
     });
   }
@@ -372,12 +832,18 @@ export function InterventionSection({
       const next = (cur.interventionDosage ?? []).map((d) => {
         if (d.type !== type) return d;
         const merged: InterventionDoseV14 = { ...d, ...patch };
-        if (!merged.region?.trim()) delete merged.region;
+        if (!merged.region?.trim()) {
+          delete merged.region;
+          delete merged.side;
+        } else if (!merged.side || !regionHasSide(merged.region)) {
+          delete merged.side;
+        }
         if (!merged.grade) delete merged.grade;
         if (!merged.duration?.trim()) delete merged.duration;
         if (!merged.parameters?.trim()) delete merged.parameters;
         if (!merged.location?.trim()) delete merged.location;
         if (!merged.contraindicationsChecked) delete merged.contraindicationsChecked;
+        if (merged.exercises && merged.exercises.length === 0) delete merged.exercises;
         if (!merged.exercise?.trim()) delete merged.exercise;
         if (merged.sets === undefined || !Number.isFinite(merged.sets)) delete merged.sets;
         if (merged.reps === undefined || !Number.isFinite(merged.reps)) delete merged.reps;
@@ -388,6 +854,55 @@ export function InterventionSection({
         return merged;
       });
       return { ...cur, interventionDosage: next.length ? next : undefined };
+    });
+  }
+
+  /** Updates exercise lines on a dose; converts any older single exercise/sets/reps/load in the same patch. */
+  function updateExerciseLines(
+    type: string,
+    updater: (lines: ExerciseLineV14[]) => ExerciseLineV14[],
+  ) {
+    updateTreatment((cur) => {
+      const next = (cur.interventionDosage ?? []).map((d) => {
+        if (d.type !== type) return d;
+        const base = d.exercises !== undefined ? d.exercises : exerciseLines(d);
+        const updated = updater(base).map(cleanExerciseLine);
+        const merged: InterventionDoseV14 = { ...d };
+        delete merged.exercise;
+        delete merged.sets;
+        delete merged.reps;
+        delete merged.load;
+        if (updated.length > 0) {
+          merged.exercises = updated;
+        } else {
+          delete merged.exercises;
+        }
+        return merged;
+      });
+      return { ...cur, interventionDosage: next.length ? next : undefined };
+    });
+  }
+
+  function addLineToHome(line: ExerciseLineV14) {
+    if (readOnly) return;
+    const name = line.name.trim();
+    if (!name) return;
+    onChange((prev) => {
+      const existing = prev.hep.exercises ?? [];
+      if (existing.some((e) => e.name.trim().toLowerCase() === name.toLowerCase())) {
+        return prev;
+      }
+      const copy: HepLineV14 = {
+        name,
+        ...(line.sets !== undefined ? { sets: line.sets } : {}),
+        ...(line.reps !== undefined ? { reps: line.reps } : {}),
+        ...(line.hold !== undefined ? { hold: line.hold } : {}),
+        ...(line.load?.trim() ? { load: line.load.trim() } : {}),
+      };
+      return {
+        ...prev,
+        hep: { ...prev.hep, exercises: [...existing, copy] },
+      };
     });
   }
 
@@ -412,13 +927,17 @@ export function InterventionSection({
 
   const sessionResp =
     tx.session?.response === 'Better' ||
-    tx.session?.response === 'Same' ||
-    tx.session?.response === 'Worse'
+      tx.session?.response === 'Same' ||
+      tx.session?.response === 'Worse'
       ? tx.session.response
       : undefined;
 
   return (
     <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
+      {clinic && !readOnly && (
+        <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setCachedExerciseNames} />
+      )}
+
       {/* Risk summary line — read-only, shown only when allergies / blood thinner / implants exist */}
       {alerts.length > 0 && (
         <div
@@ -503,13 +1022,12 @@ export function InterventionSection({
                         >
                           <span className="font-medium text-[var(--ink)]">{hit.full}</span>
                           <span
-                            className={`shrink-0 text-[11px] ${
-                              alreadyAdded
+                            className={`shrink-0 text-[11px] ${alreadyAdded
                                 ? 'font-semibold text-[var(--teal-strong)]'
                                 : 'text-[var(--muted)]'
-                            }`}
+                              }`}
                           >
-                            {alreadyAdded ? 'Added' : CUSTOM_BUTTON_LABEL[hit.category]}
+                            {alreadyAdded ? 'Added' : hit.category}
                           </span>
                         </Button>
                       );
@@ -638,7 +1156,7 @@ export function InterventionSection({
                   rows={2}
                   value={tx.notes ?? ''}
                   onChange={(e) => setTreatmentNotes(e.target.value)}
-                  placeholder="e.g. Mobilised R knee, IFC to lumbar spine 15 min, taught quad sets"
+                  placeholder="e.g. Tolerated well; stairs less painful after taping"
                   className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
                 />
               </div>
@@ -656,322 +1174,569 @@ export function InterventionSection({
           </div>
         )}
 
-        {/* Selected treatments: full name + category (+ "typed" tag for custom), "+ dose" and × */}
-        {doses.length > 0 && (
+        {/* Selected treatments grouped by category, with one Better / Same / Worse per category */}
+        {dosesByCategory.length > 0 && (
           <div
             data-testid="selected-treatments-list"
-            className="divide-y divide-[var(--border)]/80 rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+            className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)]"
           >
-            {doses.map((dose) => {
-              const isOpen = openDoseTypes.has(dose.type) || doseHasDetails(dose);
-              const isTyped = !findTreatment(dose.type);
+            {dosesByCategory.map(({ category, items }) => {
+              const catHeading = CATEGORY_HEADING[category];
+              const catResp = categoryResponse(tx, category);
               return (
-                <div key={dose.type} className="px-3 py-2.5" data-testid={`dose-slot-${dose.type}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-[var(--ink)]">{dose.type}</span>
-                      <span className="text-[11px] text-[var(--muted)]">{dose.category}</span>
-                      {isTyped && (
-                        <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
-                          typed
-                        </span>
-                      )}
-                    </div>
-                    {!readOnly && (
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          aria-expanded={isOpen}
-                          aria-label={`${isOpen ? 'Hide' : 'Add'} dose for ${dose.type}`}
-                          onClick={() =>
-                            setOpenDoseTypes((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(dose.type)) next.delete(dose.type);
-                              else next.add(dose.type);
-                              return next;
-                            })
-                          }
-                          className="text-xs font-semibold text-[var(--teal)] hover:underline"
-                        >
-                          {isOpen ? '− dose' : '+ dose'}
-                        </Button>
-                        <Button
-                          type="button"
-                          aria-label={`Remove ${dose.type}`}
-                          onClick={() => removeTreatment(dose.type)}
-                          className="rounded-md px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
-                        >
-                          ✕
-                        </Button>
-                      </div>
-                    )}
+                <div key={category} data-testid={`selected-category-${category}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--paper)]/70 px-3 py-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                      {catHeading}
+                    </span>
+                    <SegmentedChoice
+                      ariaLabel={`${catHeading} response`}
+                      disabled={readOnly}
+                      value={catResp}
+                      options={RESPONSE_OPTIONS}
+                      onChange={(resp) => setCategoryResponse(category, resp)}
+                    />
                   </div>
 
-                  {isOpen && (
-                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/60 pt-2.5 tab:grid-cols-2">
-                      {dose.category === 'Manual therapy' && (
-                        <>
-                          <div>
-                            <FieldLabel htmlFor={`dose-region-${dose.type}`}>
-                              Target region / structure
-                            </FieldLabel>
-                            <input
-                              id={`dose-region-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} target region`}
-                              value={dose.region ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { region: e.target.value || undefined })
-                              }
-                              placeholder="e.g. C5–C6 facet"
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
+                  <div className="divide-y divide-[var(--border)]/70">
+                    {items.map((dose) => {
+                      const isOpen = openDoseTypes.has(dose.type) || doseHasDetails(dose);
+                      const isTyped = !findTreatment(dose.type);
+                      const canonical = findTreatment(dose.type)?.full ?? dose.type;
+                      const modSettings =
+                        dose.category === 'Modality' ? MODALITY_SETTINGS[canonical] : undefined;
+                      const doseResolvedPlace = resolvedPlace(payload, dose);
+                      const storedLines =
+                        dose.category === 'Therapeutic exercise'
+                          ? dose.exercises !== undefined
+                            ? dose.exercises
+                            : exerciseLines(dose)
+                          : [];
+                      const usingStarter =
+                        dose.category === 'Therapeutic exercise' &&
+                        !readOnly &&
+                        storedLines.length === 0 &&
+                        !dismissedStarter.has(dose.type);
+                      const visibleLines: ExerciseLineV14[] = usingStarter
+                        ? [{ name: '' }]
+                        : storedLines;
 
-                          {(dose.type === 'Joint mobilisation' || dose.type === 'Manipulation') && (
-                            <div>
-                              <FieldLabel>Grade</FieldLabel>
-                              <SegmentedChoice
-                                ariaLabel={`${dose.type} grade`}
-                                disabled={readOnly}
-                                value={dose.grade}
-                                options={GRADE_OPTIONS}
-                                onChange={(grade) => patchDose(dose.type, { grade })}
-                              />
-                            </div>
-                          )}
-
-                          <div>
-                            <FieldLabel htmlFor={`dose-dur-${dose.type}`}>Duration</FieldLabel>
-                            <input
-                              id={`dose-dur-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} duration`}
-                              value={dose.duration ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { duration: e.target.value || undefined })
-                              }
-                              placeholder="e.g. 5 mins"
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
-
-                          <div>
-                            <FieldLabel>Patient response</FieldLabel>
-                            <SegmentedChoice
-                              ariaLabel={`${dose.type} response`}
-                              disabled={readOnly}
-                              value={dose.response}
-                              options={RESPONSE_OPTIONS}
-                              onChange={(response) => patchDose(dose.type, { response })}
-                            />
-                          </div>
-                        </>
-                      )}
-
-                      {dose.category === 'Modality' && (
-                        <>
-                          <div>
-                            <FieldLabel htmlFor={`dose-param-${dose.type}`}>Parameters</FieldLabel>
-                            <input
-                              id={`dose-param-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} parameters`}
-                              value={dose.parameters ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { parameters: e.target.value || undefined })
-                              }
-                              placeholder="e.g. 1 MHz, 1.5 W/cm², cont."
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
-
-                          <div>
-                            <FieldLabel htmlFor={`dose-dur-${dose.type}`}>Duration</FieldLabel>
-                            <input
-                              id={`dose-dur-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} duration`}
-                              value={dose.duration ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { duration: e.target.value || undefined })
-                              }
-                              placeholder="e.g. 10 mins"
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
-
-                          <div>
-                            <FieldLabel htmlFor={`dose-loc-${dose.type}`}>Location</FieldLabel>
-                            <input
-                              id={`dose-loc-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} location`}
-                              value={dose.location ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { location: e.target.value || undefined })
-                              }
-                              placeholder="e.g. Right lateral epicondyle"
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
-
-                          <div className="flex items-end pb-1">
-                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)]">
-                              <input
-                                type="checkbox"
-                                disabled={readOnly}
-                                checked={Boolean(dose.contraindicationsChecked)}
-                                onChange={(e) =>
+                      return (
+                        <div
+                          key={dose.type}
+                          className="px-3 py-2.5"
+                          data-testid={`dose-slot-${dose.type}`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-[var(--ink)]">
+                                {dose.type}
+                              </span>
+                              {isTyped && (
+                                <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                                  typed
+                                </span>
+                              )}
+                              <RegionPickerButton
+                                place={{ region: dose.region, side: dose.side }}
+                                fallback={mainPlace}
+                                options={regionChoices.options}
+                                inNote={regionChoices.inNote}
+                                readOnly={readOnly}
+                                testId={`dose-region-${dose.type}`}
+                                onPick={(next) =>
                                   patchDose(dose.type, {
-                                    contraindicationsChecked: e.target.checked || undefined,
+                                    region: next.region,
+                                    side: next.side,
                                   })
                                 }
-                                className="h-4 w-4 rounded border-[var(--border)] accent-[var(--teal)]"
-                              />
-                              Contraindications screened
-                            </label>
-                          </div>
-
-                          <div>
-                            <FieldLabel>Patient response</FieldLabel>
-                            <SegmentedChoice
-                              ariaLabel={`${dose.type} response`}
-                              disabled={readOnly}
-                              value={dose.response}
-                              options={RESPONSE_OPTIONS}
-                              onChange={(response) => patchDose(dose.type, { response })}
-                            />
-                          </div>
-                        </>
-                      )}
-
-                      {dose.category === 'Therapeutic exercise' && (
-                        <>
-                          <div>
-                            <FieldLabel htmlFor={`dose-ex-${dose.type}`}>
-                              Exercise / description
-                            </FieldLabel>
-                            <input
-                              id={`dose-ex-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} exercise`}
-                              value={dose.exercise ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { exercise: e.target.value || undefined })
-                              }
-                              placeholder="e.g. Bulgarian split squats"
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <FieldLabel htmlFor={`dose-sets-${dose.type}`}>Sets</FieldLabel>
-                              <input
-                                id={`dose-sets-${dose.type}`}
-                                type="number"
-                                min={1}
-                                inputMode="numeric"
-                                disabled={readOnly}
-                                aria-label={`${dose.type} sets`}
-                                value={dose.sets ?? ''}
-                                onChange={(e) => {
-                                  const raw = e.target.value.trim();
-                                  const n = raw === '' ? undefined : Number(raw);
-                                  patchDose(dose.type, {
-                                    sets: n !== undefined && Number.isFinite(n) ? n : undefined,
-                                  });
-                                }}
-                                placeholder="3"
-                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
                               />
                             </div>
-                            <div>
-                              <FieldLabel htmlFor={`dose-reps-${dose.type}`}>Reps</FieldLabel>
-                              <input
-                                id={`dose-reps-${dose.type}`}
-                                type="number"
-                                min={1}
-                                inputMode="numeric"
-                                disabled={readOnly}
-                                aria-label={`${dose.type} reps`}
-                                value={dose.reps ?? ''}
-                                onChange={(e) => {
-                                  const raw = e.target.value.trim();
-                                  const n = raw === '' ? undefined : Number(raw);
-                                  patchDose(dose.type, {
-                                    reps: n !== undefined && Number.isFinite(n) ? n : undefined,
-                                  });
-                                }}
-                                placeholder="10"
-                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
-                              />
+                            {!readOnly && (
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  type="button"
+                                  aria-expanded={isOpen}
+                                  aria-label={`${isOpen ? 'Hide' : 'Add'} dose for ${dose.type}`}
+                                  onClick={() =>
+                                    setOpenDoseTypes((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(dose.type)) next.delete(dose.type);
+                                      else next.add(dose.type);
+                                      return next;
+                                    })
+                                  }
+                                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                                >
+                                  {isOpen ? '− dose' : '+ dose'}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  aria-label={`Remove ${dose.type}`}
+                                  onClick={() => removeTreatment(dose.type)}
+                                  className="rounded-md px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                                >
+                                  ✕
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+
+                          {isOpen && (
+                            <div className="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/60 pt-2.5 tab:grid-cols-2">
+                              {dose.category === 'Manual therapy' && (
+                                <>
+                                  {(canonical === 'Joint mobilisation' ||
+                                    canonical === 'Manipulation') && (
+                                    <div>
+                                      <FieldLabel>Grade</FieldLabel>
+                                      <SegmentedChoice
+                                        ariaLabel={`${dose.type} grade`}
+                                        disabled={readOnly}
+                                        value={dose.grade}
+                                        options={GRADE_OPTIONS}
+                                        onChange={(grade) => patchDose(dose.type, { grade })}
+                                      />
+                                    </div>
+                                  )}
+
+                                  <DurationField
+                                    id={`dose-dur-${dose.type}`}
+                                    ariaLabel={`${dose.type} duration`}
+                                    value={dose.duration ?? ''}
+                                    disabled={readOnly}
+                                    placeholder="e.g. 5 min"
+                                    onChange={(duration) => patchDose(dose.type, { duration })}
+                                  />
+                                </>
+                              )}
+
+                              {dose.category === 'Modality' && (
+                                <>
+                                  <div className="space-y-2 tab:col-span-2">
+                                    <FieldLabel htmlFor={`dose-param-${dose.type}`}>
+                                      Parameters
+                                    </FieldLabel>
+                                    {modSettings && modSettings.groups.length > 0 && (
+                                      <div
+                                        data-testid={`modality-settings-${dose.type}`}
+                                        className="space-y-1.5"
+                                      >
+                                        {modSettings.groups.map((grp) => (
+                                          <div
+                                            key={grp.label}
+                                            className="flex flex-wrap items-center gap-1.5"
+                                          >
+                                            <span className="text-[11px] font-medium text-[var(--muted)]">
+                                              {grp.label}
+                                            </span>
+                                            {grp.options.map((opt) => (
+                                              <ChipButton
+                                                key={opt}
+                                                selected={settingSelected(dose.parameters, opt)}
+                                                disabled={readOnly}
+                                                onClick={() => {
+                                                  const next = toggleSetting(
+                                                    dose.parameters,
+                                                    grp,
+                                                    opt,
+                                                  );
+                                                  patchDose(dose.type, {
+                                                    parameters: next || undefined,
+                                                  });
+                                                }}
+                                              >
+                                                {opt}
+                                              </ChipButton>
+                                            ))}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                    <input
+                                      id={`dose-param-${dose.type}`}
+                                      type="text"
+                                      disabled={readOnly}
+                                      aria-label={`${dose.type} parameters`}
+                                      value={dose.parameters ?? ''}
+                                      onChange={(e) =>
+                                        patchDose(dose.type, {
+                                          parameters: e.target.value || undefined,
+                                        })
+                                      }
+                                      placeholder={
+                                        modSettings?.typedHint ?? 'e.g. 1 MHz, 1.5 W/cm², cont.'
+                                      }
+                                      className={`${assessmentInputCls} text-xs`}
+                                    />
+                                  </div>
+
+                                  <DurationField
+                                    id={`dose-dur-${dose.type}`}
+                                    ariaLabel={`${dose.type} duration`}
+                                    value={dose.duration ?? ''}
+                                    disabled={readOnly}
+                                    placeholder="e.g. 10 min"
+                                    onChange={(duration) => patchDose(dose.type, { duration })}
+                                  />
+
+                                  <div>
+                                    <FieldLabel htmlFor={`dose-loc-${dose.type}`}>
+                                      Location
+                                    </FieldLabel>
+                                    <input
+                                      id={`dose-loc-${dose.type}`}
+                                      type="text"
+                                      disabled={readOnly}
+                                      aria-label={`${dose.type} location`}
+                                      value={dose.location ?? ''}
+                                      onChange={(e) =>
+                                        patchDose(dose.type, {
+                                          location: e.target.value || undefined,
+                                        })
+                                      }
+                                      placeholder="e.g. lateral epicondyle"
+                                      className={`${assessmentInputCls} text-xs`}
+                                    />
+                                  </div>
+                                </>
+                              )}
+
+                              {dose.category === 'Therapeutic exercise' && (
+                                <>
+                                  <div className="space-y-2.5 tab:col-span-2">
+                                    {visibleLines.map((line, idx) => {
+                                      const trimmedName = line.name.trim();
+                                      const inHome = Boolean(
+                                        trimmedName && hepNamesLower.has(trimmedName.toLowerCase()),
+                                      );
+
+                                      const patchLine = (patch: Partial<ExerciseLineV14>) => {
+                                        if (usingStarter) {
+                                          setDismissedStarter((prev) => {
+                                            if (!prev.has(dose.type)) return prev;
+                                            const next = new Set(prev);
+                                            next.delete(dose.type);
+                                            return next;
+                                          });
+                                          updateExerciseLines(dose.type, () => [
+                                            { name: '', ...patch },
+                                          ]);
+                                        } else {
+                                          updateExerciseLines(dose.type, (lines) =>
+                                            lines.map((l, i) =>
+                                              i === idx ? { ...l, ...patch } : l,
+                                            ),
+                                          );
+                                        }
+                                      };
+
+                                      const removeLine = () => {
+                                        if (usingStarter) {
+                                          setDismissedStarter((prev) =>
+                                            new Set(prev).add(dose.type),
+                                          );
+                                          return;
+                                        }
+                                        const removed = storedLines[idx];
+                                        const willBeEmpty = storedLines.length <= 1;
+                                        if (willBeEmpty) {
+                                          setDismissedStarter((prev) =>
+                                            new Set(prev).add(dose.type),
+                                          );
+                                        }
+                                        updateExerciseLines(dose.type, (lines) =>
+                                          lines.filter((_, i) => i !== idx),
+                                        );
+                                        if (removed) {
+                                          notifyRemove(
+                                            removed.name.trim() || `Exercise ${idx + 1}`,
+                                            () => {
+                                              setDismissedStarter((prev) => {
+                                                if (!prev.has(dose.type)) return prev;
+                                                const next = new Set(prev);
+                                                next.delete(dose.type);
+                                                return next;
+                                              });
+                                              updateExerciseLines(dose.type, (lines) => {
+                                                const copy = [...lines];
+                                                copy.splice(
+                                                  Math.min(idx, copy.length),
+                                                  0,
+                                                  removed,
+                                                );
+                                                return copy;
+                                              });
+                                            },
+                                          );
+                                        }
+                                      };
+
+                                      return (
+                                        <div
+                                          key={idx}
+                                          data-testid={`exercise-line-${dose.type}-${idx}`}
+                                          className="space-y-2 rounded-lg border border-[var(--border)]/80 bg-[var(--paper)]/40 p-2.5"
+                                        >
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="text-[11px] font-semibold text-[var(--muted)]">
+                                                Exercise {idx + 1}
+                                              </span>
+                                              <RegionPickerButton
+                                                place={{ region: line.region, side: line.side }}
+                                                fallback={doseResolvedPlace}
+                                                options={regionChoices.options}
+                                                inNote={regionChoices.inNote}
+                                                readOnly={readOnly}
+                                                testId={`exercise-region-${dose.type}-${idx}`}
+                                                onPick={(next) =>
+                                                  patchLine({
+                                                    region: next.region,
+                                                    side: next.side,
+                                                  })
+                                                }
+                                              />
+                                            </div>
+
+                                            {!readOnly && (
+                                              <div className="flex items-center gap-2">
+                                                {inHome ? (
+                                                  <span className="text-[11px] font-medium text-[var(--moss-strong)]">
+                                                    ✓ In home exercises
+                                                  </span>
+                                                ) : (
+                                                  <Button
+                                                    type="button"
+                                                    disabled={!trimmedName}
+                                                    onClick={() => addLineToHome(line)}
+                                                    className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)] disabled:opacity-40"
+                                                  >
+                                                    + Home
+                                                  </Button>
+                                                )}
+                                                <Button
+                                                  type="button"
+                                                  aria-label={`Remove exercise ${idx + 1} from ${dose.type}`}
+                                                  onClick={removeLine}
+                                                  className="rounded-md px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                                                >
+                                                  ✕
+                                                </Button>
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          <div className="grid grid-cols-1 gap-2 tab:grid-cols-[1.6fr_repeat(3,minmax(60px,0.5fr))_1fr]">
+                                            <div>
+                                              <FieldLabel htmlFor={`dose-ex-${dose.type}-${idx}`}>
+                                                Name
+                                              </FieldLabel>
+                                              <ExerciseLineNameInput
+                                                id={`dose-ex-${dose.type}-${idx}`}
+                                                ariaLabel={`${dose.type} exercise ${idx + 1} name`}
+                                                value={line.name}
+                                                disabled={readOnly}
+                                                suggestions={exerciseNameSuggestions}
+                                                onChange={(name) => patchLine({ name })}
+                                              />
+                                            </div>
+
+                                            <div>
+                                              <FieldLabel htmlFor={`dose-sets-${dose.type}-${idx}`}>
+                                                Sets
+                                              </FieldLabel>
+                                              <input
+                                                id={`dose-sets-${dose.type}-${idx}`}
+                                                type="number"
+                                                min={1}
+                                                inputMode="numeric"
+                                                disabled={readOnly}
+                                                aria-label={`${dose.type} exercise ${idx + 1} sets`}
+                                                value={line.sets ?? ''}
+                                                onChange={(e) => {
+                                                  const raw = e.target.value.trim();
+                                                  const n = raw === '' ? undefined : Number(raw);
+                                                  patchLine({
+                                                    sets:
+                                                      n !== undefined && Number.isFinite(n)
+                                                        ? n
+                                                        : undefined,
+                                                  });
+                                                }}
+                                                placeholder="3"
+                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
+                                              />
+                                            </div>
+
+                                            <div>
+                                              <FieldLabel htmlFor={`dose-reps-${dose.type}-${idx}`}>
+                                                Reps
+                                              </FieldLabel>
+                                              <input
+                                                id={`dose-reps-${dose.type}-${idx}`}
+                                                type="number"
+                                                min={1}
+                                                inputMode="numeric"
+                                                disabled={readOnly}
+                                                aria-label={`${dose.type} exercise ${idx + 1} reps`}
+                                                value={line.reps ?? ''}
+                                                onChange={(e) => {
+                                                  const raw = e.target.value.trim();
+                                                  const n = raw === '' ? undefined : Number(raw);
+                                                  patchLine({
+                                                    reps:
+                                                      n !== undefined && Number.isFinite(n)
+                                                        ? n
+                                                        : undefined,
+                                                  });
+                                                }}
+                                                placeholder="10"
+                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
+                                              />
+                                            </div>
+
+                                            <div>
+                                              <FieldLabel htmlFor={`dose-hold-${dose.type}-${idx}`}>
+                                                Hold (s)
+                                              </FieldLabel>
+                                              <input
+                                                id={`dose-hold-${dose.type}-${idx}`}
+                                                type="number"
+                                                min={1}
+                                                inputMode="numeric"
+                                                disabled={readOnly}
+                                                aria-label={`${dose.type} exercise ${idx + 1} hold`}
+                                                value={line.hold ?? ''}
+                                                onChange={(e) => {
+                                                  const raw = e.target.value.trim();
+                                                  const n = raw === '' ? undefined : Number(raw);
+                                                  patchLine({
+                                                    hold:
+                                                      n !== undefined && Number.isFinite(n)
+                                                        ? n
+                                                        : undefined,
+                                                  });
+                                                }}
+                                                placeholder="5"
+                                                className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
+                                              />
+                                            </div>
+
+                                            <div>
+                                              <FieldLabel htmlFor={`dose-load-${dose.type}-${idx}`}>
+                                                Load
+                                              </FieldLabel>
+                                              <input
+                                                id={`dose-load-${dose.type}-${idx}`}
+                                                type="text"
+                                                disabled={readOnly}
+                                                aria-label={`${dose.type} exercise ${idx + 1} load`}
+                                                value={line.load ?? ''}
+                                                onChange={(e) =>
+                                                  patchLine({ load: e.target.value || undefined })
+                                                }
+                                                placeholder="e.g. 5 kg"
+                                                className={`${assessmentInputCls} text-xs`}
+                                              />
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+
+                                    {!readOnly && (
+                                      <Button
+                                        type="button"
+                                        onClick={() => {
+                                          setDismissedStarter((prev) => {
+                                            if (!prev.has(dose.type)) return prev;
+                                            const next = new Set(prev);
+                                            next.delete(dose.type);
+                                            return next;
+                                          });
+                                          if (usingStarter) {
+                                            updateExerciseLines(dose.type, () => [
+                                              { name: '' },
+                                              { name: '' },
+                                            ]);
+                                          } else {
+                                            updateExerciseLines(dose.type, (lines) => [
+                                              ...lines,
+                                              { name: '' },
+                                            ]);
+                                          }
+                                        }}
+                                        className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                                      >
+                                        + Exercise
+                                      </Button>
+                                    )}
+                                  </div>
+
+                                  <div>
+                                    <FieldLabel>RPE / intensity</FieldLabel>
+                                    <SegmentedChoice
+                                      ariaLabel={`${dose.type} RPE`}
+                                      disabled={readOnly}
+                                      value={dose.rpe !== undefined ? String(dose.rpe) : undefined}
+                                      options={RPE_OPTIONS}
+                                      onChange={(v) =>
+                                        patchDose(dose.type, { rpe: v ? Number(v) : undefined })
+                                      }
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <FieldLabel>Assistance level</FieldLabel>
+                                    <SegmentedChoice
+                                      ariaLabel={`${dose.type} assistance`}
+                                      disabled={readOnly}
+                                      value={dose.assistance}
+                                      options={ASSISTANCE_OPTIONS}
+                                      onChange={(assistance) =>
+                                        patchDose(dose.type, { assistance })
+                                      }
+                                    />
+                                  </div>
+                                </>
+                              )}
+
+                              {asksContraindicationCheck(dose) && (
+                                <div
+                                  data-testid={`dose-contra-${dose.type}`}
+                                  className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tab:col-span-2"
+                                >
+                                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)]">
+                                    <input
+                                      type="checkbox"
+                                      disabled={readOnly}
+                                      checked={Boolean(dose.contraindicationsChecked)}
+                                      onChange={(e) =>
+                                        patchDose(dose.type, {
+                                          contraindicationsChecked: e.target.checked || undefined,
+                                        })
+                                      }
+                                      className="h-4 w-4 rounded border-[var(--border)] accent-[var(--teal)]"
+                                    />
+                                    Contraindications checked
+                                  </label>
+                                  {contraAlertText && (
+                                    <span
+                                      data-testid={`dose-contra-alerts-${dose.type}`}
+                                      className="text-[11px] text-[var(--muted)]"
+                                    >
+                                      {contraAlertText}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
-                          </div>
-
-                          <div>
-                            <FieldLabel htmlFor={`dose-load-${dose.type}`}>
-                              Load / resistance
-                            </FieldLabel>
-                            <input
-                              id={`dose-load-${dose.type}`}
-                              type="text"
-                              disabled={readOnly}
-                              aria-label={`${dose.type} load`}
-                              value={dose.load ?? ''}
-                              onChange={(e) =>
-                                patchDose(dose.type, { load: e.target.value || undefined })
-                              }
-                              placeholder="e.g. 5 kg dumbbells"
-                              className={`${assessmentInputCls} text-xs`}
-                            />
-                          </div>
-
-                          <div>
-                            <FieldLabel>RPE / intensity</FieldLabel>
-                            <SegmentedChoice
-                              ariaLabel={`${dose.type} RPE`}
-                              disabled={readOnly}
-                              value={dose.rpe !== undefined ? String(dose.rpe) : undefined}
-                              options={RPE_OPTIONS}
-                              onChange={(v) =>
-                                patchDose(dose.type, { rpe: v ? Number(v) : undefined })
-                              }
-                            />
-                          </div>
-
-                          <div className="tab:col-span-2">
-                            <FieldLabel>Assistance level</FieldLabel>
-                            <SegmentedChoice
-                              ariaLabel={`${dose.type} assistance`}
-                              disabled={readOnly}
-                              value={dose.assistance}
-                              options={ASSISTANCE_OPTIONS}
-                              onChange={(assistance) => patchDose(dose.type, { assistance })}
-                            />
-                          </div>
-
-                          <div>
-                            <FieldLabel>Patient response</FieldLabel>
-                            <SegmentedChoice
-                              ariaLabel={`${dose.type} response`}
-                              disabled={readOnly}
-                              value={dose.response}
-                              options={RESPONSE_OPTIONS}
-                              onChange={(response) => patchDose(dose.type, { response })}
-                            />
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
@@ -979,11 +1744,11 @@ export function InterventionSection({
         )}
       </div>
 
-      {/* Response to treatment (session-level) */}
+      {/* Response to treatment (whole visit) */}
       <div className="border-t border-[var(--border)]/60 pt-3">
-        <FieldLabel>Response to treatment</FieldLabel>
+        <FieldLabel>Response to treatment (whole visit)</FieldLabel>
         <SegmentedChoice
-          ariaLabel="Response to treatment"
+          ariaLabel="Response to treatment (whole visit)"
           disabled={readOnly}
           value={sessionResp}
           options={RESPONSE_OPTIONS}

@@ -70,7 +70,7 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
     expect(screen.getByTestId('tx-fold').textContent).toBe('');
     expect(screen.getByTestId('tx-print').textContent).toBe('');
 
-    // Select Joint mobilisation (short pill "Joint mob") + open "+ dose" -> Grade III, 5 mins, Better
+    // Select Joint mobilisation (short pill "Joint mob") + open "+ dose" -> Grade III, 5 mins; Manual therapy response: Better
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
     fireEvent.click(
@@ -82,18 +82,19 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
       target: { value: '5 mins' },
     });
     fireEvent.click(
-      within(screen.getByRole('group', { name: 'Joint mobilisation response' })).getByRole(
-        'button',
-        { name: 'Better' },
-      ),
+      within(screen.getByRole('group', { name: 'Manual therapy response' })).getByRole('button', {
+        name: 'Better',
+      }),
     );
 
     // Select Strengthening (general) (short pill "Strengthening") without dose
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
 
-    // Session-level response: Better
+    // Session-level response (whole visit): Better
     fireEvent.click(
-      within(screen.getByRole('group', { name: 'Response to treatment' })).getByRole('button', {
+      within(
+        screen.getByRole('group', { name: 'Response to treatment (whole visit)' }),
+      ).getByRole('button', {
         name: 'Better',
       }),
     );
@@ -420,5 +421,274 @@ describe('InterventionSection — Treatment today picker (P3 slices 10 & 11)', {
     fireEvent.change(foldedNotes, { target: { value: '   ' } });
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect('notes' in p.treatment).toBe(false);
+  });
+});
+
+describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_000 }, () => {
+  it('writes and clears categoryResponse, shows agreeing older per-treatment responses, and removes per-treatment response buttons', () => {
+    const { unmount } = render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+
+    // Per-treatment response control is gone
+    expect(screen.queryByRole('group', { name: 'Joint mobilisation response' })).toBeNull();
+
+    // Category response writes and tapping again clears it
+    const catGroup = screen.getByRole('group', { name: 'Manual therapy response' });
+    fireEvent.click(within(catGroup).getByRole('button', { name: 'Better' }));
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.categoryResponse).toEqual({ 'Manual therapy': 'Better' });
+
+    fireEvent.click(within(catGroup).getByRole('button', { name: 'Better' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.categoryResponse).toBeUndefined();
+    unmount();
+
+    // Older note with agreeing per-treatment responses displays that answer without deleting old dose.response
+    const older = emptyPayloadV14();
+    older.treatment.interventionDosage = [
+      { category: 'Manual therapy', type: 'MFR', response: 'Same' },
+      { category: 'Manual therapy', type: 'Joint mobilisation', response: 'Same' },
+    ];
+    render(<Harness initial={older} />);
+    const olderGroup = screen.getByRole('group', { name: 'Manual therapy response' });
+    expect(
+      within(olderGroup).getByRole('button', { name: 'Same' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    // Changing categoryResponse leaves older dose.response untouched
+    fireEvent.click(within(olderGroup).getByRole('button', { name: 'Better' }));
+    const updated = JSON.parse(
+      screen.getByTestId('payload-json').textContent!,
+    ) as AssessmentPayloadV14;
+    expect(updated.treatment.categoryResponse).toEqual({ 'Manual therapy': 'Better' });
+    expect(updated.treatment.interventionDosage?.[0]?.response).toBe('Same');
+    expect(updated.treatment.interventionDosage?.[1]?.response).toBe('Same');
+  });
+
+  it('handles per-treatment region: main text default, store other, unset on main, Aerobic -> General, side only for limbs, older typed region', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    initial.chiefComplaint.secondaryComplaints = [{ id: 's1', region: 'Lumbar Spine' }];
+    initial.treatment.interventionDosage = [
+      { category: 'Manual therapy', type: 'MFR', region: 'C5–C6 facet' },
+    ];
+
+    render(<Harness initial={initial} />);
+
+    // Older typed region shows as text verbatim
+    expect(screen.getByTestId('dose-region-MFR').textContent).toBe('C5–C6 facet');
+
+    // New treatment starts as main region text ("R knee") with region unset in payload
+    fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
+    const jmRegionBtn = screen.getByTestId('dose-region-Joint mobilisation');
+    expect(jmRegionBtn.textContent).toBe('R knee');
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const jmDose = () => p.treatment.interventionDosage?.find((d) => d.type === 'Joint mobilisation');
+    expect(jmDose()?.region).toBeUndefined();
+
+    // Open picker: Knee (limb) shows R / L / Both side buttons
+    fireEvent.click(jmRegionBtn);
+    const pop = () => screen.getByTestId('dose-region-Joint mobilisation-popover');
+    expect(within(pop()).getByRole('group', { name: 'Treatment side' })).toBeTruthy();
+
+    // Choosing Lumbar Spine (inNote, non-limb) stores it and hides side buttons
+    fireEvent.click(within(pop()).getByRole('button', { name: 'Lumbar Spine' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(jmDose()?.region).toBe('Lumbar Spine');
+    expect(jmDose()?.side).toBeUndefined();
+    expect(jmRegionBtn.textContent).toBe('lumbar spine');
+
+    // Re-open picker on Lumbar Spine: no side buttons for spine
+    fireEvent.click(jmRegionBtn);
+    expect(within(pop()).queryByRole('group', { name: 'Treatment side' })).toBeNull();
+
+    // Choosing "Other region…" -> Hip (limb) stores Hip and shows side buttons
+    fireEvent.click(within(pop()).getByRole('button', { name: 'Other region…' }));
+    fireEvent.click(within(pop()).getByRole('button', { name: 'Hip' }));
+    expect(within(pop()).getByRole('group', { name: 'Treatment side' })).toBeTruthy();
+    fireEvent.click(within(pop()).getByRole('button', { name: 'L' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(jmDose()?.region).toBe('Hip');
+    expect(jmDose()?.side).toBe('L');
+    expect(jmRegionBtn.textContent).toBe('L hip');
+
+    // Choosing the main region ("Knee") again unsets region and side
+    fireEvent.click(within(pop()).getByRole('button', { name: 'Knee' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(jmDose()?.region).toBeUndefined();
+    expect(jmDose()?.side).toBeUndefined();
+    expect(jmRegionBtn.textContent).toBe('R knee');
+
+    // Aerobic conditioning is added with region: 'General'
+    const search = screen.getByLabelText('Search or add a treatment');
+    fireEvent.change(search, { target: { value: 'Aerobic conditioning' } });
+    fireEvent.click(
+      within(screen.getByTestId('treatment-search-results')).getByRole('button', {
+        name: /Aerobic conditioning/,
+      }),
+    );
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const aerobic = p.treatment.interventionDosage?.find((d) => d.type === 'Aerobic conditioning');
+    expect(aerobic?.region).toBe('General');
+    expect(screen.getByTestId('dose-region-Aerobic conditioning').textContent).toBe('general');
+  });
+
+  it('supports multiple exercise lines with Hold, converts older single exercise on first edit without duplicating, and suggests this note HEP exercises', () => {
+    const initial = emptyPayloadV14();
+    initial.hep.exercises = [{ name: 'Heel slides', sets: 2, reps: 15 }];
+    initial.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercise: 'Quad sets',
+        sets: 3,
+        reps: 12,
+        load: 'bodyweight',
+      },
+    ];
+
+    render(<Harness initial={initial} />);
+
+    // Older single exercise displays as Exercise 1 and converts in one patch on first edit
+    const holdInput = screen.getByLabelText('Strengthening (general) exercise 1 hold');
+    fireEvent.change(holdInput, { target: { value: '10' } });
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    let exDose = p.treatment.interventionDosage?.[0];
+    expect(exDose?.exercise).toBeUndefined();
+    expect(exDose?.sets).toBeUndefined();
+    expect(exDose?.reps).toBeUndefined();
+    expect(exDose?.load).toBeUndefined();
+    expect(exDose?.exercises).toEqual([
+      { name: 'Quad sets', sets: 3, reps: 12, hold: 10, load: 'bodyweight' },
+    ]);
+
+    // Add a second line via "+ Exercise" and pick a suggestion from this note's home exercises
+    fireEvent.click(screen.getByRole('button', { name: '+ Exercise' }));
+    const name2 = screen.getByLabelText('Strengthening (general) exercise 2 name');
+    fireEvent.focus(name2);
+    fireEvent.change(name2, { target: { value: 'Heel' } });
+    const suggestions = screen.getByTestId('exercise-name-suggestions');
+    fireEvent.click(within(suggestions).getByRole('button', { name: 'Heel slides' }));
+
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    exDose = p.treatment.interventionDosage?.[0];
+    expect(exDose?.exercises).toHaveLength(2);
+    expect(exDose?.exercises?.[1]).toEqual({ name: 'Heel slides' });
+
+    // Remove the first line
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove exercise 1 from Strengthening (general)' }),
+    );
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage?.[0]?.exercises).toEqual([{ name: 'Heel slides' }]);
+  });
+
+  it('"+ Home" appends a copy to hep.exercises and switches to "✓ In home exercises"', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
+
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 name'), {
+      target: { value: 'Clamshells' },
+    });
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 sets'), {
+      target: { value: '3' },
+    });
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 reps'), {
+      target: { value: '12' },
+    });
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 hold'), {
+      target: { value: '5' },
+    });
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 load'), {
+      target: { value: 'yellow band' },
+    });
+
+    const line = screen.getByTestId('exercise-line-Strengthening (general)-0');
+    fireEvent.click(within(line).getByRole('button', { name: '+ Home' }));
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises).toEqual([
+      { name: 'Clamshells', sets: 3, reps: 12, hold: 5, load: 'yellow band' },
+    ]);
+    expect(within(line).queryByRole('button', { name: '+ Home' })).toBeNull();
+    expect(within(line).getByText('✓ In home exercises')).toBeTruthy();
+
+    // Copy, not a link: later edits to the treatment line do not mutate hep.exercises
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 sets'), {
+      target: { value: '4' },
+    });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises?.[0]?.sets).toBe(3);
+  });
+
+  it('duration preset fills and clears', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
+
+    const slot = screen.getByTestId('dose-slot-MFR');
+    fireEvent.click(within(slot).getByRole('button', { name: '10 min' }));
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage?.[0]?.duration).toBe('10 min');
+
+    // Tapping the current value clears it
+    fireEvent.click(within(slot).getByRole('button', { name: '10 min' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage?.[0]?.duration).toBeUndefined();
+  });
+
+  it('IFC modality settings swap within group ("80–150 Hz" -> "1–10 Hz") and keep typed text', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'IFC' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for IFC' }));
+
+    const slot = screen.getByTestId('dose-slot-IFC');
+    const paramInput = screen.getByLabelText('IFC parameters') as HTMLInputElement;
+
+    fireEvent.click(within(slot).getByRole('button', { name: '80–150 Hz' }));
+    expect(paramInput.value).toBe('80–150 Hz');
+
+    // Add typed text alongside the preset
+    fireEvent.change(paramInput, { target: { value: '80–150 Hz, 20 mA' } });
+
+    // Tapping another option in the same group swaps within the group and preserves typed text
+    fireEvent.click(within(slot).getByRole('button', { name: '1–10 Hz' }));
+    expect(paramInput.value).toBe('20 mA, 1–10 Hz');
+    expect(
+      within(slot).getByRole('button', { name: '1–10 Hz' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      within(slot).getByRole('button', { name: '80–150 Hz' }).getAttribute('aria-pressed'),
+    ).toBe('false');
+  });
+
+  it('shows Contraindications checked on Dry needling with safety alerts beside it, and not on MFR', () => {
+    const initial = emptyPayloadV14();
+    initial.screening.bloodThinner = { yes: true };
+    initial.screening.implants = { yes: true };
+
+    render(<Harness initial={initial} />);
+
+    // Add MFR and open dose -> no Contraindications checked
+    fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
+    expect(screen.queryByTestId('dose-contra-MFR')).toBeNull();
+
+    // Add Dry needling and open dose -> Contraindications checked with patient alerts beside it
+    fireEvent.click(screen.getByRole('button', { name: 'Dry needling' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Dry needling' }));
+    const contra = screen.getByTestId('dose-contra-Dry needling');
+    expect(within(contra).getByLabelText('Contraindications checked')).toBeTruthy();
+    expect(screen.getByTestId('dose-contra-alerts-Dry needling').textContent).toBe(
+      'On blood thinner · Implant',
+    );
   });
 });
