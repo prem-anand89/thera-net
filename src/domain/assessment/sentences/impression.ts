@@ -1,7 +1,7 @@
 import type { AssessmentPayloadV14, TemplateIdV14 } from '../payload';
 import { sentence } from './secondary';
 
-const TEMPLATE_LABEL: Readonly<Record<TemplateIdV14, string>> = {
+export const TEMPLATE_LABEL: Readonly<Record<TemplateIdV14, string>> = {
   'postop-tkr': 'Post-op Total Knee Replacement (TKR)',
   'postop-acl': 'Post-op ACL Reconstruction',
   'postop-thr': 'Post-op Total Hip Replacement (THR)',

@@ -393,10 +393,12 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
 `src/domain/assessment/printModel.ts` — `assessmentPrintModel(payload, { noteId })` is the single source of what a
 v1.4 Assessment prints: title ("Initial Assessment" / "Re-assessment") and a reference from the note id
 (`A-` + first 6 characters; notes have no stored number), a summary (diagnosis, irritability / prognosis, reasoning,
-safety pills — precaution, allergy, blood thinner, implant, pregnancy, positive red flags — and examination key
-findings), then Chief complaint (lead sentence + Pain / Aggravating / Most limited activity / Associated / Secondary /
-Psychosocial rows), History & safety (prose with the allergy in bold, a positive red flag as a callout, or "No red
-flags"), Objective (an exam table grouped by region with R / L / Difference / Notes — painful values marked, the worse
+safety pills — precaution, allergy, blood thinner, implant, pregnancy, positive red flags by their short name — the
+condition template, and examination key findings in plain words, rust only for positive tests), then Chief complaint
+(lead sentence without a "Presenting problem:" label + Pain / Aggravating / Most limited activity / Associated / Secondary /
+Psychosocial rows), History & safety (labelled rows — past surgeries / injuries / pain episodes newest first, medical
+conditions, medications, allergies in bold, family history, lifestyle, safety — plus a positive red flag as a callout,
+or "No red flags"; split from the writer via `historyParts`), Objective (an exam table grouped by region with R / L / Difference / Notes — painful values marked, the worse
 side flagged, midline tests as one value — then labelled rows for observation & palpation, special tests one line per
 region, joint mobility, muscle length, neurodynamics, functional tests, movement faults under their task, exam notes),
 Treatment today and Plan & goals (schedule, numbered goals, home program, progress criteria, education). Phrases come
@@ -407,9 +409,11 @@ generated rows. Approved design: `Clinical-Note/mockups/assessment-print.html`.
 `src/features/patients/assessment/print/AssessmentPrintDocument.tsx` lays the model out (it computes no clinical text):
 a 6 px teal band, the shared letterhead (`hideGst`, the clinic registration number when `registration_print = 'both'`),
 a title line ("INITIAL ASSESSMENT (Ref. A-…)", a DRAFT badge on drafts, the date in the clinic's time zone), a patient
-strip (Patient, Age / sex, Patient ID, Referred by — "—" when none is recorded — and Therapist), the summary card beside
-a read-only body map (`PrintBodyMap.tsx`: `chartLayers` fills and history patterns, a legend of only what is drawn,
-nothing when unmarked), the sections, and the treating therapist's signature block. `NotePrintPage` routes every v1.4
+strip (Patient, Age / sex, Patient ID, Referred by — "—" when none is recorded — and Therapist), the summary card (always shown beside the body map; "Not recorded" when there is no working impression; labelled
+Safety and Key findings rows) beside a read-only body map (`PrintBodyMap.tsx`: `chartLayers` fills and history patterns, a legend of only what is drawn,
+nothing when unmarked), the sections (the exam table drops its Notes column when no row has a note), and the treating
+therapist's signature block. Page breaks keep table rows whole, keep a region bar with its first row, and never leave
+the signature alone at the top of a page (the last rows move with it). `NotePrintPage` routes every v1.4
 note here and always prints it on A4 (the A4 / A5 picker is hidden); `@page` rules add a running header from page 2
 and "Page N of M" with the clinic contact in the footer (Chrome; Safari prints without them). Inside the insurer packet
 the same document prints without its own `@page` rules. The interim `AssessmentPrintBody` is removed.

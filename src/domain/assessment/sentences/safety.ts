@@ -134,6 +134,8 @@ export interface SafetyParts {
   red: string;
   /** Labels of the flags answered Yes (empty when none). */
   positives: string[];
+  /** The same flags' short names ("Night / constant pain"), for a compact pill. */
+  positivesShort: string[];
   /** Answered, every active flag answered, none Yes. */
   allClear: boolean;
   reviewed: boolean;
@@ -204,6 +206,7 @@ export function safetyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): Sa
   return {
     red,
     positives: yes.map((x) => x.def.label),
+    positivesShort: yes.map((x) => x.def.short),
     allClear: !yes.length && active.length > 0 && answered === active.length,
     reviewed,
     action,

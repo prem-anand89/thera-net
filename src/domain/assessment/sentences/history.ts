@@ -60,13 +60,25 @@ function formatHistRows(rows: readonly RawHistRow[], label: string, full: boolea
   return out;
 }
 
-export function historySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+/** The History phrases by kind — the printed Assessment lays them out as labelled rows (`printModel.ts`);
+ *  `historySentence` joins them (the timeline newest first across surgery, injury and pain). */
+export interface HistoryParts {
+  /** Surgeries, injuries and pain episodes, newest first; `kind` names the row they print under. */
+  timeline: { kind: 'Past surgery' | 'Past injury' | 'Past pain episode'; text: string; k: number }[];
+  conditions: string[];
+  conditionsUnremarkable: boolean;
+  medications: string;
+  allergies: string;
+  family: string[];
+  lifestyle: string;
+  noRelevantHistory: boolean;
+}
+
+export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): HistoryParts {
   const full = mode === 'print';
   const h = p.history;
-  const out: string[] = [];
-
-  const surgeries = formatHistRows(h.surgeries ?? [], 'Past surgery', full);
-  const traumas = formatHistRows(h.traumas ?? [], 'Past injury', full);
+  const tag = <K extends HistoryParts['timeline'][number]['kind']>(kind: K, rows: TimelineEntry[]) =>
+    rows.map((e) => ({ kind, text: e.t.slice(kind.length + 2), k: e.k }));
   const painRows: RawHistRow[] = (h.previousPainHistory ?? []).map((r) => ({
     date: typeof r.date === 'string' ? r.date : undefined,
     region: typeof r.region === 'string' ? r.region : undefined,
@@ -75,40 +87,47 @@ export function historySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print')
     recovery: typeof r.recovery === 'string' ? r.recovery : undefined,
     status: typeof r.status === 'string' ? r.status : undefined,
   }));
-  const pains = formatHistRows(painRows, 'Past pain episode', full);
-
-  const timeline = [...surgeries, ...traumas, ...pains];
-  timeline
+  const timeline = [
+    ...tag('Past surgery', formatHistRows(h.surgeries ?? [], 'Past surgery', full)),
+    ...tag('Past injury', formatHistRows(h.traumas ?? [], 'Past injury', full)),
+    ...tag('Past pain episode', formatHistRows(painRows, 'Past pain episode', full)),
+  ]
     .map((entry, idx) => ({ entry, idx }))
     .sort((a, b) => b.entry.k - a.entry.k || a.idx - b.idx)
-    .forEach(({ entry }) => out.push(entry.t));
+    .map(({ entry }) => entry);
 
-  const conds = (h.medicalConditions ?? []).map((c) => c.trim()).filter(Boolean);
-  const unremarkable = h.medicalConditionsUnremarkable === true;
-  if (conds.length) out.push(`Medical conditions: ${conds.join(', ')}`);
-  else if (unremarkable) out.push('No relevant medical conditions');
-
-  const meds = (h.medications ?? '').trim();
-  if (meds) out.push(`Medications: ${meds}`);
-
-  const allergies = (h.allergies ?? '').trim();
-  if (allergies) out.push(`Allergies: ${allergies}`);
-
+  const family: string[] = [];
   for (const fam of h.family ?? []) {
     const rel = (fam.relation ?? '').trim();
     const cond = (fam.condition ?? '').trim();
     const txt = cond && rel ? `${cond} (${rel.toLowerCase()})` : cond || rel;
-    if (txt) out.push(`Family history: ${txt}`);
+    if (txt) family.push(txt);
   }
-
   const smoking = typeof h.smoking === 'string' ? h.smoking.trim() : '';
   const alcohol = typeof h.alcohol === 'string' ? h.alcohol.trim() : '';
-  const life = [
-    smoking ? `smoking: ${smoking.toLowerCase()}` : '',
-    alcohol ? `alcohol: ${alcohol.toLowerCase()}` : '',
-  ].filter(Boolean);
-  if (life.length) out.push(life.join(', '));
+  return {
+    timeline,
+    conditions: (h.medicalConditions ?? []).map((c) => c.trim()).filter(Boolean),
+    conditionsUnremarkable: h.medicalConditionsUnremarkable === true,
+    medications: (h.medications ?? '').trim(),
+    allergies: (h.allergies ?? '').trim(),
+    family,
+    lifestyle: [smoking ? `smoking: ${smoking.toLowerCase()}` : '', alcohol ? `alcohol: ${alcohol.toLowerCase()}` : '']
+      .filter(Boolean)
+      .join(', '),
+    noRelevantHistory: Boolean(p.statements?.noRelevantHistory),
+  };
+}
 
-  if (!out.length && p.statements?.noRelevantHistory) return 'No relevant history.';
+export function historySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+  const x = historyParts(p, mode);
+  const out: string[] = x.timeline.map((e) => `${e.kind}: ${e.text}`);
+  if (x.conditions.length) out.push(`Medical conditions: ${x.conditions.join(', ')}`);
+  else if (x.conditionsUnremarkable) out.push('No relevant medical conditions');
+  if (x.medications) out.push(`Medications: ${x.medications}`);
+  if (x.allergies) out.push(`Allergies: ${x.allergies}`);
+  for (const f of x.family) out.push(`Family history: ${f}`);
+  if (x.lifestyle) out.push(x.lifestyle);
+  if (!out.length && x.noRelevantHistory) return 'No relevant history.';
   return sentence(out);
 }

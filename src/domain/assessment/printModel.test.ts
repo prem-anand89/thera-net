@@ -95,11 +95,13 @@ describe('assessmentPrintModel', () => {
     expect(s.keyFindings.every((k) => !k.text.includes('⚡'))).toBe(true);
     expect(s.keyFindings.map((k) => k.text)).toContain('Flexion R 110° painful, L 135° (25° difference)');
     expect(s.keyFindings.every((k) => !k.text.includes('Δ'))).toBe(true);
+    expect(s.keyFindings.find((k) => k.text === 'Patellar grind positive')?.flagged).toBe(true);
+    expect(s.keyFindings.find((k) => k.text.startsWith('Flexion'))?.flagged).toBe(false);
   });
 
   it('chief complaint: a lead sentence plus labelled rows', () => {
     const cc = section(sample(), 'chief-complaint');
-    expect(text(cc?.lead)).toMatch(/^Presenting problem: Right knee pain on stairs/);
+    expect(text(cc?.lead)).toMatch(/^Right knee pain on stairs/);
     expect(rowText(cc, 'Pain')).toBe('5/10 now · 7/10 worst · worse in the evening');
     expect(rowText(cc, 'Aggravating / easing')).toBe('Squatting · eased by rest');
     expect(rowText(cc, 'Most limited activity')).toBe('Running 5 km');
@@ -113,13 +115,29 @@ describe('assessmentPrintModel', () => {
     expect(cc?.rows).toEqual([]);
   });
 
-  it('history & safety: allergy in bold, no red-flag phrase in prose, all-clear line', () => {
-    const hs = section(sample(), 'history-safety');
-    expect(hs?.lead?.find((s) => s.strong)?.text).toBe('Allergies: Adhesive tape.');
-    expect(text(hs?.lead)).toContain('Not on a blood thinner');
-    expect(text(hs?.lead)).not.toMatch(/red flag/i);
+  it('history & safety: labelled rows, allergy in bold, no red-flag phrase, all-clear line', () => {
+    const p = sample();
+    p.history = {
+      ...p.history,
+      traumas: [{ detail: 'Ankle sprain', region: 'Ankle / Foot', side: 'Right', date: '2022', recovery: 'Full' }],
+      medications: 'Paracetamol as needed',
+    };
+    const hs = section(p, 'history-safety');
+    expect(hs?.lead).toBeUndefined();
+    expect(rowText(hs, 'Past injury')).toMatch(/^Ankle sprain, right ankle/);
+    expect(rowText(hs, 'Medications')).toBe('Paracetamol as needed');
+    expect(hs?.rows.find((r) => r.label === 'Allergies')?.lines[0][0]).toEqual({ text: 'Adhesive tape', strong: true });
+    expect(rowText(hs, 'Safety')).toBe('Not on a blood thinner. No implants or pacemaker');
+    expect(rowText(hs, 'Safety')).not.toMatch(/red flag/i);
     expect(hs?.noRedFlags).toEqual({ reviewed: true });
     expect(hs?.redFlags).toBeUndefined();
+  });
+
+  it('history: several surgeries print under one plural label, newest first', () => {
+    const p = sample();
+    p.history = { surgeries: [{ detail: 'Arthroscopy', date: '2019' }, { detail: 'ACL reconstruction', date: '2023' }] };
+    const row = section(p, 'history-safety')?.rows.find((r) => r.label === 'Past surgeries');
+    expect(row?.lines.map((l) => text(l))).toEqual(['ACL reconstruction (2023)', 'Arthroscopy (2019)']);
   });
 
   it('history & safety: a positive red flag prints as a callout and a summary pill', () => {
@@ -131,6 +149,8 @@ describe('assessmentPrintModel', () => {
     const flagged = hs?.redFlags ?? [];
     const pills = assessmentPrintModel(p, { noteId: NOTE_ID }).summary.safety.filter((x) => x.label === 'Red flag');
     expect(flagged.length).toBe(pills.length);
+    // The pill carries the short name; the callout the full flag.
+    pills.forEach((pill, i) => expect(pill.text.length).toBeLessThanOrEqual(flagged[i].text.length));
     if (flagged.length) {
       expect(flagged[0].action).toMatch(/GP \/ specialist contact/);
       expect(hs?.noRedFlags).toBeUndefined();
@@ -180,6 +200,17 @@ describe('assessmentPrintModel', () => {
     expect(rowText(pl, 'Home program')).toBe('Wall squat to 45° — 3 × 10, daily');
     expect(rowText(pl, 'Progress when')).toBe('Step-down pain-free and quadriceps LSI ≥ 90%');
     expect(rowText(pl, 'Education')).toBe('Load management');
+  });
+
+  it('summary carries the condition template; named findings keep their case (grades, WNL)', () => {
+    const p = sample();
+    p.template = { id: 'postop-tkr', version: 'mvp-1', source: 'manual' };
+    p.objective.jointMobility = [{ name: 'Tibiofemoral', side: 'R', value: 'II' }];
+    p.objective.muscleLength = [{ name: 'Hamstrings', side: 'L', value: 'WNL' }];
+    expect(assessmentPrintModel(p, { noteId: NOTE_ID }).summary.template).toBe('Post-op Total Knee Replacement (TKR)');
+    const ob = section(p, 'objective');
+    expect(rowText(ob, 'Joint mobility')).toBe('Tibiofemoral R II');
+    expect(rowText(ob, 'Muscle length')).toBe('Hamstrings L WNL');
   });
 
   it('an empty note prints no sections', () => {

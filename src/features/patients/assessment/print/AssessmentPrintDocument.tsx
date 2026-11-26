@@ -120,6 +120,10 @@ function ExamTable({
   groups: readonly ExamGroup[];
   complaintSide?: 'R' | 'L';
 }) {
+  // The Notes column only when some row has a note; otherwise its width goes to the test name and Difference.
+  const hasNotes = groups.some((g) => g.rows.some((row) => Boolean(row.note)));
+  const widths = hasNotes ? ['30%', '11%', '11%', '19%', '29%'] : ['42%', '14%', '14%', '30%'];
+  const span = hasNotes ? 5 : 4;
   const rTint = complaintSide === 'R' ? 'bg-[var(--teal-mist)]/60' : '';
   const lTint = complaintSide === 'L' ? 'bg-[var(--teal-mist)]/60' : '';
 
@@ -127,11 +131,9 @@ function ExamTable({
     <div className="ap-mx mt-1.5">
       <table className="w-full table-fixed border-collapse text-[11px] leading-[1.4]">
         <colgroup>
-          <col style={{ width: '30%' }} />
-          <col style={{ width: '11%' }} />
-          <col style={{ width: '11%' }} />
-          <col style={{ width: '19%' }} />
-          <col style={{ width: '29%' }} />
+          {widths.map((w, i) => (
+            <col key={i} style={{ width: w }} />
+          ))}
         </colgroup>
         <thead>
           <tr className="border-b border-[var(--border)] text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[var(--muted)]">
@@ -159,7 +161,7 @@ function ExamTable({
               </span>
             </th>
             <th className="px-2 py-1.5 text-left font-semibold">Difference</th>
-            <th className="py-1.5 pl-2 text-left font-semibold">Notes</th>
+            {hasNotes && <th className="py-1.5 pl-2 text-left font-semibold">Notes</th>}
           </tr>
         </thead>
         <tbody>
@@ -167,7 +169,7 @@ function ExamTable({
             <Fragment key={`${group.region}-${gIdx}`}>
               <tr className="ap-reg bg-[var(--teal-mist)]">
                 <td
-                  colSpan={5}
+                  colSpan={span}
                   className="border-y border-[var(--teal-light)] px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--teal-deep)]"
                 >
                   {group.region}
@@ -193,7 +195,7 @@ function ExamTable({
                   <td className="px-2 py-1.5 text-[10.5px] text-[var(--muted)]">
                     {row.difference ? <SpanList spans={row.difference} /> : null}
                   </td>
-                  <td className="py-1.5 pl-2 text-[10.5px] text-[var(--muted)]">{row.note ?? ''}</td>
+                  {hasNotes && <td className="py-1.5 pl-2 text-[10.5px] text-[var(--muted)]">{row.note ?? ''}</td>}
                 </tr>
               ))}
             </Fragment>
@@ -377,13 +379,16 @@ export function AssessmentPrintDocument({
   const sigUrl = signer.imagePath ? publicLogoUrl(signer.imagePath) : null;
 
   const { summary } = model;
-  const showSummaryCard = Boolean(
+  const hasSummaryContent = Boolean(
     summary.diagnosis ||
       summary.qualifiers.length > 0 ||
       summary.reasoning ||
+      summary.template ||
       summary.safety.length > 0 ||
       summary.keyFindings.length > 0,
   );
+  // The card always sits beside the body map, so the top of page 1 keeps one shape and a missing impression is visible.
+  const showSummaryCard = hasSummaryContent || showBodyMap;
 
   const footerContact = [clinic.name, clinic.phone, clinic.email].filter(Boolean).join(' · ');
   const runningHeaderRight = [
@@ -405,9 +410,17 @@ export function AssessmentPrintDocument({
       break-after: avoid;
       page-break-after: avoid;
     }
-    .ap-summary, .ap-bodymap, .ap-mx, .ap-kv, .ap-rf, .ap-sign {
+    .ap-summary, .ap-bodymap, .ap-rf, .ap-sign, .ap-mx tr, .ap-kv tr {
       break-inside: avoid;
       page-break-inside: avoid;
+    }
+    .ap-reg {
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .ap-sign {
+      break-before: avoid;
+      page-break-before: avoid;
     }
     ${
       includePageRules
@@ -532,7 +545,7 @@ export function AssessmentPrintDocument({
           <div
             className={`mt-3.5 grid items-start gap-3.5 ${
               showSummaryCard && showBodyMap
-                ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_196px] print:grid-cols-[minmax(0,1fr)_196px]'
+                ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_226px] print:grid-cols-[minmax(0,1fr)_226px]'
                 : 'grid-cols-1'
             }`}
           >
@@ -544,6 +557,10 @@ export function AssessmentPrintDocument({
                 <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--teal)]">
                   Working impression
                 </div>
+
+                {!summary.diagnosis && (
+                  <p className="mt-1 text-[11px] italic text-[var(--muted)]">Not recorded</p>
+                )}
 
                 {(summary.diagnosis || summary.qualifiers.length > 0) && (
                   <p className="mt-1 text-[12.5px] leading-snug text-[var(--ink)]">
@@ -559,6 +576,10 @@ export function AssessmentPrintDocument({
                   </p>
                 )}
 
+                {summary.template && (
+                  <p className="mt-0.5 text-[10.5px] text-[var(--muted)]">Condition template: {summary.template}</p>
+                )}
+
                 {summary.reasoning && (
                   <p className="mt-1 text-[11px] leading-[1.45] text-[var(--ink)]">
                     <strong className="font-semibold">Reasoning: </strong>
@@ -567,15 +588,24 @@ export function AssessmentPrintDocument({
                 )}
 
                 {summary.safety.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="mt-2 grid grid-cols-[74px_minmax(0,1fr)] items-baseline gap-x-1.5">
+                    <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+                      Safety
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
                     {summary.safety.map((pill, idx) => (
                       <SafetyBadge key={`${pill.label}-${idx}`} pill={pill} />
                     ))}
+                    </div>
                   </div>
                 )}
 
                 {summary.keyFindings.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="mt-1.5 grid grid-cols-[74px_minmax(0,1fr)] items-baseline gap-x-1.5">
+                    <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+                      Key findings
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
                     {summary.keyFindings.map((finding, idx) => (
                       <span
                         key={idx}
@@ -588,13 +618,14 @@ export function AssessmentPrintDocument({
                         {finding.text}
                       </span>
                     ))}
+                    </div>
                   </div>
                 )}
               </div>
             )}
 
             {showBodyMap && (
-              <div className={showSummaryCard ? 'w-full' : 'w-[196px]'}>
+              <div className="w-full">
                 <PrintBodyMap payload={payload} referenceDate={referenceDate} />
               </div>
             )}
@@ -603,11 +634,7 @@ export function AssessmentPrintDocument({
 
         {/* Clinical sections in print order */}
         {model.sections.map((section) => (
-          <SectionBlock
-            key={section.id}
-            section={section}
-            complaintSide={model.complaintSide}
-          />
+          <SectionBlock key={section.id} section={section} complaintSide={model.complaintSide} />
         ))}
 
         {/* Signature block (always treating therapist; never clinic signature) */}

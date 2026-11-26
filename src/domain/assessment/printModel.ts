@@ -20,7 +20,8 @@ import type {
 } from './payload';
 import { regionLabel } from './regions';
 import { chiefComplaintParts } from './sentences/chiefComplaint';
-import { historySentence } from './sentences/history';
+import { historyParts } from './sentences/history';
+import { TEMPLATE_LABEL } from './sentences/impression';
 import { findingsSummary } from './sentences/objective';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondarySentence, sentence } from './sentences/secondary';
@@ -98,6 +99,8 @@ export interface AssessmentPrintModel {
     /** "moderate irritability", "favourable prognosis". */
     qualifiers: string[];
     reasoning?: string;
+    /** The condition template the note was started from ("Post-op Total Knee Replacement (TKR)"). */
+    template?: string;
     safety: SafetyPill[];
     keyFindings: { text: string; flagged: boolean }[];
   };
@@ -156,19 +159,22 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
   const im = p.screening.implants;
   if (im?.yes) safety.push({ label: 'Implant', text: trimmed(im.details) || 'implant or pacemaker', tone: 'caution' });
   if (p.screening.pregnancy === 'Yes') safety.push({ label: 'Pregnancy', text: 'currently pregnant', tone: 'caution' });
-  for (const label of safetyParts(p, 'print').positives) safety.push({ label: 'Red flag', text: label, tone: 'concern' });
+  // The short name in the pill; the full flag prints in the History & safety callout.
+  for (const short of safetyParts(p, 'print').positivesShort) safety.push({ label: 'Red flag', text: short, tone: 'concern' });
 
   // Examination findings only; the subjective pill repeats the Chief complaint (owner: movement faults stay out too).
   const keyFindings = collectKeyFindings(p)
     .filter((k) => k.kind === 'rom' || k.kind === 'mmt' || k.kind === 'test')
     // The plain-words phrase ("flexion R 110° painful, L 135° (25° difference)"), not the editor's chip shorthand
     // ("⚡", "Δ25°"), which reads poorly on paper.
-    .map((k) => ({ text: upperFirst(k.phrase ?? k.text), flagged: true }));
+    // Rust only for positive tests (and red flags, above); the other findings print neutral so nothing is drowned out.
+    .map((k) => ({ text: upperFirst(k.phrase ?? k.text), flagged: k.kind === 'test' }));
 
   return {
     diagnosis: trimmed(imp?.workingDiagnosis) || undefined,
     qualifiers,
     reasoning: trimmed(imp?.reasoning) || undefined,
+    ...(p.template?.id ? { template: TEMPLATE_LABEL[p.template.id] } : {}),
     safety,
     keyFindings,
   };
@@ -181,7 +187,8 @@ function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
   if (edited) return { id: 'chief-complaint', title: 'Chief complaint', lead: [t(edited)], rows: [] };
 
   const x = chiefComplaintParts(p, 'print');
-  const leadText = sentence([x.presenting, x.hpi, x.course, x.headFace, x.mechanism, x.surgery]);
+  // On paper the lead starts with the problem itself, not "Presenting problem:".
+  const leadText = sentence([x.presenting.replace(/^presenting problem:\s*/i, ''), x.hpi, x.course, x.headFace, x.mechanism, x.surgery]);
   const rows: PrintRow[] = [];
 
   const ppf = p.chiefComplaint.painProfile;
@@ -234,29 +241,47 @@ function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
 
 /* ---------------------------------------------------------------- history & safety */
 
-function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
-  const hist = override(p, 'sec-history') || historySentence(p, 'print');
-  const sp = safetyParts(p, 'print');
-  const safetyEdited = override(p, 'sec-safety-checkpoint');
+const HISTORY_PLURAL = {
+  'Past surgery': 'Past surgeries',
+  'Past injury': 'Past injuries',
+  'Past pain episode': 'Past pain episodes',
+} as const;
 
-  // The allergy is set in bold inside the history prose (it is also a pill in the summary).
+function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
+  const sp = safetyParts(p, 'print');
+  const histEdited = override(p, 'sec-history');
+  const safetyEdited = override(p, 'sec-safety-checkpoint');
+  const rows: PrintRow[] = [];
   const lead: Span[] = [];
-  const allergyMatch = /Allergies: [^.]*\./.exec(hist);
-  if (allergyMatch) {
-    const i = allergyMatch.index;
-    if (i > 0) lead.push(t(hist.slice(0, i)));
-    lead.push(t(allergyMatch[0], { strong: true }));
-    const after = hist.slice(i + allergyMatch[0].length);
-    if (after) lead.push(t(after));
-  } else if (hist) {
-    lead.push(t(hist));
+
+  if (histEdited) {
+    lead.push(t(histEdited));
+  } else {
+    // Labelled rows (owner, 2026-11-26), one line per surgery / injury / episode, newest first within each.
+    const hx = historyParts(p, 'print');
+    for (const kind of ['Past surgery', 'Past injury', 'Past pain episode'] as const) {
+      const items = hx.timeline.filter((e) => e.kind === kind);
+      if (items.length) {
+        rows.push({
+          label: items.length > 1 ? HISTORY_PLURAL[kind] : kind,
+          lines: items.map((e) => [t(asValue(e.text))]),
+        });
+      }
+    }
+    if (hx.conditions.length) rows.push({ label: 'Medical conditions', lines: one(t(hx.conditions.join(', '))) });
+    else if (hx.conditionsUnremarkable) rows.push({ label: 'Medical conditions', lines: one(t('None relevant')) });
+    if (hx.medications) rows.push({ label: 'Medications', lines: one(t(hx.medications)) });
+    if (hx.allergies) rows.push({ label: 'Allergies', lines: one(t(hx.allergies, { strong: true })) });
+    if (hx.family.length) rows.push({ label: 'Family history', lines: one(t(asValue(hx.family.join('; ')))) });
+    if (hx.lifestyle) rows.push({ label: 'Lifestyle', lines: one(t(asValue(hx.lifestyle))) });
+    if (!rows.length && hx.noRelevantHistory) lead.push(t('No relevant history.'));
   }
 
-  // Safety prose without the red-flag phrase (red flags print as their own line or callout), unless the red-flag
-  // screening is incomplete or not recorded — that phrase stays in the prose.
+  // Safety without the red-flag phrase (red flags print as their own line or callout), unless the red-flag screening
+  // is incomplete or not recorded — that phrase stays.
   const redInProse = !sp.positives.length && !sp.allClear ? sp.red : '';
   const safetyText = safetyEdited || sentence([redInProse, sp.unableToAssess, sp.bloodThinner, sp.implants, sp.pregnancy]);
-  if (safetyText) lead.push(t(`${lead.length ? ' ' : ''}${safetyText}`));
+  if (safetyText) rows.push({ label: 'Safety', lines: one(t(safetyText.replace(/\.$/, ''))) });
 
   const redFlags: RedFlagCallout[] = sp.positives.map((label) => ({
     text: label,
@@ -267,12 +292,12 @@ function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
     ]),
   }));
 
-  if (!lead.length && !redFlags.length && !sp.allClear) return null;
+  if (!lead.length && !rows.length && !redFlags.length && !sp.allClear) return null;
   return {
     id: 'history-safety',
     title: 'History & safety',
     ...(lead.length ? { lead } : {}),
-    rows: [],
+    rows,
     ...(redFlags.length ? { redFlags } : {}),
     ...(sp.allClear ? { noRedFlags: { reviewed: sp.reviewed } } : {}),
   };
@@ -449,7 +474,7 @@ function namedLine(r: NamedFindingV14, flagPositive = false): Span[] {
   const positive = flagPositive && /^pos/i.test(value);
   return [
     t(`${r.name.trim()}${r.side ? ` ${r.side}` : ''} `),
-    t(value.toLowerCase(), positive ? { flag: 'concern', strong: true } : {}),
+    t(lowerFirst(value), positive ? { flag: 'concern', strong: true } : {}),
     ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
   ];
 }
