@@ -87,5 +87,37 @@ describe('ClinicProfileSection', () => {
     fireEvent.change(email, { target: { value: '' } });
     expect(screen.queryByText(/Enter a valid email address/)).toBeNull();
   }, 30000);
+
+  it('blocks saving "One clinic number" or "Both" while Clinic registration no. is blank', () => {
+    render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+
+    // Default: "Each therapist's own" — no clinic registration no. input shown
+    expect(screen.getByRole('radio', { name: "Each therapist's own" })).toBeChecked();
+    expect(screen.queryByLabelText('Clinic registration no.')).toBeNull();
+
+    // Selecting "One clinic number" reveals input, shows alert, disables Save
+    fireEvent.click(screen.getByRole('radio', { name: 'One clinic number' }));
+    const regInput = screen.getByLabelText('Clinic registration no.');
+    expect(regInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Enter the clinic registration number/i);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Same for "Both"
+    fireEvent.click(screen.getByRole('radio', { name: 'Both' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Filling it clears the alert and enables Save
+    fireEvent.change(regInput, { target: { value: 'KPME/BLR/2021/1042' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
+  });
+
+  it('offers "Who signs invoices" with Clinic signatory default and partner signatory help text', () => {
+    render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+    expect(screen.getByRole('radio', { name: 'Clinic signatory' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Partners sign their own bills' }));
+    expect(screen.getByRole('radio', { name: 'Partners sign their own bills' })).toBeChecked();
+    expect(screen.getByText(/Other therapists' bills and shared bills use the clinic signatory\./)).toBeInTheDocument();
+  });
 });
 

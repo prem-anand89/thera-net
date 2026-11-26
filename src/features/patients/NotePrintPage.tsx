@@ -12,10 +12,10 @@ import { printedRegistrationNo, printedSignature } from '@/domain/documentIdenti
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
-import { AssessmentPrintBody } from './assessment/AssessmentPrintBody';
+import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
-import type { Clinic, ConsultationNote, Patient, Therapist } from '@/domain/types';
+import { REFERRING_SOURCE_LABELS, type Clinic, type ConsultationNote, type Patient, type Therapist } from '@/domain/types';
 import {
   upcastPayload,
   outcomeInstrumentDef,
@@ -66,6 +66,8 @@ export function NoteContent({
   clinic,
   logoUrl,
   partnerLogoUrl,
+  referredBy,
+  includePageRules = false,
 }: {
   note: ConsultationNote;
   patient: Patient;
@@ -73,17 +75,37 @@ export function NoteContent({
   clinic: Clinic;
   logoUrl: string | null;
   partnerLogoUrl: string | null;
+  referredBy?: string | null;
+  /** True on standalone NotePrintPage; false when embedded inside InsurerPacketPage. */
+  includePageRules?: boolean;
 }) {
   // A clinical record is signed by the treating therapist: their own signature, or a blank line — never the clinic's
   // (documentIdentity.ts, owner 2026-11-26).
   const signer = printedSignature(clinic, therapist, 'clinical');
   const signatureUrl = publicLogoUrl(signer.imagePath);
-  // A v1.4 Assessment prints through its own sentence writers; the legacy layout below reads
+  // A v1.4 Assessment prints through its own A4 AssessmentPrintDocument layout; the legacy layout below reads
   // v1.3 fields (screening.yellowFlags, history.anticoagulant …) that a v1.4 note does not have.
   const v14 =
     note.assessmentPayload?.version === PAYLOAD_VERSION_V14 ? upcastToV14(note.assessmentPayload) : null;
+
+  if (v14) {
+    return (
+      <AssessmentPrintDocument
+        clinic={clinic}
+        patient={patient}
+        note={note}
+        payload={v14}
+        therapist={therapist}
+        referredBy={referredBy}
+        logoUrl={logoUrl}
+        partnerLogoUrl={partnerLogoUrl}
+        includePageRules={includePageRules}
+      />
+    );
+  }
+
   const payload: CoreAssessmentPayload | null =
-    note.assessmentPayload && !v14 ? upcastPayload(note.assessmentPayload) : null;
+    note.assessmentPayload ? upcastPayload(note.assessmentPayload) : null;
   const cc = payload?.chiefComplaint;
   const h = payload?.history;
   const redFlagsPresent = payload
@@ -121,7 +143,7 @@ export function NoteContent({
           )}
         </div>
         <div className="text-right">
-          <p className="text-lg font-bold text-[var(--ink)]">{v14 ? 'ASSESSMENT' : 'CLINICAL NOTE'}</p>
+          <p className="text-lg font-bold text-[var(--ink)]">CLINICAL NOTE</p>
           <p className="text-[var(--muted)]">{formatDateDMY(note.updatedAt)}</p>
           {note.noteMode && (
             <p className="text-[var(--muted)]">
@@ -140,8 +162,6 @@ export function NoteContent({
           </p>
         </div>
       </section>
-
-      {v14 && <AssessmentPrintBody payload={v14} />}
 
       {payload?.referral && (payload.referral.referringPhysician || payload.referral.diagnosis) && (
         <Section title="Referral & Diagnosis">
@@ -412,6 +432,7 @@ export function NotePrintPage() {
     [note?.patientId]
   );
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
+  const referringSources = useLiveQuery(() => repos.referringSourceCatalog.list(clinic.id), [clinic.id]);
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
@@ -458,12 +479,20 @@ export function NotePrintPage() {
   }
 
   const therapist = therapists?.find((t) => t.id === note.therapistId);
+  const isV14 = note.assessmentPayload?.version === PAYLOAD_VERSION_V14;
+  const matchedReferralName = patient.referringSourceId
+    ? referringSources?.find((s) => s.id === patient.referringSourceId)?.name
+    : patient.referringSource
+      ? REFERRING_SOURCE_LABELS[patient.referringSource]
+      : undefined;
+  const referredBy =
+    [matchedReferralName, patient.referringSourceDetail?.trim()].filter(Boolean).join(' — ') || null;
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
-      <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>
+      {!isV14 && <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>}
 
-      <div className={`no-print mx-auto flex max-w-3xl flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
+      <div className={`no-print mx-auto flex ${isV14 ? 'max-w-[210mm]' : 'max-w-3xl'} flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
         <Link
           to="/patients/$patientId"
           params={{ patientId: patient.id }}
@@ -473,14 +502,16 @@ export function NotePrintPage() {
           ← Back
         </Link>
         <div className="ml-auto flex items-center gap-2">
-          <select
-            className={inputCls}
-            value={paper}
-            onChange={(e) => setPaper(e.target.value as 'A4' | 'A5')}
-          >
-            <option value="A4">A4</option>
-            <option value="A5">A5</option>
-          </select>
+          {!isV14 && (
+            <select
+              className={inputCls}
+              value={paper}
+              onChange={(e) => setPaper(e.target.value as 'A4' | 'A5')}
+            >
+              <option value="A4">A4</option>
+              <option value="A5">A5</option>
+            </select>
+          )}
           <button type="button" className={btnPrimary} onClick={() => window.print()}>
             Print / Save PDF
           </button>
@@ -494,6 +525,8 @@ export function NotePrintPage() {
         clinic={clinic}
         logoUrl={logoUrl}
         partnerLogoUrl={partnerLogoUrl}
+        referredBy={referredBy}
+        includePageRules={isV14}
       />
     </div>
   );

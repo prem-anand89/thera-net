@@ -23,6 +23,8 @@ export function TherapistProfileOnboardingPage() {
 
   const [name, setName] = useState('');
   const [registrationNo, setRegistrationNo] = useState('');
+  const [qualification, setQualification] = useState('');
+  const [designation, setDesignation] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +36,8 @@ export function TherapistProfileOnboardingPage() {
     if (!therapist) return;
     setName(therapist.name);
     setRegistrationNo(therapist.registrationNo ?? '');
+    setQualification(therapist.qualification ?? '');
+    setDesignation(therapist.designation ?? '');
     setPhone(therapist.phone ?? '');
   }, [therapist]);
 
@@ -51,6 +55,8 @@ export function TherapistProfileOnboardingPage() {
         ...therapist,
         name: name.trim(),
         registrationNo: registrationNo.trim() || null,
+        qualification: qualification.trim() || null,
+        designation: designation.trim() || null,
         phone: phone.trim() || null,
         profileConfirmedAt: now,
         updatedAt: now,
@@ -125,6 +131,24 @@ export function TherapistProfileOnboardingPage() {
             onChange={(e) => setRegistrationNo(e.target.value)}
           />
         </Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Qualification">
+            <input
+              className={inputCls}
+              placeholder="e.g. MPT (Ortho)"
+              value={qualification}
+              onChange={(e) => setQualification(e.target.value)}
+            />
+          </Field>
+          <Field label="Designation">
+            <input
+              className={inputCls}
+              placeholder="e.g. Senior Physiotherapist"
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+            />
+          </Field>
+        </div>
         <Field label="Phone" htmlFor="therapist-phone">
           <PhoneField id="therapist-phone" value={phone} onChange={setPhone} />
         </Field>

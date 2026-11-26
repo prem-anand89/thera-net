@@ -33,6 +33,9 @@ type ProfileFields = Pick<
   | 'logoPath'
   | 'signaturePath'
   | 'signatoryName'
+  | 'registrationNo'
+  | 'registrationPrint'
+  | 'invoiceSignatory'
 >;
 
 export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDirtyChange: (dirty: boolean) => void; invoicing?: boolean }) {
@@ -49,6 +52,9 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
         logoPath: c.logoPath,
         signaturePath: c.signaturePath,
         signatoryName: c.signatoryName ?? null,
+        registrationNo: c.registrationNo ?? null,
+        registrationPrint: c.registrationPrint ?? 'therapist',
+        invoiceSignatory: c.invoiceSignatory ?? 'clinic',
       }),
       onDirtyChange
     );
@@ -99,9 +105,16 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
 
   // The email is optional, but if there is one it has to look like an address: it prints on bills and receipts.
   const emailProblem = validateEmail(form.email ?? '');
+  const registrationPrint = form.registrationPrint ?? 'therapist';
+  const invoiceSignatory = form.invoiceSignatory ?? 'clinic';
+  const needsClinicRegNo = registrationPrint === 'clinic' || registrationPrint === 'both';
+  const registrationProblem =
+    needsClinicRegNo && !(form.registrationNo ?? '').trim()
+      ? "Enter the clinic registration number, or switch back to each therapist's own."
+      : null;
 
   async function saveProfile() {
-    if (emailProblem) return;
+    if (emailProblem || registrationProblem) return;
     await save();
   }
 
@@ -256,13 +269,116 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
                 </div>
               </div>
 
-              <div className="pt-6 border-t border-[var(--border)]">
+              <div className="space-y-6 border-t border-[var(--border)] pt-6">
+                {/* Registration number on printed documents */}
+                <fieldset className="space-y-3">
+                  <legend className="text-label font-medium text-[var(--muted)]">
+                    Registration number on documents
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { value: 'therapist', label: "Each therapist's own" },
+                        { value: 'clinic', label: 'One clinic number' },
+                        { value: 'both', label: 'Both' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = registrationPrint === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+                            active
+                              ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-deep)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/60'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="clinic-registration-print"
+                            value={opt.value}
+                            checked={active}
+                            onChange={() => set({ registrationPrint: opt.value })}
+                            className="accent-[var(--teal)]"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {needsClinicRegNo && (
+                    <div className="max-w-xs">
+                      <Field label="Clinic registration no." htmlFor="clinic-registration-no">
+                        <input
+                          id="clinic-registration-no"
+                          type="text"
+                          className={inputCls}
+                          value={form.registrationNo ?? ''}
+                          aria-invalid={registrationProblem ? true : undefined}
+                          aria-describedby={registrationProblem ? 'clinic-registration-problem' : undefined}
+                          onChange={(e) => set({ registrationNo: e.target.value || null })}
+                          placeholder="e.g. KPME/BLR/2021/1042"
+                        />
+                        {registrationProblem && (
+                          <p
+                            id="clinic-registration-problem"
+                            role="alert"
+                            className="mt-1 text-hint text-[var(--rust)]"
+                          >
+                            {registrationProblem}
+                          </p>
+                        )}
+                      </Field>
+                    </div>
+                  )}
+                </fieldset>
+
+                {/* Who signs invoices */}
+                <fieldset className="space-y-2 border-t border-[var(--border)] pt-5">
+                  <legend className="text-label font-medium text-[var(--muted)]">
+                    Who signs invoices
+                  </legend>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { value: 'clinic', label: 'Clinic signatory' },
+                        { value: 'partners', label: 'Partners sign their own bills' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = invoiceSignatory === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+                            active
+                              ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-deep)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/60'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="clinic-invoice-signatory"
+                            value={opt.value}
+                            checked={active}
+                            onChange={() => set({ invoiceSignatory: opt.value })}
+                            className="accent-[var(--teal)]"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="text-hint text-[var(--muted)] leading-relaxed">
+                    Other therapists&apos; bills and shared bills use the clinic signatory.
+                  </p>
+                </fieldset>
+
                 {/* Signature Column */}
-                <div>
+                <div className="border-t border-[var(--border)] pt-5">
                   <p className="mb-1.5 block text-label font-medium text-[var(--muted)]">Authorised signature</p>
                   <p className="text-hint text-[var(--muted)] mb-3 leading-relaxed">
-                    Printed on bills, receipts and notes in place of the blank signature line, with the signatory's name
-                    below it. The treating therapist is printed separately.
+                    Printed on bills, receipts and session logs in place of the blank signature line, with the signatory&apos;s
+                    name below it. Clinical notes use the treating therapist&apos;s own signature.
                   </p>
                   <label className="mb-3 block max-w-xs">
                     <span className="mb-1 block text-label font-medium text-[var(--muted)]">Signatory name</span>
@@ -309,7 +425,9 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
               saved={saved}
               busy={busy}
               onSave={() => void saveProfile()}
-              saveDisabled={!(form.invoicePrefix ?? '').trim() || emailProblem !== null}
+              saveDisabled={
+                !(form.invoicePrefix ?? '').trim() || emailProblem !== null || registrationProblem !== null
+              }
               onCancel={() => {
                 cancel();
               }}

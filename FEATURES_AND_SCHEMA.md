@@ -388,7 +388,7 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   to the server; an admin can remove one. Enforced in the database too (`guard_therapists_self_update`).
 - **GSTIN** never prints on clinical documents (`PrintLetterhead hideGst`): the note print passes it; bills do not.
 
-#### Printed Assessment (P5, in progress)
+#### Printed Assessment (P5)
 
 `src/domain/assessment/printModel.ts` — `assessmentPrintModel(payload, { noteId })` is the single source of what a
 v1.4 Assessment prints: title ("Initial Assessment" / "Re-assessment") and a reference from the note id
@@ -402,8 +402,23 @@ region, joint mobility, muscle length, neurodynamics, functional tests, movement
 Treatment today and Plan & goals (schedule, numbered goals, home program, progress criteria, education). Phrases come
 from the sentence writers' named parts (`chiefComplaintParts`, `safetyParts`), so print and the folded sentences
 cannot drift; a section with the therapist's edited wording (`narrativeOverrides`) prints that text instead of its
-generated rows. Approved design: `Clinical-Note/mockups/assessment-print.html`. The print components that lay this out
-are not built yet; v1.4 notes still print through `AssessmentPrintBody`.
+generated rows. Approved design: `Clinical-Note/mockups/assessment-print.html`.
+
+`src/features/patients/assessment/print/AssessmentPrintDocument.tsx` lays the model out (it computes no clinical text):
+a 6 px teal band, the shared letterhead (`hideGst`, the clinic registration number when `registration_print = 'both'`),
+a title line ("INITIAL ASSESSMENT (Ref. A-…)", a DRAFT badge on drafts, the date in the clinic's time zone), a patient
+strip (Patient, Age / sex, Patient ID, Referred by — "—" when none is recorded — and Therapist), the summary card beside
+a read-only body map (`PrintBodyMap.tsx`: `chartLayers` fills and history patterns, a legend of only what is drawn,
+nothing when unmarked), the sections, and the treating therapist's signature block. `NotePrintPage` routes every v1.4
+note here and always prints it on A4 (the A4 / A5 picker is hidden); `@page` rules add a running header from page 2
+and "Page N of M" with the clinic contact in the footer (Chrome; Safari prints without them). Inside the insurer packet
+the same document prints without its own `@page` rules. The interim `AssessmentPrintBody` is removed.
+
+**Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
+therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
+(Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and
+therapist onboarding. A therapist uploads, changes or removes their own signature in My account; Team edit shows it
+read-only with Remove for admins.
 
 ### 3. Revenue & Invoicing
 

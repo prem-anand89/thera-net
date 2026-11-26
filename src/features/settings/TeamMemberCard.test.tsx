@@ -10,10 +10,15 @@ import type { Clinic, ShiftTemplate, Therapist, TherapistShiftAssignment } from 
 
 const memberWrites = vi.hoisted(() => ({ updates: [] as Record<string, unknown>[], client: null as unknown }));
 
+const clearSigMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('@/services/therapistSignatureService', () => ({
+  clearTherapistSignature: (...args: unknown[]) => clearSigMock(...args),
+}));
+
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => memberWrites.client,
   publicTherapistPhotoUrl: () => null,
-  publicLogoUrl: () => null,
+  publicLogoUrl: (p: string | null | undefined) => (p ? `https://cdn.test/${p}` : null),
 }));
 
 const clinic: Clinic = {
@@ -413,5 +418,41 @@ describe('TeamMemberCard — Departments in the edit form (G2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Places')).toBeInTheDocument();
     expect(screen.queryByText('Works in')).toBeNull();
+  });
+
+  it('edits qualification and designation, shows read-only signature with Remove, and offers no signature upload', async () => {
+    clearSigMock.mockClear();
+    const withSig: Therapist = {
+      ...linked,
+      qualification: 'BPT',
+      designation: 'Physiotherapist',
+      signaturePath: 'c1/t1-sig.png',
+    };
+    render(card(clinic, member('therapist'), withSig));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Edit team member' });
+    // Only the avatar photo file input exists inside the dialog — never a signature upload control
+    expect(dialog.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /upload signature/i })).toBeNull();
+
+    // Read-only signature preview + admin Remove action
+    const sigImg = screen.getByAltText('Dr Linked signature');
+    expect(sigImg).toHaveAttribute('src', 'https://cdn.test/c1/t1-sig.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove signature' }));
+    await waitFor(() => expect(clearSigMock).toHaveBeenCalledWith(withSig));
+
+    // Qualification & designation save on the therapist row
+    fireEvent.change(screen.getByLabelText('Qualification'), { target: { value: 'MPT (Ortho)' } });
+    fireEvent.change(screen.getByLabelText('Designation'), { target: { value: 'Senior Physiotherapist' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() =>
+      expect(therapistPutSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          qualification: 'MPT (Ortho)',
+          designation: 'Senior Physiotherapist',
+        }),
+      ),
+    );
   });
 });

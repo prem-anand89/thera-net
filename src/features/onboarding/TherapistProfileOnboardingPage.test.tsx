@@ -91,11 +91,13 @@ describe('TherapistProfileOnboardingPage', () => {
     expect(screen.getByDisplayValue('Dr. John')).toBeInTheDocument();
   });
 
-  it('saves updated profile and navigates to Workspace', async () => {
+  it('saves updated profile including optional qualification and designation and navigates to Workspace', async () => {
     render(<TherapistProfileOnboardingPage />);
     const nameInput = screen.getByLabelText(/Name on invoices/);
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, 'Dr. John Doe');
+    await userEvent.type(screen.getByLabelText('Qualification'), 'MPT (Ortho)');
+    await userEvent.type(screen.getByLabelText('Designation'), 'Senior Physiotherapist');
 
     await userEvent.click(screen.getByRole('button', { name: 'Go to Workspace' }));
     await waitFor(() => expect(mockPut).toHaveBeenCalled());
@@ -103,6 +105,8 @@ describe('TherapistProfileOnboardingPage', () => {
       expect.objectContaining({
         id: 't1',
         name: 'Dr. John Doe',
+        qualification: 'MPT (Ortho)',
+        designation: 'Senior Physiotherapist',
         profileConfirmedAt: expect.any(String),
       })
     );

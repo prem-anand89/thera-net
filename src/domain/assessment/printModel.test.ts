@@ -93,6 +93,8 @@ describe('assessmentPrintModel', () => {
     expect(s.safety.map((x) => x.label)).toEqual(['Precaution', 'Allergy']);
     expect(s.keyFindings.map((k) => k.text)).toContain('Patellar grind positive');
     expect(s.keyFindings.every((k) => !k.text.includes('⚡'))).toBe(true);
+    expect(s.keyFindings.map((k) => k.text)).toContain('Flexion R 110° painful, L 135° (25° difference)');
+    expect(s.keyFindings.every((k) => !k.text.includes('Δ'))).toBe(true);
   });
 
   it('chief complaint: a lead sentence plus labelled rows', () => {

@@ -19,9 +19,16 @@ vi.mock('@/services', () => ({
   },
   bookingService: { setWorkingHours: vi.fn() },
 }));
+const uploadSig = vi.fn().mockResolvedValue('c1/sig-t1.png');
+const clearSig = vi.fn().mockResolvedValue(undefined);
+vi.mock('@/services/therapistSignatureService', () => ({
+  uploadTherapistSignature: (...args: unknown[]) => uploadSig(...args),
+  clearTherapistSignature: (...args: unknown[]) => clearSig(...args),
+}));
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({ auth: { signOut } }),
   publicTherapistPhotoUrl: () => null,
+  publicLogoUrl: (p: string | null | undefined) => (p ? `https://cdn.test/${p}` : null),
 }));
 vi.mock('@/app/useSession', () => ({
   useSession: () => ({ session: { user: { id: 'u1', email: 'ritu@clinic.test' } } }),
@@ -49,6 +56,8 @@ afterEach(() => {
   setEnabled.mockClear();
   savedChoices = [];
   signOut.mockClear();
+  uploadSig.mockClear();
+  clearSig.mockClear();
 });
 
 describe('MyNotificationsSheet', () => {
@@ -163,5 +172,25 @@ describe('MyAccountSheet', () => {
     expect(signOut).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out other devices' }));
     await waitFor(() => expect(signOut).toHaveBeenCalledWith({ scope: 'others' }));
+  });
+
+  it('saves qualification and designation, and routes signature upload/remove through therapistSignatureService', async () => {
+    render(<MyAccountSheet {...base} therapist={{ ...therapist, signaturePath: 'c1/t1-sig.png' }} />);
+    fireEvent.change(screen.getByLabelText('Qualification'), { target: { value: 'MPT (Neuro)' } });
+    fireEvent.change(screen.getByLabelText('Designation'), { target: { value: 'Lead Physiotherapist' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0][0]).toMatchObject({
+      qualification: 'MPT (Neuro)',
+      designation: 'Lead Physiotherapist',
+    });
+
+    const sigInput = screen.getByLabelText('Upload signature image');
+    const file = new File(['png'], 'sig.png', { type: 'image/png' });
+    fireEvent.change(sigInput, { target: { files: [file] } });
+    await waitFor(() => expect(uploadSig).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), file));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(clearSig).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' })));
   });
 });

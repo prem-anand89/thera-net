@@ -161,7 +161,9 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
   // Examination findings only; the subjective pill repeats the Chief complaint (owner: movement faults stay out too).
   const keyFindings = collectKeyFindings(p)
     .filter((k) => k.kind === 'rom' || k.kind === 'mmt' || k.kind === 'test')
-    .map((k) => ({ text: k.text.replace(/ ⚡/g, '*').replace(/⚡/g, '*'), flagged: true }));
+    // The plain-words phrase ("flexion R 110° painful, L 135° (25° difference)"), not the editor's chip shorthand
+    // ("⚡", "Δ25°"), which reads poorly on paper.
+    .map((k) => ({ text: upperFirst(k.phrase ?? k.text), flagged: true }));
 
   return {
     diagnosis: trimmed(imp?.workingDiagnosis) || undefined,

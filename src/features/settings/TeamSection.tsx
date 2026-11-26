@@ -13,7 +13,8 @@ import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
 import { upgradeMailto } from '@/lib/support';
 import { PLAN_TIER_LABELS, TIER_LIMITS, loginsLabel, nextTierWithMore } from '@/domain/plans';
 import { rosterAddBlocked, rosterLimitMessage, rosterOverLimit, rosterUsed } from '@/domain/roster';
-import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
+import { getSupabase, publicLogoUrl, publicTherapistPhotoUrl } from '@/lib/supabase';
+import { clearTherapistSignature } from '@/services/therapistSignatureService';
 import { resizeImageToBlob } from '@/lib/resizeImage';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
@@ -213,6 +214,9 @@ export function TeamMemberCard({
   const roleKnown = Boolean(member) || isUnlinkedTherapist;
   const [emailDraft, setEmailDraft] = useState('');
   const [regDraft, setRegDraft] = useState(therapist?.registrationNo ?? '');
+  const [qualDraft, setQualDraft] = useState(therapist?.qualification ?? '');
+  const [desigDraft, setDesigDraft] = useState(therapist?.designation ?? '');
+  const [clearingSig, setClearingSig] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState(therapist?.phone ?? '');
   const [colorDraft, setColorDraft] = useState(therapist?.color ?? '');
   // Colors other therapists already use, so the picker can mark them.
@@ -305,6 +309,8 @@ export function TeamMemberCard({
           name: nameDraft.trim() || therapist.name,
           active: shouldBeBookable,
           registrationNo: isNowFrontDesk ? null : regDraft.trim() || null,
+          qualification: isNowFrontDesk ? null : qualDraft.trim() || null,
+          designation: isNowFrontDesk ? null : desigDraft.trim() || null,
           phone: phoneDraft.trim() || null,
           color: colorDraft.trim() || null,
           publicBookable: shouldBeBookable ? publicBookableDraft : false,
@@ -323,6 +329,8 @@ export function TeamMemberCard({
           publicBookable: publicBookableDraft,
           color: colorDraft.trim() || nextUnusedColor(others.map((t) => therapistColor(t.id, t.color))),
           registrationNo: regDraft.trim() || null,
+          qualification: qualDraft.trim() || null,
+          designation: desigDraft.trim() || null,
           phone: phoneDraft.trim() || null,
           ...(showDepartments ? { careLocations: resolvedDept } : {}),
           updatedAt: new Date().toISOString(),
@@ -471,7 +479,10 @@ export function TeamMemberCard({
             setNameDraft(displayName);
             setRolePicked(null);
             setRegDraft(therapist?.registrationNo ?? '');
+            setQualDraft(therapist?.qualification ?? '');
+            setDesigDraft(therapist?.designation ?? '');
             setPhoneDraft(therapist?.phone ?? '');
+            setError(null);
             setColorDraft(therapist?.color ?? '');
             setBookableDraft(therapist ? therapist.active !== false : role !== 'front_desk');
             setPublicBookableDraft(therapist ? therapist.publicBookable !== false : true);
@@ -681,11 +692,66 @@ export function TeamMemberCard({
                     <Field label="Registration no.">
                       <input
                         className={inputCls}
-                        placeholder="Printed on invoices"
+                        placeholder="Printed on notes and invoices"
                         value={regDraft}
                         onChange={(e) => setRegDraft(e.target.value)}
                       />
                     </Field>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field label="Qualification">
+                        <input
+                          className={inputCls}
+                          placeholder="e.g. MPT (Ortho)"
+                          value={qualDraft}
+                          onChange={(e) => setQualDraft(e.target.value)}
+                        />
+                      </Field>
+                      <Field label="Designation">
+                        <input
+                          className={inputCls}
+                          placeholder="e.g. Senior Physiotherapist"
+                          value={desigDraft}
+                          onChange={(e) => setDesigDraft(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                    {therapist && (
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3 space-y-2">
+                        <span className="block text-xs font-semibold text-[var(--ink)]">Signature</span>
+                        {therapist.signaturePath ? (
+                          <div className="flex flex-wrap items-center gap-3">
+                            {publicLogoUrl(therapist.signaturePath) ? (
+                              <img
+                                src={publicLogoUrl(therapist.signaturePath) ?? ''}
+                                alt={`${therapist.name} signature`}
+                                className="h-12 w-32 rounded border border-[var(--border)] bg-[var(--surface)] object-contain p-1"
+                              />
+                            ) : (
+                              <span className="text-xs text-[var(--muted)]">Signature on file</span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={clearingSig}
+                              className="text-xs font-medium text-[var(--rust)] hover:underline disabled:opacity-50"
+                              onClick={() => {
+                                setClearingSig(true);
+                                setError(null);
+                                void clearTherapistSignature(therapist)
+                                  .then(() => onSaved())
+                                  .catch((e) => setError(e instanceof Error ? e.message : toFriendlyMessage(e)))
+                                  .finally(() => setClearingSig(false));
+                              }}
+                            >
+                              {clearingSig ? 'Removing…' : 'Remove signature'}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-hint text-[var(--muted)]">
+                            No signature on file. Therapists upload their own signature under My account.
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <Field label="Phone" htmlFor="therapist-edit-phone">
                       <PhoneField id="therapist-edit-phone" placeholder="WhatsApp number" value={phoneDraft} onChange={setPhoneDraft} />
                     </Field>
