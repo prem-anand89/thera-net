@@ -126,93 +126,108 @@ function ExamTable({
   groups: readonly ExamGroup[];
   complaintSide?: 'R' | 'L';
 }) {
-  // The Notes column only when some row has a note; otherwise its width goes to the test name and Difference.
+  // Owner, 2026-11-27: the test name, R, L and Difference columns are only as wide as their content (R and L sit
+  // together right after the longest name, right-aligned so digits line up, no shading); the last column (Notes,
+  // or an empty filler) takes the spare width. Within a region, Range of motion and Strength get their own label,
+  // with a line between them.
   const hasNotes = groups.some((g) => g.rows.some((row) => Boolean(row.note)));
-  const widths = hasNotes ? ['30%', '11%', '11%', '19%', '29%'] : ['42%', '14%', '14%', '30%'];
-  const span = hasNotes ? 5 : 4;
-  const rTint = complaintSide === 'R' ? 'bg-[var(--teal-mist)]/60' : '';
-  const lTint = complaintSide === 'L' ? 'bg-[var(--teal-mist)]/60' : '';
+  const span = 5;
+  const sideHead = (side: 'R' | 'L') => (
+    <span className="inline-flex items-center justify-end gap-1">
+      {side}
+      {complaintSide === side && (
+        <span
+          aria-label="main complaint side"
+          className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--teal)]"
+        />
+      )}
+    </span>
+  );
 
   return (
     <div className="ap-mx mt-1.5">
-      <table className="w-full table-fixed border-collapse text-[11px] leading-[1.4]">
-        <colgroup>
-          {widths.map((w, i) => (
-            <col key={i} style={{ width: w }} />
-          ))}
-        </colgroup>
+      <table className="w-full border-collapse text-[11px] leading-[1.4]">
         <thead>
           <tr className="border-b border-[var(--border)] text-[9.5px] font-semibold uppercase tracking-[0.07em] text-[var(--muted)]">
-            <th className="py-1.5 pr-2 text-left font-semibold">Movement &amp; strength</th>
-            <th className={`px-2 py-1.5 text-right font-semibold ${rTint}`}>
-              <span className="inline-flex items-center justify-end gap-1">
-                R
-                {complaintSide === 'R' && (
-                  <span
-                    aria-label="main complaint side"
-                    className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--teal)]"
-                  />
-                )}
-              </span>
+            <th className="w-[1%] whitespace-nowrap py-1.5 pr-[18px] text-left font-semibold">
+              Movement &amp; strength
             </th>
-            <th className={`px-2 py-1.5 text-right font-semibold ${lTint}`}>
-              <span className="inline-flex items-center justify-end gap-1">
-                L
-                {complaintSide === 'L' && (
-                  <span
-                    aria-label="main complaint side"
-                    className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--teal)]"
-                  />
-                )}
-              </span>
+            <th className="w-[1%] min-w-[46px] py-1.5 text-right font-semibold">{sideHead('R')}</th>
+            <th className="w-[1%] min-w-[46px] py-1.5 pl-[14px] text-right font-semibold">
+              {sideHead('L')}
             </th>
-            <th className="px-2 py-1.5 text-left font-semibold">Difference</th>
-            {hasNotes && <th className="py-1.5 pl-2 text-left font-semibold">Notes</th>}
+            <th className="w-[1%] whitespace-nowrap py-1.5 pl-[26px] text-left font-semibold">
+              Difference
+            </th>
+            <th className="w-full py-1.5 pl-4 text-left font-semibold">
+              {hasNotes ? 'Notes' : ''}
+            </th>
           </tr>
         </thead>
         <tbody>
-          {groups.map((group, gIdx) => (
-            <Fragment key={`${group.region}-${gIdx}`}>
-              <tr className="ap-reg bg-[var(--teal-mist)]">
-                <td
-                  colSpan={span}
-                  className="border-y border-[var(--teal-light)] px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--teal-deep)]"
-                >
-                  {group.region}
-                </td>
-              </tr>
-              {group.rows.map((row: ExamRow, rIdx: number) => (
-                <tr
-                  key={`${group.region}-${rIdx}`}
-                  className="border-b border-[var(--border)]/70 align-top"
-                >
-                  <td className="py-1.5 pr-2 font-medium text-[var(--ink)]">{row.test}</td>
-                  {row.single ? (
-                    <td colSpan={2} className="px-2 py-1.5 text-center tabular-nums">
-                      <ExamValueCell cell={row.single} />
-                    </td>
-                  ) : (
-                    <>
-                      <td className={`px-2 py-1.5 text-right tabular-nums ${rTint}`}>
-                        <ExamValueCell cell={row.r} />
-                      </td>
-                      <td className={`px-2 py-1.5 text-right tabular-nums ${lTint}`}>
-                        <ExamValueCell cell={row.l} />
-                      </td>
-                    </>
-                  )}
-                  <td className="px-2 py-1.5 text-[10.5px] text-[var(--muted)]">
-                    {row.difference ? <SpanList spans={row.difference} /> : null}
+          {groups.map((group, gIdx) => {
+            const kinds = (['rom', 'strength'] as const).filter((k) =>
+              group.rows.some((r) => r.kind === k)
+            );
+            return (
+              <Fragment key={`${group.region}-${gIdx}`}>
+                <tr className="ap-reg bg-[var(--teal-mist)]">
+                  <td
+                    colSpan={span}
+                    className="border-y border-[var(--teal-light)] px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--teal-deep)]"
+                  >
+                    {group.region}
                   </td>
-                  {hasNotes && (
-                    <td className="py-1.5 pl-2 text-[10.5px] text-[var(--muted)]">
-                      {row.note ?? ''}
-                    </td>
-                  )}
                 </tr>
-              ))}
-            </Fragment>
-          ))}
+                {kinds.map((kind, kIdx) => (
+                  <Fragment key={kind}>
+                    <tr className="ap-sub" data-testid={`print-exam-sub-${kind}`}>
+                      <td
+                        colSpan={span}
+                        className={`pb-0.5 pt-1.5 text-[8.5px] font-semibold uppercase tracking-[0.08em] text-[var(--muted)] ${
+                          kIdx > 0 ? 'border-t-[1.5px] border-[var(--teal-light)]' : ''
+                        }`}
+                      >
+                        {kind === 'rom' ? 'Range of motion' : 'Strength'}
+                      </td>
+                    </tr>
+                    {group.rows
+                      .filter((row) => row.kind === kind)
+                      .map((row: ExamRow, rIdx: number) => (
+                        <tr
+                          key={`${group.region}-${kind}-${rIdx}`}
+                          className="border-b border-[var(--border)]/70 align-top"
+                        >
+                          <td className="whitespace-nowrap py-1.5 pr-[18px] font-medium text-[var(--ink)]">
+                            {row.test}
+                          </td>
+                          {row.single ? (
+                            <td colSpan={2} className="py-1.5 text-right tabular-nums">
+                              <ExamValueCell cell={row.single} />
+                            </td>
+                          ) : (
+                            <>
+                              <td className="whitespace-nowrap py-1.5 text-right tabular-nums">
+                                <ExamValueCell cell={row.r} />
+                              </td>
+                              <td className="whitespace-nowrap py-1.5 pl-[14px] text-right tabular-nums">
+                                <ExamValueCell cell={row.l} />
+                              </td>
+                            </>
+                          )}
+                          <td className="whitespace-nowrap py-1.5 pl-[26px] text-[10.5px] text-[var(--muted)]">
+                            {row.difference ? <SpanList spans={row.difference} /> : null}
+                          </td>
+                          <td className="py-1.5 pl-4 text-[10.5px] text-[var(--muted)]">
+                            {row.note ?? ''}
+                          </td>
+                        </tr>
+                      ))}
+                  </Fragment>
+                ))}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
       <p className="mt-1.5 flex flex-wrap items-center gap-1 text-[9.5px] text-[var(--muted)]">
@@ -237,56 +252,59 @@ function ExamTable({
 function KeyValueTable({ rows, spaced }: { rows: readonly PrintRow[]; spaced?: boolean }) {
   if (rows.length === 0) return null;
   return (
-    <table
-      className={`ap-kv w-full border-collapse text-[11px] leading-[1.45] ${spaced ? 'mt-2.5' : 'mt-1'}`}
-    >
-      <tbody>
-        {rows.map((row, idx) => {
-          const isContinuation = row.label === '';
-          const rowBorder = idx === 0 || isContinuation ? '' : 'border-t border-[var(--border)]/70';
-          return (
-            <tr key={`${row.label}-${idx}`} className={`${rowBorder} align-top`}>
-              <td
-                className={`w-[132px] whitespace-nowrap pr-3 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)] ${
-                  isContinuation ? 'pb-1 pt-0.5' : 'py-1.5'
-                }`}
-              >
-                {row.label}
-              </td>
-              <td className={`text-[var(--ink)] ${isContinuation ? 'pb-1 pt-0.5' : 'py-1.5'}`}>
-                {row.list === 'bullet' ? (
-                  <ul className="list-disc space-y-0.5 pl-4">
-                    {row.lines.map((line, lIdx) => (
-                      <li key={lIdx}>
-                        <SpanList spans={line} />
-                      </li>
-                    ))}
-                  </ul>
-                ) : row.list === 'number' ? (
-                  <ol className="list-decimal space-y-0.5 pl-4">
-                    {row.lines.map((line, lIdx) => (
-                      <li key={lIdx}>
-                        <SpanList spans={line} />
-                      </li>
-                    ))}
-                  </ol>
-                ) : row.lines.length === 1 ? (
-                  <SpanList spans={row.lines[0]} />
-                ) : (
-                  <div className="space-y-0.5">
-                    {row.lines.map((line, lIdx) => (
-                      <div key={lIdx}>
-                        <SpanList spans={line} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    // One grid per row (not one table) so each row narrows beside the floated body map and returns to full width
+    // below it (owner, 2026-11-27).
+    <div className={`ap-kv text-[11px] leading-[1.45] ${spaced ? 'mt-2.5' : 'mt-1'}`}>
+      {rows.map((row, idx) => {
+        const isContinuation = row.label === '';
+        const rowBorder = idx === 0 || isContinuation ? '' : 'border-t border-[var(--border)]/70';
+        return (
+          <div
+            key={`${row.label}-${idx}`}
+            className={`grid grid-cols-[144px_minmax(0,1fr)] items-start ${rowBorder}`}
+          >
+            <div
+              className={`pr-3 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[var(--muted)] ${
+                isContinuation ? 'pb-1 pt-0.5' : 'py-1.5'
+              }`}
+            >
+              {row.label}
+            </div>
+            <div
+              className={`min-w-0 text-[var(--ink)] ${isContinuation ? 'pb-1 pt-0.5' : 'py-1.5'}`}
+            >
+              {row.list === 'bullet' ? (
+                <ul className="list-disc space-y-0.5 pl-4">
+                  {row.lines.map((line, lIdx) => (
+                    <li key={lIdx}>
+                      <SpanList spans={line} />
+                    </li>
+                  ))}
+                </ul>
+              ) : row.list === 'number' ? (
+                <ol className="list-decimal space-y-0.5 pl-4">
+                  {row.lines.map((line, lIdx) => (
+                    <li key={lIdx}>
+                      <SpanList spans={line} />
+                    </li>
+                  ))}
+                </ol>
+              ) : row.lines.length === 1 ? (
+                <SpanList spans={row.lines[0]} />
+              ) : (
+                <div className="space-y-0.5">
+                  {row.lines.map((line, lIdx) => (
+                    <div key={lIdx}>
+                      <SpanList spans={line} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -408,8 +426,9 @@ export function AssessmentPrintDocument({
     summary.safety.length > 0 ||
     summary.keyFindings.length > 0
   );
-  // The card always sits beside the body map, so the top of page 1 keeps one shape and a missing impression is visible.
-  const showSummaryCard = hasSummaryContent || showBodyMap;
+  // The card shows when it has something to say; on a draft it also shows "Not recorded" as a reminder. It no longer
+  // has to fill the space beside the body map (Chief complaint flows there instead).
+  const showSummaryCard = hasSummaryContent || note.status === 'draft';
 
   const footerContact = [clinic.name, clinic.phone, clinic.email].filter(Boolean).join(' · ');
   const runningHeaderRight = [
@@ -436,11 +455,11 @@ export function AssessmentPrintDocument({
       break-before: avoid;
       page-break-before: avoid;
     }
-    .ap-summary, .ap-bodymap, .ap-rf, .ap-sign, .ap-mx tr, .ap-kv tr {
+    .ap-summary, .ap-bodymap, .ap-rf, .ap-sign, .ap-mx tr, .ap-kv > div {
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .ap-reg {
+    .ap-reg, .ap-sub {
       break-after: avoid;
       page-break-after: avoid;
     }
@@ -543,7 +562,7 @@ export function AssessmentPrintDocument({
         </div>
 
         {/* 5-column patient strip */}
-        <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[var(--teal-light)] bg-[var(--teal-mist)] px-3.5 py-2.5 text-[11px] sm:grid-cols-5 print:grid-cols-5">
+        <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[var(--border)] bg-[var(--paper)] px-3.5 py-2.5 text-[11px] sm:grid-cols-5 print:grid-cols-5">
           <div>
             <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
               Patient
@@ -576,112 +595,116 @@ export function AssessmentPrintDocument({
           </div>
         </dl>
 
-        {/* Top summary card + read-only body map: the card stretches to the map's height with its content centred, so the
-            two end on one line however short the impression is. */}
-        {(showSummaryCard || showBodyMap) && (
-          <div
-            className={`mt-3.5 grid items-stretch gap-3.5 ${
-              showSummaryCard && showBodyMap
-                ? 'grid-cols-1 sm:grid-cols-[minmax(0,1fr)_200px] print:grid-cols-[minmax(0,1fr)_200px]'
-                : 'grid-cols-1'
-            }`}
-          >
-            {showSummaryCard && (
-              <div
-                className="ap-summary flex flex-col justify-center rounded-r-md border border-[var(--teal-light)] border-l-[3px] border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5"
-                data-testid="print-summary-card"
-              >
-                <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--teal)]">
-                  {summary.diagnosis || note.status === 'draft'
-                    ? 'Working impression'
-                    : 'Clinical summary'}
+        {/* Owner, 2026-11-27: the body map floats top right; the summary card beside it is only as tall as its content,
+            and when it is short the Chief complaint section starts right under it, beside the map. A long card simply
+            pushes Chief complaint below the map. */}
+        <div className="ap-top mt-3.5 flow-root">
+          {showBodyMap && (
+            <div className="mb-3 w-full sm:float-right sm:ml-3.5 sm:w-[200px] print:float-right print:ml-3.5 print:w-[200px]">
+              <PrintBodyMap payload={payload} referenceDate={referenceDate} />
+            </div>
+          )}
+          {showSummaryCard && (
+            <div
+              className="ap-summary flex flex-col rounded-r-md border border-[var(--teal-light)] border-l-[3px] border-l-[var(--teal)] bg-[var(--teal-mist)] px-3.5 py-2.5"
+              data-testid="print-summary-card"
+            >
+              <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--teal)]">
+                {summary.diagnosis || note.status === 'draft'
+                  ? 'Working impression'
+                  : 'Clinical summary'}
+              </div>
+
+              {/* A reminder on drafts only: a completed report given to a patient or doctor never says it. */}
+              {!summary.diagnosis && note.status === 'draft' && (
+                <p className="mt-1 text-[11px] italic text-[var(--muted)]">Not recorded</p>
+              )}
+
+              {(summary.diagnosis || summary.qualifiers.length > 0) && (
+                <p className="mt-1 text-[12.5px] leading-snug text-[var(--ink)]">
+                  {summary.diagnosis && (
+                    <strong className="font-bold text-[var(--teal-deep)]">
+                      {summary.diagnosis}
+                    </strong>
+                  )}
+                  {summary.diagnosis && summary.qualifiers.length > 0 && (
+                    <span className="text-[var(--muted)]"> · </span>
+                  )}
+                  {summary.qualifiers.length > 0 && (
+                    <span className="text-[11px] text-[var(--muted)]">
+                      {summary.qualifiers.join(' · ')}
+                    </span>
+                  )}
+                </p>
+              )}
+
+              {summary.template && (
+                <p className="mt-0.5 text-[10.5px] text-[var(--muted)]">
+                  Condition template: {summary.template}
+                </p>
+              )}
+
+              {summary.reasoning && (
+                <p className="mt-1 text-[11px] leading-[1.45] text-[var(--ink)]">
+                  <strong className="font-semibold">Reasoning: </strong>
+                  {summary.reasoning}
+                </p>
+              )}
+
+              {summary.safety.length > 0 && (
+                <div className="mt-2 grid grid-cols-[74px_minmax(0,1fr)] items-baseline gap-x-1.5">
+                  <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+                    Safety
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {summary.safety.map((pill, idx) => (
+                      <SafetyBadge key={`${pill.label}-${idx}`} pill={pill} />
+                    ))}
+                  </div>
                 </div>
+              )}
 
-                {/* A reminder on drafts only: a completed report given to a patient or doctor never says it. */}
-                {!summary.diagnosis && note.status === 'draft' && (
-                  <p className="mt-1 text-[11px] italic text-[var(--muted)]">Not recorded</p>
-                )}
-
-                {(summary.diagnosis || summary.qualifiers.length > 0) && (
-                  <p className="mt-1 text-[12.5px] leading-snug text-[var(--ink)]">
-                    {summary.diagnosis && (
-                      <strong className="font-bold text-[var(--teal-deep)]">
-                        {summary.diagnosis}
-                      </strong>
-                    )}
-                    {summary.diagnosis && summary.qualifiers.length > 0 && (
-                      <span className="text-[var(--muted)]"> · </span>
-                    )}
-                    {summary.qualifiers.length > 0 && (
-                      <span className="text-[11px] text-[var(--muted)]">
-                        {summary.qualifiers.join(' · ')}
+              {summary.keyFindings.length > 0 && (
+                <div className="mt-1.5 grid grid-cols-[74px_minmax(0,1fr)] items-baseline gap-x-1.5">
+                  <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+                    Key findings
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {summary.keyFindings.map((finding, idx) => (
+                      <span
+                        key={idx}
+                        className={`rounded border px-2 py-0.5 text-[10px] leading-snug ${
+                          finding.flagged
+                            ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                        }`}
+                      >
+                        {finding.text}
                       </span>
-                    )}
-                  </p>
-                )}
-
-                {summary.template && (
-                  <p className="mt-0.5 text-[10.5px] text-[var(--muted)]">
-                    Condition template: {summary.template}
-                  </p>
-                )}
-
-                {summary.reasoning && (
-                  <p className="mt-1 text-[11px] leading-[1.45] text-[var(--ink)]">
-                    <strong className="font-semibold">Reasoning: </strong>
-                    {summary.reasoning}
-                  </p>
-                )}
-
-                {summary.safety.length > 0 && (
-                  <div className="mt-2 grid grid-cols-[74px_minmax(0,1fr)] items-baseline gap-x-1.5">
-                    <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-                      Safety
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {summary.safety.map((pill, idx) => (
-                        <SafetyBadge key={`${pill.label}-${idx}`} pill={pill} />
-                      ))}
-                    </div>
+                    ))}
                   </div>
-                )}
+                </div>
+              )}
+            </div>
+          )}
 
-                {summary.keyFindings.length > 0 && (
-                  <div className="mt-1.5 grid grid-cols-[74px_minmax(0,1fr)] items-baseline gap-x-1.5">
-                    <span className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
-                      Key findings
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {summary.keyFindings.map((finding, idx) => (
-                        <span
-                          key={idx}
-                          className={`rounded border px-2 py-0.5 text-[10px] leading-snug ${
-                            finding.flagged
-                              ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
-                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
-                          }`}
-                        >
-                          {finding.text}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {showBodyMap && (
-              <div className="w-full">
-                <PrintBodyMap payload={payload} referenceDate={referenceDate} />
-              </div>
-            )}
-          </div>
-        )}
+          {model.sections
+            .filter((section) => section.id === 'chief-complaint')
+            .map((section) => (
+              <SectionBlock
+                key={section.id}
+                section={section}
+                complaintSide={model.complaintSide}
+              />
+            ))}
+        </div>
 
         {/* Clinical sections in print order */}
-        {model.sections.map((section) => (
-          <SectionBlock key={section.id} section={section} complaintSide={model.complaintSide} />
-        ))}
+        {model.sections
+          .filter((section) => section.id !== 'chief-complaint')
+          .map((section) => (
+            <SectionBlock key={section.id} section={section} complaintSide={model.complaintSide} />
+          ))}
 
         {/* Signature block (always treating therapist; never clinic signature) */}
         <footer

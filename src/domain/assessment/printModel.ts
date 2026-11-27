@@ -62,6 +62,8 @@ export interface PrintCell {
 }
 export interface ExamRow {
   test: string;
+  /** Range-of-motion or strength row; the table groups and labels them within a region. */
+  kind: 'rom' | 'strength';
   r?: PrintCell;
   l?: PrintCell;
   /** Midline / single-value test (spine ROM): one value spanning the R and L columns. */
@@ -383,7 +385,7 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
       ];
     })
     .filter(Boolean);
-  const out: ExamRow = { test: movement };
+  const out: ExamRow = { test: movement, kind: 'rom' };
   if (v && !r && !l) {
     const s = cell(v, '');
     if (s) out.single = s;
@@ -437,7 +439,10 @@ function strengthExamRow(
   const r = rows.find((x) => x.side === 'R');
   const l = rows.find((x) => x.side === 'L');
   const v = rows.find((x) => x.side === 'Value' || !x.side);
-  const out: ExamRow = { test: `${muscle} (${hhd ? 'dynamometer' : 'manual grade'})` };
+  const out: ExamRow = {
+    test: `${muscle} (${hhd ? 'dynamometer' : 'manual grade'})`,
+    kind: 'strength',
+  };
 
   if (hhd) {
     const unit = rows.find((x) => x.unit)?.unit ?? 'N';

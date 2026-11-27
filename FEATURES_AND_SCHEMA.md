@@ -573,6 +573,14 @@ hatching prints thicker and never below 0.8 opacity. A section heading keeps its
 browser's PDF file name is `notePrintTitle` (`src/domain/notePrintTitle.ts`): "Sulochana - 12314 - Initial Assessment -
 27 Nov 2026" (clinic's date; older notes "Initial Evaluation" / "Follow-up" / "Session note").
 
+Print layout (owner, 2026-11-27): the patient strip is neutral grey and only the Working impression card is teal.
+The body map floats top right; the card beside it is only as tall as its content (shown when it has content, or on
+drafts for "Not recorded"), and the Chief complaint section flows directly under a short card beside the map (its
+rows are per-row grids, so they narrow beside the map and widen below it). Exam table: the test name, R, L and
+Difference columns are only as wide as their content (R and L together right after the longest name, right-aligned,
+no shading; the main complaint side keeps its dot), and the last column (Notes, or an empty filler) takes the spare
+width; each region labels "Range of motion" and "Strength" (`ExamRow.kind`) with a line between them.
+
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
 (Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and
