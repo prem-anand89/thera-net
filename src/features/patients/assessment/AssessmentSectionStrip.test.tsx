@@ -103,6 +103,21 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     expect(intSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('scrolls to a tapped section only after the previously open section has folded', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<AssessmentEditorPage />);
+    const strip = screen.getByTestId('section-strip');
+    const impSec = document.getElementById('sec-impression')!;
+    let ccFoldedAtScroll: boolean | null = null;
+    impSec.scrollIntoView = vi.fn(() => {
+      const cc = document.getElementById('sec-chiefComplaint')!;
+      ccFoldedAtScroll = within(cc).getByRole('button', { name: /Chief complaint/ }).getAttribute('aria-expanded') === 'false';
+    });
+    fireEvent.click(within(strip).getByRole('button', { name: 'Impression' }));
+    expect(impSec.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(ccFoldedAtScroll).toBe(true);
+  });
+
   it('uses dot-only filled/empty states (no ✓) in the section strip', () => {
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Knee';

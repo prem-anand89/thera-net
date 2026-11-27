@@ -442,8 +442,16 @@ function AssessmentEditorInner() {
   function jumpTo(key: AssessmentSectionKey) {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
-    setOpenSections((prev) => (prev.size > 1 ? new Set([...prev, key]) : new Set([key])));
-    scrollSectionIntoView(key);
+    const next = openSections.size > 1 ? new Set([...openSections, key]) : new Set([key]);
+    const changed = next.size !== openSections.size || [...next].some((k) => !openSections.has(k));
+    if (changed) {
+      // Opening the target folds the section you were in; scroll only after that fold has rendered, or the page
+      // shrinks under the scroll and the target's top lands hidden under the pinned bars (owner, 2026-11-27).
+      pendingScrollKeyRef.current = key;
+      setOpenSections(next);
+    } else {
+      scrollSectionIntoView(key);
+    }
   }
 
   if (!editor.canViewClinicalNotes) {
