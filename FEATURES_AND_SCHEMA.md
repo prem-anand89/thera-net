@@ -450,7 +450,7 @@ no longer shown (examples go in placeholders); every "+" reveal (`InlinePlusTogg
 count ("+ Notes · 1"), never a pill; the section strip keeps the filled current section and content dots and adds
 "n of 7" beside it (phones keep "n/7 recorded"). Not adopted: a one-section-at-a-time layout or a second side menu
 (the body chart uses the side), and collapsing answered choices to "Knee · Change". Sections move onto `Block` in P3
-slices 13–15 (Chief complaint gets Problem & region · Symptoms & onset · Pain · Function · More).
+slices 13–15 (Chief complaint gets Problem & region · Symptoms & onset · Pain · More; History stays unblocked; no boxes inside a section card).
 
 Re-assessment carry-forward of the Chief complaint (`src/domain/assessment/carryForward.ts`, owner 2026-11-27): a
 new note in an ongoing episode (`noteMode` follow-up) starts with the last completed assessment's complaint copied in
