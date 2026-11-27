@@ -11,7 +11,13 @@ import { HistorySection } from './HistorySection';
 
 afterEach(cleanup);
 
-function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+function Harness({
+  initial,
+  today = '2026-11-27',
+}: {
+  initial?: AssessmentPayloadV14;
+  today?: string;
+}) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
     <div>
@@ -19,6 +25,7 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
         payload={payload}
         onChange={(updater) => setPayload(updater)}
         readOnly={false}
+        today={today}
       />
       <output data-testid="hx-fold">{historySentence(payload, 'fold')}</output>
       <output data-testid="hx-print">{historySentence(payload, 'print')}</output>
@@ -44,7 +51,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
     fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
     fireEvent.change(screen.getByLabelText('Surgery 1 date year'), { target: { value: '2021' } });
-    fireEvent.click(screen.getByRole('button', { name: 'May' }));
+    fireEvent.change(screen.getByLabelText('Surgery 1 date month'), { target: { value: '05' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     fireEvent.change(screen.getByLabelText('Surgery 1 region'), { target: { value: 'Knee' } });
     fireEvent.change(screen.getByLabelText('Surgery 1 side'), { target: { value: 'Right' } });
@@ -72,7 +79,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Pain Episode' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pain 1 date' }));
     fireEvent.change(screen.getByLabelText('Pain 1 date year'), { target: { value: '2023' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sep' }));
+    fireEvent.change(screen.getByLabelText('Pain 1 date month'), { target: { value: '09' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'Shoulder' } });
     fireEvent.change(screen.getByLabelText('Pain 1 side'), { target: { value: 'Left' } });
@@ -150,21 +157,36 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     );
   });
 
-  it('sets historyCarried.confirmed = true when "Still accurate" is clicked', () => {
+  it('shows a plain carried line with editors always visible, confirms on "Still the same", and lets a surgery be added after confirming', () => {
     const carried = emptyPayloadV14();
     carried.history = { medicalConditions: ['Hypertension'] };
     carried.historyCarried = { from: '2026-10-15', confirmed: false };
 
     render(<Harness initial={carried} />);
 
-    expect(screen.getByText(/Carried from 15 Oct 2026/)).toBeTruthy();
-    // Carried-forward starts compact with its print sentence; editors stay hidden until Edit
-    expect(screen.queryByTestId('history-compact-bar')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '✓ Still accurate' }));
+    // Plain carried line (no bordered/tinted box)
+    const line = screen.getByTestId('history-carried-line');
+    expect(line.textContent).toContain('From the last assessment, 15 Oct 2026');
+    expect(line.className).not.toContain('bg-[var(--teal-mist)]');
+    expect(line.className).not.toContain('rounded-xl');
 
-    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    // Editors stay visible while not confirmed
+    expect(screen.getByTestId('history-compact-bar')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hypertension' })).toBeTruthy();
+
+    // "Still the same" confirms and keeps editors visible
+    fireEvent.click(screen.getByRole('button', { name: 'Still the same' }));
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.historyCarried).toEqual({ from: '2026-10-15', confirmed: true });
-    expect(screen.getByText(/Confirmed accurate/)).toBeTruthy();
+    expect(line.textContent).toContain('Unchanged since 15 Oct 2026');
+    expect(screen.queryByRole('button', { name: 'Still the same' })).toBeNull();
+    expect(screen.getByTestId('history-compact-bar')).toBeTruthy();
+
+    // A surgery can still be added after confirming
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries).toHaveLength(1);
   });
 
   it('supports "Mark as unremarkable" for medical conditions and removes key on Edit', () => {
@@ -223,5 +245,77 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(osteo);
     expect(osteo.getAttribute('data-tone')).toBe('caution');
     expect(within(bar).getByRole('button', { name: /Conditions · 1/ })).toBeTruthy();
+  });
+});
+
+describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_000 }, () => {
+  it('links Year and yrs ago both ways, disables Month until Year is set, validates invalid/future dates, clears cleanly, and renders no year/month pills', () => {
+    render(<Harness today="2026-11-27" />);
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
+
+    const panel = screen.getByTestId('partial-date-panel');
+    // Plain one-line picker: no border box or tinted panel
+    expect(panel.className).not.toContain('border');
+    expect(panel.className).not.toContain('bg-[var(--paper)]');
+
+    const yearInput = within(panel).getByLabelText('Surgery 1 date year') as HTMLInputElement;
+    const yrsAgoInput = within(panel).getByLabelText('Surgery 1 date years ago') as HTMLInputElement;
+    const monthSelect = within(panel).getByLabelText('Surgery 1 date month') as HTMLSelectElement;
+    const dayInput = within(panel).getByLabelText('Surgery 1 date day') as HTMLInputElement;
+
+    // Month and Day are disabled until year has 4 digits
+    expect(monthSelect.disabled).toBe(true);
+    expect(dayInput.disabled).toBe(true);
+
+    // No year or month pill buttons render inside the picker
+    expect(within(panel).queryByRole('button', { name: '2026' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: '2025' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Jan' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'May' })).toBeNull();
+
+    // Year 2015 shows "11" yrs ago (with today = 2026-11-27)
+    fireEvent.change(yearInput, { target: { value: '2015' } });
+    expect(yrsAgoInput.value).toBe('11');
+    expect(monthSelect.disabled).toBe(false);
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries?.[0]?.date).toBe('2015');
+
+    // Clear empties the date and closes the picker
+    fireEvent.click(within(panel).getByRole('button', { name: 'Clear' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries?.[0]?.date).toBeUndefined();
+    expect(screen.queryByTestId('partial-date-panel')).toBeNull();
+
+    // Reopen: typing 11 in yrs ago sets Year to 2015
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
+    const panel2 = screen.getByTestId('partial-date-panel');
+    const year2 = within(panel2).getByLabelText('Surgery 1 date year') as HTMLInputElement;
+    const yrsAgo2 = within(panel2).getByLabelText('Surgery 1 date years ago') as HTMLInputElement;
+    const month2 = within(panel2).getByLabelText('Surgery 1 date month') as HTMLSelectElement;
+    const day2 = within(panel2).getByLabelText('Surgery 1 date day') as HTMLInputElement;
+
+    fireEvent.change(yrsAgo2, { target: { value: '11' } });
+    expect(year2.value).toBe('2015');
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries?.[0]?.date).toBe('2015');
+
+    // Day 31 in February shows "That month has 28 days" and is not saved
+    fireEvent.change(month2, { target: { value: '02' } });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries?.[0]?.date).toBe('2015-02');
+
+    fireEvent.change(day2, { target: { value: '31' } });
+    expect(screen.getByTestId('partial-date-problem').textContent).toBe('That month has 28 days');
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries?.[0]?.date).toBe('2015-02');
+
+    // A 2027 year shows "That's after today" and is not saved
+    fireEvent.change(year2, { target: { value: '2027' } });
+    expect(screen.getByTestId('partial-date-problem').textContent).toBe("That's after today");
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.surgeries?.[0]?.date).toBe('2015-02');
   });
 });

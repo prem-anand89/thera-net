@@ -12,14 +12,23 @@ import { ChiefComplaintSection } from './ChiefComplaintSection';
 
 afterEach(cleanup);
 
-function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
+function Harness({
+  initial,
+  previous,
+  readOnly = false,
+}: {
+  initial?: AssessmentPayloadV14;
+  previous?: AssessmentPayloadV14 | null;
+  readOnly?: boolean;
+}) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
     <div>
       <ChiefComplaintSection
         payload={payload}
+        previous={previous}
         onChange={(updater) => setPayload(updater)}
-        readOnly={false}
+        readOnly={readOnly}
       />
       <output data-testid="cc-fold">{chiefComplaintSentence(payload, 'fold')}</output>
       <output data-testid="cc-print">{chiefComplaintSentence(payload, 'print')}</output>
@@ -67,6 +76,7 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     fireEvent.click(within(worstNrs).getByRole('button', { name: '7' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Stairs ↓' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Easing' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rest' }));
 
     const limited = screen.getByLabelText('Most limited activity today');
@@ -144,6 +154,7 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     expect(agg.getAttribute('data-tone')).toBe('concern');
     expect(agg.className).toContain('--rust');
 
+    fireEvent.click(screen.getByRole('button', { name: '+ Easing' }));
     const ease = screen.getByRole('button', { name: 'Rest' });
     fireEvent.click(ease);
     expect(ease.getAttribute('data-tone')).toBe('clear');
@@ -156,5 +167,162 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     fireEvent.click(nrs8);
     expect(nrs8.getAttribute('data-tone')).toBe('concern');
     expect(nrs8.className).toContain('--rust');
+  });
+});
+
+describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 slice 13)', { timeout: 60_000 }, () => {
+  it('renders the four blocks in order with Most limited activity inside Problem & region', () => {
+    render(<Harness />);
+
+    // Select Pain so all four blocks appear
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Problem & region', 'Symptoms & onset', 'Pain', 'More']);
+
+    const problemBlock = screen.getByTestId('cc-block-problem');
+    expect(within(problemBlock).getByLabelText('Most limited activity today')).toBeTruthy();
+
+    // Pain block has no tinted inset band
+    const painBlock = screen.getByTestId('cc-block-pain');
+    expect(painBlock.className).not.toContain('bg-[var(--paper)]');
+  });
+
+  it('keeps Side visible for Lumbar Spine, Head / Face, and Knee', () => {
+    render(<Harness />);
+
+    for (const region of ['Lumbar Spine', 'Head / Face', 'Knee']) {
+      fireEvent.click(screen.getByRole('button', { name: region }));
+      expect(screen.getByRole('group', { name: 'Side' })).toBeTruthy();
+    }
+  });
+
+  it('tucks Easing behind "+ Easing" when empty and opens with "· 2" when populated', () => {
+    const { unmount } = render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByRole('button', { name: '+ Easing' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rest' })).toBeNull();
+    unmount();
+
+    const withEasing = emptyPayloadV14();
+    withEasing.chiefComplaint.primaryComplaint = ['Pain'];
+    withEasing.chiefComplaint.painProfile = {
+      nrs: {},
+      aggravating: [],
+      easing: ['Rest', 'Heat'],
+    };
+    render(<Harness initial={withEasing} />);
+    expect(screen.getByRole('button', { name: '− Easing · 2' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rest' })).toBeTruthy();
+  });
+
+  it('hides Since exact boxes until "+ Exact" is tapped, and opens by default when sinceExact was typed', () => {
+    const { unmount } = render(<Harness />);
+    expect(screen.queryByLabelText('Exact duration number')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Exact' }));
+    expect(screen.getByLabelText('Exact duration number')).toBeTruthy();
+    expect(screen.getByLabelText('Exact duration unit')).toBeTruthy();
+    unmount();
+
+    const typed = emptyPayloadV14();
+    typed.chiefComplaint.since = '1-4 weeks';
+    typed.chiefComplaint.sinceExact = { n: 3, unit: 'weeks' };
+    render(<Harness initial={typed} />);
+    expect((screen.getByLabelText('Exact duration number') as HTMLInputElement).value).toBe('3');
+  });
+
+  it('shows last pain values beside matching strips when previous exists, and none otherwise', () => {
+    const today = emptyPayloadV14();
+    today.chiefComplaint.primaryComplaint = ['Pain'];
+
+    const prev = emptyPayloadV14();
+    prev.chiefComplaint.primaryComplaint = ['Pain'];
+    prev.chiefComplaint.painProfile = {
+      nrs: { current: 5, best: 2, worst: 7 },
+      aggravating: [],
+      easing: [],
+    };
+
+    const { unmount } = render(<Harness initial={today} previous={prev} />);
+    expect(screen.getByTestId('nrs-last-current').textContent).toBe('last: 5/10');
+    fireEvent.click(screen.getByRole('button', { name: '+ Best & worst' }));
+    expect(screen.getByTestId('nrs-last-best').textContent).toBe('last: 2/10');
+    expect(screen.getByTestId('nrs-last-worst').textContent).toBe('last: 7/10');
+    unmount();
+
+    render(<Harness initial={today} />);
+    expect(screen.queryByTestId('nrs-last-current')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Best & worst' }));
+    expect(screen.queryByTestId('nrs-last-best')).toBeNull();
+    expect(screen.queryByTestId('nrs-last-worst')).toBeNull();
+  });
+
+  it('renders Chief complaint re-assessment summary: Today writes payload, Still the same confirms, Edit opens carried form even after confirming, and read-only shows plain form', () => {
+    const prev = emptyPayloadV14();
+    prev.chiefComplaint.primaryComplaint = ['Pain'];
+    prev.chiefComplaint.painProfile = { nrs: { current: 5 }, aggravating: [], easing: [] };
+
+    const carried = emptyPayloadV14();
+    carried.chiefComplaint = {
+      presentingProblem: 'Right knee pain on stairs',
+      anatomicalRegion: 'Knee',
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+      onset: 'Insidious',
+      since: '1-4 weeks',
+      painProfile: { nrs: {}, aggravating: ['Stairs ↓'], easing: ['Rest'] },
+    };
+    carried.chiefComplaintCarried = { from: '2026-10-15', confirmed: false };
+
+    const { unmount } = render(<Harness initial={carried} previous={prev} />);
+
+    // Summary line, date, and Today controls show while full form stays hidden
+    expect(screen.getByTestId('cc-carried-summary')).toBeTruthy();
+    expect(screen.getByTestId('cc-carried-sentence').textContent).toContain('Right knee pain');
+    expect(screen.getByTestId('cc-carried-date').textContent).toBe(
+      'From the last assessment, 15 Oct 2026',
+    );
+    expect(screen.getByTestId('cc-carried-nrs-last').textContent).toBe('last: 5/10');
+    expect(screen.queryByTestId('cc-block-problem')).toBeNull();
+
+    // Today's Pain now and Course write the payload
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Pain now' })).getByRole('button', { name: '3' }),
+    );
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Course' })).getByRole('button', {
+        name: 'Improving',
+      }),
+    );
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.chiefComplaint.painProfile?.nrs.current).toBe(3);
+    expect(p.chiefComplaint.trend).toBe('Improving');
+
+    // "Still the same" confirms, updates date line, hides Still the same, keeps Today + Edit visible
+    fireEvent.click(screen.getByRole('button', { name: 'Still the same' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.chiefComplaintCarried).toEqual({ from: '2026-10-15', confirmed: true });
+    expect(screen.getByTestId('cc-carried-date').textContent).toBe('Unchanged since 15 Oct 2026');
+    expect(screen.queryByRole('button', { name: 'Still the same' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Pain now' })).toBeTruthy();
+
+    // "Edit" after confirming opens the full form with carried values, saves edits, and keeps confirmed: true
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const ppBox = screen.getByLabelText('Presenting problem') as HTMLTextAreaElement;
+    expect(ppBox.value).toBe('Right knee pain on stairs');
+    fireEvent.change(ppBox, { target: { value: 'Right knee pain improving on stairs' } });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.chiefComplaint.presentingProblem).toBe('Right knee pain improving on stairs');
+    expect(p.chiefComplaintCarried?.confirmed).toBe(true);
+
+    // "Done" hides the full form again
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByTestId('cc-block-problem')).toBeNull();
+    unmount();
+
+    // Read-only shows the plain form without the re-assessment summary
+    render(<Harness initial={carried} previous={prev} readOnly />);
+    expect(screen.queryByTestId('cc-carried-summary')).toBeNull();
+    expect(screen.getByTestId('cc-block-problem')).toBeTruthy();
   });
 });

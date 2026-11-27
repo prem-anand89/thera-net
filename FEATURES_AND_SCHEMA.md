@@ -469,7 +469,17 @@ new note in an ongoing episode (`noteMode` follow-up) starts with the last compl
 by `carryChiefComplaint` — except pain now (`painProfile.nrs.current`) and course (`trend`), asked fresh every visit;
 "Since" is recomputed from the surgery / injury date when it was derived from one, else kept. The payload records
 `chiefComplaintCarried: { from, confirmed }` (JSON only, like `historyCarried`). The editor shows it as last time's
-summary with "Still the same" / "Update" (P3 slice 13). Red flags are never carried.
+summary with "Still the same" and "Edit" (P3 slice 13, built). Red flags are never carried.
+
+Chief complaint and History screens (P3 slice 13): Chief complaint is four `Block`s — Problem & region (Presenting
+problem beside Most limited activity, region, Side), Symptoms & onset (symptoms, onset, Since with "+ Exact", Course,
+systemic line), Pain (only with Pain; NRS with "last: N/10" from the previous assessment beside Pain now, Best and
+Worst, Aggravating, "+ Easing", "+ Pattern, sleep & triggers"), More (Secondary complaint, Psychosocial, Work & sport,
+Subjective notes). No bordered or tinted boxes inside a section. On a re-assessment the carried complaint shows as one
+line with "From the last assessment, <date>" / "Unchanged since <date>", a "Today" row (Pain now with last value,
+Course) that is always shown, "Still the same" until confirmed, and "Edit" / "Done" at any time. History has no blocks
+and no box: a plain carried line with "Still the same", and its editors always visible so history can be added at any
+visit; dates use the one-line picker.
 
 #### Impression and Visit Snapshot (P3 slice 9, 2026-11-26)
 

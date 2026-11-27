@@ -126,12 +126,9 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     const ccSec = document.getElementById('sec-chiefComplaint')!;
     fireEvent.click(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' }));
 
-    // Side and Primary symptoms sit in a vertical column below 744px (flex-col before tab:flex-row)
-    const sideSymRow = screen.getByTestId('cc-side-symptoms-row');
-    expect(sideSymRow.className).toContain('flex-col');
-    expect(sideSymRow.className).toContain('tab:flex-row');
-    expect(within(sideSymRow).getByTestId('cc-side-col')).toBeTruthy();
-    expect(within(sideSymRow).getByTestId('cc-symptoms-col')).toBeTruthy();
+    // Slice 13: Side sits in Problem & region, Primary symptoms in Symptoms & onset
+    expect(within(screen.getByTestId('cc-block-problem')).getByTestId('cc-side-col')).toBeTruthy();
+    expect(within(screen.getByTestId('cc-block-symptoms')).getByTestId('cc-symptoms-col')).toBeTruthy();
 
     // Presenting problem textarea has at least 2 rows
     const presenting = screen.getByLabelText('Presenting problem') as HTMLTextAreaElement;

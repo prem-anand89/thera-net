@@ -629,12 +629,15 @@ export function PlanSection({
       {/* 2. Phase + Discharge reason */}
       <div className="space-y-2.5 border-t border-[var(--border)]/60 pt-3">
         <div>
-          <FieldLabel
-            hint={
-              suggestedPhase ? `suggested: ${suggestedPhase} — tap to confirm` : undefined
-            }
-          >
+          {/* The suggestion is information, not a hint, so it is shown in the label itself
+              (FieldLabel no longer renders hints). */}
+          <FieldLabel>
             Phase
+            {suggestedPhase && (
+              <span className="ml-1.5 text-xs font-normal text-[var(--muted)]">
+                suggested: {suggestedPhase} — tap to confirm
+              </span>
+            )}
           </FieldLabel>
           <SegmentedChoice
             ariaLabel="Rehab phase"
