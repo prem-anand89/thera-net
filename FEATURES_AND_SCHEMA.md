@@ -608,6 +608,19 @@ muted, no line between), or alone with the movement name when only passive was m
 and pain notes only. The treatment response (whole visit and per category) is recorded in the note but never printed.
 The exam table leaves a 36 px gap before Difference.
 
+Clinical ergonomics (Slice 4b, owner 2026-11-28): Objective **Joint mobility** uses Kaltenborn `0–6` (`KALTENBORN_GRADES`,
+stored as `'0'`–`'6'`, printed as "grade 2 — slight hypomobility"); legacy `I–IV` notes render as a read-only
+"Grade X (old scale)" chip with a "Change" button and are never auto-rewritten. A reusable tap-to-open `?` `ScaleKeyButton`
+(`scaleKeys.ts`) explains Kaltenborn `0–6`, MRC MMT `0–5`, reflexes `0–4+`, and Maitland `I–V`. Objective shows a compact
+"Also assess:" strip (`alsoAssessChips`: up to 3 chips prioritised as secondary complaint → past injury/surgery →
+kinetic-chain neighbours, hidden when empty) alongside a compact region `<select>` under "Another region". Impression
+shows up to 5 plain-name `diagnosisChips` under an empty Working diagnosis box (hidden once filled or when a template chip
+is shown; tapping fills the editable input). Treatment manual-therapy doses show only `manualFieldsFor(technique)` plus
+any already-populated field (e.g. Manipulation hides Duration unless already set; Dry needling / Taping tailor their
+parameters prompt); Exercise doses offer `EXERCISE_PRESETS` (`3×10`, `3×12`, `3×15`, `3×30s hold`) and fold Assistance
+behind `+ Assistance` (auto-open when set). Load management shows `loadFieldsFor(primaryRegion)` plus any populated field
+with region-group placeholders (`+ All load fields` still reveals every field).
+
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
 (Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and

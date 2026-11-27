@@ -57,8 +57,9 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
       ),
     ) as { export: { sections: { 'sec-intervention': { fold: string; print: string } } } };
 
-    // Case L carries allergies, blood thinner, and implant from History & Safety
+    // Case L carries allergies, blood thinner, and implant from History & Safety (Knee primary region)
     const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
     initial.history.allergies = 'Adhesive / Tape, Penicillin';
     initial.screening.bloodThinner = { yes: true, details: 'Aspirin 75 mg' };
     initial.screening.implants = { yes: true, details: 'Dental implant' };
@@ -782,12 +783,14 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(addHomeBtn.parentElement?.className).toContain('ml-auto');
     expect(addHomeBtn.parentElement?.className).toContain('shrink-0');
 
-    // RPE and Assistance span two columns on tablet/desktop and render as wrapping ChipButton pills (Slice 2 R1)
+    // RPE spans two columns; Assistance starts folded behind "+ Assistance" (Slice 4b C8) and spans two columns when opened
     const rpeGroup = screen.getByRole('group', { name: 'Strengthening (general) RPE' });
-    const assistGroup = screen.getByRole('group', { name: 'Strengthening (general) assistance' });
     expect(rpeGroup.parentElement?.className).toContain('tab:col-span-2');
-    expect(assistGroup.parentElement?.className).toContain('tab:col-span-2');
     expect(rpeGroup.className).toContain('flex-wrap');
+    expect(screen.queryByRole('group', { name: 'Strengthening (general) assistance' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Assistance' }));
+    const assistGroup = screen.getByRole('group', { name: 'Strengthening (general) assistance' });
+    expect(assistGroup.parentElement?.className).toContain('tab:col-span-2');
     expect(assistGroup.className).toContain('flex-wrap');
     const rpe6 = within(rpeGroup).getByRole('button', { name: 'RPE 5–6 (Mod)' });
     const minAssist = within(assistGroup).getByRole('button', { name: 'Min assist' });
@@ -896,5 +899,71 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     // Tinted reveal chip remains "+ dose" (owner decision 2026-11-27)
     const addDoseBtn = screen.getByRole('button', { name: 'Add dose for Joint mobilisation' });
     expect(addDoseBtn.textContent).toBe('+ dose');
+  });
+
+  it('tailors manual therapy dose fields (preserving stored values), adds exercise presets & folded assistance (C8), and tailors load management by region (C9)', () => {
+    // 1. Manipulation without duration hides Duration; Manipulation WITH stored duration still shows it
+    const manip = emptyPayloadV14();
+    manip.treatment.interventionDosage = [
+      { category: 'Manual therapy', type: 'Manipulation' },
+      { category: 'Manual therapy', type: 'Taping/KT' },
+      { category: 'Manual therapy', type: 'Dry needling' },
+    ];
+    const { unmount } = render(<Harness initial={manip} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Manipulation' }));
+    expect(screen.queryByLabelText('Manipulation duration')).toBeNull();
+    expect(screen.getByLabelText('Manipulation location')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Taping/KT' }));
+    expect(screen.queryByLabelText('Taping/KT duration')).toBeNull();
+    expect(screen.getByLabelText('Taping/KT parameters').getAttribute('placeholder')).toBe(
+      'Technique e.g. KT, rigid, unloading',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Dry needling' }));
+    expect(screen.queryByLabelText('Dry needling duration')).toBeNull();
+    expect(screen.getByLabelText('Dry needling parameters').getAttribute('placeholder')).toBe(
+      'Retention e.g. brief / 5 min / 10 min',
+    );
+    unmount();
+
+    const manipWithDur = emptyPayloadV14();
+    manipWithDur.treatment.interventionDosage = [
+      { category: 'Manual therapy', type: 'Manipulation', duration: '5 min' },
+    ];
+    const { unmount: unmountDur } = render(<Harness initial={manipWithDur} />);
+    expect((screen.getByLabelText('Manipulation duration') as HTMLInputElement).value).toBe('5 min');
+    unmountDur();
+
+    // 2. Exercise presets fill sets/reps/hold on first line; Assistance auto-opens when already set
+    const ex = emptyPayloadV14();
+    ex.treatment.interventionDosage = [
+      { category: 'Therapeutic exercise', type: 'Strengthening (general)' },
+    ];
+    const { unmount: unmountEx } = render(<Harness initial={ex} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
+    fireEvent.click(screen.getByRole('button', { name: '3×12' }));
+    expect((screen.getByLabelText('Strengthening (general) exercise 1 sets') as HTMLInputElement).value).toBe('3');
+    expect((screen.getByLabelText('Strengthening (general) exercise 1 reps') as HTMLInputElement).value).toBe('12');
+    fireEvent.click(screen.getByRole('button', { name: '3×30s hold' }));
+    expect((screen.getByLabelText('Strengthening (general) exercise 1 hold') as HTMLInputElement).value).toBe('30');
+    expect((screen.getByLabelText('Strengthening (general) exercise 1 reps') as HTMLInputElement).value).toBe('');
+    unmountEx();
+
+    // 3. C9: Elbow hides Weight-bearing by default, but shows it when a value is already stored
+    const elbow = emptyPayloadV14();
+    elbow.chiefComplaint.anatomicalRegion = 'Elbow';
+    const { unmount: unmountElbow } = render(<Harness initial={elbow} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Load management' }));
+    expect(screen.queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
+    expect(screen.getByLabelText('Lifting / weight cap')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Sling or immobilizer' })).toBeTruthy();
+    unmountElbow();
+
+    const elbowWithWb = emptyPayloadV14();
+    elbowWithWb.chiefComplaint.anatomicalRegion = 'Elbow';
+    elbowWithWb.treatment.loadManagement = { weightBearing: 'WBAT' };
+    render(<Harness initial={elbowWithWb} />);
+    expect(screen.getByRole('group', { name: 'Weight-bearing status' })).toBeTruthy();
   });
 });

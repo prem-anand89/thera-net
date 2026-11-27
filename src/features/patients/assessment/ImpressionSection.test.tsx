@@ -478,4 +478,35 @@ describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 },
     expect(within(qualRow).getByRole('group', { name: 'Irritability' })).toBeTruthy();
     expect(within(qualRow).getByRole('group', { name: 'Prognosis' })).toBeTruthy();
   });
+
+  it('shows working diagnosis chips when empty (floating positive test matches first), fills and hides on tap, and hides when a template chip is shown (Slice 4b C7)', () => {
+    const elbow = emptyPayloadV14();
+    elbow.chiefComplaint.anatomicalRegion = 'Elbow';
+    elbow.chiefComplaint.side = 'Right';
+    elbow.objective.specialTests = [{ test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' }];
+
+    const { unmount } = render(<Harness initial={elbow} />);
+    const chipWrap = screen.getByTestId('impression-diagnosis-chips');
+    const chips = within(chipWrap).getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(chips[0]).toBe('Lateral epicondylalgia');
+    expect(chips.length).toBeLessThanOrEqual(5);
+
+    // Tapping a chip fills the editable input (plain name, no side) and hides the chips
+    fireEvent.click(within(chipWrap).getByRole('button', { name: 'Lateral epicondylalgia' }));
+    const input = screen.getByLabelText('Working diagnosis') as HTMLInputElement;
+    expect(input.value).toBe('Lateral epicondylalgia');
+    expect(screen.queryByTestId('impression-diagnosis-chips')).toBeNull();
+
+    // Clearing the field restores the chips
+    fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByTestId('impression-diagnosis-chips')).toBeTruthy();
+    unmount();
+
+    // Hidden when a template diagnosis chip is shown
+    const withTpl = emptyPayloadV14();
+    withTpl.chiefComplaint.anatomicalRegion = 'Knee';
+    withTpl.template = { id: 'postop-tkr', version: 'mvp-1', source: 'auto' };
+    render(<Harness initial={withTpl} />);
+    expect(screen.queryByTestId('impression-diagnosis-chips')).toBeNull();
+  });
 });

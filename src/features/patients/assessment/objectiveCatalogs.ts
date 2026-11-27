@@ -1,3 +1,4 @@
+import { KALTENBORN_GRADES } from '@/domain/assessment/jointMobilityScale';
 import type { ObjectiveV14, RegionKey } from '@/domain/assessment/payload';
 
 export const PIN_CAP = 6;
@@ -35,7 +36,7 @@ export const END_FEEL_OPTIONS = [
   'Muscular',
 ] as const;
 
-export const JOINT_MOBILITY_GRADES = ['I', 'II', 'III', 'IV'] as const;
+export const JOINT_MOBILITY_GRADES: readonly string[] = KALTENBORN_GRADES.map((g) => g.value);
 export const MUSCLE_LENGTH_GRADES = ['WNL', 'Mildly tight', 'Very tight'] as const;
 export const FUNC_SCREEN_GRADES = ['Good', 'Fair', 'Poor'] as const;
 export const SPECIAL_TEST_RESULTS = ['Negative', 'Positive', 'Equivocal'] as const;

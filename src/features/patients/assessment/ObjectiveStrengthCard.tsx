@@ -12,9 +12,11 @@ import {
   ChipButton,
   FieldRow,
   noSpinnerCls,
+  ScaleKeyButton,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { isImplausibleForce, makePinId, MMT_BY_REGION, sidesForRegion } from './objectiveCatalogs';
+import { MMT_SCALE_KEY } from './scaleKeys';
 
 interface StrengthEntry {
   id: string;
@@ -633,6 +635,13 @@ export function ObjectiveStrengthCard({
                 Dynamometer
               </Button>
             </div>
+
+            {stripMmt && (
+              <ScaleKeyButton
+                title="MRC manual muscle testing (0–5)"
+                rows={MMT_SCALE_KEY}
+              />
+            )}
 
             {stripHhd && (
               <>

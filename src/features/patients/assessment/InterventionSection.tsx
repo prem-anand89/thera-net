@@ -41,6 +41,13 @@ import {
   treatmentRegionOptions,
   type TreatmentPlace,
 } from '@/domain/assessment/treatmentDose';
+import {
+  EXERCISE_PRESETS,
+  loadFieldsFor,
+  manualFieldsFor,
+  regionGroup,
+  type LoadField,
+} from '@/domain/assessment/treatmentFields';
 import { hepService } from '@/services/hepService';
 import {
   assessmentInputCls,
@@ -52,9 +59,11 @@ import {
   noSpinnerCls,
   revealChipCls,
   revealChipSmCls,
+  ScaleKeyButton,
   SegmentedChoice,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { MAITLAND_SCALE_KEY } from './scaleKeys';
 
 const ROW_LABEL: Readonly<Record<TreatmentCategory, string>> = {
   'Manual therapy': 'Manual',
@@ -598,6 +607,7 @@ export function InterventionSection({
   const [query, setQuery] = useState('');
   const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
+  const [openAssistanceTypes, setOpenAssistanceTypes] = useState<Set<string>>(() => new Set());
   const [openRegionKey, setOpenRegionKey] = useState<string | null>(null);
   const [collapsedDoseTypes, setCollapsedDoseTypes] = useState<Set<string>>(() => new Set());
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
@@ -685,16 +695,32 @@ export function InterventionSection({
 
   const region = payload.chiefComplaint.anatomicalRegion;
   const tplId = payload.template?.id;
-  const isShoulderCtx =
-    tplId === 'postop-rc' ||
-    tplId === 'postop-labral' ||
-    region === 'Shoulder' ||
-    region === 'Elbow' ||
-    region === 'Wrist / Hand';
-  const isTendonCtx = tplId === 'postop-achilles';
-  const hasShoulderData = Boolean(
-    tx.loadManagement?.sling || tx.loadManagement?.motionPermission || tx.loadManagement?.liftCap,
+  const loadGroup = regionGroup(region || '');
+  const defaultLoadFields = useMemo(
+    () => new Set<LoadField>(loadFieldsFor(region || '')),
+    [region],
   );
+  const showLoad = (field: LoadField) =>
+    showAllLoadFields || defaultLoadFields.has(field) || Boolean(tx.loadManagement?.[field]);
+  const bracePlaceholder =
+    loadGroup === 'lower'
+      ? 'e.g. hinged knee brace locked 0–90°'
+      : loadGroup === 'upper'
+        ? 'e.g. counterforce strap / wrist splint'
+        : 'e.g. soft collar / lumbar support';
+  const restrictionsPlaceholder =
+    loadGroup === 'lower'
+      ? 'e.g. no running or jumping for 4 weeks'
+      : loadGroup === 'upper'
+        ? 'e.g. sling 3 weeks, no lifting > 2 kg'
+        : loadGroup === 'spine'
+          ? 'e.g. no lifting > 5 kg, avoid sustained flexion'
+          : 'e.g. no lifting over 5 kg for 6 weeks';
+  const liftCapPlaceholder =
+    loadGroup === 'upper'
+      ? 'e.g. sling 3 weeks, no lifting > 2 kg'
+      : 'e.g. no lifting > 5 kg, avoid sustained flexion';
+  const isTendonCtx = tplId === 'postop-achilles';
   const hasTendonData = Boolean(tx.loadManagement?.painCeiling || tx.loadManagement?.volumeCap);
 
   const neuroOn = Boolean(payload.lenses?.neuro);
@@ -1255,8 +1281,28 @@ export function InterventionSection({
                       const collapsedSummary = !isOpen && hasDetails ? collapsedDoseSummary(dose) : '';
                       const isTyped = !findTreatment(dose.type);
                       const canonical = findTreatment(dose.type)?.full ?? dose.type;
-                      const hasManualGrade =
-                        canonical === 'Joint mobilisation' || canonical === 'Manipulation';
+                      const manualFields =
+                        dose.category === 'Manual therapy'
+                          ? new Set(manualFieldsFor(canonical))
+                          : null;
+                      const showManualGrade = Boolean(
+                        manualFields && (manualFields.has('grade') || dose.grade),
+                      );
+                      const showManualDuration = Boolean(
+                        manualFields && (manualFields.has('duration') || dose.duration?.trim()),
+                      );
+                      const showManualLocation = Boolean(
+                        manualFields && (manualFields.has('location') || dose.location?.trim()),
+                      );
+                      const showManualParameters = Boolean(
+                        manualFields && (manualFields.has('parameters') || dose.parameters?.trim()),
+                      );
+                      const showContraindications =
+                        asksContraindicationCheck(dose) ||
+                        Boolean(manualFields?.has('contraindications')) ||
+                        Boolean(dose.contraindicationsChecked);
+                      const assistOpen =
+                        openAssistanceTypes.has(dose.type) || Boolean(dose.assistance);
                       const modSettings =
                         dose.category === 'Modality' ? MODALITY_SETTINGS[canonical] : undefined;
                       const doseResolvedPlace = resolvedPlace(payload, dose);
@@ -1380,9 +1426,18 @@ export function InterventionSection({
                             <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/55 pt-2.5 tab:grid-cols-2">
                               {dose.category === 'Manual therapy' && (
                                 <>
-                                  {hasManualGrade && (
+                                  {showManualGrade && (
                                     <div>
-                                      <FieldLabel>Grade</FieldLabel>
+                                      <FieldLabel
+                                        action={
+                                          <ScaleKeyButton
+                                            title="Maitland mobilisation grades (I–V)"
+                                            rows={MAITLAND_SCALE_KEY}
+                                          />
+                                        }
+                                      >
+                                        Grade
+                                      </FieldLabel>
                                       <SegmentedChoice
                                         ariaLabel={`${dose.type} grade`}
                                         disabled={readOnly}
@@ -1393,15 +1448,83 @@ export function InterventionSection({
                                     </div>
                                   )}
 
-                                  <DurationField
-                                    id={`dose-dur-${dose.type}`}
-                                    ariaLabel={`${dose.type} duration`}
-                                    value={dose.duration ?? ''}
-                                    disabled={readOnly}
-                                    placeholder="e.g. 5 min"
-                                    className={hasManualGrade ? undefined : 'tab:col-span-2'}
-                                    onChange={(duration) => patchDose(dose.type, { duration })}
-                                  />
+                                  {showManualDuration && (
+                                    <DurationField
+                                      id={`dose-dur-${dose.type}`}
+                                      ariaLabel={`${dose.type} duration`}
+                                      value={dose.duration ?? ''}
+                                      disabled={readOnly}
+                                      placeholder="e.g. 5 min"
+                                      className={showManualGrade ? undefined : 'tab:col-span-2'}
+                                      onChange={(duration) => patchDose(dose.type, { duration })}
+                                    />
+                                  )}
+
+                                  {showManualParameters && (
+                                    <div className={showManualLocation ? undefined : 'tab:col-span-2'}>
+                                      <FieldLabel htmlFor={`dose-param-${dose.type}`}>
+                                        {canonical === 'Dry needling'
+                                          ? 'Retention / technique'
+                                          : canonical === 'Taping/KT'
+                                            ? 'Technique'
+                                            : 'Parameters'}
+                                      </FieldLabel>
+                                      <input
+                                        id={`dose-param-${dose.type}`}
+                                        type="text"
+                                        disabled={readOnly}
+                                        aria-label={`${dose.type} parameters`}
+                                        value={dose.parameters ?? ''}
+                                        onChange={(e) =>
+                                          patchDose(dose.type, {
+                                            parameters: e.target.value || undefined,
+                                          })
+                                        }
+                                        placeholder={
+                                          canonical === 'Dry needling'
+                                            ? 'Retention e.g. brief / 5 min / 10 min'
+                                            : canonical === 'Taping/KT'
+                                              ? 'Technique e.g. KT, rigid, unloading'
+                                              : 'e.g. technique / notes'
+                                        }
+                                        className={`${assessmentInputCls} text-xs`}
+                                      />
+                                    </div>
+                                  )}
+
+                                  {showManualLocation && (
+                                    <div
+                                      className={
+                                        showManualParameters || showManualGrade
+                                          ? undefined
+                                          : 'tab:col-span-2'
+                                      }
+                                    >
+                                      <FieldLabel htmlFor={`dose-loc-${dose.type}`}>
+                                        Target / area
+                                      </FieldLabel>
+                                      <input
+                                        id={`dose-loc-${dose.type}`}
+                                        type="text"
+                                        disabled={readOnly}
+                                        aria-label={`${dose.type} location`}
+                                        value={dose.location ?? ''}
+                                        onChange={(e) =>
+                                          patchDose(dose.type, {
+                                            location: e.target.value || undefined,
+                                          })
+                                        }
+                                        placeholder={
+                                          canonical === 'Dry needling'
+                                            ? 'e.g. upper trapezius, extensor carpi radialis'
+                                            : canonical === 'Manipulation'
+                                              ? 'e.g. T4–T5, radiohumeral'
+                                              : 'e.g. lateral epicondyle'
+                                        }
+                                        className={`${assessmentInputCls} text-xs`}
+                                      />
+                                    </div>
+                                  )}
                                 </>
                               )}
 
@@ -1640,6 +1763,39 @@ export function InterventionSection({
                                               />
                                             )}
 
+                                            {idx === 0 && !readOnly && (
+                                              <div
+                                                data-testid={`exercise-presets-${dose.type}`}
+                                                className="flex flex-wrap items-center gap-1.5"
+                                              >
+                                                <span className="text-[11px] font-medium text-[var(--muted)]">
+                                                  Presets:
+                                                </span>
+                                                {EXERCISE_PRESETS.map((preset) => {
+                                                  const active =
+                                                    line.sets === preset.sets &&
+                                                    line.reps === preset.reps &&
+                                                    line.hold === preset.hold;
+                                                  return (
+                                                    <ChipButton
+                                                      key={preset.label}
+                                                      selected={active}
+                                                      disabled={readOnly}
+                                                      onClick={() =>
+                                                        patchLine({
+                                                          sets: preset.sets,
+                                                          reps: preset.reps,
+                                                          hold: preset.hold,
+                                                        })
+                                                      }
+                                                    >
+                                                      {preset.label}
+                                                    </ChipButton>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
+
                                             <div className="grid grid-cols-3 gap-2 tab:grid-cols-[1.6fr_repeat(3,minmax(58px,0.5fr))_1fr]">
                                               <div className="col-span-3 tab:col-span-1">
                                                 <FieldLabel htmlFor={`dose-ex-${dose.type}-${idx}`}>
@@ -1819,35 +1975,69 @@ export function InterventionSection({
                                   </div>
 
                                   <div className="tab:col-span-2">
-                                    <FieldLabel>Assistance level</FieldLabel>
-                                    <div
-                                      role="group"
-                                      aria-label={`${dose.type} assistance`}
-                                      className="flex flex-wrap items-center gap-1.5"
-                                    >
-                                      {ASSISTANCE_OPTIONS.map((opt) => {
-                                        const active = dose.assistance === opt.key;
-                                        return (
-                                          <ChipButton
-                                            key={opt.key}
-                                            selected={active}
-                                            disabled={readOnly}
-                                            onClick={() =>
-                                              patchDose(dose.type, {
-                                                assistance: active ? undefined : opt.key,
-                                              })
-                                            }
-                                          >
-                                            {opt.label}
-                                          </ChipButton>
-                                        );
-                                      })}
-                                    </div>
+                                    {assistOpen ? (
+                                      <>
+                                        <FieldLabel
+                                          action={
+                                            !readOnly && !dose.assistance ? (
+                                              <InlinePlusToggle
+                                                open
+                                                label="Assistance"
+                                                onToggle={() =>
+                                                  setOpenAssistanceTypes((prev) => {
+                                                    const next = new Set(prev);
+                                                    next.delete(dose.type);
+                                                    return next;
+                                                  })
+                                                }
+                                              />
+                                            ) : undefined
+                                          }
+                                        >
+                                          Assistance level
+                                        </FieldLabel>
+                                        <div
+                                          role="group"
+                                          aria-label={`${dose.type} assistance`}
+                                          className="flex flex-wrap items-center gap-1.5"
+                                        >
+                                          {ASSISTANCE_OPTIONS.map((opt) => {
+                                            const active = dose.assistance === opt.key;
+                                            return (
+                                              <ChipButton
+                                                key={opt.key}
+                                                selected={active}
+                                                disabled={readOnly}
+                                                onClick={() =>
+                                                  patchDose(dose.type, {
+                                                    assistance: active ? undefined : opt.key,
+                                                  })
+                                                }
+                                              >
+                                                {opt.label}
+                                              </ChipButton>
+                                            );
+                                          })}
+                                        </div>
+                                      </>
+                                    ) : (
+                                      !readOnly && (
+                                        <InlinePlusToggle
+                                          open={false}
+                                          label="Assistance"
+                                          onToggle={() =>
+                                            setOpenAssistanceTypes((prev) =>
+                                              new Set(prev).add(dose.type),
+                                            )
+                                          }
+                                        />
+                                      )
+                                    )}
                                   </div>
                                 </>
                               )}
 
-                              {asksContraindicationCheck(dose) && (
+                              {showContraindications && (
                                 <div
                                   data-testid={`dose-contra-${dose.type}`}
                                   className="flex flex-wrap items-center gap-x-2.5 gap-y-1 tab:col-span-2"
@@ -1928,95 +2118,105 @@ export function InterventionSection({
 
           {loadOpen && (
             <div data-testid="load-management-panel">
-              <FieldRow label="Weight-bearing status">
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Weight-bearing status">
-                  {WB_OPTIONS.map((wb) => (
-                    <ChipButton
-                      key={wb}
-                      selected={tx.loadManagement?.weightBearing === wb}
-                      disabled={readOnly}
-                      onClick={() =>
-                        patchLoad({
-                          weightBearing: tx.loadManagement?.weightBearing === wb ? undefined : wb,
-                        })
-                      }
-                    >
-                      {wb}
-                    </ChipButton>
-                  ))}
-                </div>
-              </FieldRow>
+              {showLoad('weightBearing') && (
+                <FieldRow label="Weight-bearing status">
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Weight-bearing status">
+                    {WB_OPTIONS.map((wb) => (
+                      <ChipButton
+                        key={wb}
+                        selected={tx.loadManagement?.weightBearing === wb}
+                        disabled={readOnly}
+                        onClick={() =>
+                          patchLoad({
+                            weightBearing: tx.loadManagement?.weightBearing === wb ? undefined : wb,
+                          })
+                        }
+                      >
+                        {wb}
+                      </ChipButton>
+                    ))}
+                  </div>
+                </FieldRow>
+              )}
 
-              <FieldRow label="ROM limit" htmlFor="lm-rom-limit">
-                <input
-                  id="lm-rom-limit"
-                  type="text"
-                  disabled={readOnly}
-                  value={tx.loadManagement?.romLimit ?? ''}
-                  onChange={(e) => patchLoad({ romLimit: e.target.value || undefined })}
-                  placeholder="e.g. 0–110° pain-free"
-                  className={`${assessmentInputCls} text-xs`}
-                />
-              </FieldRow>
+              {showLoad('romLimit') && (
+                <FieldRow label="ROM limit" htmlFor="lm-rom-limit">
+                  <input
+                    id="lm-rom-limit"
+                    type="text"
+                    disabled={readOnly}
+                    value={tx.loadManagement?.romLimit ?? ''}
+                    onChange={(e) => patchLoad({ romLimit: e.target.value || undefined })}
+                    placeholder="e.g. 0–110° pain-free"
+                    className={`${assessmentInputCls} text-xs`}
+                  />
+                </FieldRow>
+              )}
 
-              <FieldRow label="Brace" htmlFor="lm-brace">
-                <input
-                  id="lm-brace"
-                  type="text"
-                  disabled={readOnly}
-                  value={tx.loadManagement?.brace ?? ''}
-                  onChange={(e) => patchLoad({ brace: e.target.value || undefined })}
-                  placeholder="e.g. hinged knee brace locked 0–90°"
-                  className={`${assessmentInputCls} text-xs`}
-                />
-              </FieldRow>
+              {showLoad('brace') && (
+                <FieldRow label="Brace" htmlFor="lm-brace">
+                  <input
+                    id="lm-brace"
+                    type="text"
+                    disabled={readOnly}
+                    value={tx.loadManagement?.brace ?? ''}
+                    onChange={(e) => patchLoad({ brace: e.target.value || undefined })}
+                    placeholder={bracePlaceholder}
+                    className={`${assessmentInputCls} text-xs`}
+                  />
+                </FieldRow>
+              )}
 
-              <FieldRow label="Restrictions" htmlFor="lm-restrictions">
-                <input
-                  id="lm-restrictions"
-                  type="text"
-                  disabled={readOnly}
-                  value={tx.loadManagement?.restrictions ?? ''}
-                  onChange={(e) => patchLoad({ restrictions: e.target.value || undefined })}
-                  placeholder="e.g. no lifting over 5 kg for 6 weeks"
-                  className={`${assessmentInputCls} text-xs`}
-                />
-              </FieldRow>
+              {showLoad('restrictions') && (
+                <FieldRow label="Restrictions" htmlFor="lm-restrictions">
+                  <input
+                    id="lm-restrictions"
+                    type="text"
+                    disabled={readOnly}
+                    value={tx.loadManagement?.restrictions ?? ''}
+                    onChange={(e) => patchLoad({ restrictions: e.target.value || undefined })}
+                    placeholder={restrictionsPlaceholder}
+                    className={`${assessmentInputCls} text-xs`}
+                  />
+                </FieldRow>
+              )}
 
-              {(isShoulderCtx || hasShoulderData || showAllLoadFields) && (
-                <>
-                  <FieldRow label="Sling / immobilizer">
-                    <SegmentedChoice
-                      ariaLabel="Sling or immobilizer"
-                      disabled={readOnly}
-                      value={tx.loadManagement?.sling}
-                      options={SLING_OPTIONS}
-                      onChange={(sling) => patchLoad({ sling })}
-                    />
-                  </FieldRow>
+              {showLoad('sling') && (
+                <FieldRow label="Sling / immobilizer">
+                  <SegmentedChoice
+                    ariaLabel="Sling or immobilizer"
+                    disabled={readOnly}
+                    value={tx.loadManagement?.sling}
+                    options={SLING_OPTIONS}
+                    onChange={(sling) => patchLoad({ sling })}
+                  />
+                </FieldRow>
+              )}
 
-                  <FieldRow label="Motion permission">
-                    <SegmentedChoice
-                      ariaLabel="Motion permission"
-                      disabled={readOnly}
-                      value={tx.loadManagement?.motionPermission}
-                      options={MOTION_PERMISSION_OPTIONS}
-                      onChange={(motionPermission) => patchLoad({ motionPermission })}
-                    />
-                  </FieldRow>
+              {showLoad('motionPermission') && (
+                <FieldRow label="Motion permission">
+                  <SegmentedChoice
+                    ariaLabel="Motion permission"
+                    disabled={readOnly}
+                    value={tx.loadManagement?.motionPermission}
+                    options={MOTION_PERMISSION_OPTIONS}
+                    onChange={(motionPermission) => patchLoad({ motionPermission })}
+                  />
+                </FieldRow>
+              )}
 
-                  <FieldRow label="Lifting / weight cap" htmlFor="lm-lift-cap">
-                    <input
-                      id="lm-lift-cap"
-                      type="text"
-                      disabled={readOnly}
-                      value={tx.loadManagement?.liftCap ?? ''}
-                      onChange={(e) => patchLoad({ liftCap: e.target.value || undefined })}
-                      placeholder="e.g. No lifting > 1 kg, no pushed weight"
-                      className={`${assessmentInputCls} text-xs`}
-                    />
-                  </FieldRow>
-                </>
+              {showLoad('liftCap') && (
+                <FieldRow label="Lifting / weight cap" htmlFor="lm-lift-cap">
+                  <input
+                    id="lm-lift-cap"
+                    type="text"
+                    disabled={readOnly}
+                    value={tx.loadManagement?.liftCap ?? ''}
+                    onChange={(e) => patchLoad({ liftCap: e.target.value || undefined })}
+                    placeholder={liftCapPlaceholder}
+                    className={`${assessmentInputCls} text-xs`}
+                  />
+                </FieldRow>
               )}
 
               {(isTendonCtx || hasTendonData || showAllLoadFields) && (

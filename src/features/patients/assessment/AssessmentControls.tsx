@@ -60,6 +60,91 @@ export function useRevealFocus() {
   };
 }
 
+/**
+ * Compact tap-to-open `?` reference key for clinical grading scales (Kaltenborn 0–6, MMT 0–5, Reflexes 0–4+,
+ * Maitland I–V). Min 32 px touch target; closes on second tap, Escape, or outside tap. No hover dependency.
+ */
+export function ScaleKeyButton({
+  title,
+  rows,
+  ariaLabel = 'Scale key',
+}: {
+  title: string;
+  rows: readonly { label: string; text: string }[];
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    const onPointerDown = (e: MouseEvent | PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [open]);
+
+  return (
+    <span ref={wrapRef} className="relative inline-flex items-center">
+      <Button
+        type="button"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:text-[var(--teal-strong)]"
+      >
+        <span
+          aria-hidden="true"
+          className={`inline-flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-bold leading-none transition-colors ${
+            open
+              ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+              : 'border-[var(--border)] bg-[var(--surface)]'
+          }`}
+        >
+          ?
+        </span>
+      </Button>
+      {open && (
+        <div
+          role="region"
+          aria-label={title}
+          data-testid="scale-key-popover"
+          className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-left shadow-md"
+        >
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+            {title}
+          </div>
+          <dl className="space-y-1 text-xs">
+            {rows.map((row) => (
+              <div key={row.label} className="flex items-baseline gap-2">
+                <dt className="font-num w-7 shrink-0 font-semibold tabular-nums text-[var(--teal-strong)]">
+                  {row.label}
+                </dt>
+                <dd className="min-w-0 text-[var(--ink)]">{row.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </span>
+  );
+}
+
 export const assessmentInputCls =
   'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
 

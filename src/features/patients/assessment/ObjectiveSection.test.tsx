@@ -174,11 +174,11 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     clickTextBtn(container, "+ Lachman's");
     clickGroupBtn(container, "Lachman's R result", 'Equivocal');
 
-    // + Joint mobility: Tibiofemoral R II, L III
+    // + Joint mobility: Tibiofemoral R 2, L 3 (Kaltenborn 0–6)
     clickTextBtn(container, '+ Joint mobility');
     clickTextBtn(container, '+ Tibiofemoral');
-    clickGroupBtn(container, 'Joint mobility Tibiofemoral R', 'II');
-    clickGroupBtn(container, 'Joint mobility Tibiofemoral L', 'III');
+    clickGroupBtn(container, 'Joint mobility Tibiofemoral R', '2');
+    clickGroupBtn(container, 'Joint mobility Tibiofemoral L', '3');
 
     // + Muscle length: Hamstrings R Very tight, L WNL
     clickTextBtn(container, '+ Muscle length');
@@ -744,7 +744,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(scrollSpy).toHaveBeenCalled();
     expect(jmBlock.getAttribute('data-highlighted')).toBe('true');
     clickTextBtn(container, '+ Radiohumeral');
-    clickGroupBtn(container, 'Joint mobility Radiohumeral R', 'II');
+    clickGroupBtn(container, 'Joint mobility Radiohumeral R', '2');
     expect(screen.getByRole('button', { name: /− Joint mobility · 1/ })).toBeTruthy();
 
     // C3: Neurodynamics symptom reproduction options have compact self-explanatory labels with unchanged stored values
@@ -768,5 +768,66 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(pLumbar.objective.specialTests).toEqual([
       { test: 'SLR', result: 'Positive', region: 'Lumbar Spine' },
     ]);
+  });
+
+  it('shows Kaltenborn 0–6 with ScaleKeyButton, preserves legacy I–IV grades behind Change without rewriting (C5), and renders ordered Also-assess chips hidden when empty (C6)', () => {
+    // 1. Legacy Joint mobility grade + ScaleKey open/close
+    const legacy = emptyPayloadV14();
+    legacy.chiefComplaint.anatomicalRegion = 'Knee';
+    legacy.chiefComplaint.side = 'Right';
+    legacy.objective.jointMobility = [{ name: 'Tibiofemoral', side: 'R', value: 'III' }];
+
+    const { container, unmount } = render(<Harness initial={legacy} />);
+    const jmBlock = screen.getByTestId('objective-block-joint-mobility');
+
+    // ScaleKeyButton opens on tap, closes on Escape, and closes on outside tap
+    const keyBtn = within(jmBlock).getByRole('button', { name: 'Scale key' });
+    expect(keyBtn.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(keyBtn);
+    expect(keyBtn.getAttribute('aria-expanded')).toBe('true');
+    const pop = within(jmBlock).getByTestId('scale-key-popover');
+    expect(pop.textContent).toContain('Ankylosed');
+    expect(pop.textContent).toContain('slight hypomobility');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(within(jmBlock).queryByTestId('scale-key-popover')).toBeNull();
+
+    fireEvent.click(keyBtn);
+    expect(within(jmBlock).getByTestId('scale-key-popover')).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(within(jmBlock).queryByTestId('scale-key-popover')).toBeNull();
+
+    // Legacy grade shows read-only chip and does not rewrite payload until therapist picks a number
+    expect(screen.getByTestId('legacy-grade-Tibiofemoral-R').textContent).toBe('Grade III (old scale)');
+    fireEvent.click(screen.getByRole('button', { name: 'Change Tibiofemoral R grade' }));
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.jointMobility?.[0]?.value).toBe('III');
+    clickGroupBtn(container, 'Joint mobility Tibiofemoral R', '2');
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.jointMobility?.[0]?.value).toBe('2');
+    unmount();
+
+    // 2. Also-assess chips order: secondary -> past injury -> neighbour (max 3), and hidden when empty
+    const multi = emptyPayloadV14();
+    multi.chiefComplaint.anatomicalRegion = 'Elbow';
+    multi.chiefComplaint.secondaryComplaints = [{ id: 's1', region: 'Hip' }];
+    multi.history.traumas = [{ region: 'Knee' }];
+    const { unmount: unmountMulti } = render(<Harness initial={multi} />);
+    const strip = screen.getByTestId('objective-also-assess');
+    const chipLabels = within(strip)
+      .getAllByRole('button')
+      .map((b) => b.textContent?.trim());
+    expect(chipLabels).toEqual([
+      '+ Hip / Pelvis · secondary',
+      '+ Knee · past injury',
+      '+ Shoulder / Scapula · neighbour',
+    ]);
+    fireEvent.click(within(strip).getByRole('button', { name: '+ Hip / Pelvis · secondary' }));
+    expect(screen.getByTestId('objective-block-another-region')).toBeTruthy();
+    expect(within(strip).queryByRole('button', { name: '+ Hip / Pelvis · secondary' })).toBeNull();
+    unmountMulti();
+
+    // Empty when no primary/secondary/past regions exist
+    render(<Harness initial={emptyPayloadV14()} />);
+    expect(screen.queryByTestId('objective-also-assess')).toBeNull();
   });
 });

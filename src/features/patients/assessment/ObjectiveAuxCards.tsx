@@ -10,8 +10,10 @@ import {
   Block,
   ChipButton,
   FieldRow,
+  ScaleKeyButton,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
+import { REFLEX_SCALE_KEY, type ScaleKeyRow } from './scaleKeys';
 import {
   ALL_NEURODYNAMIC_TESTS,
   DERMATOME_POOL,
@@ -420,6 +422,8 @@ export function ObjectiveSideScaleCard({
   readOnly,
   placeholder,
   highlighted = false,
+  scaleKey,
+  legacyGradeCheck,
 }: {
   heading: string;
   hint: string;
@@ -433,11 +437,15 @@ export function ObjectiveSideScaleCard({
   readOnly: boolean;
   placeholder: string;
   highlighted?: boolean;
+  scaleKey?: { title: string; rows: readonly ScaleKeyRow[] };
+  /** When true for a stored value (e.g. legacy I–IV joint mobility), show read-only "Grade X (old scale)" + "Change" without rewriting. */
+  legacyGradeCheck?: (value: string | undefined) => boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const [changingLegacy, setChangingLegacy] = useState<Set<string>>(() => new Set());
   const [entries, setEntries] = useState<NamedScaleEntry[]>(() => {
     const seen = new Map<string, ('R' | 'L' | 'Value')[]>();
     for (const r of rows) {
@@ -549,7 +557,10 @@ export function ObjectiveSideScaleCard({
 
   return (
     <Block title={heading} testId={blockTestId} highlighted={highlighted}>
-      <p className="pb-1 text-[11px] text-[var(--muted)]">{hint}</p>
+      <div className="flex items-center gap-1 pb-1">
+        <p className="text-[11px] text-[var(--muted)]">{hint}</p>
+        {scaleKey && <ScaleKeyButton title={scaleKey.title} rows={scaleKey.rows} />}
+      </div>
 
       <div>
         <FieldRow label={addLabel}>
@@ -617,6 +628,9 @@ export function ObjectiveSideScaleCard({
                     (complaintSide === 'Left' && side === 'L') ||
                     complaintSide === 'Bilateral';
                   const ariaName = `${heading} ${entry.name || 'item'} ${side}`;
+                  const legacyKey = `${entry.id}:${side}`;
+                  const showLegacyChip =
+                    Boolean(legacyGradeCheck?.(cur?.value)) && !changingLegacy.has(legacyKey);
                   return (
                     <div key={side} className="inline-flex items-center gap-1.5">
                       {side !== 'Value' && (
@@ -629,28 +643,51 @@ export function ObjectiveSideScaleCard({
                           {side}
                         </span>
                       )}
-                      <div
-                        role="group"
-                        aria-label={ariaName}
-                        className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
-                      >
-                        {grades.map((g, idx) => (
-                          <Button
-                            key={g}
-                            type="button"
-                            disabled={readOnly}
-                            aria-pressed={cur?.value === g}
-                            onClick={() => toggleValue(entry.name, side, g)}
-                            className={`px-2 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                              } ${cur?.value === g
-                                ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                              }`}
+                      {showLegacyChip ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            data-testid={`legacy-grade-${entry.name}-${side}`}
+                            className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-medium text-[var(--ink)]"
                           >
-                            {g}
-                          </Button>
-                        ))}
-                      </div>
+                            Grade {cur?.value} (old scale)
+                          </span>
+                          {!readOnly && (
+                            <Button
+                              type="button"
+                              aria-label={`Change ${entry.name || 'item'} ${side} grade`}
+                              onClick={() =>
+                                setChangingLegacy((prev) => new Set(prev).add(legacyKey))
+                              }
+                              className="px-1.5 py-1 text-xs font-medium text-[var(--teal-strong)] hover:underline"
+                            >
+                              Change
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          role="group"
+                          aria-label={ariaName}
+                          className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                        >
+                          {grades.map((g, idx) => (
+                            <Button
+                              key={g}
+                              type="button"
+                              disabled={readOnly}
+                              aria-pressed={cur?.value === g}
+                              onClick={() => toggleValue(entry.name, side, g)}
+                              className={`px-2 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                } ${cur?.value === g
+                                  ? 'bg-[var(--teal-mid)] font-semibold text-white'
+                                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                }`}
+                            >
+                              {g}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1567,7 +1604,14 @@ export function ObjectiveNeuroScreenCard({
   ) {
     const unused = pool.filter((p) => !levels.includes(p));
     return (
-      <FieldRow label={title}>
+      <FieldRow
+        label={title}
+        action={
+          group === 'reflexes' ? (
+            <ScaleKeyButton title="Deep tendon reflexes (0–4+)" rows={REFLEX_SCALE_KEY} />
+          ) : undefined
+        }
+      >
         <div className="flex flex-col gap-1.5">
           {unused.length > 0 && (
             <div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
+import { diagnosisChips } from '@/domain/assessment/diagnosisSuggestions';
 import { keyFindings } from '@/domain/assessment/keyFindings';
 import type {
   AssessmentPayloadV14,
@@ -15,6 +16,7 @@ import {
   ChipButton,
   FieldRow,
   InlinePlusToggle,
+  revealChipSmCls,
   SegmentedChoice,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
@@ -96,6 +98,7 @@ export function ImpressionSection({
   );
 
   const templateLabel = payload.template?.id ? TEMPLATE_LABEL[payload.template.id] : '';
+  const suggestedDiagnoses = useMemo(() => diagnosisChips(payload), [payload]);
   const diagnosisPlaceholder = payload.chiefComplaint.anatomicalRegion
     ? REGION_DIAGNOSIS_PLACEHOLDER[payload.chiefComplaint.anatomicalRegion]
     : DEFAULT_DIAGNOSIS_PLACEHOLDER;
@@ -293,6 +296,26 @@ export function ImpressionSection({
                 </ChipButton>
               </div>
             )}
+            {!readOnly &&
+              !templateLabel &&
+              !imp?.workingDiagnosis?.trim() &&
+              suggestedDiagnoses.length > 0 && (
+                <div
+                  data-testid="impression-diagnosis-chips"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {suggestedDiagnoses.map((diag) => (
+                    <Button
+                      key={diag}
+                      type="button"
+                      onClick={() => patchImpression({ workingDiagnosis: diag })}
+                      className={revealChipSmCls}
+                    >
+                      {diag}
+                    </Button>
+                  ))}
+                </div>
+              )}
           </div>
         </FieldRow>
 
