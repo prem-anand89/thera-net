@@ -273,7 +273,10 @@ function PartialDateLine({
   }
 
   return (
-    <div data-testid="partial-date-panel" className="mt-2 space-y-1">
+    <div
+      data-testid="partial-date-panel"
+      className="mt-2 space-y-1 border-l-2 border-[var(--teal-light)] pl-3"
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="inline-flex items-center gap-2">
           <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
@@ -853,7 +856,7 @@ export function HistorySection({
                           })
                         }
                         placeholder={meta.detailPlaceholder}
-                        className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[160px]`}
+                        className={`${assessmentInputCls} w-full basis-full min-w-0 text-xs tab:w-auto tab:flex-1 tab:basis-0 tab:min-w-[160px]`}
                       />
 
                       {row.kind === 'pain' ? (
@@ -1178,7 +1181,7 @@ export function HistorySection({
                   }))
                 }
                 placeholder="e.g. Osteoarthritis"
-                className={`${assessmentInputCls} w-full min-w-0 flex-1 text-xs tab:w-auto tab:min-w-[180px]`}
+                className={`${assessmentInputCls} w-full basis-full min-w-0 text-xs tab:w-auto tab:flex-1 tab:basis-0 tab:min-w-[180px]`}
               />
               {!readOnly && (
                 <Button

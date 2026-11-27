@@ -378,9 +378,10 @@ function AssessmentEditorInner() {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document
-      .getElementById(`sec-${key}`)
-      ?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    const el = document.getElementById(`sec-${key}`);
+    if (typeof el?.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    }
   }, []);
 
   // Scroll after React commits folding a tall section so the target section lands cleanly under the sticky strip.
@@ -407,6 +408,8 @@ function AssessmentEditorInner() {
     if (openSections.has(key)) {
       setOpenSections(new Set());
     } else {
+      skipSpyUntilRef.current = Date.now() + 600;
+      pendingScrollKeyRef.current = key;
       setOpenSections(new Set([key]));
       setActiveSection(key);
     }

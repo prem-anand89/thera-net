@@ -471,7 +471,8 @@ question's label row (`FieldLabel` / `FieldRow` `action`, compact `revealChipSmC
 
 Sections on the Labels layout (P3 slices 13–15): Chief complaint (Problem & region · Symptoms & onset · Pain · More),
 History (no blocks), Safety (Red flags · Precautions), Objective (one Block per exam card, suggestions first, R / L in
-plain columns, More last), Impression (Working impression · Precautions · Reasoning), Treatment (Treatment today ·
+plain columns, More last — Clinical hint rows come from `hintItems()`, hiding unbuilt P4 module hints until they ship,
+with view-only dismissal and a tap-to-open link for Neurological screen), Impression (Working impression · Precautions · Reasoning), Treatment (Treatment today ·
 Added today · Response & load · Notes) and Plan (Goals · Schedule · Home exercises · More). No boxes inside a section;
 alert strips (risk, taping caution, red flags) stay as messages.
 

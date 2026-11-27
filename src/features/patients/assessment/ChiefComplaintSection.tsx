@@ -505,43 +505,45 @@ export function ChiefComplaintSection({
             </div>
           </div>
 
-          {/* Today — Pain now + Course (Trend) are asked fresh every visit and always shown */}
-          <div className="space-y-2.5 border-t border-[var(--border)]/60 pt-3">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
-              Today
-            </div>
-            {hasPain && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-[13px] font-medium text-[var(--ink)]">Pain now</span>
-                <NrsStrip
-                  label="Pain now"
-                  disabled={readOnly}
-                  value={pain?.nrs.current}
-                  onChange={(current) =>
-                    updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, current } }))
-                  }
-                />
-                {prevNrs?.current !== undefined && (
-                  <span
-                    data-testid="cc-carried-nrs-last"
-                    className="font-num text-xs text-[var(--muted)] tabular-nums"
-                  >
-                    last: {prevNrs.current}/10
-                  </span>
-                )}
+          {/* Today — Pain now + Course (Trend) are asked fresh every visit; hidden while Edit shows the full form */}
+          {!editingCarried && (
+            <div className="space-y-2.5 border-t border-[var(--border)]/60 pt-3">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+                Today
               </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="text-[13px] font-medium text-[var(--ink)]">Course</span>
-              <SegmentedChoice
-                ariaLabel="Course"
-                disabled={readOnly}
-                value={cc.trend}
-                options={TREND_OPTIONS}
-                onChange={(trend) => updateCC({ trend })}
-              />
+              {hasPain && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-[13px] font-medium text-[var(--ink)]">Pain now</span>
+                  <NrsStrip
+                    label="Pain now"
+                    disabled={readOnly}
+                    value={pain?.nrs.current}
+                    onChange={(current) =>
+                      updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, current } }))
+                    }
+                  />
+                  {prevNrs?.current !== undefined && (
+                    <span
+                      data-testid="cc-carried-nrs-last"
+                      className="font-num text-xs text-[var(--muted)] tabular-nums"
+                    >
+                      last: {prevNrs.current}/10
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-[13px] font-medium text-[var(--ink)]">Course</span>
+                <SegmentedChoice
+                  ariaLabel="Course"
+                  disabled={readOnly}
+                  value={cc.trend}
+                  options={TREND_OPTIONS}
+                  onChange={(trend) => updateCC({ trend })}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 

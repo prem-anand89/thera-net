@@ -3,7 +3,7 @@ import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { keyFindings } from '@/domain/assessment/keyFindings';
@@ -216,10 +216,38 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
       expectedN.export.keyFindings
     );
-    expect(screen.getByTestId('objective-hint-line').textContent).toBe(expectedN.export.hints);
+    const hintBox = screen.getByTestId('objective-hint-line');
+    expect(hintBox.textContent).toContain('Neurological screen');
+    expect(hintBox.textContent).toContain('myotomes/dermatomes/reflexes · in Objective');
 
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.pinnedFindingIds).toEqual(['rom:knee:flexion']);
+  });
+
+  it('renders readable clinical hint rows, hides unbuilt P4 hints, opens neuro screen on tap, and dismisses in view state only', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    initial.chiefComplaint.primaryComplaint = ['Numbness/tingling'];
+    // Unbuilt P4 hint ("sports-profile") must stay hidden
+    initial.chiefComplaint.activity = 'Running';
+
+    render(<Harness initial={initial} />);
+
+    const hintBox = screen.getByTestId('objective-hint-line');
+    expect(hintBox.textContent).toContain('Neurological screen');
+    expect(hintBox.textContent).toContain('myotomes/dermatomes/reflexes · in Objective');
+    expect(hintBox.textContent).not.toContain('Sports Profile');
+    expect(screen.queryByTestId('objective-block-neuro-screen')).toBeNull();
+
+    // Tapping the Neurological screen hint opens the Neuro screen block
+    fireEvent.click(within(hintBox).getByRole('button', { name: 'Neurological screen' }));
+    expect(screen.getByTestId('objective-block-neuro-screen')).toBeTruthy();
+
+    // Dismissing hides the hint without mutating the payload
+    const beforeDismiss = screen.getByTestId('payload-json').textContent;
+    fireEvent.click(within(hintBox).getByRole('button', { name: 'Dismiss Neurological screen' }));
+    expect(screen.queryByTestId('objective-hint-line')).toBeNull();
+    expect(screen.getByTestId('payload-json').textContent).toBe(beforeDismiss);
   });
 
   it('rebuilds golden Case J (dynamometer + MMT with trials, make test, position, pain) and matches fold, print, and keyFindings', () => {

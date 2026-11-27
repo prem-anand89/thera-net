@@ -118,6 +118,30 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     expect(ccFoldedAtScroll).toBe(true);
   });
 
+  it('scrolls to a section opened via its header after the previously open section folds, and does not scroll when collapsing', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<AssessmentEditorPage />);
+
+    const ccSec = document.getElementById('sec-chiefComplaint')!;
+    const safetySec = document.getElementById('sec-safety')!;
+    let ccFoldedAtScroll: boolean | null = null;
+    const safetySpy = vi.fn(() => {
+      ccFoldedAtScroll =
+        within(ccSec).getByRole('button', { name: /Chief complaint/ }).getAttribute('aria-expanded') ===
+        'false';
+    });
+    safetySec.scrollIntoView = safetySpy;
+
+    // Open section 3 (Safety) via its section header while section 1 is open
+    fireEvent.click(within(safetySec).getByRole('button', { name: 'Expand Safety' }));
+    expect(safetySpy).toHaveBeenCalledTimes(1);
+    expect(ccFoldedAtScroll).toBe(true);
+
+    // Collapsing Safety does not trigger scrollIntoView
+    fireEvent.click(within(safetySec).getByRole('button', { name: 'Collapse Safety' }));
+    expect(safetySpy).toHaveBeenCalledTimes(1);
+  });
+
   it('uses dot-only filled/empty states (no ✓) in the section strip', () => {
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Knee';

@@ -257,8 +257,9 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
 
     const panel = screen.getByTestId('partial-date-panel');
-    // Plain one-line picker: no border box or tinted panel
-    expect(panel.className).not.toContain('border');
+    // Plain one-line picker: left-accent indent only (U3), no rounded box or tinted panel
+    expect(panel.className).toContain('border-l-2');
+    expect(panel.className).not.toContain('rounded');
     expect(panel.className).not.toContain('bg-[var(--paper)]');
 
     const yearInput = within(panel).getByLabelText('Surgery 1 date year') as HTMLInputElement;
@@ -317,5 +318,30 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     expect(screen.getByTestId('partial-date-problem').textContent).toBe("That's after today");
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.history.surgeries?.[0]?.date).toBe('2015-02');
+  });
+
+  it('gives timeline detail and family condition inputs full width on phones and indents the open date panel', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Pain Episode' }));
+
+    const detailInput = screen.getByLabelText('Pain 1 detail');
+    expect(detailInput.className).toContain('basis-full');
+    expect(detailInput.className).toContain('tab:basis-0');
+    expect(detailInput.className).toContain('tab:flex-1');
+    expect(detailInput.className.split(/\s+/)).not.toContain('flex-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pain 1 date' }));
+    const datePanel = screen.getByTestId('partial-date-panel');
+    expect(datePanel.className).toContain('border-l-2');
+    expect(datePanel.className).toContain('pl-3');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Family' }));
+    const condInput = screen.getByLabelText('Family history 1 condition');
+    expect(condInput.className).toContain('basis-full');
+    expect(condInput.className).toContain('tab:basis-0');
+    expect(condInput.className).toContain('tab:flex-1');
+    expect(condInput.className.split(/\s+/)).not.toContain('flex-1');
   });
 });

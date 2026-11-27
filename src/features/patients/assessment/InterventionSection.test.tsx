@@ -833,4 +833,35 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     );
     expect(handmadePlusBtns).toHaveLength(0);
   });
+
+  it('folds a filled dose row to a muted one-line summary with "− dose" and reopens cleanly with "+ dose"', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Joint mobilisation grade' })).getByRole('button', {
+        name: 'III',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('Joint mobilisation duration'), {
+      target: { value: '5 min' },
+    });
+
+    // Clicking "− dose" collapses even when details exist and displays a one-line summary
+    fireEvent.click(screen.getByRole('button', { name: 'Hide dose for Joint mobilisation' }));
+    expect(screen.queryByRole('group', { name: 'Joint mobilisation grade' })).toBeNull();
+    expect(screen.getByTestId('dose-summary-Joint mobilisation').textContent).toBe(
+      'Grade III · 5 min',
+    );
+    expect(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' })).toBeTruthy();
+
+    // Reopening restores the dose controls with stored values intact
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+    expect(screen.getByRole('group', { name: 'Joint mobilisation grade' })).toBeTruthy();
+    expect(screen.queryByTestId('dose-summary-Joint mobilisation')).toBeNull();
+    expect((screen.getByLabelText('Joint mobilisation duration') as HTMLInputElement).value).toBe(
+      '5 min',
+    );
+  });
 });

@@ -200,17 +200,20 @@ export function intakeSignals(p: AssessmentPayloadV14): IntakeSignals {
   };
 }
 
-interface SuggestionItem {
+export interface SuggestionItem {
   key: string;
   label: string;
   sub: string;
 }
 
 /**
- * Renders the "Also worth considering" strip text, matching `export.hints` and `hintsSchoolsOn`
- * from `clinical-note.html` (`clean(strip.textContent)`). Returns `''` when nothing shows.
+ * Returns the structured clinical hint items in strip display order (`STRIP_ORDER`).
+ * Used by ObjectiveSection to render readable, dismissible/actionable hint rows.
  */
-export function hintLine(p: AssessmentPayloadV14, schoolsOn: Record<SchoolKey, boolean>): string {
+export function hintItems(
+  p: AssessmentPayloadV14,
+  schoolsOn: Record<SchoolKey, boolean>
+): SuggestionItem[] {
   const sig = intakeSignals(p);
   const cc = p.chiefComplaint;
   const items: SuggestionItem[] = [];
@@ -267,9 +270,7 @@ export function hintLine(p: AssessmentPayloadV14, schoolsOn: Record<SchoolKey, b
     }
   }
 
-  if (!items.length) return '';
-
-  const sorted = items
+  return items
     .map((item, idx) => ({ item, idx }))
     .sort((a, b) => {
       const x = STRIP_ORDER.indexOf(a.item.key);
@@ -277,6 +278,15 @@ export function hintLine(p: AssessmentPayloadV14, schoolsOn: Record<SchoolKey, b
       return (x < 0 ? 99 : x) - (y < 0 ? 99 : y) || a.idx - b.idx;
     })
     .map((entry) => entry.item);
+}
+
+/**
+ * Renders the "Also worth considering" strip text, matching `export.hints` and `hintsSchoolsOn`
+ * from `clinical-note.html` (`clean(strip.textContent)`). Returns `''` when nothing shows.
+ */
+export function hintLine(p: AssessmentPayloadV14, schoolsOn: Record<SchoolKey, boolean>): string {
+  const sorted = hintItems(p, schoolsOn);
+  if (!sorted.length) return '';
 
   const show = sorted.slice(0, 3);
   const more = sorted.length - show.length;

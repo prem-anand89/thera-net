@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
-import { hintLine, type SchoolKey } from '@/domain/assessment/hints';
+import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
 import type {
   AssessmentPayloadV14,
   NamedFindingV14,
@@ -84,6 +84,9 @@ function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
 
 /** Hidden until the questionnaires module is built (owner, 2026-11-25), so the pilot shows no dead control. */
 const QUESTIONNAIRES_READY = false;
+
+/** Hidden until P4 modules ship. */
+const UNBUILT_HINTS: ReadonlySet<string> = new Set(['sports-profile', 'hf-facial', 'hf-vest']);
 export function ObjectiveSection({
   payload,
   onChange,
@@ -136,7 +139,14 @@ export function ObjectiveSection({
     return [...found];
   });
 
-  const hints = useMemo(() => hintLine(payload, SCHOOLS_OFF), [payload]);
+  const [dismissedHints, setDismissedHints] = useState<Set<string>>(() => new Set());
+  const visibleHints = useMemo(
+    () =>
+      hintItems(payload, SCHOOLS_OFF)
+        .filter((item) => !UNBUILT_HINTS.has(item.key) && !dismissedHints.has(item.key))
+        .slice(0, 3),
+    [payload, dismissedHints],
+  );
   const obsPalpRecorded = useMemo(() => {
     const items = findingsSummary(obj);
     return items.length ? andList(items.map(lowerFirst)) : '';
@@ -991,11 +1001,50 @@ export function ObjectiveSection({
           />
         </FieldRow>
 
-        {/* Hint line ("Also worth considering…") from hintLine(p, schools) */}
-        {hints && (
+        {/* Clinical hints from hintItems(p, schools) — readable rows with dismiss (view-only) */}
+        {visibleHints.length > 0 && (
           <FieldRow label="Clinical hint">
-            <div data-testid="objective-hint-line" className="text-xs text-[var(--muted)]">
-              {hints}
+            <div data-testid="objective-hint-line" className="space-y-1.5">
+              {visibleHints.map((item) => (
+                <div
+                  key={item.key}
+                  data-testid={`objective-hint-${item.key}`}
+                  className="flex items-baseline justify-between gap-2"
+                >
+                  <div className="min-w-0 leading-snug">
+                    {item.key === 'neuro-screen' && !readOnly ? (
+                      <Button
+                        type="button"
+                        onClick={() => setOpenNeuroScreen(true)}
+                        className="text-left text-[13px] font-medium text-[var(--teal-strong)] underline decoration-[var(--teal)]/45 underline-offset-2 hover:text-[var(--teal)]"
+                      >
+                        {item.label}
+                      </Button>
+                    ) : (
+                      <span className="text-[13px] font-medium text-[var(--ink)]">
+                        {item.label}
+                      </span>
+                    )}
+                    <span className="text-xs text-[var(--muted)]"> — {item.sub}</span>
+                  </div>
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      aria-label={`Dismiss ${item.label}`}
+                      onClick={() =>
+                        setDismissedHints((prev) => {
+                          const next = new Set(prev);
+                          next.add(item.key);
+                          return next;
+                        })
+                      }
+                      className="inline-flex min-h-7 min-w-7 shrink-0 items-center justify-center rounded px-1.5 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]"
+                    >
+                      ✕
+                    </Button>
+                  )}
+                </div>
+              ))}
             </div>
           </FieldRow>
         )}

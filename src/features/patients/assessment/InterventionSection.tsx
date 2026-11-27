@@ -27,6 +27,7 @@ import {
   asksContraindicationCheck,
   categoryResponse,
   DURATION_PRESETS,
+  exerciseDoseText,
   exerciseLines,
   GENERAL_REGION,
   mainTreatmentPlace,
@@ -180,6 +181,33 @@ function doseHasDetails(d: InterventionDoseV14): boolean {
     d.rpe !== undefined ||
     d.assistance,
   );
+}
+
+/** One-line muted summary shown beside "+ dose" when a filled treatment row is folded. */
+function collapsedDoseSummary(d: InterventionDoseV14): string {
+  const parts: string[] = [];
+  if (d.category === 'Therapeutic exercise') {
+    const lines = exerciseLines(d);
+    const named = lines
+      .map((line) => {
+        const name = line.name.trim();
+        const doseTxt = exerciseDoseText(line);
+        if (name && doseTxt) return `${name} ${doseTxt}`;
+        return name || doseTxt;
+      })
+      .filter(Boolean);
+    if (named.length === 1) parts.push(named[0]);
+    else if (named.length > 1) parts.push(`${named.length} exercises`);
+    if (d.rpe !== undefined) parts.push(`RPE ${d.rpe}`);
+    if (d.assistance?.trim()) parts.push(d.assistance.trim());
+  } else {
+    if (d.grade) parts.push(`Grade ${d.grade}`);
+    if (d.parameters?.trim()) parts.push(d.parameters.trim());
+    if (d.duration?.trim()) parts.push(d.duration.trim());
+    if (d.location?.trim()) parts.push(d.location.trim());
+    if (d.contraindicationsChecked) parts.push('contraindications checked');
+  }
+  return parts.join(' · ');
 }
 
 function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
@@ -572,6 +600,7 @@ export function InterventionSection({
   const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
   const [openRegionKey, setOpenRegionKey] = useState<string | null>(null);
+  const [collapsedDoseTypes, setCollapsedDoseTypes] = useState<Set<string>>(() => new Set());
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
   const [cachedExerciseNames, setCachedExerciseNames] = useState<string[]>([]);
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
@@ -722,7 +751,14 @@ export function InterventionSection({
     if (removedIdx < 0) return;
     const removedDose = doses[removedIdx];
     const wasOpen = openDoseTypes.has(removedDose.type);
+    const wasCollapsed = collapsedDoseTypes.has(removedDose.type);
     setOpenDoseTypes((prev) => {
+      if (!prev.has(removedDose.type)) return prev;
+      const next = new Set(prev);
+      next.delete(removedDose.type);
+      return next;
+    });
+    setCollapsedDoseTypes((prev) => {
       if (!prev.has(removedDose.type)) return prev;
       const next = new Set(prev);
       next.delete(removedDose.type);
@@ -754,6 +790,9 @@ export function InterventionSection({
       });
       if (wasOpen) {
         setOpenDoseTypes((prev) => new Set(prev).add(removedDose.type));
+      }
+      if (wasCollapsed) {
+        setCollapsedDoseTypes((prev) => new Set(prev).add(removedDose.type));
       }
     });
   }
@@ -1211,7 +1250,11 @@ export function InterventionSection({
 
                   <div className="divide-y divide-[var(--border)]/55 border-t border-[var(--border)]/55">
                     {items.map((dose) => {
-                      const isOpen = openDoseTypes.has(dose.type) || doseHasDetails(dose);
+                      const hasDetails = doseHasDetails(dose);
+                      const isOpen = hasDetails
+                        ? !collapsedDoseTypes.has(dose.type)
+                        : openDoseTypes.has(dose.type);
+                      const collapsedSummary = !isOpen && hasDetails ? collapsedDoseSummary(dose) : '';
                       const isTyped = !findTreatment(dose.type);
                       const canonical = findTreatment(dose.type)?.full ?? dose.type;
                       const hasManualGrade =
@@ -1264,6 +1307,14 @@ export function InterventionSection({
                                   )
                                 }
                               />
+                              {collapsedSummary && (
+                                <span
+                                  data-testid={`dose-summary-${dose.type}`}
+                                  className="text-xs text-[var(--muted)]"
+                                >
+                                  {collapsedSummary}
+                                </span>
+                              )}
                             </div>
                             {!readOnly && (
                               <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -1271,14 +1322,29 @@ export function InterventionSection({
                                   type="button"
                                   aria-expanded={isOpen}
                                   aria-label={`${isOpen ? 'Hide' : 'Add'} dose for ${dose.type}`}
-                                  onClick={() =>
-                                    setOpenDoseTypes((prev) => {
-                                      const next = new Set(prev);
-                                      if (next.has(dose.type)) next.delete(dose.type);
-                                      else next.add(dose.type);
-                                      return next;
-                                    })
-                                  }
+                                  onClick={() => {
+                                    if (isOpen) {
+                                      setOpenDoseTypes((prev) => {
+                                        if (!prev.has(dose.type)) return prev;
+                                        const next = new Set(prev);
+                                        next.delete(dose.type);
+                                        return next;
+                                      });
+                                      if (hasDetails) {
+                                        setCollapsedDoseTypes((prev) =>
+                                          new Set(prev).add(dose.type),
+                                        );
+                                      }
+                                    } else {
+                                      setCollapsedDoseTypes((prev) => {
+                                        if (!prev.has(dose.type)) return prev;
+                                        const next = new Set(prev);
+                                        next.delete(dose.type);
+                                        return next;
+                                      });
+                                      setOpenDoseTypes((prev) => new Set(prev).add(dose.type));
+                                    }
+                                  }}
                                   className={`${revealChipCls} min-h-8`}
                                 >
                                   {isOpen ? '− dose' : '+ dose'}

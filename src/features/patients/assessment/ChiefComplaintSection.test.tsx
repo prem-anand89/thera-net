@@ -306,8 +306,13 @@ describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 sl
     expect(screen.queryByRole('button', { name: 'Still the same' })).toBeNull();
     expect(screen.getByRole('group', { name: 'Pain now' })).toBeTruthy();
 
-    // "Edit" after confirming opens the full form with carried values, saves edits, and keeps confirmed: true
+    // "Edit" after confirming opens the full form with carried values, saves edits, keeps confirmed: true,
+    // and hides the banner's Today block so Pain now / Course never show twice
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('group', { name: 'Pain now' })).toBeNull();
+    expect(screen.queryByTestId('cc-carried-nrs-last')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Current pain NRS' })).toBeTruthy();
+
     const ppBox = screen.getByLabelText('Presenting problem') as HTMLTextAreaElement;
     expect(ppBox.value).toBe('Right knee pain on stairs');
     fireEvent.change(ppBox, { target: { value: 'Right knee pain improving on stairs' } });
@@ -315,9 +320,11 @@ describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 sl
     expect(p.chiefComplaint.presentingProblem).toBe('Right knee pain improving on stairs');
     expect(p.chiefComplaintCarried?.confirmed).toBe(true);
 
-    // "Done" hides the full form again
+    // "Done" hides the full form again and brings back the compact Today block
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByTestId('cc-block-problem')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Pain now' })).toBeTruthy();
+    expect(screen.getByTestId('cc-carried-nrs-last').textContent).toBe('last: 5/10');
     unmount();
 
     // Read-only shows the plain form without the re-assessment summary
