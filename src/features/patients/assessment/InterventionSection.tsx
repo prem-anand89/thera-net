@@ -1222,7 +1222,7 @@ export function InterventionSection({
 
           <div
             data-testid="selected-treatments-list"
-            className="divide-y divide-[var(--border)]/80"
+            className="space-y-4"
           >
             {dosesByCategory.map(({ category, items }) => {
               const catHeading = CATEGORY_HEADING[category];
@@ -1231,10 +1231,10 @@ export function InterventionSection({
                 <div
                   key={category}
                   data-testid={`selected-category-${category}`}
-                  className="py-2 first:pt-0 last:pb-0"
+                  className="border-t-2 border-[var(--teal)]/25 pt-3 first:border-t-0 first:pt-0"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+                    <span className="border-l-2 border-[var(--teal)] pl-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
                       {catHeading}
                     </span>
                     <SegmentedChoice
@@ -1246,7 +1246,7 @@ export function InterventionSection({
                     />
                   </div>
 
-                  <div className="divide-y divide-[var(--border)]/55 border-t border-[var(--border)]/55">
+                  <div className="divide-y divide-[var(--border)]/55 border-t border-[var(--border)]/55 pl-2.5">
                     {items.map((dose) => {
                       const hasDetails = doseHasDetails(dose);
                       const isOpen = hasDetails

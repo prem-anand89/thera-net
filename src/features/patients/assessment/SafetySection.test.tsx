@@ -246,4 +246,27 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(gpBtn);
     expect(gpBtn.getAttribute('aria-pressed')).toBe('false');
   });
+
+  it('combines Red-flag gate + pills in one flow without a separate Flags row and renders Precautions as a responsive 2/3-col grid (Slice 3 D1)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    const { unmount } = render(<Harness initial={initial} patientSex="F" />);
+
+    // No separate "Flags" FieldRow label; gate bar and red-flag pills share the same parent container
+    expect(screen.queryByText('Flags')).toBeNull();
+    const gateBar = screen.getByTestId('safety-gate-bar');
+    const redFlagGroup = screen.getByRole('group', { name: 'Red flags' });
+    expect(gateBar.parentElement).toBe(redFlagGroup.parentElement);
+
+    // Precautions grid uses tab:grid-cols-3 when Pregnancy is shown (F)
+    const precRowF = screen.getByTestId('safety-precautions-row');
+    expect(precRowF.className).toContain('tab:grid-cols-3');
+    unmount();
+
+    // Precautions grid uses tab:grid-cols-2 when Pregnancy is hidden (M)
+    render(<Harness initial={initial} patientSex="M" />);
+    const precRowM = screen.getByTestId('safety-precautions-row');
+    expect(precRowM.className).toContain('tab:grid-cols-2');
+    expect(precRowM.className).not.toContain('tab:grid-cols-3');
+  });
 });

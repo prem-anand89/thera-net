@@ -228,7 +228,7 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     expect(within(planSec).queryByRole('button', { name: /^Next:/ })).toBeNull();
   });
 
-  it('supports Expand all, Collapse all, Next without folding after Expand all, and docks the right rail at desktop (1000px+)', () => {
+  it('supports Expand all, Collapse all, Next without folding after Expand all, keeps rail collapsed by default below 1200px, and opens by default from 1200px+ (Slice 3 D4)', () => {
     const origW = window.innerWidth;
     const origH = window.innerHeight;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1133 });
@@ -237,9 +237,13 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
 
     try {
       mockPayload = emptyPayloadV14();
-      render(<AssessmentEditorPage />);
+      const { unmount } = render(<AssessmentEditorPage />);
 
-      // On iPad Mini landscape (1133x744), rail opens by default and docks at `desktop:` (1000px+)
+      // On iPad Mini landscape (1133x744, < 1200px), rail starts collapsed by default
+      expect(document.querySelector('aside[aria-label="Body chart and visit snapshot"]')).toBeNull();
+
+      // Opening manually docks at `desktop:` (1000px+)
+      fireEvent.click(screen.getByRole('button', { name: 'Body chart' }));
       const aside = document.querySelector('aside[aria-label="Body chart and visit snapshot"]');
       expect(aside).not.toBeNull();
       expect(aside?.className).toContain('desktop:flex');
@@ -277,7 +281,22 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
       expect(screen.queryAllByRole('button', { name: /^Collapse (?!all$)/ })).toHaveLength(0);
       expect(screen.getAllByRole('button', { name: /^Expand (?!all$)/ })).toHaveLength(7);
       expect(screen.queryByRole('button', { name: 'Collapse all' })).toBeNull();
+      unmount();
+
+      // From 1200px+ (e.g. 1280x800), rail opens by default when no preference is saved
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 800 });
+      window.localStorage.removeItem('theranet.assessment.railOpen');
+      const { unmount: unmountWide } = render(<AssessmentEditorPage />);
+      expect(document.querySelector('aside[aria-label="Body chart and visit snapshot"]')).not.toBeNull();
+      unmountWide();
+
+      // Saved localStorage preference still wins at 1280px
+      window.localStorage.setItem('theranet.assessment.railOpen', '0');
+      render(<AssessmentEditorPage />);
+      expect(document.querySelector('aside[aria-label="Body chart and visit snapshot"]')).toBeNull();
     } finally {
+      window.localStorage.removeItem('theranet.assessment.railOpen');
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
       Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: origH });
     }

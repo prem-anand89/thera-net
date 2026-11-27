@@ -878,4 +878,23 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
       '5 min',
     );
   });
+
+  it('visually separates Added today categories with space-y-4 and soft-teal dividers while keeping the tinted + dose reveal chip (Slice 3 D2)', () => {
+    render(<Harness />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
+
+    const list = screen.getByTestId('selected-treatments-list');
+    expect(list.className).toContain('space-y-4');
+
+    const manualCat = screen.getByTestId('selected-category-Manual therapy');
+    const exCat = screen.getByTestId('selected-category-Therapeutic exercise');
+    expect(manualCat.className).toContain('border-t-2');
+    expect(exCat.className).toContain('border-t-2');
+
+    // Tinted reveal chip remains "+ dose" (owner decision 2026-11-27)
+    const addDoseBtn = screen.getByRole('button', { name: 'Add dose for Joint mobilisation' });
+    expect(addDoseBtn.textContent).toBe('+ dose');
+  });
 });

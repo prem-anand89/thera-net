@@ -296,25 +296,36 @@ export function ImpressionSection({
           </div>
         </FieldRow>
 
-        <FieldRow label="Irritability">
-          <SegmentedChoice
-            ariaLabel="Irritability"
-            disabled={readOnly}
-            value={imp?.irritability}
-            options={IRRITABILITY_OPTIONS}
-            onChange={(irritability) => patchImpression({ irritability })}
-          />
-        </FieldRow>
+        <div
+          data-testid="impression-qualifiers-row"
+          className="!mt-0 grid grid-cols-1 divide-y divide-[var(--border)]/55 border-t border-[var(--border)]/55 tab:grid-cols-2 tab:divide-y-0 tab:gap-x-6 tab:py-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2 tab:flex-col tab:items-start tab:gap-1.5 tab:py-0">
+            <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+              Irritability
+            </span>
+            <SegmentedChoice
+              ariaLabel="Irritability"
+              disabled={readOnly}
+              value={imp?.irritability}
+              options={IRRITABILITY_OPTIONS}
+              onChange={(irritability) => patchImpression({ irritability })}
+            />
+          </div>
 
-        <FieldRow label="Prognosis">
-          <SegmentedChoice
-            ariaLabel="Prognosis"
-            disabled={readOnly}
-            value={imp?.prognosis}
-            options={PROGNOSIS_OPTIONS}
-            onChange={(prognosis) => patchImpression({ prognosis })}
-          />
-        </FieldRow>
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2 tab:flex-col tab:items-start tab:gap-1.5 tab:py-0">
+            <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+              Prognosis
+            </span>
+            <SegmentedChoice
+              ariaLabel="Prognosis"
+              disabled={readOnly}
+              value={imp?.prognosis}
+              options={PROGNOSIS_OPTIONS}
+              onChange={(prognosis) => patchImpression({ prognosis })}
+            />
+          </div>
+        </div>
       </Block>
 
       {/* Block 2: Precautions */}

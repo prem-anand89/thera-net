@@ -107,7 +107,7 @@ function readInitialRailOpen(): boolean {
   } catch {
     // ignore storage errors
   }
-  return window.innerWidth >= 1000 && (window.innerHeight === 0 || window.innerHeight > 500);
+  return window.innerWidth >= 1200 && (window.innerHeight === 0 || window.innerHeight > 500);
 }
 
 function formatBodyChartMarkLabel(segment: string, symptom: string): string {

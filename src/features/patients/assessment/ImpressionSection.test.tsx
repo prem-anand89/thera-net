@@ -468,4 +468,14 @@ describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 },
     );
     expect(hasPaperPanel).toBe(false);
   });
+
+  it('pairs Irritability and Prognosis in a 2-column row from tablet up (Slice 3 D3)', () => {
+    render(<Harness />);
+
+    const qualRow = screen.getByTestId('impression-qualifiers-row');
+    expect(qualRow.className).toContain('grid-cols-1');
+    expect(qualRow.className).toContain('tab:grid-cols-2');
+    expect(within(qualRow).getByRole('group', { name: 'Irritability' })).toBeTruthy();
+    expect(within(qualRow).getByRole('group', { name: 'Prognosis' })).toBeTruthy();
+  });
 });
