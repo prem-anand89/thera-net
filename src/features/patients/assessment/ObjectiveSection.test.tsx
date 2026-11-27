@@ -655,4 +655,54 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]')?.textContent
     ).toContain('★');
   });
+
+  it('places aux-card row actions in FieldRow trailing slot (R3), enlarges phone MRC & neuro targets (R4), and uses responsive grid for neuro level rows (R5)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    initial.objective.strength = [{ muscle: 'Quadriceps', side: 'R', grade: '4' }];
+    initial.objective.specialTests = [{ test: 'Lachman', side: 'R', result: 'Positive' }];
+    initial.objective.muscleLength = [{ name: 'Hamstrings', side: 'R', value: 'Mildly tight' }];
+    initial.objective.functionalScreen = [{ name: 'Gait', value: 'Fair' }];
+    initial.objective.neurodynamics = [{ name: 'SLR', side: 'R', value: 'Positive' }];
+    initial.objective.neuroScreen = { dermatomes: { L4: { R: 'Normal' } } };
+
+    render(<Harness initial={initial} />);
+
+    // R3: Single Remove / Pin DOM nodes inside FieldRow trailing slot (col-start-2 row-start-1)
+    for (const label of [
+      'Remove Lachman',
+      'Remove Hamstrings',
+      'Remove Gait',
+      'Remove neurodynamic test 1',
+    ]) {
+      const matches = screen.getAllByRole('button', { name: label });
+      expect(matches).toHaveLength(1);
+      const trailingSlot = matches[0].closest('[class*="col-start-2"]');
+      expect(trailingSlot).toBeTruthy();
+      expect(trailingSlot?.parentElement?.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+    }
+
+    // R4: Strength MRC 0-5 and −/+ phone touch targets (h-8 w-7, reverting to tab:h-6)
+    const mrcGroup = screen.getByRole('group', { name: 'Quadriceps R manual grade' });
+    const mrc4 = within(mrcGroup).getByRole('button', { name: '4' });
+    expect(mrc4.className).toContain('h-8 w-7');
+    expect(mrc4.className).toContain('tab:h-6');
+    const plusBtn = within(mrcGroup).getByRole('button', { name: 'Quadriceps R grade modifier +' });
+    expect(plusBtn.className).toContain('h-8 w-7');
+    expect(plusBtn.className).toContain('tab:h-6');
+
+    // R4 + R5: Neuro screen grade buttons enlarged on phone and level row uses responsive 2-col -> 3-col grid
+    const dermGroup = screen.getByRole('group', { name: 'Dermatomes L4 R' });
+    const normalBtn = within(dermGroup).getByRole('button', { name: 'Normal' });
+    expect(normalBtn.className).toContain('min-h-8');
+    expect(normalBtn.className).toContain('tab:min-h-0');
+
+    const removeL4 = screen.getByRole('button', { name: 'Remove L4' });
+    expect(removeL4.className).toContain('col-start-2');
+    expect(removeL4.className).toContain('tab:col-start-3');
+    const levelRow = removeL4.parentElement!;
+    expect(levelRow.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+    expect(levelRow.className).toContain('tab:grid-cols-[116px_minmax(0,1fr)_auto]');
+  });
 });

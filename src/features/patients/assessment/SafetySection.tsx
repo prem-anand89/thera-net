@@ -3,7 +3,13 @@ import { Button } from '@/components/Button';
 import { SYSTEMIC_GROUPS } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, ScreeningV14 } from '@/domain/assessment/payload';
 import { isRedFlagActive, RED_FLAGS } from '@/domain/assessment/sentences/safety';
-import { assessmentInputCls, Block, FieldRow, SegmentedChoice } from './AssessmentControls';
+import {
+  assessmentInputCls,
+  Block,
+  ChipButton,
+  FieldRow,
+  SegmentedChoice,
+} from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 
 type DispositionAction = NonNullable<NonNullable<ScreeningV14['disposition']>['action']>;
@@ -194,9 +200,8 @@ export function SafetySection({
           <div
             data-testid="safety-gate-bar"
             data-tone={gateOn && !reopenedPills ? 'clear' : undefined}
-            className={`flex flex-wrap items-center gap-2 transition-colors ${
-              gateOn && !reopenedPills ? 'text-[var(--moss-strong)]' : ''
-            }`}
+            className={`flex flex-wrap items-center gap-2 transition-colors ${gateOn && !reopenedPills ? 'text-[var(--moss-strong)]' : ''
+              }`}
           >
             <Button
               type="button"
@@ -279,13 +284,26 @@ export function SafetySection({
             </FieldRow>
 
             <FieldRow label="Action taken">
-              <SegmentedChoice
-                ariaLabel="Action taken"
-                disabled={readOnly}
-                value={s.disposition?.action}
-                options={DISPOSITION_ACTIONS}
-                onChange={(action) => patchDisposition({ action })}
-              />
+              <div
+                role="group"
+                aria-label="Action taken"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {DISPOSITION_ACTIONS.map((opt) => (
+                  <ChipButton
+                    key={opt.key}
+                    selected={s.disposition?.action === opt.key}
+                    disabled={readOnly}
+                    onClick={() =>
+                      patchDisposition({
+                        action: s.disposition?.action === opt.key ? undefined : opt.key,
+                      })
+                    }
+                  >
+                    {opt.label}
+                  </ChipButton>
+                ))}
+              </div>
             </FieldRow>
 
             <FieldRow label="What was found and done" htmlFor="sf-rationale">
@@ -332,11 +350,11 @@ export function SafetySection({
                       val === undefined
                         ? undefined
                         : {
-                            yes: val === 'yes',
-                            ...(val === 'yes' && cur.bloodThinner?.details
-                              ? { details: cur.bloodThinner.details }
-                              : {}),
-                          },
+                          yes: val === 'yes',
+                          ...(val === 'yes' && cur.bloodThinner?.details
+                            ? { details: cur.bloodThinner.details }
+                            : {}),
+                        },
                   }))
                 }
               />
@@ -376,11 +394,11 @@ export function SafetySection({
                       val === undefined
                         ? undefined
                         : {
-                            yes: val === 'yes',
-                            ...(val === 'yes' && cur.implants?.details
-                              ? { details: cur.implants.details }
-                              : {}),
-                          },
+                          yes: val === 'yes',
+                          ...(val === 'yes' && cur.implants?.details
+                            ? { details: cur.implants.details }
+                            : {}),
+                        },
                   }))
                 }
               />

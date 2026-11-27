@@ -227,4 +227,23 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     );
     expect(hasPaperPanel).toBe(false);
   });
+
+  it('renders Action taken as wrapping ChipButton pills with deselect (Slice 2 R1)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<Harness initial={initial} patientSex="M" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Constant or night pain' }));
+    const actionGroup = screen.getByRole('group', { name: 'Action taken' });
+    expect(actionGroup.className).toContain('flex-wrap');
+    expect(actionGroup.className).not.toContain('overflow-hidden rounded-lg border');
+
+    const gpBtn = within(actionGroup).getByRole('button', { name: 'GP / specialist' });
+    expect(gpBtn.className).toContain('rounded-full');
+    fireEvent.click(gpBtn);
+    expect(gpBtn.getAttribute('aria-pressed')).toBe('true');
+    // Tapping again deselects
+    fireEvent.click(gpBtn);
+    expect(gpBtn.getAttribute('aria-pressed')).toBe('false');
+  });
 });

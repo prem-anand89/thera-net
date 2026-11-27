@@ -89,12 +89,15 @@ export function FieldRow({
   label,
   htmlFor,
   action,
+  trailing,
   children,
   testId,
 }: {
   label: ReactNode;
   htmlFor?: string;
   action?: ReactNode;
+  /** Row-level controls (e.g. pin / remove): sit beside the label on phones and at the far right from iPad up. */
+  trailing?: ReactNode;
   children: ReactNode;
   testId?: string;
 }) {
@@ -103,6 +106,25 @@ export function FieldRow({
       {label}
     </span>
   );
+  if (trailing) {
+    return (
+      <div
+        data-testid={testId}
+        className="!mt-0 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 border-t border-[var(--border)]/55 py-2 first:border-t-0 first:pt-0.5 tab:grid-cols-[120px_minmax(0,1fr)_auto] tab:gap-3"
+      >
+        <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1">
+          {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
+          {action}
+        </div>
+        <div className="col-span-2 min-w-0 tab:col-span-1 tab:col-start-2 tab:row-start-1">
+          {children}
+        </div>
+        <div className="col-start-2 row-start-1 flex shrink-0 items-center justify-end tab:col-start-3 tab:pt-0.5">
+          {trailing}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       data-testid={testId}

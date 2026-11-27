@@ -114,22 +114,22 @@ function addDaysFromDate(baseDate: string | null | undefined, days: number): str
 function goalHasDetail(g: GoalV14): boolean {
   return Boolean(
     g.linkedPriority?.trim() ||
-      g.measureBaseline?.trim() ||
-      g.target?.trim() ||
-      g.targetDate?.trim() ||
-      g.term === 'Long-term' ||
-      g.status !== 'Active' ||
-      g.reason?.trim(),
+    g.measureBaseline?.trim() ||
+    g.target?.trim() ||
+    g.targetDate?.trim() ||
+    g.term === 'Long-term' ||
+    g.status !== 'Active' ||
+    g.reason?.trim(),
   );
 }
 
 function hepRowHasMore(e: HepLineV14): boolean {
   return Boolean(
     e.load?.trim() ||
-      e.progression?.trim() ||
-      e.teachBack ||
-      e.adherenceBarrier?.trim() ||
-      e.category?.trim(),
+    e.progression?.trim() ||
+    e.teachBack ||
+    e.adherenceBarrier?.trim() ||
+    e.category?.trim(),
   );
 }
 
@@ -671,30 +671,55 @@ export function PlanSection({
               </span>
             }
           >
-            <SegmentedChoice
-              ariaLabel="Rehab phase"
-              disabled={readOnly}
-              value={pl.phase}
-              options={PHASE_OPTIONS}
-              onChange={(phase) =>
-                updatePlan((cur) => ({
-                  ...cur,
-                  phase,
-                  dischargeReason: phase === 'Discharge' ? cur.dischargeReason : undefined,
-                }))
-              }
-            />
+            <div
+              role="group"
+              aria-label="Rehab phase"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {PHASE_OPTIONS.map((opt) => (
+                <ChipButton
+                  key={opt.key}
+                  selected={pl.phase === opt.key}
+                  disabled={readOnly}
+                  onClick={() => {
+                    const nextPhase = pl.phase === opt.key ? undefined : opt.key;
+                    updatePlan((cur) => ({
+                      ...cur,
+                      phase: nextPhase,
+                      dischargeReason: nextPhase === 'Discharge' ? cur.dischargeReason : undefined,
+                    }));
+                  }}
+                >
+                  {opt.label}
+                </ChipButton>
+              ))}
+            </div>
           </FieldRow>
 
           {isDischarge && (
             <FieldRow label="Reason for discharge">
-              <SegmentedChoice
-                ariaLabel="Reason for discharge"
-                disabled={readOnly}
-                value={pl.dischargeReason}
-                options={DISCHARGE_REASON_OPTIONS}
-                onChange={(dischargeReason) => updatePlan((cur) => ({ ...cur, dischargeReason }))}
-              />
+              <div
+                role="group"
+                aria-label="Reason for discharge"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {DISCHARGE_REASON_OPTIONS.map((opt) => (
+                  <ChipButton
+                    key={opt.key}
+                    selected={pl.dischargeReason === opt.key}
+                    disabled={readOnly}
+                    tone={'tone' in opt ? opt.tone : 'neutral'}
+                    onClick={() =>
+                      updatePlan((cur) => ({
+                        ...cur,
+                        dischargeReason: cur.dischargeReason === opt.key ? undefined : opt.key,
+                      }))
+                    }
+                  >
+                    {opt.label}
+                  </ChipButton>
+                ))}
+              </div>
             </FieldRow>
           )}
 

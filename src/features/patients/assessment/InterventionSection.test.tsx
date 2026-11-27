@@ -782,11 +782,25 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(addHomeBtn.parentElement?.className).toContain('ml-auto');
     expect(addHomeBtn.parentElement?.className).toContain('shrink-0');
 
-    // RPE and Assistance span two columns on tablet/desktop
+    // RPE and Assistance span two columns on tablet/desktop and render as wrapping ChipButton pills (Slice 2 R1)
     const rpeGroup = screen.getByRole('group', { name: 'Strengthening (general) RPE' });
     const assistGroup = screen.getByRole('group', { name: 'Strengthening (general) assistance' });
     expect(rpeGroup.parentElement?.className).toContain('tab:col-span-2');
     expect(assistGroup.parentElement?.className).toContain('tab:col-span-2');
+    expect(rpeGroup.className).toContain('flex-wrap');
+    expect(assistGroup.className).toContain('flex-wrap');
+    const rpe6 = within(rpeGroup).getByRole('button', { name: 'RPE 5–6 (Mod)' });
+    const minAssist = within(assistGroup).getByRole('button', { name: 'Min assist' });
+    expect(rpe6.className).toContain('rounded-full');
+    expect(minAssist.className).toContain('rounded-full');
+    fireEvent.click(rpe6);
+    expect(rpe6.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(rpe6);
+    expect(rpe6.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(minAssist);
+    expect(minAssist.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(minAssist);
+    expect(minAssist.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('uses the Labels layout with 4 blocks in order, no inner boxes or paper panels, and no hand-made + underline buttons', () => {

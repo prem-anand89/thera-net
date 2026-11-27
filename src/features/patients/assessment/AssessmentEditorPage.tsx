@@ -181,6 +181,7 @@ function AssessmentEditorInner() {
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const [completeSheetOpen, setCompleteSheetOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<AssessmentSectionKey>('chiefComplaint');
+  const [stripHasLeftOverflow, setStripHasLeftOverflow] = useState(false);
   const [stripHasRightOverflow, setStripHasRightOverflow] = useState(false);
   const skipSpyUntilRef = useRef<number>(0);
   const stripNavRef = useRef<HTMLElement | null>(null);
@@ -291,10 +292,11 @@ function AssessmentEditorInner() {
     return () => observer.disconnect();
   }, [editor.ready, editor.patient]);
 
-  // Right-edge fade on the section strip whenever more pills sit off-screen to the right.
+  // Edge fades on the section strip whenever pills sit off-screen to the left or right.
   const updateStripFade = useCallback(() => {
     const el = stripNavRef.current;
     if (!el) return;
+    setStripHasLeftOverflow(el.scrollLeft > 2);
     setStripHasRightOverflow(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
   }, []);
 
@@ -503,7 +505,7 @@ function AssessmentEditorInner() {
           onScroll={updateStripFade}
           aria-label="Assessment sections"
           data-testid="section-strip"
-          className={`flex items-center gap-1.5 overflow-x-auto ${isPhone ? 'py-0.5 pr-6' : 'py-1.5'}`}
+          className={`flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isPhone ? 'py-0.5 pr-6' : 'py-1.5'}`}
         >
           {SECTION_STRIP.map((item) => {
             const hasContent = item.sectionKeys.some((k) =>
@@ -528,7 +530,7 @@ function AssessmentEditorInner() {
                   data-state={state}
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => jumpTo(item.key)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${isPhone ? 'min-h-11 py-2' : 'py-1'} ${isActive
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border text-xs font-medium transition-colors ${isPhone ? 'min-h-9 px-2.5 py-1.5' : 'px-3 py-1'} ${isActive
                     ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                     }`}
@@ -545,6 +547,15 @@ function AssessmentEditorInner() {
             );
           })}
         </nav>
+
+        {/* Left-edge fade when pills have scrolled off to the left */}
+        {isPhone && stripHasLeftOverflow && (
+          <div
+            aria-hidden="true"
+            data-testid="strip-left-fade"
+            className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-[var(--surface)] to-transparent"
+          />
+        )}
 
         {/* Right-edge fade while more pills sit off-screen */}
         {isPhone && stripHasRightOverflow && (
@@ -619,7 +630,7 @@ function AssessmentEditorInner() {
         ) : (
           /* Tablet & desktop (>= 744 px); single compact row on short landscape (<= 500px tall) */
           <div
-            className={`flex items-center gap-2 ${isShortLandscape ? 'flex-nowrap overflow-x-auto py-0.5' : 'flex-wrap gap-2.5 pb-2'
+            className={`flex items-center gap-2 ${isShortLandscape ? 'flex-nowrap overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap gap-2.5 pb-2'
               }`}
           >
             <Link
@@ -662,11 +673,10 @@ function AssessmentEditorInner() {
             {alerts.length > 0 && (
               <span
                 data-testid="header-safety-alert"
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
-                  alerts[0].tone === 'concern'
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${alerts[0].tone === 'concern'
                     ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
                     : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
-                }`}
+                  }`}
               >
                 {alerts[0].label}: {alerts[0].text}
                 {alerts.length > 1 ? ` +${alerts.length - 1}` : ''}
@@ -1233,28 +1243,42 @@ function AssessmentEditorInner() {
       {isPhone && (
         <div
           data-testid="phone-bottom-bar"
-          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-sm"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-sm"
         >
           <span
-            className="inline-block min-w-[58px] text-xs font-medium text-[var(--muted)]"
+            className="inline-block min-w-[52px] text-xs font-medium text-[var(--muted)]"
             role="status"
           >
             {editor.readOnly ? 'Read-only' : saveLabel}
           </span>
-          {editor.readOnly ? (
-            <span className="inline-flex min-h-11 items-center rounded-full bg-[var(--moss-light)] px-4 text-xs font-semibold text-[var(--moss-strong)]">
-              Completed
-            </span>
-          ) : (
+          <div className="flex items-center gap-2">
             <Button
               type="button"
-              disabled={editor.busy}
-              onClick={handleRequestComplete}
-              className="min-h-11 rounded-lg bg-[var(--teal)] px-5 text-sm font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
+              data-testid="phone-bottom-chart-btn"
+              aria-pressed={railOpen}
+              onClick={() => setRailOpen((v) => !v)}
+              className={`min-h-10 rounded-lg border px-3 text-xs font-semibold transition-colors ${railOpen
+                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                }`}
             >
-              Complete
+              Chart
             </Button>
-          )}
+            {editor.readOnly ? (
+              <span className="inline-flex min-h-11 items-center rounded-full bg-[var(--moss-light)] px-4 text-xs font-semibold text-[var(--moss-strong)]">
+                Completed
+              </span>
+            ) : (
+              <Button
+                type="button"
+                disabled={editor.busy}
+                onClick={handleRequestComplete}
+                className="min-h-11 rounded-lg bg-[var(--teal)] px-5 text-sm font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
+              >
+                Complete
+              </Button>
+            )}
+          </div>
         </div>
       )}
 

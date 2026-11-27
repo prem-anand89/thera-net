@@ -151,4 +151,42 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     expect(within(bottomBar).queryByRole('button', { name: 'Complete' })).toBeNull();
     expect(bottomBar.textContent).toContain('Completed');
   });
+
+  it('hides native scrollbar on section strip with 36px phone pills and left-edge fade on scroll (Slice 2 R2), and provides 1-tap Chart button in bottom bar (Slice 2 R6)', () => {
+    window.localStorage.removeItem('theranet.assessment.railOpen');
+    setViewportWidth(390);
+
+    render(<AssessmentEditorPage />);
+
+    // R2: Section strip hides scrollbar and uses 36px (min-h-9) pills on phone
+    const strip = screen.getByTestId('section-strip');
+    expect(strip.className).toContain('[scrollbar-width:none]');
+    expect(strip.className).toContain('[&::-webkit-scrollbar]:hidden');
+
+    const chiefPill = within(strip).getByRole('button', { name: 'Chief complaint' });
+    expect(chiefPill.className).toContain('min-h-9');
+    expect(chiefPill.className).not.toContain('min-h-11');
+
+    // Left-edge fade hidden at scrollLeft = 0, appears when scrollLeft > 2
+    expect(screen.queryByTestId('strip-left-fade')).toBeNull();
+    Object.defineProperty(strip, 'scrollLeft', { configurable: true, writable: true, value: 48 });
+    fireEvent.scroll(strip);
+    expect(screen.getByTestId('strip-left-fade')).toBeTruthy();
+
+    Object.defineProperty(strip, 'scrollLeft', { configurable: true, writable: true, value: 0 });
+    fireEvent.scroll(strip);
+    expect(screen.queryByTestId('strip-left-fade')).toBeNull();
+
+    // R6: 1-tap Chart button sits in phone sticky bottom bar and toggles the body chart rail/sheet
+    const bottomBar = screen.getByTestId('phone-bottom-bar');
+    const chartBtn = within(bottomBar).getByTestId('phone-bottom-chart-btn');
+    expect(chartBtn.textContent).toBe('Chart');
+    expect(chartBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(chartBtn);
+    expect(chartBtn.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(chartBtn);
+    expect(chartBtn.getAttribute('aria-pressed')).toBe('false');
+  });
 });

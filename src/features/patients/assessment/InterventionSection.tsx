@@ -305,11 +305,10 @@ function RegionPickerTrigger({
       data-testid={testId}
       aria-expanded={open}
       onClick={onToggle}
-      className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-70 ${
-        isOverridden
+      className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-70 ${isOverridden
           ? 'border-[var(--teal)]/50 bg-[var(--teal-light)]/60 text-[var(--teal-strong)]'
           : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-      }`}
+        }`}
     >
       <span>{label}</span>
     </Button>
@@ -1066,11 +1065,10 @@ export function InterventionSection({
                         >
                           <span className="font-medium text-[var(--ink)]">{hit.full}</span>
                           <span
-                            className={`shrink-0 text-[11px] ${
-                              alreadyAdded
+                            className={`shrink-0 text-[11px] ${alreadyAdded
                                 ? 'font-semibold text-[var(--teal-strong)]'
                                 : 'text-[var(--muted)]'
-                            }`}
+                              }`}
                           >
                             {alreadyAdded ? 'Added' : CUSTOM_BUTTON_LABEL[hit.category]}
                           </span>
@@ -1794,28 +1792,57 @@ export function InterventionSection({
 
                                   <div className="tab:col-span-2">
                                     <FieldLabel>RPE / intensity</FieldLabel>
-                                    <SegmentedChoice
-                                      ariaLabel={`${dose.type} RPE`}
-                                      disabled={readOnly}
-                                      value={dose.rpe !== undefined ? String(dose.rpe) : undefined}
-                                      options={RPE_OPTIONS}
-                                      onChange={(v) =>
-                                        patchDose(dose.type, { rpe: v ? Number(v) : undefined })
-                                      }
-                                    />
+                                    <div
+                                      role="group"
+                                      aria-label={`${dose.type} RPE`}
+                                      className="flex flex-wrap items-center gap-1.5"
+                                    >
+                                      {RPE_OPTIONS.map((opt) => {
+                                        const val = Number(opt.key);
+                                        const active = dose.rpe === val;
+                                        return (
+                                          <ChipButton
+                                            key={opt.key}
+                                            selected={active}
+                                            disabled={readOnly}
+                                            onClick={() =>
+                                              patchDose(dose.type, {
+                                                rpe: active ? undefined : val,
+                                              })
+                                            }
+                                          >
+                                            {opt.label}
+                                          </ChipButton>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
 
                                   <div className="tab:col-span-2">
                                     <FieldLabel>Assistance level</FieldLabel>
-                                    <SegmentedChoice
-                                      ariaLabel={`${dose.type} assistance`}
-                                      disabled={readOnly}
-                                      value={dose.assistance}
-                                      options={ASSISTANCE_OPTIONS}
-                                      onChange={(assistance) =>
-                                        patchDose(dose.type, { assistance })
-                                      }
-                                    />
+                                    <div
+                                      role="group"
+                                      aria-label={`${dose.type} assistance`}
+                                      className="flex flex-wrap items-center gap-1.5"
+                                    >
+                                      {ASSISTANCE_OPTIONS.map((opt) => {
+                                        const active = dose.assistance === opt.key;
+                                        return (
+                                          <ChipButton
+                                            key={opt.key}
+                                            selected={active}
+                                            disabled={readOnly}
+                                            onClick={() =>
+                                              patchDose(dose.type, {
+                                                assistance: active ? undefined : opt.key,
+                                              })
+                                            }
+                                          >
+                                            {opt.label}
+                                          </ChipButton>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
                                 </>
                               )}

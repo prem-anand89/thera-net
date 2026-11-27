@@ -329,7 +329,7 @@ export function ObjectiveSpecialTestsCard({
           );
 
           return (
-            <FieldRow key={entry.id} label={rowLabel}>
+            <FieldRow key={entry.id} label={rowLabel} trailing={removeBtn}>
               <div className="flex flex-wrap items-center gap-2">
                 {/* Optional side */}
                 <div
@@ -344,13 +344,11 @@ export function ObjectiveSpecialTestsCard({
                       disabled={readOnly}
                       aria-pressed={(row?.side ?? entry.side) === s}
                       onClick={() => setSide(entry, s)}
-                      className={`px-2 py-1 text-[11px] font-semibold transition-colors ${
-                        idx > 0 ? 'border-l border-[var(--border)]' : ''
-                      } ${
-                        (row?.side ?? entry.side) === s
+                      className={`px-2 py-1 text-[11px] font-semibold transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                        } ${(row?.side ?? entry.side) === s
                           ? 'bg-[var(--teal-mid)] text-white'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                      }`}
+                        }`}
                     >
                       {s}
                     </Button>
@@ -372,25 +370,21 @@ export function ObjectiveSpecialTestsCard({
                         disabled={readOnly}
                         aria-pressed={active}
                         onClick={() => setResult(entry, res)}
-                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${
-                          idx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${
-                          active
+                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                          } ${active
                             ? res === 'Positive'
                               ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
                               : res === 'Equivocal'
                                 ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                 : 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
+                          }`}
                       >
                         {res}
                       </Button>
                     );
                   })}
                 </div>
-
-                <div className="ml-auto">{removeBtn}</div>
               </div>
             </FieldRow>
           );
@@ -608,7 +602,7 @@ export function ObjectiveSideScaleCard({
           );
 
           return (
-            <FieldRow key={entry.id} label={rowLabel}>
+            <FieldRow key={entry.id} label={rowLabel} trailing={removeBtn}>
               <div className="flex flex-wrap items-center gap-2.5">
                 {entry.sides.map((side) => {
                   const cur = rows.find(
@@ -623,11 +617,10 @@ export function ObjectiveSideScaleCard({
                     <div key={side} className="inline-flex items-center gap-1.5">
                       {side !== 'Value' && (
                         <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
-                            affected
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${affected
                               ? 'bg-[var(--teal-mid)] text-white'
                               : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                          }`}
+                            }`}
                         >
                           {side}
                         </span>
@@ -644,13 +637,11 @@ export function ObjectiveSideScaleCard({
                             disabled={readOnly}
                             aria-pressed={cur?.value === g}
                             onClick={() => toggleValue(entry.name, side, g)}
-                            className={`px-2 py-1 text-xs font-medium transition-colors ${
-                              idx > 0 ? 'border-l border-[var(--border)]' : ''
-                            } ${
-                              cur?.value === g
+                            className={`px-2 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                              } ${cur?.value === g
                                 ? 'bg-[var(--teal-mid)] font-semibold text-white'
                                 : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                            }`}
+                              }`}
                           >
                             {g}
                           </Button>
@@ -659,8 +650,6 @@ export function ObjectiveSideScaleCard({
                     </div>
                   );
                 })}
-
-                <div className="ml-auto">{removeBtn}</div>
               </div>
             </FieldRow>
           );
@@ -947,11 +936,10 @@ export function ObjectiveFuncScreenCard({
                 aria-pressed={isPinned}
                 title="Pin to re-measure at every visit"
                 onClick={() => onTogglePin(pinId, Boolean(trimmedName))}
-                className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
-                  isPinned
+                className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${isPinned
                     ? 'text-[var(--amber-strong)]'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
+                  }`}
               >
                 {isPinned ? '★' : '☆'}
               </Button>
@@ -983,7 +971,7 @@ export function ObjectiveFuncScreenCard({
           );
 
           return (
-            <FieldRow key={entry.id} label={rowLabel}>
+            <FieldRow key={entry.id} label={rowLabel} trailing={actionButtons}>
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <div
@@ -998,20 +986,16 @@ export function ObjectiveFuncScreenCard({
                         disabled={readOnly}
                         aria-pressed={cur?.value === g}
                         onClick={() => toggleValue(entry.name, g)}
-                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${
-                          idx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${
-                          cur?.value === g
+                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                          } ${cur?.value === g
                             ? 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
+                          }`}
                       >
                         {g}
                       </Button>
                     ))}
                   </div>
-
-                  <div className="ml-auto">{actionButtons}</div>
                 </div>
 
                 {/* Movement faults under this task (each with optional R / L / Both side) */}
@@ -1042,13 +1026,11 @@ export function ObjectiveFuncScreenCard({
                                     disabled={readOnly}
                                     aria-pressed={active}
                                     onClick={() => setFaultSide(trimmedName, f.fault, opt.value)}
-                                    className={`px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
-                                      idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                    } ${
-                                      active
+                                    className={`px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                      } ${active
                                         ? 'bg-[var(--teal-mid)] text-white'
                                         : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                    }`}
+                                      }`}
                                   >
                                     {opt.label}
                                   </Button>
@@ -1251,7 +1233,7 @@ export function ObjectiveNeurodynamicsCard({
           );
 
           return (
-            <FieldRow key={d.id} label={`Test ${idx + 1}`}>
+            <FieldRow key={d.id} label={`Test ${idx + 1}`} trailing={removeBtn}>
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
@@ -1280,13 +1262,11 @@ export function ObjectiveNeurodynamicsCard({
                         disabled={readOnly}
                         aria-pressed={d.side === s}
                         onClick={() => updateDraft(d.id, { side: d.side === s ? undefined : s })}
-                        className={`px-2 py-1 text-[11px] font-semibold ${
-                          sIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${
-                          d.side === s
+                        className={`px-2 py-1 text-[11px] font-semibold ${sIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                          } ${d.side === s
                             ? 'bg-[var(--teal-mid)] text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
+                          }`}
                       >
                         {s}
                       </Button>
@@ -1307,24 +1287,20 @@ export function ObjectiveNeurodynamicsCard({
                         onClick={() =>
                           updateDraft(d.id, { value: d.value === res ? undefined : res })
                         }
-                        className={`px-2.5 py-1 text-xs font-medium ${
-                          rIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${
-                          d.value === res
+                        className={`px-2.5 py-1 text-xs font-medium ${rIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                          } ${d.value === res
                             ? res === 'Positive'
                               ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
                               : res === 'Equivocal'
                                 ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                 : 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
+                          }`}
                       >
                         {res}
                       </Button>
                     ))}
                   </div>
-
-                  <div className="ml-auto">{removeBtn}</div>
                 </div>
 
                 {/* Structural differentiation + notes */}
@@ -1390,13 +1366,11 @@ export function ObjectiveNeurodynamicsCard({
                                     diffResult: d.diffResult === opt ? undefined : opt,
                                   })
                                 }
-                                className={`px-2 py-1 text-[11px] font-medium ${
-                                  oIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                                } ${
-                                  d.diffResult === opt
+                                className={`px-2 py-1 text-[11px] font-medium ${oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                  } ${d.diffResult === opt
                                     ? 'bg-[var(--teal-mid)] font-semibold text-white'
                                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                }`}
+                                  }`}
                               >
                                 {short}
                               </Button>
@@ -1609,15 +1583,15 @@ export function ObjectiveNeuroScreenCard({
                 return (
                   <div
                     key={lvl}
-                    className="flex flex-wrap items-center gap-2 py-1.5 first:pt-0 last:pb-0"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 py-2 first:pt-0 last:pb-0 tab:grid-cols-[116px_minmax(0,1fr)_auto] tab:items-center tab:gap-2"
                   >
-                    <span className="min-w-[140px] text-xs font-semibold text-[var(--ink)]">
+                    <span className="col-start-1 row-start-1 text-xs font-semibold text-[var(--ink)]">
                       {lvl}
                     </span>
-                    <div className="flex flex-1 flex-wrap items-center gap-2.5">
+                    <div className="col-span-2 flex flex-col gap-1.5 tab:col-span-1 tab:col-start-2 tab:row-start-1 tab:flex-row tab:flex-wrap tab:items-center tab:gap-2.5">
                       {(['R', 'L'] as const).map((side) => (
-                        <div key={side} className="inline-flex items-center gap-1">
-                          <span className="text-[11px] font-bold text-[var(--muted)]">{side}</span>
+                        <div key={side} className="inline-flex items-center gap-1.5">
+                          <span className="w-3 text-[11px] font-bold text-[var(--muted)]">{side}</span>
                           <div
                             role="group"
                             aria-label={`${title} ${lvl} ${side}`}
@@ -1630,13 +1604,11 @@ export function ObjectiveNeuroScreenCard({
                                 disabled={readOnly}
                                 aria-pressed={vals[side] === opt}
                                 onClick={() => setGrade(group, lvl, side, opt)}
-                                className={`font-num px-2 py-0.5 text-[11px] font-medium tabular-nums ${
-                                  oIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                                } ${
-                                  vals[side] === opt
+                                className={`font-num min-h-8 px-2.5 py-1 text-[11px] font-medium tabular-nums tab:min-h-0 tab:px-2 tab:py-0.5 ${oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                  } ${vals[side] === opt
                                     ? 'bg-[var(--teal-mid)] font-semibold text-white'
                                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                }`}
+                                  }`}
                               >
                                 {opt}
                               </Button>
@@ -1650,7 +1622,7 @@ export function ObjectiveNeuroScreenCard({
                       disabled={readOnly}
                       aria-label={`Remove ${lvl}`}
                       onClick={() => removeLevel(group, lvl)}
-                      className="rounded px-1 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                      className="col-start-2 row-start-1 inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] tab:col-start-3 tab:min-h-0 tab:min-w-0"
                     >
                       ✕
                     </Button>

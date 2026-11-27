@@ -444,4 +444,30 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     );
     expect(handmadePlusBtns).toHaveLength(0);
   });
+
+  it('renders Rehab phase and Reason for discharge as wrapping ChipButton pills with deselect (Slice 2 R1)', () => {
+    render(<Harness />);
+
+    const phaseGroup = screen.getByRole('group', { name: 'Rehab phase' });
+    expect(phaseGroup.className).toContain('flex-wrap');
+    expect(phaseGroup.className).not.toContain('overflow-hidden rounded-lg border');
+
+    const dischargeBtn = within(phaseGroup).getByRole('button', { name: 'Discharge' });
+    expect(dischargeBtn.className).toContain('rounded-full');
+    fireEvent.click(dischargeBtn);
+    expect(dischargeBtn.getAttribute('aria-pressed')).toBe('true');
+
+    const reasonGroup = screen.getByRole('group', { name: 'Reason for discharge' });
+    expect(reasonGroup.className).toContain('flex-wrap');
+    const goalsMetBtn = within(reasonGroup).getByRole('button', { name: 'Goals met' });
+    expect(goalsMetBtn.className).toContain('rounded-full');
+    fireEvent.click(goalsMetBtn);
+    expect(goalsMetBtn.getAttribute('aria-pressed')).toBe('true');
+    // Tapping again deselects
+    fireEvent.click(goalsMetBtn);
+    expect(goalsMetBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(dischargeBtn);
+    expect(dischargeBtn.getAttribute('aria-pressed')).toBe('false');
+  });
 });
