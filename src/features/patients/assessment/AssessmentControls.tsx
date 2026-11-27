@@ -58,7 +58,8 @@ export function Block({ title, children, testId }: { title: string; children: Re
         <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-[var(--teal)]" />
         {title}
       </h3>
-      <div>{children}</div>
+      {/* Plain fields get 16 px between them; FieldRows opt out (!mt-0) because they carry their own padding and line. */}
+      <div className="[&>*+*]:mt-4">{children}</div>
     </div>
   );
 }
@@ -86,7 +87,7 @@ export function FieldRow({
   return (
     <div
       data-testid={testId}
-      className="grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2.5 first:border-t-0 first:pt-1 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3"
+      className="!mt-0 grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2.5 first:border-t-0 first:pt-1 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3"
     >
       <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1.5">
         {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
