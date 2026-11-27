@@ -193,7 +193,7 @@ export function PrintBodyMap({
         </g>
 
         {/* Past surgery / injury patterns */}
-        <g clipPath={`url(#${clipId})`}>
+        <g clipPath={`url(#${clipId})`} style={{ mixBlendMode: 'multiply' }}>
           {Object.entries(BC_SEGMENTS).map(([segKey, polys]) => {
             const history = layers.get(segKey)?.history;
             if (!history) return null;

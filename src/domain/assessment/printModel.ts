@@ -752,12 +752,16 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
   const byRegion = groupInOrder(tests, (s) => specialTestRegion(p, s));
   const testLines: Span[][] = [];
   byRegion.forEach(([region, list]) => {
-    const sides = [...new Set(list.map((s) => s.side).filter(Boolean))];
+    const sharedSide =
+      list.length > 0 && list.every((s) => s.side && s.side === list[0].side)
+        ? list[0].side
+        : undefined;
+    const hoistedSide = region ? sharedSide : undefined;
     const head = region
-      ? `${regionLabel(region)}${sides.length === 1 ? ` (${sides[0]})` : ''}: `
+      ? `${regionLabel(region)}${hoistedSide ? ` (${hoistedSide})` : ''}: `
       : '';
     const items = list.map((s) => {
-      const sideTag = sides.length > 1 && s.side ? ` ${s.side}` : '';
+      const sideTag = s.side && !hoistedSide ? ` ${s.side}` : '';
       const res = s.result.toLowerCase();
       return [
         t(`${s.test.trim()}${sideTag} `),
@@ -866,9 +870,9 @@ function doseLine(p: AssessmentPayloadV14, d: InterventionDoseV14, showPlace: bo
   return `${head}${bits.length ? `${sep}${bits.join(', ')}` : ''}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
 }
 
-/** A list line with its item name semibold when the list has several items ("**Clamshells** — 3 × 15, daily"). */
+/** A list line with its item name semibold when the list has several items and detail follows ("**Clamshells** — 3 × 15, daily"). */
 function nameFirst(line: string, name: string, emphasise: boolean): Span[] {
-  if (!emphasise || !name || !line.startsWith(name)) return [t(line)];
+  if (!emphasise || !name || !line.startsWith(name) || line.length <= name.length) return [t(line)];
   return [t(name, { strong: true }), t(line.slice(name.length))];
 }
 

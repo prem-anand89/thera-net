@@ -411,9 +411,13 @@ function BodyChartCanvas({
             })}
           </g>
 
-          {/* Layer 2: Past surgery / injury patterns (drawn ABOVE fill, unblended, opacity by recency) */}
+          {/* Layer 2: Past surgery / injury patterns (drawn ABOVE fill, multiply blended, opacity by recency) */}
           {layerFlags.history && (
-            <g clipPath={`url(#${clipId})`} data-testid="chart-history-layer">
+            <g
+              clipPath={`url(#${clipId})`}
+              data-testid="chart-history-layer"
+              style={{ mixBlendMode: 'multiply' }}
+            >
               {Object.entries(BC_SEGMENTS).map(([segKey, polys]) => {
                 const history = layers.get(segKey)?.history;
                 if (!history) return null;

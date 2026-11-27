@@ -587,6 +587,7 @@ describe('assessmentPrintModel', () => {
     const tr = section(p, 'treatment');
     const manual = tr?.rows.find((r) => r.label === 'Manual therapy');
     expect(manual?.lines[0][0]).toEqual({ text: 'Joint mobilisation', strong: true });
+    expect(manual?.lines[1]).toEqual([{ text: 'MFR' }]);
     expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
     const pl = section(p, 'plan');
     const home = pl?.rows.find((r) => r.label === 'Home program');
@@ -656,5 +657,65 @@ describe('assessmentPrintModel', () => {
 
   it('an empty note prints no sections', () => {
     expect(assessmentPrintModel(emptyPayloadV14(), { noteId: NOTE_ID }).sections).toEqual([]);
+  });
+
+  it('special tests hoist side onto region heading only when every test in that region shares the same side (P2)', () => {
+    // (a) all tests R -> heading "(R)", no per-test side
+    const allR = sample();
+    allR.chiefComplaint.anatomicalRegion = 'Shoulder';
+    allR.objective.specialTests = [
+      { test: 'Anterior drawer', side: 'R', result: 'Positive', region: 'Shoulder' },
+      { test: 'Hawkins-Kennedy', side: 'R', result: 'Positive', region: 'Shoulder' },
+    ];
+    expect(
+      section(allR, 'objective')
+        ?.rows.find((r) => r.label === 'Special tests')
+        ?.lines.map((l) => text(l))
+    ).toEqual(['Shoulder / Scapula (R): Anterior drawer positive, Hawkins-Kennedy positive']);
+
+    // (b) one R + one unsided -> no heading side, side stays on the sided test only
+    const mixedUnsided = sample();
+    mixedUnsided.chiefComplaint.anatomicalRegion = 'Shoulder';
+    mixedUnsided.objective.specialTests = [
+      { test: 'Anterior drawer', side: 'R', result: 'Positive', region: 'Shoulder' },
+      { test: 'Hawkins-Kennedy', result: 'Positive', region: 'Shoulder' },
+    ];
+    expect(
+      section(mixedUnsided, 'objective')
+        ?.rows.find((r) => r.label === 'Special tests')
+        ?.lines.map((l) => text(l))
+    ).toEqual(['Shoulder / Scapula: Anterior drawer R positive, Hawkins-Kennedy positive']);
+
+    // (c) R + L -> no heading side, per-test sides kept
+    const bothSides = sample();
+    bothSides.chiefComplaint.anatomicalRegion = 'Shoulder';
+    bothSides.objective.specialTests = [
+      { test: 'Anterior drawer', side: 'R', result: 'Positive', region: 'Shoulder' },
+      { test: 'Hawkins-Kennedy', side: 'L', result: 'Negative', region: 'Shoulder' },
+    ];
+    expect(
+      section(bothSides, 'objective')
+        ?.rows.find((r) => r.label === 'Special tests')
+        ?.lines.map((l) => text(l))
+    ).toEqual(['Shoulder / Scapula: Anterior drawer R positive, Hawkins-Kennedy L negative']);
+  });
+
+  it('treatment multi-item list bolds item name only when detail follows (P3)', () => {
+    const p = sample();
+    p.treatment = {
+      interventionDosage: [
+        { category: 'Manual therapy', type: 'Dry needling' },
+        { category: 'Manual therapy', type: 'Fascial Manipulation (FM)' },
+        { category: 'Therapeutic exercise', type: 'Strengthening (general)', rpe: 6 },
+        { category: 'Therapeutic exercise', type: 'Isometric loading' },
+      ],
+    };
+    const tr = section(p, 'treatment');
+    const manual = tr?.rows.find((r) => r.label === 'Manual therapy');
+    expect(manual?.lines).toEqual([[{ text: 'Dry needling' }], [{ text: 'Fascial Manipulation (FM)' }]]);
+
+    const exercise = tr?.rows.find((r) => r.label === 'Exercise');
+    expect(exercise?.lines[0]?.[0]).toEqual({ text: 'Strengthening (general)', strong: true });
+    expect(exercise?.lines[1]).toEqual([{ text: 'Isometric loading' }]);
   });
 });
