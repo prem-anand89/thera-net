@@ -1,6 +1,64 @@
-import type { ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { painScoreTone, toneClasses, type Tone } from './assessmentColours';
 import { Button } from '@/components/Button';
+
+/** Scroll-margin clearing the app header, sticky assessment strip, and sticky open section header. */
+export const REVEAL_SCROLL_MT =
+  'scroll-mt-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5rem)+3rem)]';
+
+/** Subtle 800 ms highlight applied when a "+" reveal opens a block off-screen (skipped under reduced-motion). */
+export const REVEAL_HIGHLIGHT_CLS = 'bg-[var(--teal-mist)]/55';
+
+/**
+ * Scrolls a newly revealed block into view after React commits it and flashes a brief soft-teal highlight
+ * (respecting `prefers-reduced-motion`: instant scroll, no flash).
+ */
+export function useRevealFocus() {
+  const pendingIdRef = useRef<string | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const [tick, setTick] = useState(0);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  const reveal = useCallback((testId: string) => {
+    pendingIdRef.current = testId;
+    setTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const id = pendingIdRef.current;
+    if (!id) return;
+    pendingIdRef.current = null;
+    const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    if (!el) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    }
+    if (!reduced) {
+      setHighlightedId(id);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        setHighlightedId((cur) => (cur === id ? null : cur));
+        timerRef.current = null;
+      }, 800);
+    }
+  }, [tick]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    []
+  );
+
+  return {
+    reveal,
+    isHighlighted: (testId: string) => highlightedId === testId,
+  };
+}
 
 export const assessmentInputCls =
   'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
@@ -51,19 +109,23 @@ export function Block({
   subtitle,
   children,
   testId,
+  highlighted = false,
 }: {
   title: string;
   /** Short muted description beside the title, e.g. "provocative / diagnostic". */
   subtitle?: string;
   children: ReactNode;
   testId?: string;
+  /** Brief subtle highlight when newly revealed via a "+" chip. */
+  highlighted?: boolean;
 }) {
   return (
     // Owner, 2026-11-27 ("Labels" layout): blocks are separated by a 2 px soft-teal line and space — a different
     // level from the 1 px pale lines between questions (FieldRow). Block title: sub-heading with a teal marker.
     <div
       data-testid={testId}
-      className="border-t-2 border-[var(--teal)]/30 pb-2 pt-4 first:border-t-0 first:pt-3 last:pb-0 tab:pt-5"
+      data-highlighted={highlighted ? 'true' : undefined}
+      className={`${REVEAL_SCROLL_MT} border-t-2 border-[var(--teal)]/30 pb-2 pt-4 transition-colors duration-700 first:border-t-0 first:pt-3 last:pb-0 tab:pt-5 motion-reduce:transition-none ${highlighted ? REVEAL_HIGHLIGHT_CLS : ''}`}
     >
       <h3 className="font-display mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-semibold text-[var(--ink)]">
         <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-[var(--teal)]" />

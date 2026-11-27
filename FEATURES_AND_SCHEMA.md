@@ -590,7 +590,7 @@ muted after the muscle (`ExamRow.method`), a dynamometer + manual-grade pair sho
 "manual grade" only (`pairedWithPrevious`, no line between), R / L weaker in rust when the grade gap is a full grade
 or more, notes grouped per side ("R: passive 125°, springy end-feel"), midline values centred, region bars with a teal
 left edge, no doubled line above "Strength", a line between the footnote and the rows below. One "Special tests" row
-with a line per region (a side is shown on the region heading only when every test in that region has the same side);
+with a line per region (a side is shown on the region heading only when every test in that region has the same side; in the editor, bilateral regions show independent R and L strips per test with no "Both" button and store one `{ test, side, result }` row per tapped side, while spine/central regions keep one strip);
 "✓ Screened — no other deficits" is a quiet closing line (`PrintSection.closing`). In lists of
 several, treatment and home-exercise names are semibold when detail follows; category responses and goal status are coloured (met moss,
 revised amber, discontinued muted); load-management keys semibold; home exercises print "progress:". Free text keeps

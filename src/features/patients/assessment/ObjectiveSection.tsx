@@ -19,6 +19,7 @@ import {
   FieldRow,
   InlinePlusToggle,
   SegmentedChoice,
+  useRevealFocus,
 } from './AssessmentControls';
 import { handleNumberEnterNav } from './AssessmentRefinements';
 import {
@@ -60,13 +61,17 @@ const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
 
 type GradedObsKey = 'Joint effusion' | 'Muscle bulk' | 'Pitting edema' | 'Posture / alignment';
 
-function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
-  if (!ns) return false;
-  return Boolean(
-    (ns.dermatomes && Object.keys(ns.dermatomes as Record<string, unknown>).length) ||
-    (ns.myotomes && Object.keys(ns.myotomes as Record<string, unknown>).length) ||
-    (ns.reflexes && Object.keys(ns.reflexes as Record<string, unknown>).length)
+function countNeuroScreenLevels(ns: ObjectiveV14['neuroScreen']): number {
+  if (!ns) return 0;
+  return (
+    (ns.dermatomes ? Object.keys(ns.dermatomes as Record<string, unknown>).length : 0) +
+    (ns.myotomes ? Object.keys(ns.myotomes as Record<string, unknown>).length : 0) +
+    (ns.reflexes ? Object.keys(ns.reflexes as Record<string, unknown>).length : 0)
   );
+}
+
+function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
+  return countNeuroScreenLevels(ns) > 0;
 }
 
 /**
@@ -116,6 +121,7 @@ export function ObjectiveSection({
   const [pinWarning, setPinWarning] = useState<string>('');
 
   // Expandable optional cards (auto-open if payload already contains data)
+  const { reveal, isHighlighted } = useRevealFocus();
   const [openJointMob, setOpenJointMob] = useState(() => Boolean(obj.jointMobility?.length));
   const [openMuscleLen, setOpenMuscleLen] = useState(() => Boolean(obj.muscleLength?.length));
   const [openFuncScreen, setOpenFuncScreen] = useState(() => Boolean(obj.functionalScreen?.length));
@@ -720,6 +726,7 @@ export function ObjectiveSection({
       {/* Block 4: Special tests */}
       <ObjectiveSpecialTestsCard
         region={effectiveRegion}
+        complaintSide={complaintSide}
         rows={obj.specialTests ?? []}
         onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
         readOnly={readOnly}
@@ -741,6 +748,7 @@ export function ObjectiveSection({
           }
           readOnly={readOnly}
           placeholder="Joint…"
+          highlighted={isHighlighted('objective-block-joint-mobility')}
         />
       )}
 
@@ -759,6 +767,7 @@ export function ObjectiveSection({
           }
           readOnly={readOnly}
           placeholder="Muscle…"
+          highlighted={isHighlighted('objective-block-muscle-length')}
         />
       )}
 
@@ -772,6 +781,7 @@ export function ObjectiveSection({
           pinnedIds={pinnedIds}
           onTogglePin={handleTogglePin}
           readOnly={readOnly}
+          highlighted={isHighlighted('objective-block-functional-screening')}
         />
       )}
 
@@ -783,6 +793,7 @@ export function ObjectiveSection({
             patchObjective((cur) => ({ ...cur, neurodynamics: next }))
           }
           readOnly={readOnly}
+          highlighted={isHighlighted('objective-block-neurodynamics')}
         />
       )}
 
@@ -792,12 +803,17 @@ export function ObjectiveSection({
           neuroScreen={obj.neuroScreen}
           onChangeNeuroScreen={(next) => patchObjective((cur) => ({ ...cur, neuroScreen: next }))}
           readOnly={readOnly}
+          highlighted={isHighlighted('objective-block-neuro-screen')}
         />
       )}
 
       {(openAnotherRegion || secondaryRegions.length > 0) && (
         <>
-          <Block title="Another region" testId="objective-block-another-region">
+          <Block
+            title="Another region"
+            testId="objective-block-another-region"
+            highlighted={isHighlighted('objective-block-another-region')}
+          >
             <p className="pb-1 text-[11px] text-[var(--muted)]">
               ROM, Strength &amp; Special tests for a secondary / compensatory check
             </p>
@@ -875,6 +891,7 @@ export function ObjectiveSection({
                 />
                 <ObjectiveSpecialTestsCard
                   region={secReg}
+                  complaintSide={complaintSide}
                   rows={obj.specialTests ?? []}
                   onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
                   readOnly={readOnly}
@@ -902,37 +919,63 @@ export function ObjectiveSection({
             <InlinePlusToggle
               open={openJointMob}
               label="Joint mobility"
-              onToggle={() => setOpenJointMob((v) => !v)}
+              count={obj.jointMobility?.length ?? 0}
+              onToggle={() => {
+                if (!openJointMob) reveal('objective-block-joint-mobility');
+                setOpenJointMob((v) => !v);
+              }}
               disabled={readOnly}
             />
             <InlinePlusToggle
               open={openMuscleLen}
               label="Muscle length"
-              onToggle={() => setOpenMuscleLen((v) => !v)}
+              count={obj.muscleLength?.length ?? 0}
+              onToggle={() => {
+                if (!openMuscleLen) reveal('objective-block-muscle-length');
+                setOpenMuscleLen((v) => !v);
+              }}
               disabled={readOnly}
             />
             <InlinePlusToggle
               open={openFuncScreen}
               label="Functional screening"
-              onToggle={() => setOpenFuncScreen((v) => !v)}
+              count={obj.functionalScreen?.length ?? 0}
+              onToggle={() => {
+                if (!openFuncScreen) reveal('objective-block-functional-screening');
+                setOpenFuncScreen((v) => !v);
+              }}
               disabled={readOnly}
             />
             <InlinePlusToggle
               open={openNeurodyn}
               label="Neurodynamics"
-              onToggle={() => setOpenNeurodyn((v) => !v)}
+              count={obj.neurodynamics?.length ?? 0}
+              onToggle={() => {
+                if (!openNeurodyn) reveal('objective-block-neurodynamics');
+                setOpenNeurodyn((v) => !v);
+              }}
               disabled={readOnly}
             />
             <InlinePlusToggle
               open={openNeuroScreen}
               label="Neuro screen"
-              onToggle={() => setOpenNeuroScreen((v) => !v)}
+              count={countNeuroScreenLevels(obj.neuroScreen)}
+              onToggle={() => {
+                if (!openNeuroScreen) reveal('objective-block-neuro-screen');
+                setOpenNeuroScreen((v) => !v);
+              }}
               disabled={readOnly}
             />
             <InlinePlusToggle
               open={openAnotherRegion || secondaryRegions.length > 0}
               label="Another region"
-              onToggle={() => setOpenAnotherRegion((v) => !v)}
+              count={secondaryRegions.length}
+              onToggle={() => {
+                if (!openAnotherRegion && secondaryRegions.length === 0) {
+                  reveal('objective-block-another-region');
+                }
+                setOpenAnotherRegion((v) => !v);
+              }}
               disabled={readOnly}
             />
             {QUESTIONNAIRES_READY && (
@@ -1015,7 +1058,10 @@ export function ObjectiveSection({
                     {item.key === 'neuro-screen' && !readOnly ? (
                       <Button
                         type="button"
-                        onClick={() => setOpenNeuroScreen(true)}
+                        onClick={() => {
+                          reveal('objective-block-neuro-screen');
+                          setOpenNeuroScreen(true);
+                        }}
                         className="text-left text-[13px] font-medium text-[var(--teal-strong)] underline decoration-[var(--teal)]/45 underline-offset-2 hover:text-[var(--teal)]"
                       >
                         {item.label}

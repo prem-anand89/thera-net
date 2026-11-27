@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { historySentence } from '@/domain/assessment/sentences/history';
@@ -313,11 +313,14 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.history.surgeries?.[0]?.date).toBe('2015-02');
 
-    // A 2027 year shows "That's after today" and is not saved
-    fireEvent.change(year2, { target: { value: '2027' } });
+    // Choosing "Earlier…" switches to a 4-digit year input where a 2027 year shows "That's after today" and is not saved
+    fireEvent.change(year2, { target: { value: 'earlier' } });
+    const customYear = within(panel2).getByLabelText('Surgery 1 date year') as HTMLInputElement;
+    expect(customYear.tagName).toBe('INPUT');
+    fireEvent.change(customYear, { target: { value: '2027' } });
     expect(screen.getByTestId('partial-date-problem').textContent).toBe("That's after today");
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.history.surgeries?.[0]?.date).toBe('2015-02');
+    expect(p.history.surgeries?.[0]?.date).toBeUndefined();
   });
 
   it('gives timeline detail and family condition inputs full width on phones and indents the open date panel', () => {
@@ -343,5 +346,43 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     expect(condInput.className).toContain('tab:basis-0');
     expect(condInput.className).toContain('tab:flex-1');
     expect(condInput.className.split(/\s+/)).not.toContain('flex-1');
+  });
+
+  it('uses a reverse-chronological Year dropdown with Earlier… fallback, places the open Date panel right under the Date button on phones (C1), and scrolls newly opened panels into view (C4)', () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    render(<Harness today="2026-11-27" />);
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    expect(scrollSpy).toHaveBeenCalled();
+    expect(screen.getByTestId('history-panel-timeline').getAttribute('data-highlighted')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
+
+    const panel = screen.getByTestId('partial-date-panel');
+    // Date panel wrapper sits directly after Date button & ✕ on phones (order-4 basis-full tab:order-10)
+    expect(panel.parentElement?.className).toContain('order-4');
+    expect(panel.parentElement?.className).toContain('basis-full');
+    expect(panel.parentElement?.className).toContain('tab:order-10');
+
+    // Year is a reverse-chronological <select> from currentYear down to currentYear - 90 + Earlier…
+    const yearSelect = within(panel).getByLabelText('Injury 1 date year') as HTMLSelectElement;
+    expect(yearSelect.tagName).toBe('SELECT');
+    const optVals = Array.from(yearSelect.options).map((o) => o.value);
+    expect(optVals[0]).toBe('');
+    expect(optVals[1]).toBe('2026');
+    expect(optVals[2]).toBe('2025');
+    expect(optVals[optVals.length - 2]).toBe('1936');
+    expect(optVals[optVals.length - 1]).toBe('earlier');
+
+    // Selecting "Earlier…" allows entering an older year like 1925
+    fireEvent.change(yearSelect, { target: { value: 'earlier' } });
+    const yearInput = within(panel).getByLabelText('Injury 1 date year') as HTMLInputElement;
+    expect(yearInput.tagName).toBe('INPUT');
+    fireEvent.change(yearInput, { target: { value: '1925' } });
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.history.traumas?.[0]?.date).toBe('1925');
   });
 });

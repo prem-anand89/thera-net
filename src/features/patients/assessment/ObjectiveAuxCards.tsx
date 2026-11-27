@@ -40,7 +40,6 @@ type SpecialTestRow = NonNullable<ObjectiveV14['specialTests']>[number];
 interface SpecialEntry {
   id: string;
   test: string;
-  side?: 'R' | 'L';
   custom?: boolean;
   entryRegion?: RegionKey;
   regionManual?: boolean;
@@ -48,6 +47,7 @@ interface SpecialEntry {
 
 export function ObjectiveSpecialTestsCard({
   region,
+  complaintSide,
   rows,
   onChangeRows,
   readOnly,
@@ -55,6 +55,7 @@ export function ObjectiveSpecialTestsCard({
   heading = 'Special tests',
 }: {
   region: string;
+  complaintSide?: Side;
   rows: readonly SpecialTestRow[];
   onChangeRows: (next: SpecialTestRow[]) => void;
   readOnly: boolean;
@@ -65,19 +66,25 @@ export function ObjectiveSpecialTestsCard({
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const [entries, setEntries] = useState<SpecialEntry[]>(() =>
-    rows
-      .filter((r) => (namePrefix ? r.test.startsWith(namePrefix) : !r.test.includes(' — ')))
-      .map((r) => ({
+  const [entries, setEntries] = useState<SpecialEntry[]>(() => {
+    const seen = new Set<string>();
+    const list: SpecialEntry[] = [];
+    for (const r of rows) {
+      if (namePrefix ? !r.test.startsWith(namePrefix) : r.test.includes(' — ')) continue;
+      const display = namePrefix ? r.test.slice(namePrefix.length) : r.test;
+      if (!display || seen.has(display)) continue;
+      seen.add(display);
+      list.push({
         id: `st-${nextIdRef.current++}`,
-        test: namePrefix ? r.test.slice(namePrefix.length) : r.test,
-        side: r.side,
+        test: display,
         entryRegion:
           r.region ??
           inferRegionFromFindingName(r.test) ??
           (isRegionKey(region) ? region : undefined),
-      }))
-  );
+      });
+    }
+    return list;
+  });
 
   useEffect(() => {
     setEntries((prev) => {
@@ -92,7 +99,6 @@ export function ObjectiveSpecialTestsCard({
         additions.push({
           id: `st-${nextIdRef.current++}`,
           test: display,
-          side: r.side,
           entryRegion:
             r.region ??
             inferRegionFromFindingName(r.test) ??
@@ -108,9 +114,9 @@ export function ObjectiveSpecialTestsCard({
     return namePrefix && t ? `${namePrefix}${t}` : t;
   }
 
-  function findRow(display: string): SpecialTestRow | undefined {
+  function findSideRow(display: string, side: 'R' | 'L' | 'Value'): SpecialTestRow | undefined {
     const key = fullTestName(display);
-    return rows.find((r) => r.test === key);
+    return rows.find((r) => r.test === key && (side === 'Value' ? !r.side : r.side === side));
   }
 
   function addTest(name: string, custom = false) {
@@ -122,12 +128,18 @@ export function ObjectiveSpecialTestsCard({
     ]);
   }
 
-  function setResult(entry: SpecialEntry, result: SpecialTestRow['result']) {
+  function setSideResult(
+    entry: SpecialEntry,
+    side: 'R' | 'L' | 'Value',
+    result: SpecialTestRow['result']
+  ) {
     const key = fullTestName(entry.test);
     if (!key) return;
-    const existing = findRow(entry.test);
+    const matches = (r: SpecialTestRow) =>
+      r.test === key && (side === 'Value' ? !r.side : r.side === side);
+    const existing = rows.find(matches);
     if (existing && existing.result === result) {
-      onChangeRows(rows.filter((r) => r.test !== key));
+      onChangeRows(rows.filter((r) => !matches(r)));
       return;
     }
     const rowRegion =
@@ -135,11 +147,11 @@ export function ObjectiveSpecialTestsCard({
     const nextRow: SpecialTestRow = {
       test: key,
       result,
+      ...(side !== 'Value' ? { side } : {}),
       ...(rowRegion ? { region: rowRegion } : {}),
-      ...(entry.side ? { side: entry.side } : existing?.side ? { side: existing.side } : {}),
       ...(existing?.note ? { note: existing.note } : {}),
     };
-    const idx = rows.findIndex((r) => r.test === key);
+    const idx = rows.findIndex(matches);
     if (idx >= 0) {
       const copy = [...rows];
       copy[idx] = nextRow;
@@ -147,22 +159,6 @@ export function ObjectiveSpecialTestsCard({
     } else {
       onChangeRows([...rows, nextRow]);
     }
-  }
-
-  function setSide(entry: SpecialEntry, side: 'R' | 'L') {
-    const nextSide = entry.side === side ? undefined : side;
-    setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, side: nextSide } : e)));
-    const key = fullTestName(entry.test);
-    if (!key) return;
-    onChangeRows(
-      rows.map((r) => {
-        if (r.test !== key) return r;
-        const copy = { ...r };
-        if (nextSide) copy.side = nextSide;
-        else delete copy.side;
-        return copy;
-      })
-    );
   }
 
   function renameEntry(entry: SpecialEntry, nextName: string) {
@@ -232,7 +228,7 @@ export function ObjectiveSpecialTestsCard({
       if (removedRowsWithIdx.length > 0) {
         const next = [...rowsRef.current];
         for (const { row, idx } of removedRowsWithIdx) {
-          if (!next.some((r) => r.test === row.test)) {
+          if (!next.some((r) => r.test === row.test && r.side === row.side)) {
             next.splice(Math.min(idx, next.length), 0, row);
           }
         }
@@ -276,8 +272,14 @@ export function ObjectiveSpecialTestsCard({
         </FieldRow>
 
         {entries.map((entry) => {
-          const row = findRow(entry.test);
           const label = entry.test || 'Special test';
+          const effectiveEntryRegion = entry.entryRegion ?? region;
+          const baseSides = sidesForRegion(effectiveEntryRegion);
+          const hasLegacyUnsided =
+            baseSides[0] !== 'Value' && Boolean(findSideRow(entry.test, 'Value'));
+          const entrySides: readonly ('R' | 'L' | 'Value')[] = hasLegacyUnsided
+            ? [...baseSides, 'Value']
+            : baseSides;
 
           const removeBtn = (
             <Button
@@ -330,61 +332,61 @@ export function ObjectiveSpecialTestsCard({
 
           return (
             <FieldRow key={entry.id} label={rowLabel} trailing={removeBtn}>
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Optional side */}
-                <div
-                  role="group"
-                  aria-label={`${label} side`}
-                  className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
-                >
-                  {(['R', 'L'] as const).map((s, idx) => (
-                    <Button
-                      key={s}
-                      type="button"
-                      disabled={readOnly}
-                      aria-pressed={(row?.side ?? entry.side) === s}
-                      onClick={() => setSide(entry, s)}
-                      className={`px-2 py-1 text-[11px] font-semibold transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${(row?.side ?? entry.side) === s
-                          ? 'bg-[var(--teal-mid)] text-white'
-                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
-                    >
-                      {s}
-                    </Button>
-                  ))}
-                </div>
-
-                {/* Negative / Positive / Equivocal */}
-                <div
-                  role="group"
-                  aria-label={`${label} result`}
-                  className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
-                >
-                  {SPECIAL_TEST_RESULTS.map((res, idx) => {
-                    const active = row?.result === res;
-                    return (
-                      <Button
-                        key={res}
-                        type="button"
-                        disabled={readOnly}
-                        aria-pressed={active}
-                        onClick={() => setResult(entry, res)}
-                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                          } ${active
-                            ? res === 'Positive'
-                              ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
-                              : res === 'Equivocal'
-                                ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
-                                : 'bg-[var(--teal-mid)] font-semibold text-white'
-                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
+              <div className="flex flex-wrap items-center gap-2.5">
+                {entrySides.map((side) => {
+                  const row = findSideRow(entry.test, side);
+                  const affected =
+                    (complaintSide === 'Right' && side === 'R') ||
+                    (complaintSide === 'Left' && side === 'L') ||
+                    complaintSide === 'Bilateral';
+                  const ariaLabel = side === 'Value' ? `${label} result` : `${label} ${side} result`;
+                  return (
+                    <div key={side} className="inline-flex items-center gap-1.5">
+                      {side !== 'Value' && (
+                        <span
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
+                            affected
+                              ? 'bg-[var(--teal-mid)] text-white'
+                              : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
                           }`}
+                        >
+                          {side}
+                        </span>
+                      )}
+                      <div
+                        role="group"
+                        aria-label={ariaLabel}
+                        className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
                       >
-                        {res}
-                      </Button>
-                    );
-                  })}
-                </div>
+                        {SPECIAL_TEST_RESULTS.map((res, idx) => {
+                          const active = row?.result === res;
+                          return (
+                            <Button
+                              key={res}
+                              type="button"
+                              disabled={readOnly}
+                              aria-pressed={active}
+                              onClick={() => setSideResult(entry, side, res)}
+                              className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+                                idx > 0 ? 'border-l border-[var(--border)]' : ''
+                              } ${
+                                active
+                                  ? res === 'Positive'
+                                    ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
+                                    : res === 'Equivocal'
+                                      ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
+                                      : 'bg-[var(--teal-mid)] font-semibold text-white'
+                                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                              }`}
+                            >
+                              {res}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </FieldRow>
           );
@@ -417,6 +419,7 @@ export function ObjectiveSideScaleCard({
   onChangeRows,
   readOnly,
   placeholder,
+  highlighted = false,
 }: {
   heading: string;
   hint: string;
@@ -429,6 +432,7 @@ export function ObjectiveSideScaleCard({
   onChangeRows: (next: NamedFindingV14[]) => void;
   readOnly: boolean;
   placeholder: string;
+  highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -544,7 +548,7 @@ export function ObjectiveSideScaleCard({
   const blockTestId = `objective-block-${heading.toLowerCase().replace(/\s+/g, '-')}`;
 
   return (
-    <Block title={heading} testId={blockTestId}>
+    <Block title={heading} testId={blockTestId} highlighted={highlighted}>
       <p className="pb-1 text-[11px] text-[var(--muted)]">{hint}</p>
 
       <div>
@@ -685,6 +689,7 @@ export function ObjectiveFuncScreenCard({
   pinnedIds,
   onTogglePin,
   readOnly,
+  highlighted = false,
 }: {
   region: string;
   rows: readonly NamedFindingV14[];
@@ -692,6 +697,7 @@ export function ObjectiveFuncScreenCard({
   pinnedIds: readonly string[];
   onTogglePin: (pinId: string, hasName: boolean) => void;
   readOnly: boolean;
+  highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -874,7 +880,11 @@ export function ObjectiveFuncScreenCard({
   const activeNames = new Set(entries.map((e) => e.name));
 
   return (
-    <Block title="Functional screening" testId="objective-block-functional-screening">
+    <Block
+      title="Functional screening"
+      testId="objective-block-functional-screening"
+      highlighted={highlighted}
+    >
       <p className="pb-1 text-[11px] text-[var(--muted)]">
         loaded / compound movement quality &amp; faults
       </p>
@@ -1140,11 +1150,13 @@ export function ObjectiveNeurodynamicsCard({
   rows,
   onChangeRows,
   readOnly,
+  highlighted = false,
 }: {
   region: string;
   rows: readonly NamedFindingV14[];
   onChangeRows: (next: NamedFindingV14[]) => void;
   readOnly: boolean;
+  highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -1200,7 +1212,7 @@ export function ObjectiveNeurodynamicsCard({
   }
 
   return (
-    <Block title="Neurodynamics" testId="objective-block-neurodynamics">
+    <Block title="Neurodynamics" testId="objective-block-neurodynamics" highlighted={highlighted}>
       <p className="pb-1 text-[11px] text-[var(--muted)]">NDT &amp; structural differentiation</p>
 
       <div>
@@ -1318,12 +1330,12 @@ export function ObjectiveNeurodynamicsCard({
                             : undefined,
                       })
                     }
-                    className={`${assessmentSelectCls} !py-1 !text-xs`}
+                    className={`${assessmentSelectCls} max-w-full !py-1 !text-xs`}
                   >
                     <option value="">Symptom reproduction…</option>
                     <option value="None">None</option>
-                    <option value="Concordant">Concordant</option>
-                    <option value="Discordant">Discordant</option>
+                    <option value="Concordant">Concordant (patient&apos;s pain)</option>
+                    <option value="Discordant">Discordant (other stretch)</option>
                   </select>
 
                   {showDiff && (
@@ -1416,11 +1428,13 @@ export function ObjectiveNeuroScreenCard({
   neuroScreen,
   onChangeNeuroScreen,
   readOnly,
+  highlighted = false,
 }: {
   region: string;
   neuroScreen: ObjectiveV14['neuroScreen'];
   onChangeNeuroScreen: (next: ObjectiveV14['neuroScreen']) => void;
   readOnly: boolean;
+  highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const neuroScreenRef = useRef(neuroScreen);
@@ -1637,7 +1651,11 @@ export function ObjectiveNeuroScreenCard({
   }
 
   return (
-    <Block title="Neurological screen" testId="objective-block-neuro-screen">
+    <Block
+      title="Neurological screen"
+      testId="objective-block-neuro-screen"
+      highlighted={highlighted}
+    >
       <p className="pb-1 text-[11px] text-[var(--muted)]">
         dermatomes, myotomes &amp; reflexes (untouched rows stay absent)
       </p>

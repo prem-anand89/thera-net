@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { keyFindings } from '@/domain/assessment/keyFindings';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
@@ -168,11 +168,11 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       target: { value: '180' },
     });
 
-    // Special tests: McMurray's Positive, Lachman's Equivocal
+    // Special tests: McMurray's R Positive, Lachman's R Equivocal (C2 independent R/L strips on Knee)
     clickTextBtn(container, "+ McMurray's");
-    clickGroupBtn(container, "McMurray's result", 'Positive');
+    clickGroupBtn(container, "McMurray's R result", 'Positive');
     clickTextBtn(container, "+ Lachman's");
-    clickGroupBtn(container, "Lachman's result", 'Equivocal');
+    clickGroupBtn(container, "Lachman's R result", 'Equivocal');
 
     // + Joint mobility: Tibiofemoral R II, L III
     clickTextBtn(container, '+ Joint mobility');
@@ -213,9 +213,12 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(screen.getByTestId('obj-print').textContent).toBe(
       PORT_DEVIATIONS['N|sec-objective|print'] ?? expectedN.export.sections['sec-objective'].print
     );
-    expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
-      expectedN.export.keyFindings
+    const expectedKf = expectedN.export.keyFindings.map((item: { kind: string; text: string }) =>
+      item.kind === 'test' && item.text === "McMurray's positive"
+        ? { ...item, text: "McMurray's R positive" }
+        : item
     );
+    expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(expectedKf);
     const hintBox = screen.getByTestId('objective-hint-line');
     expect(hintBox.textContent).toContain('Neurological screen');
     expect(hintBox.textContent).toContain('myotomes/dermatomes/reflexes · in Objective');
@@ -515,8 +518,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     });
     const stRegion = screen.getByLabelText('Custom special test region') as HTMLSelectElement;
     expect(stRegion.value).toBe('Ankle / Foot');
-    clickGroupBtn(container, 'Talar tilt side', 'R');
-    clickGroupBtn(container, 'Talar tilt result', 'Positive');
+    clickGroupBtn(container, 'Talar tilt R result', 'Positive');
 
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.objective.specialTests).toEqual([
@@ -704,5 +706,67 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const levelRow = removeL4.parentElement!;
     expect(levelRow.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
     expect(levelRow.className).toContain('tab:grid-cols-[116px_minmax(0,1fr)_auto]');
+  });
+
+  it('supports independent R and L special test results on limb regions and one strip on spine (C2), compact NDT labels (C3), and reveal scroll + counts (C4)', () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    const elbow = emptyPayloadV14();
+    elbow.chiefComplaint.anatomicalRegion = 'Elbow';
+    elbow.chiefComplaint.side = 'Right';
+
+    const { container, unmount } = render(<Harness initial={elbow} />);
+
+    // C2: Limb region gets independent R and L result strips (no "Both" button)
+    clickTextBtn(container, "+ Cozen's");
+    expect(screen.queryByRole('button', { name: 'Both' })).toBeNull();
+    clickGroupBtn(container, "Cozen's R result", 'Positive');
+    clickGroupBtn(container, "Cozen's L result", 'Negative');
+
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.specialTests).toEqual([
+      { test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' },
+      { test: "Cozen's", side: 'L', result: 'Negative', region: 'Elbow' },
+    ]);
+
+    // Tapping the same L result again clears only L, leaving R intact
+    clickGroupBtn(container, "Cozen's L result", 'Negative');
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.specialTests).toEqual([
+      { test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' },
+    ]);
+
+    // C4: Tapping "+ Joint mobility" scrolls the newly opened block into view, highlights it, and shows item count
+    scrollSpy.mockClear();
+    clickTextBtn(container, '+ Joint mobility');
+    const jmBlock = screen.getByTestId('objective-block-joint-mobility');
+    expect(scrollSpy).toHaveBeenCalled();
+    expect(jmBlock.getAttribute('data-highlighted')).toBe('true');
+    clickTextBtn(container, '+ Radiohumeral');
+    clickGroupBtn(container, 'Joint mobility Radiohumeral R', 'II');
+    expect(screen.getByRole('button', { name: /− Joint mobility · 1/ })).toBeTruthy();
+
+    // C3: Neurodynamics symptom reproduction options have compact self-explanatory labels with unchanged stored values
+    clickTextBtn(container, '+ Neurodynamics');
+    clickTextBtn(container, '+ Add neurodynamic test');
+    const reproSelect = screen.getByLabelText('Neurodynamic test 1 symptom reproduction') as HTMLSelectElement;
+    const optMap = Object.fromEntries(Array.from(reproSelect.options).map((o) => [o.value, o.textContent]));
+    expect(optMap.Concordant).toBe("Concordant (patient's pain)");
+    expect(optMap.Discordant).toBe('Discordant (other stretch)');
+    expect(optMap.None).toBe('None');
+    unmount();
+
+    // C2: Spine region keeps a single unsided strip
+    const lumbar = emptyPayloadV14();
+    lumbar.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    const { container: lumbarContainer } = render(<Harness initial={lumbar} />);
+    clickTextBtn(lumbarContainer, '+ SLR');
+    expect(lumbarContainer.querySelector('[aria-label="SLR R result"]')).toBeNull();
+    clickGroupBtn(lumbarContainer, 'SLR result', 'Positive');
+    const pLumbar = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(pLumbar.objective.specialTests).toEqual([
+      { test: 'SLR', result: 'Positive', region: 'Lumbar Spine' },
+    ]);
   });
 });

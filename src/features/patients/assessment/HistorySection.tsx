@@ -20,8 +20,11 @@ import {
   FieldLabel,
   InlinePlusToggle,
   noSpinnerCls,
+  REVEAL_HIGHLIGHT_CLS,
+  REVEAL_SCROLL_MT,
   SegmentedChoice,
   revealChipCls,
+  useRevealFocus,
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
@@ -180,7 +183,18 @@ function PartialDateLine({
   ariaLabel: string;
 }) {
   const parsed = parsePartialDate(value);
+  const currentYear = Number(today.slice(0, 4)) || new Date().getFullYear();
+  const minDropdownYear = currentYear - 90;
+  const dropdownYears = useMemo(
+    () => Array.from({ length: 91 }, (_, i) => String(currentYear - i)),
+    [currentYear],
+  );
   const [yearDraft, setYearDraft] = useState(parsed.year);
+  const [customYearMode, setCustomYearMode] = useState(() => {
+    if (parsed.year.length !== 4) return false;
+    const n = Number(parsed.year);
+    return n < minDropdownYear || n > currentYear;
+  });
   const [yearsAgoDraft, setYearsAgoDraft] = useState(() => {
     const n = yearsAgoFromYear(parsed.year, today);
     return n !== null && n >= 0 ? String(n) : '';
@@ -239,11 +253,18 @@ function PartialDateLine({
     }
     const y = yearFromYearsAgo(cleaned, today);
     if (y) {
+      const yNum = Number(y);
+      setCustomYearMode(yNum < minDropdownYear || yNum > currentYear);
       setYearDraft(y);
       saveIfValid(y, monthDraft, dayDraft);
     } else {
       const fallbackY = Number(today.slice(0, 4)) - Number(cleaned);
-      setYearDraft(fallbackY >= 1000 ? String(fallbackY) : '');
+      if (fallbackY >= 1000) {
+        setCustomYearMode(fallbackY < minDropdownYear || fallbackY > currentYear);
+        setYearDraft(String(fallbackY));
+      } else {
+        setYearDraft('');
+      }
     }
   }
 
@@ -275,23 +296,63 @@ function PartialDateLine({
   return (
     <div
       data-testid="partial-date-panel"
-      className="mt-2 space-y-1 border-l-2 border-[var(--teal-light)] pl-3"
+      className="mt-1 space-y-1 border-l-2 border-[var(--teal-light)] pl-3"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="inline-flex items-center gap-2">
           <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
             <span>Year</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              aria-label={`${ariaLabel} year`}
-              value={yearDraft}
-              onChange={(e) => handleYearChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="YYYY"
-              className="font-num min-h-8 w-[4.5rem] rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
-            />
+            {customYearMode ? (
+              <span className="inline-flex items-center gap-1">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  aria-label={`${ariaLabel} year`}
+                  value={yearDraft}
+                  onChange={(e) => handleYearChange(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder="YYYY"
+                  className="font-num min-h-8 w-[4.5rem] rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
+                />
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setCustomYearMode(false);
+                    const n = Number(yearDraft);
+                    if (yearDraft.length !== 4 || n < minDropdownYear || n > currentYear) {
+                      handleYearChange('');
+                    }
+                  }}
+                  className="px-1 text-[11px] font-medium text-[var(--teal-strong)] hover:underline"
+                >
+                  List
+                </Button>
+              </span>
+            ) : (
+              <select
+                aria-label={`${ariaLabel} year`}
+                value={yearDraft}
+                onChange={(e) => {
+                  if (e.target.value === 'earlier') {
+                    setCustomYearMode(true);
+                    handleYearChange('');
+                  } else {
+                    handleYearChange(e.target.value);
+                  }
+                }}
+                onKeyDown={handleKeyDown}
+                className={`${assessmentSelectCls} font-num min-h-8 text-xs tabular-nums`}
+              >
+                <option value="">Year…</option>
+                {dropdownYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+                <option value="earlier">Earlier…</option>
+              </select>
+            )}
           </label>
           <label className="inline-flex items-center gap-1 text-xs text-[var(--muted)]">
             <span aria-hidden="true">≈</span>
@@ -349,6 +410,7 @@ function PartialDateLine({
           <Button
             type="button"
             onClick={() => {
+              setCustomYearMode(false);
               setYearDraft('');
               setYearsAgoDraft('');
               setMonthDraft('');
@@ -426,6 +488,7 @@ export function HistorySection({
   const clinic = useContext(ClinicContext);
   const todayIso = today ?? clinicToday(clinic ?? {});
   const notifyRemove = useUndoRemove();
+  const { reveal, isHighlighted } = useRevealFocus();
   const h = payload.history;
 
   // Re-sort trigger: incremented only when a date picker closes so rows never jump while picking a date.
@@ -715,21 +778,30 @@ export function HistorySection({
           label="Surgery / injury / pain"
           count={unifiedRows.length}
           disabled={readOnly}
-          onToggle={() => setShowTimeline((v) => !v)}
+          onToggle={() => {
+            if (!timelineOpen) reveal('history-panel-timeline');
+            setShowTimeline((v) => !v);
+          }}
         />
         <InlinePlusToggle
           open={conditionsOpen}
           label="Conditions"
           count={condUnremarkable ? 1 : conditions.length}
           disabled={readOnly}
-          onToggle={() => setShowConditions((v) => !v)}
+          onToggle={() => {
+            if (!conditionsOpen) reveal('history-panel-conditions');
+            setShowConditions((v) => !v);
+          }}
         />
         <InlinePlusToggle
           open={medsAllergiesOpen}
           label="Medications & allergies"
           count={(h.medications?.trim() ? 1 : 0) + (h.allergies?.trim() ? 1 : 0)}
           disabled={readOnly}
-          onToggle={() => setShowMedsAllergies((v) => !v)}
+          onToggle={() => {
+            if (!medsAllergiesOpen) reveal('history-panel-meds');
+            setShowMedsAllergies((v) => !v);
+          }}
         />
         <InlinePlusToggle
           open={familyOpen}
@@ -737,11 +809,14 @@ export function HistorySection({
           count={familyRows.filter((r) => r.relation || r.condition).length}
           disabled={readOnly}
           onToggle={() => {
-            if (!familyOpen && familyRows.length === 0) {
-              updateHistory((cur) => ({
-                ...cur,
-                family: [{ relation: '', condition: '' }],
-              }));
+            if (!familyOpen) {
+              reveal('history-panel-family');
+              if (familyRows.length === 0) {
+                updateHistory((cur) => ({
+                  ...cur,
+                  family: [{ relation: '', condition: '' }],
+                }));
+              }
             }
             setShowFamily((v) => !v);
           }}
@@ -755,13 +830,20 @@ export function HistorySection({
             (typeof h.activityLevel === 'string' && h.activityLevel ? 1 : 0)
           }
           disabled={readOnly}
-          onToggle={() => setShowLifestyle((v) => !v)}
+          onToggle={() => {
+            if (!lifestyleOpen) reveal('history-panel-lifestyle');
+            setShowLifestyle((v) => !v);
+          }}
         />
       </div>
 
       {/* 1. Unified dated timeline (opens after "+ Surgery / injury / pain" or when rows exist) */}
       {timelineOpen && (
-        <div className="space-y-2 border-t border-[var(--border)]/70 pt-3">
+        <div
+          data-testid="history-panel-timeline"
+          data-highlighted={isHighlighted('history-panel-timeline') ? 'true' : undefined}
+          className={`${REVEAL_SCROLL_MT} space-y-2 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-timeline') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+        >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
               Past surgeries, injuries &amp; pain episodes
@@ -780,7 +862,7 @@ export function HistorySection({
                   <div key={key} className="py-2 first:pt-1 last:pb-0.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
+                        className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
                       >
                         {meta.label}
                       </span>
@@ -798,7 +880,7 @@ export function HistorySection({
                             setOpenDateKey(key);
                           }
                         }}
-                        className={`font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                        className={`order-2 font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
                           dateOpen
                             ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                             : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
@@ -806,6 +888,21 @@ export function HistorySection({
                       >
                         {row.date ? dmy(row.date) : 'Date…'}
                       </Button>
+
+                      {dateOpen && (
+                        <div className="order-4 basis-full tab:order-10">
+                          <PartialDateLine
+                            value={row.date}
+                            today={todayIso}
+                            ariaLabel={dateAriaLabel}
+                            onChange={(date) => patchTimelineRow(row.kind, row.index, { date })}
+                            onClose={() => {
+                              setOpenDateKey(null);
+                              setSortTick((t) => t + 1);
+                            }}
+                          />
+                        </div>
+                      )}
 
                       <select
                         aria-label={`${meta.label} ${row.index + 1} region`}
@@ -816,7 +913,7 @@ export function HistorySection({
                             region: e.target.value || undefined,
                           })
                         }
-                        className={`${assessmentSelectCls} text-xs`}
+                        className={`${assessmentSelectCls} order-5 text-xs tab:order-3`}
                       >
                         <option value="">Region…</option>
                         {HIST_REGIONS.map((r) => (
@@ -835,7 +932,7 @@ export function HistorySection({
                             side: e.target.value || undefined,
                           })
                         }
-                        className={`${assessmentSelectCls} text-xs`}
+                        className={`${assessmentSelectCls} order-6 text-xs tab:order-4`}
                       >
                         <option value="">Side…</option>
                         {SIDE_CHOICES.map((s) => (
@@ -856,7 +953,7 @@ export function HistorySection({
                           })
                         }
                         placeholder={meta.detailPlaceholder}
-                        className={`${assessmentInputCls} w-full basis-full min-w-0 text-xs tab:w-auto tab:flex-1 tab:basis-0 tab:min-w-[160px]`}
+                        className={`${assessmentInputCls} order-7 w-full basis-full min-w-0 text-xs tab:order-5 tab:w-auto tab:flex-1 tab:basis-0 tab:min-w-[160px]`}
                       />
 
                       {row.kind === 'pain' ? (
@@ -869,7 +966,7 @@ export function HistorySection({
                               status: e.target.value || undefined,
                             })
                           }
-                          className={`${assessmentSelectCls} text-xs`}
+                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6`}
                         >
                           <option value="">Status…</option>
                           {PAIN_STATUS_CHOICES.map((st) => (
@@ -888,7 +985,7 @@ export function HistorySection({
                               recovery: e.target.value || undefined,
                             })
                           }
-                          className={`${assessmentSelectCls} text-xs`}
+                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6`}
                         >
                           <option value="">Recovery…</option>
                           {RECOVERY_CHOICES.map((rec) => (
@@ -900,17 +997,19 @@ export function HistorySection({
                       )}
 
                       {row.kind === 'surgery' && (
-                        <ChipButton
-                          selected={Boolean(row.adherentScar)}
-                          disabled={readOnly}
-                          onClick={() =>
-                            patchTimelineRow('surgery', row.index, {
-                              adherentScar: row.adherentScar ? undefined : true,
-                            })
-                          }
-                        >
-                          Adherent scar
-                        </ChipButton>
+                        <span className="order-9 tab:order-7">
+                          <ChipButton
+                            selected={Boolean(row.adherentScar)}
+                            disabled={readOnly}
+                            onClick={() =>
+                              patchTimelineRow('surgery', row.index, {
+                                adherentScar: row.adherentScar ? undefined : true,
+                              })
+                            }
+                          >
+                            Adherent scar
+                          </ChipButton>
+                        </span>
                       )}
 
                       {!readOnly && (
@@ -918,25 +1017,12 @@ export function HistorySection({
                           type="button"
                           aria-label={`Remove ${meta.label.toLowerCase()} ${row.index + 1}`}
                           onClick={() => removeTimelineRow(row.kind, row.index)}
-                          className="ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                          className="order-3 ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:order-8"
                         >
                           ✕
                         </Button>
                       )}
                     </div>
-
-                    {dateOpen && (
-                      <PartialDateLine
-                        value={row.date}
-                        today={todayIso}
-                        ariaLabel={dateAriaLabel}
-                        onChange={(date) => patchTimelineRow(row.kind, row.index, { date })}
-                        onClose={() => {
-                          setOpenDateKey(null);
-                          setSortTick((t) => t + 1);
-                        }}
-                      />
-                    )}
                   </div>
                 );
               })}
@@ -961,7 +1047,11 @@ export function HistorySection({
 
       {/* 2. Medical conditions (only after "+ Conditions" or when conditions exist) */}
       {conditionsOpen && (
-        <div className="space-y-2.5 border-t border-[var(--border)]/70 pt-3">
+        <div
+          data-testid="history-panel-conditions"
+          data-highlighted={isHighlighted('history-panel-conditions') ? 'true' : undefined}
+          className={`${REVEAL_SCROLL_MT} space-y-2.5 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-conditions') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
               Medical conditions
@@ -1054,7 +1144,11 @@ export function HistorySection({
 
       {/* 3. Medications & Allergies — one-line inputs with quick chips */}
       {medsAllergiesOpen && (
-        <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)]/70 pt-3 tab:grid-cols-2">
+        <div
+          data-testid="history-panel-meds"
+          data-highlighted={isHighlighted('history-panel-meds') ? 'true' : undefined}
+          className={`${REVEAL_SCROLL_MT} grid grid-cols-1 gap-3 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 tab:grid-cols-2 motion-reduce:transition-none ${isHighlighted('history-panel-meds') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+        >
           <div>
             <FieldLabel htmlFor="history-medications">Current medications</FieldLabel>
             <div className="mb-1.5 flex flex-wrap gap-1.5">
@@ -1123,7 +1217,11 @@ export function HistorySection({
 
       {/* 4. Family history */}
       {familyOpen && (
-        <div className="space-y-2 border-t border-[var(--border)]/70 pt-3">
+        <div
+          data-testid="history-panel-family"
+          data-highlighted={isHighlighted('history-panel-family') ? 'true' : undefined}
+          className={`${REVEAL_SCROLL_MT} space-y-2 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-family') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
               Family history
@@ -1219,7 +1317,11 @@ export function HistorySection({
 
       {/* 5. Lifestyle */}
       {lifestyleOpen && (
-        <div className="flex flex-col gap-3 border-t border-[var(--border)]/70 pt-3 tab:flex-row tab:flex-wrap tab:gap-x-6">
+        <div
+          data-testid="history-panel-lifestyle"
+          data-highlighted={isHighlighted('history-panel-lifestyle') ? 'true' : undefined}
+          className={`${REVEAL_SCROLL_MT} flex flex-col gap-3 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 tab:flex-row tab:flex-wrap tab:gap-x-6 motion-reduce:transition-none ${isHighlighted('history-panel-lifestyle') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+        >
           <div>
             <FieldLabel>Smoking status</FieldLabel>
             <SegmentedChoice
