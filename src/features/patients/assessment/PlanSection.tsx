@@ -11,10 +11,13 @@ import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 import {
   assessmentInputCls,
   assessmentSelectCls,
+  Block,
   ChipButton,
   FieldLabel,
+  FieldRow,
   InlinePlusToggle,
   noSpinnerCls,
+  revealChipCls,
   SegmentedChoice,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
@@ -366,248 +369,275 @@ export function PlanSection({
     Boolean(pl.nextReview);
 
   return (
-    <div className="space-y-4" onKeyDown={handleNumberEnterNav}>
-      {/* Last plan's memo on a re-assessment */}
-      {!readOnly && prevMemo && (
-        <div
-          data-testid="plan-previous-memo"
-          className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)]"
-        >
-          <span className="font-semibold text-[var(--muted)]">Last plan&apos;s memo: </span>
-          {prevMemo}
-        </div>
-      )}
+    <div onKeyDown={handleNumberEnterNav}>
+      {/* 1. Goals */}
+      <Block title="Goals" testId="plan-block-goals">
+        {/* Last plan's memo on a re-assessment (plain text, no box) */}
+        {!readOnly && prevMemo && (
+          <div data-testid="plan-previous-memo" className="text-xs text-[var(--ink)]">
+            <span className="font-semibold text-[var(--muted)]">Last plan&apos;s memo: </span>
+            {prevMemo}
+          </div>
+        )}
 
-      {/* 1. One-line fast Goal + expandable Goal detail & more goals */}
-      <div className="space-y-2.5">
+        {/* Fast Goal 1 box */}
         {!goalDetailOpen && (
-          <div>
-            <FieldLabel htmlFor="plan-fast-goal">What should the patient be able to do?</FieldLabel>
-            <input
-              id="plan-fast-goal"
-              type="text"
-              disabled={readOnly}
-              value={goals[0]?.description ?? ''}
-              onChange={(e) => handleFastGoalChange(e.target.value)}
-              placeholder="e.g. Walk 30 minutes without pain"
-              className={assessmentInputCls}
-            />
-            {!readOnly && suggestedGoalText && (
-              <div className="mt-1.5">
-                <ChipButton
-                  selected={false}
-                  dashed
-                  onClick={() => {
-                    updatePlan((cur) => ({
-                      ...cur,
-                      goals: [
-                        {
-                          ...newEmptyGoal(suggestedGoalText),
-                          ...(primaryLimited ? { linkedPriority: primaryLimited } : {}),
-                        },
-                      ],
-                    }));
-                  }}
-                >
-                  + Goal: {suggestedGoalText}
-                </ChipButton>
+          <FieldRow label="What should the patient be able to do?" htmlFor="plan-fast-goal">
+            <div className="flex flex-col gap-2">
+              <input
+                id="plan-fast-goal"
+                type="text"
+                disabled={readOnly}
+                value={goals[0]?.description ?? ''}
+                onChange={(e) => handleFastGoalChange(e.target.value)}
+                placeholder="e.g. Walk 30 minutes without pain"
+                className={assessmentInputCls}
+              />
+              {!readOnly && suggestedGoalText && (
+                <div>
+                  <ChipButton
+                    selected={false}
+                    dashed
+                    onClick={() => {
+                      updatePlan((cur) => ({
+                        ...cur,
+                        goals: [
+                          {
+                            ...newEmptyGoal(suggestedGoalText),
+                            ...(primaryLimited ? { linkedPriority: primaryLimited } : {}),
+                          },
+                        ],
+                      }));
+                    }}
+                  >
+                    + Goal: {suggestedGoalText}
+                  </ChipButton>
+                </div>
+              )}
+              {!readOnly && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <InlinePlusToggle
+                    open={false}
+                    label="Goal detail & more goals"
+                    count={goals.length > 1 || goals.some(goalHasDetail) ? goals.length : 0}
+                    onToggle={() => {
+                      if (goals.length === 0) {
+                        updatePlan((cur) => ({ ...cur, goals: [newEmptyGoal()] }));
+                      }
+                      setShowGoalDetail(true);
+                    }}
+                  />
+                  {prevGoals.length > 0 && !goalsCarried && (
+                    <Button
+                      type="button"
+                      onClick={handleCarryForwardGoals}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)]"
+                    >
+                      Carry forward {prevGoals.length} {prevGoals.length === 1 ? 'goal' : 'goals'}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </FieldRow>
+        )}
+
+        {/* Stacked goal detail rows (separated by 1px pale line, no goal cards) */}
+        {goalDetailOpen && (
+          <div className="flex flex-col gap-2.5">
+            {!readOnly && (
+              <div className="flex flex-wrap items-center gap-2">
+                <InlinePlusToggle
+                  open
+                  label="Goal detail & more goals"
+                  count={goals.length > 1 || goals.some(goalHasDetail) ? goals.length : 0}
+                  onToggle={() => setShowGoalDetail(false)}
+                />
+                {prevGoals.length > 0 && !goalsCarried && (
+                  <Button
+                    type="button"
+                    onClick={handleCarryForwardGoals}
+                    className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)]"
+                  >
+                    Carry forward {prevGoals.length} {prevGoals.length === 1 ? 'goal' : 'goals'}
+                  </Button>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        {!readOnly && (
-          <div className="flex flex-wrap items-center gap-2">
-            <InlinePlusToggle
-              open={goalDetailOpen}
-              label="Goal detail & more goals"
-              count={goals.length > 1 || goals.some(goalHasDetail) ? goals.length : 0}
-              onToggle={() => {
-                if (!goalDetailOpen && goals.length === 0) {
-                  updatePlan((cur) => ({ ...cur, goals: [newEmptyGoal()] }));
-                }
-                setShowGoalDetail((v) => !v);
-              }}
-            />
-            {prevGoals.length > 0 && !goalsCarried && (
-              <Button
-                type="button"
-                onClick={handleCarryForwardGoals}
-                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:border-[var(--teal)]"
-              >
-                Carry forward {prevGoals.length} {prevGoals.length === 1 ? 'goal' : 'goals'}
-              </Button>
-            )}
-          </div>
-        )}
-
-        {goalDetailOpen && (
-          <div className="divide-y divide-[var(--border)]/80 rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-            {goals.map((g, idx) => {
-              const showReason = g.status === 'Revised' || g.status === 'Discontinued';
-              return (
-                <div key={idx} className="space-y-2.5 p-3" data-testid={`goal-row-${idx}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-                      Goal {idx + 1}
-                    </span>
-                    {!readOnly && (
-                      <Button
-                        type="button"
-                        aria-label={`Remove goal ${idx + 1}`}
-                        onClick={() => removeGoal(idx)}
-                        className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
-                      >
-                        ✕
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-2">
-                    <div className="tab:col-span-2">
-                      <FieldLabel htmlFor={`goal-desc-${idx}`}>Goal description</FieldLabel>
-                      <input
-                        id={`goal-desc-${idx}`}
-                        type="text"
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} description`}
-                        value={g.description}
-                        onChange={(e) => patchGoal(idx, { description: e.target.value })}
-                        placeholder="e.g. Climb a full flight of stairs without pain"
-                        className={`${assessmentInputCls} text-xs`}
-                      />
+            <div className="divide-y divide-[var(--border)]/55">
+              {goals.map((g, idx) => {
+                const showReason = g.status === 'Revised' || g.status === 'Discontinued';
+                return (
+                  <div
+                    key={idx}
+                    className="flex flex-col gap-2.5 py-2.5 first:pt-0"
+                    data-testid={`goal-row-${idx}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                        Goal {idx + 1}
+                      </span>
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          aria-label={`Remove goal ${idx + 1}`}
+                          onClick={() => removeGoal(idx)}
+                          className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                        >
+                          ✕
+                        </Button>
+                      )}
                     </div>
 
-                    <div>
-                      <FieldLabel htmlFor={`goal-base-${idx}`}>Measure &amp; Baseline</FieldLabel>
-                      <input
-                        id={`goal-base-${idx}`}
-                        type="text"
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} baseline`}
-                        value={g.measureBaseline ?? ''}
-                        onChange={(e) =>
-                          patchGoal(idx, { measureBaseline: e.target.value || undefined })
-                        }
-                        placeholder="e.g. NPRS 5/10"
-                        className={`${assessmentInputCls} text-xs`}
-                      />
-                    </div>
-
-                    <div>
-                      <FieldLabel htmlFor={`goal-target-${idx}`}>Target</FieldLabel>
-                      <input
-                        id={`goal-target-${idx}`}
-                        type="text"
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} target`}
-                        value={g.target ?? ''}
-                        onChange={(e) => patchGoal(idx, { target: e.target.value || undefined })}
-                        placeholder="e.g. NPRS 2/10"
-                        className={`${assessmentInputCls} text-xs`}
-                      />
-                    </div>
-
-                    <div>
-                      <FieldLabel htmlFor={`goal-date-${idx}`}>Target date</FieldLabel>
-                      <input
-                        id={`goal-date-${idx}`}
-                        type="date"
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} target date`}
-                        value={g.targetDate ?? ''}
-                        onChange={(e) =>
-                          patchGoal(idx, { targetDate: e.target.value || undefined })
-                        }
-                        className={`${assessmentInputCls} font-num text-xs tabular-nums`}
-                      />
-                    </div>
-
-                    <div>
-                      <FieldLabel htmlFor={`goal-link-${idx}`}>Linked activity</FieldLabel>
-                      <select
-                        id={`goal-link-${idx}`}
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} linked activity`}
-                        value={g.linkedPriority ?? ''}
-                        onChange={(e) =>
-                          patchGoal(idx, { linkedPriority: e.target.value || undefined })
-                        }
-                        className={`${assessmentSelectCls} w-full text-xs`}
-                      >
-                        <option value="">None</option>
-                        {linkedPriorities.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <FieldLabel htmlFor={`goal-term-${idx}`}>Term</FieldLabel>
-                      <select
-                        id={`goal-term-${idx}`}
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} term`}
-                        value={g.term}
-                        onChange={(e) =>
-                          patchGoal(idx, { term: e.target.value as GoalV14['term'] })
-                        }
-                        className={`${assessmentSelectCls} w-full text-xs`}
-                      >
-                        {GOAL_TERMS.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <FieldLabel htmlFor={`goal-status-${idx}`}>Status</FieldLabel>
-                      <select
-                        id={`goal-status-${idx}`}
-                        disabled={readOnly}
-                        aria-label={`Goal ${idx + 1} status`}
-                        value={g.status}
-                        onChange={(e) =>
-                          patchGoal(idx, { status: e.target.value as GoalV14['status'] })
-                        }
-                        className={`${assessmentSelectCls} w-full text-xs`}
-                      >
-                        {GOAL_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {showReason && (
+                    <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-2">
                       <div className="tab:col-span-2">
-                        <FieldLabel htmlFor={`goal-reason-${idx}`}>
-                          Reason (revised / discontinued)
-                        </FieldLabel>
+                        <FieldLabel htmlFor={`goal-desc-${idx}`}>Goal description</FieldLabel>
                         <input
-                          id={`goal-reason-${idx}`}
+                          id={`goal-desc-${idx}`}
                           type="text"
                           disabled={readOnly}
-                          aria-label={`Goal ${idx + 1} reason`}
-                          value={g.reason ?? ''}
-                          onChange={(e) => patchGoal(idx, { reason: e.target.value || undefined })}
-                          placeholder="e.g. Target met early; moved to maintenance"
+                          aria-label={`Goal ${idx + 1} description`}
+                          value={g.description}
+                          onChange={(e) => patchGoal(idx, { description: e.target.value })}
+                          placeholder="e.g. Climb a full flight of stairs without pain"
                           className={`${assessmentInputCls} text-xs`}
                         />
                       </div>
-                    )}
+
+                      <div>
+                        <FieldLabel htmlFor={`goal-base-${idx}`}>Measure &amp; Baseline</FieldLabel>
+                        <input
+                          id={`goal-base-${idx}`}
+                          type="text"
+                          disabled={readOnly}
+                          aria-label={`Goal ${idx + 1} baseline`}
+                          value={g.measureBaseline ?? ''}
+                          onChange={(e) =>
+                            patchGoal(idx, { measureBaseline: e.target.value || undefined })
+                          }
+                          placeholder="e.g. NPRS 5/10"
+                          className={`${assessmentInputCls} text-xs`}
+                        />
+                      </div>
+
+                      <div>
+                        <FieldLabel htmlFor={`goal-target-${idx}`}>Target</FieldLabel>
+                        <input
+                          id={`goal-target-${idx}`}
+                          type="text"
+                          disabled={readOnly}
+                          aria-label={`Goal ${idx + 1} target`}
+                          value={g.target ?? ''}
+                          onChange={(e) => patchGoal(idx, { target: e.target.value || undefined })}
+                          placeholder="e.g. NPRS 2/10"
+                          className={`${assessmentInputCls} text-xs`}
+                        />
+                      </div>
+
+                      <div>
+                        <FieldLabel htmlFor={`goal-date-${idx}`}>Target date</FieldLabel>
+                        <input
+                          id={`goal-date-${idx}`}
+                          type="date"
+                          disabled={readOnly}
+                          aria-label={`Goal ${idx + 1} target date`}
+                          value={g.targetDate ?? ''}
+                          onChange={(e) =>
+                            patchGoal(idx, { targetDate: e.target.value || undefined })
+                          }
+                          className={`${assessmentInputCls} font-num text-xs tabular-nums`}
+                        />
+                      </div>
+
+                      <div>
+                        <FieldLabel htmlFor={`goal-link-${idx}`}>Linked activity</FieldLabel>
+                        <select
+                          id={`goal-link-${idx}`}
+                          disabled={readOnly}
+                          aria-label={`Goal ${idx + 1} linked activity`}
+                          value={g.linkedPriority ?? ''}
+                          onChange={(e) =>
+                            patchGoal(idx, { linkedPriority: e.target.value || undefined })
+                          }
+                          className={`${assessmentSelectCls} w-full text-xs`}
+                        >
+                          <option value="">None</option>
+                          {linkedPriorities.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <FieldLabel htmlFor={`goal-term-${idx}`}>Term</FieldLabel>
+                        <select
+                          id={`goal-term-${idx}`}
+                          disabled={readOnly}
+                          aria-label={`Goal ${idx + 1} term`}
+                          value={g.term}
+                          onChange={(e) =>
+                            patchGoal(idx, { term: e.target.value as GoalV14['term'] })
+                          }
+                          className={`${assessmentSelectCls} w-full text-xs`}
+                        >
+                          {GOAL_TERMS.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <FieldLabel htmlFor={`goal-status-${idx}`}>Status</FieldLabel>
+                        <select
+                          id={`goal-status-${idx}`}
+                          disabled={readOnly}
+                          aria-label={`Goal ${idx + 1} status`}
+                          value={g.status}
+                          onChange={(e) =>
+                            patchGoal(idx, { status: e.target.value as GoalV14['status'] })
+                          }
+                          className={`${assessmentSelectCls} w-full text-xs`}
+                        >
+                          {GOAL_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {showReason && (
+                        <div className="tab:col-span-2">
+                          <FieldLabel htmlFor={`goal-reason-${idx}`}>
+                            Reason (revised / discontinued)
+                          </FieldLabel>
+                          <input
+                            id={`goal-reason-${idx}`}
+                            type="text"
+                            disabled={readOnly}
+                            aria-label={`Goal ${idx + 1} reason`}
+                            value={g.reason ?? ''}
+                            onChange={(e) =>
+                              patchGoal(idx, { reason: e.target.value || undefined })
+                            }
+                            placeholder="e.g. Target met early; moved to maintenance"
+                            className={`${assessmentInputCls} text-xs`}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
 
             {!readOnly && (
-              <div className="p-2.5">
+              <div>
                 <Button
                   type="button"
                   onClick={() =>
@@ -616,7 +646,7 @@ export function PlanSection({
                       goals: [...(cur.goals ?? []), newEmptyGoal()],
                     }))
                   }
-                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                  className={revealChipCls}
                 >
                   + Add goal
                 </Button>
@@ -624,449 +654,435 @@ export function PlanSection({
             )}
           </div>
         )}
-      </div>
+      </Block>
 
-      {/* 2. Phase + Discharge reason */}
-      <div className="space-y-2.5 border-t border-[var(--border)]/60 pt-3">
+      {/* 2. Schedule — each question is a FieldRow */}
+      <Block title="Schedule" testId="plan-block-schedule">
         <div>
-          {/* The suggestion is information, not a hint, so it is shown in the label itself
-              (FieldLabel no longer renders hints). */}
-          <FieldLabel>
-            Phase
-            {suggestedPhase && (
-              <span className="ml-1.5 text-xs font-normal text-[var(--muted)]">
-                suggested: {suggestedPhase} — tap to confirm
+          <FieldRow
+            label={
+              <span className="flex flex-col">
+                <span>Phase</span>
+                {suggestedPhase && (
+                  <span className="text-[11px] font-normal text-[var(--muted)]">
+                    suggested: {suggestedPhase} — tap to confirm
+                  </span>
+                )}
               </span>
-            )}
-          </FieldLabel>
-          <SegmentedChoice
-            ariaLabel="Rehab phase"
-            disabled={readOnly}
-            value={pl.phase}
-            options={PHASE_OPTIONS}
-            onChange={(phase) =>
-              updatePlan((cur) => ({
-                ...cur,
-                phase,
-                dischargeReason: phase === 'Discharge' ? cur.dischargeReason : undefined,
-              }))
             }
-          />
-        </div>
-
-        {isDischarge && (
-          <div>
-            <FieldLabel hint="optional">Reason for discharge</FieldLabel>
+          >
             <SegmentedChoice
-              ariaLabel="Reason for discharge"
+              ariaLabel="Rehab phase"
               disabled={readOnly}
-              value={pl.dischargeReason}
-              options={DISCHARGE_REASON_OPTIONS}
-              onChange={(dischargeReason) => updatePlan((cur) => ({ ...cur, dischargeReason }))}
+              value={pl.phase}
+              options={PHASE_OPTIONS}
+              onChange={(phase) =>
+                updatePlan((cur) => ({
+                  ...cur,
+                  phase,
+                  dischargeReason: phase === 'Discharge' ? cur.dischargeReason : undefined,
+                }))
+              }
             />
-          </div>
-        )}
-      </div>
+          </FieldRow>
 
-      {/* 3. Visit frequency, Duration & Next review date */}
-      {showOngoingSchedule && (
-        <div className="space-y-3 border-t border-[var(--border)]/60 pt-3">
-          <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
-            <div>
-              <FieldLabel htmlFor="plan-freq">Visits per week</FieldLabel>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {FREQ_PRESETS.map((n) => (
-                  <ChipButton
-                    key={n}
-                    selected={pl.frequencyPerWeek === n}
-                    disabled={readOnly}
-                    onClick={() =>
-                      updatePlan((cur) => ({
-                        ...cur,
-                        frequencyPerWeek: cur.frequencyPerWeek === n ? undefined : n,
-                      }))
-                    }
-                  >
-                    {n}×/wk
-                  </ChipButton>
-                ))}
-                <input
-                  id="plan-freq"
-                  type="number"
-                  min={1}
-                  max={14}
-                  inputMode="numeric"
-                  disabled={readOnly}
-                  aria-label="Visits per week"
-                  value={pl.frequencyPerWeek ?? ''}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    const n = raw === '' ? undefined : parseInt(raw, 10);
-                    updatePlan((cur) => ({
-                      ...cur,
-                      frequencyPerWeek: n && n > 0 ? n : undefined,
-                    }));
-                  }}
-                  placeholder="×/wk"
-                  className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
-                />
-              </div>
-            </div>
-
-            <div>
-              <FieldLabel htmlFor="plan-duration">Duration in weeks</FieldLabel>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {DURATION_PRESETS.map((n) => (
-                  <ChipButton
-                    key={n}
-                    selected={pl.durationWeeks === n}
-                    disabled={readOnly}
-                    onClick={() =>
-                      updatePlan((cur) => ({
-                        ...cur,
-                        durationWeeks: cur.durationWeeks === n ? undefined : n,
-                      }))
-                    }
-                  >
-                    {n} wks
-                  </ChipButton>
-                ))}
-                <input
-                  id="plan-duration"
-                  type="number"
-                  min={1}
-                  max={104}
-                  inputMode="numeric"
-                  disabled={readOnly}
-                  aria-label="Duration in weeks"
-                  value={pl.durationWeeks ?? ''}
-                  onChange={(e) => {
-                    const raw = e.target.value.trim();
-                    const n = raw === '' ? undefined : parseInt(raw, 10);
-                    updatePlan((cur) => ({
-                      ...cur,
-                      durationWeeks: n && n > 0 ? n : undefined,
-                    }));
-                  }}
-                  placeholder="wks"
-                  className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="plan-next-review">Next review date</FieldLabel>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="plan-next-review"
-                type="date"
+          {isDischarge && (
+            <FieldRow label="Reason for discharge">
+              <SegmentedChoice
+                ariaLabel="Reason for discharge"
                 disabled={readOnly}
-                aria-label="Next review date"
-                value={pl.nextReview ?? ''}
-                onChange={(e) =>
-                  updatePlan((cur) => ({ ...cur, nextReview: e.target.value || undefined }))
-                }
-                className={`${assessmentInputCls} font-num !w-44 text-xs tabular-nums`}
+                value={pl.dischargeReason}
+                options={DISCHARGE_REASON_OPTIONS}
+                onChange={(dischargeReason) => updatePlan((cur) => ({ ...cur, dischargeReason }))}
               />
-              {!readOnly && (
-                <div className="flex flex-wrap gap-1.5">
-                  {REVIEW_PRESETS.map((preset) => {
-                    const targetDate = addDaysFromDate(visitDate, preset.days);
-                    return (
-                      <ChipButton
-                        key={preset.label}
-                        selected={pl.nextReview === targetDate}
-                        onClick={() =>
-                          updatePlan((cur) => ({ ...cur, nextReview: targetDate }))
-                        }
-                      >
-                        {preset.label}
-                      </ChipButton>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+            </FieldRow>
+          )}
 
-      {/* 4. Optional additions behind "+" (HEP, Criteria, Education, Next-visit memo) */}
-      <div className="space-y-3 border-t border-[var(--border)]/60 pt-3">
+          {showOngoingSchedule && (
+            <>
+              <FieldRow label="Visits per week" htmlFor="plan-freq">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {FREQ_PRESETS.map((n) => (
+                    <ChipButton
+                      key={n}
+                      selected={pl.frequencyPerWeek === n}
+                      disabled={readOnly}
+                      onClick={() =>
+                        updatePlan((cur) => ({
+                          ...cur,
+                          frequencyPerWeek: cur.frequencyPerWeek === n ? undefined : n,
+                        }))
+                      }
+                    >
+                      {n}×/wk
+                    </ChipButton>
+                  ))}
+                  <input
+                    id="plan-freq"
+                    type="number"
+                    min={1}
+                    max={14}
+                    inputMode="numeric"
+                    disabled={readOnly}
+                    aria-label="Visits per week"
+                    value={pl.frequencyPerWeek ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const n = raw === '' ? undefined : parseInt(raw, 10);
+                      updatePlan((cur) => ({
+                        ...cur,
+                        frequencyPerWeek: n && n > 0 ? n : undefined,
+                      }));
+                    }}
+                    placeholder="×/wk"
+                    className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
+                  />
+                </div>
+              </FieldRow>
+
+              <FieldRow label="Duration in weeks" htmlFor="plan-duration">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {DURATION_PRESETS.map((n) => (
+                    <ChipButton
+                      key={n}
+                      selected={pl.durationWeeks === n}
+                      disabled={readOnly}
+                      onClick={() =>
+                        updatePlan((cur) => ({
+                          ...cur,
+                          durationWeeks: cur.durationWeeks === n ? undefined : n,
+                        }))
+                      }
+                    >
+                      {n} wks
+                    </ChipButton>
+                  ))}
+                  <input
+                    id="plan-duration"
+                    type="number"
+                    min={1}
+                    max={104}
+                    inputMode="numeric"
+                    disabled={readOnly}
+                    aria-label="Duration in weeks"
+                    value={pl.durationWeeks ?? ''}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      const n = raw === '' ? undefined : parseInt(raw, 10);
+                      updatePlan((cur) => ({
+                        ...cur,
+                        durationWeeks: n && n > 0 ? n : undefined,
+                      }));
+                    }}
+                    placeholder="wks"
+                    className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
+                  />
+                </div>
+              </FieldRow>
+
+              <FieldRow label="Next review date" htmlFor="plan-next-review">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="plan-next-review"
+                    type="date"
+                    disabled={readOnly}
+                    aria-label="Next review date"
+                    value={pl.nextReview ?? ''}
+                    onChange={(e) =>
+                      updatePlan((cur) => ({ ...cur, nextReview: e.target.value || undefined }))
+                    }
+                    className={`${assessmentInputCls} font-num !w-44 text-xs tabular-nums`}
+                  />
+                  {!readOnly && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {REVIEW_PRESETS.map((preset) => {
+                        const targetDate = addDaysFromDate(visitDate, preset.days);
+                        return (
+                          <ChipButton
+                            key={preset.label}
+                            selected={pl.nextReview === targetDate}
+                            onClick={() =>
+                              updatePlan((cur) => ({ ...cur, nextReview: targetDate }))
+                            }
+                          >
+                            {preset.label}
+                          </ChipButton>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </FieldRow>
+            </>
+          )}
+        </div>
+      </Block>
+
+      {/* 3. Home exercises */}
+      <Block title="Home exercises" testId="plan-block-hep">
         {patientId && clinic && (
           <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />
         )}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <InlinePlusToggle
-            open={hepOpen}
-            label="Home exercises"
-            count={hepExercises.length}
-            disabled={readOnly}
-            onToggle={() => {
-              if (!hepOpen && hepExercises.length === 0) {
-                updateHep(() => [{ name: '' }]);
-              }
-              setShowHep((v) => !v);
-            }}
-          />
-          <InlinePlusToggle
-            open={criteriaOpen}
-            label="Criteria & next steps"
-            count={pl.criteria?.trim() ? 1 : 0}
-            disabled={readOnly}
-            onToggle={() => setShowCriteria((v) => !v)}
-          />
-          <InlinePlusToggle
-            open={educationOpen}
-            label="Education"
-            count={pl.education?.length ?? 0}
-            disabled={readOnly}
-            onToggle={() => setShowEducation((v) => !v)}
-          />
-          <InlinePlusToggle
-            open={memoOpen}
-            label="Next-visit memo"
-            count={pl.nextVisitMemo?.trim() ? 1 : 0}
-            disabled={readOnly}
-            onToggle={() => setShowMemo((v) => !v)}
-          />
-        </div>
 
-        {/* Home exercises (two-speed rows inside one bordered card) */}
+        {!readOnly && (
+          <div>
+            <InlinePlusToggle
+              open={hepOpen}
+              label="Home exercises"
+              count={hepExercises.length}
+              onToggle={() => {
+                if (!hepOpen && hepExercises.length === 0) {
+                  updateHep(() => [{ name: '' }]);
+                }
+                setShowHep((v) => !v);
+              }}
+            />
+          </div>
+        )}
+
         {hepOpen && (
-          <div className="divide-y divide-[var(--border)]/80 rounded-xl border border-[var(--border)] bg-[var(--surface)]">
-            {hepExercises.map((ex, idx) => {
-              const moreOpen = openHepMoreIdx.has(idx) || hepRowHasMore(ex);
-              return (
-                <div key={idx} className="space-y-2.5 p-3" data-testid={`hep-row-${idx}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-                      Exercise {idx + 1}
-                    </span>
-                    {!readOnly && (
-                      <Button
-                        type="button"
-                        aria-label={`Remove exercise ${idx + 1}`}
-                        onClick={() => removeHepRow(idx)}
-                        className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
-                      >
-                        ✕
-                      </Button>
-                    )}
-                  </div>
+          <div className="flex flex-col gap-2.5">
+            <div className="divide-y divide-[var(--border)]/55">
+              {hepExercises.map((ex, idx) => {
+                const moreOpen = openHepMoreIdx.has(idx) || hepRowHasMore(ex);
+                return (
+                  <div
+                    key={idx}
+                    className="flex flex-col gap-2.5 py-2.5 first:pt-0"
+                    data-testid={`hep-row-${idx}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+                        Exercise {idx + 1}
+                      </span>
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          aria-label={`Remove exercise ${idx + 1}`}
+                          onClick={() => removeHepRow(idx)}
+                          className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                        >
+                          ✕
+                        </Button>
+                      )}
+                    </div>
 
-                  {/* Speed 1: Name, Sets, Reps, Hold, Frequency, Cue */}
-                  <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-[1.6fr_repeat(3,minmax(64px,0.5fr))]">
-                    <div>
-                      <FieldLabel htmlFor={`hep-name-${idx}`}>Exercise name</FieldLabel>
-                      <input
-                        id={`hep-name-${idx}`}
-                        type="text"
-                        disabled={readOnly}
-                        aria-label={`Exercise ${idx + 1} name`}
-                        value={ex.name}
-                        onChange={(e) => patchHepRow(idx, { name: e.target.value })}
-                        placeholder="e.g. Quad sets"
-                        className={`${assessmentInputCls} text-xs`}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel htmlFor={`hep-sets-${idx}`}>Sets</FieldLabel>
-                      <input
-                        id={`hep-sets-${idx}`}
-                        type="number"
-                        min={1}
-                        inputMode="numeric"
-                        disabled={readOnly}
-                        aria-label={`Exercise ${idx + 1} sets`}
-                        value={ex.sets ?? ''}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          const n = raw === '' ? undefined : Number(raw);
-                          patchHepRow(idx, {
-                            sets: n !== undefined && Number.isFinite(n) ? n : undefined,
-                          });
-                        }}
-                        placeholder="3"
-                        className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel htmlFor={`hep-reps-${idx}`}>Reps</FieldLabel>
-                      <input
-                        id={`hep-reps-${idx}`}
-                        type="number"
-                        min={1}
-                        inputMode="numeric"
-                        disabled={readOnly}
-                        aria-label={`Exercise ${idx + 1} reps`}
-                        value={ex.reps ?? ''}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          const n = raw === '' ? undefined : Number(raw);
-                          patchHepRow(idx, {
-                            reps: n !== undefined && Number.isFinite(n) ? n : undefined,
-                          });
-                        }}
-                        placeholder="10"
-                        className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel htmlFor={`hep-hold-${idx}`}>Hold (s)</FieldLabel>
-                      <input
-                        id={`hep-hold-${idx}`}
-                        type="number"
-                        min={1}
-                        inputMode="numeric"
-                        disabled={readOnly}
-                        aria-label={`Exercise ${idx + 1} hold`}
-                        value={ex.hold ?? ''}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          const n = raw === '' ? undefined : Number(raw);
-                          patchHepRow(idx, {
-                            hold: n !== undefined && Number.isFinite(n) ? n : undefined,
-                          });
-                        }}
-                        placeholder="5"
-                        className={`${assessmentInputCls} ${noSpinnerCls} font-num text-xs tabular-nums`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-2">
-                    <div>
-                      <FieldLabel>Frequency</FieldLabel>
-                      <SegmentedChoice
-                        ariaLabel={`Exercise ${idx + 1} frequency`}
-                        disabled={readOnly}
-                        value={ex.frequency}
-                        options={HEP_FREQ_OPTIONS}
-                        onChange={(frequency) => patchHepRow(idx, { frequency })}
-                      />
-                    </div>
-                    <div>
-                      <FieldLabel htmlFor={`hep-cue-${idx}`}>Key cue / safety</FieldLabel>
-                      <input
-                        id={`hep-cue-${idx}`}
-                        type="text"
-                        disabled={readOnly}
-                        aria-label={`Exercise ${idx + 1} cue`}
-                        value={ex.cue ?? ''}
-                        onChange={(e) => patchHepRow(idx, { cue: e.target.value || undefined })}
-                        placeholder="e.g. Keep knee straight"
-                        className={`${assessmentInputCls} text-xs`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Speed 2: "+ More" (load, progression, teach-back, barrier, category) */}
-                  {!readOnly && (
-                    <Button
-                      type="button"
-                      aria-expanded={moreOpen}
-                      onClick={() =>
-                        setOpenHepMoreIdx((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(idx)) next.delete(idx);
-                          else next.add(idx);
-                          return next;
-                        })
-                      }
-                      className="text-xs font-semibold text-[var(--teal)] hover:underline"
-                    >
-                      {moreOpen ? '− Fewer' : '+ More (load, progression, teach-back…)'}
-                    </Button>
-                  )}
-
-                  {moreOpen && (
-                    <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/60 pt-2.5 tab:grid-cols-2">
-                      <div>
-                        <FieldLabel htmlFor={`hep-load-${idx}`}>Load</FieldLabel>
+                    {/* Speed 1: Name, Sets, Reps, Hold, Frequency, Cue */}
+                    <div className="grid grid-cols-3 gap-2.5 tab:grid-cols-[1.6fr_repeat(3,minmax(64px,0.5fr))]">
+                      <div className="col-span-3 tab:col-span-1">
+                        <FieldLabel htmlFor={`hep-name-${idx}`}>Exercise name</FieldLabel>
                         <input
-                          id={`hep-load-${idx}`}
+                          id={`hep-name-${idx}`}
                           type="text"
                           disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} load`}
-                          value={ex.load ?? ''}
-                          onChange={(e) => patchHepRow(idx, { load: e.target.value || undefined })}
-                          placeholder="e.g. 2 kg ankle weight"
+                          aria-label={`Exercise ${idx + 1} name`}
+                          value={ex.name}
+                          onChange={(e) => patchHepRow(idx, { name: e.target.value })}
+                          placeholder="e.g. Quad sets"
                           className={`${assessmentInputCls} text-xs`}
                         />
                       </div>
                       <div>
-                        <FieldLabel htmlFor={`hep-prog-${idx}`}>
-                          Progression / regression
-                        </FieldLabel>
+                        <FieldLabel htmlFor={`hep-sets-${idx}`}>Sets</FieldLabel>
                         <input
-                          id={`hep-prog-${idx}`}
-                          type="text"
+                          id={`hep-sets-${idx}`}
+                          type="number"
+                          min={1}
+                          inputMode="numeric"
                           disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} progression`}
-                          value={ex.progression ?? ''}
-                          onChange={(e) =>
-                            patchHepRow(idx, { progression: e.target.value || undefined })
-                          }
-                          placeholder="e.g. Add 1 kg when 3×15 is easy"
-                          className={`${assessmentInputCls} text-xs`}
+                          aria-label={`Exercise ${idx + 1} sets`}
+                          value={ex.sets ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const n = raw === '' ? undefined : Number(raw);
+                            patchHepRow(idx, {
+                              sets: n !== undefined && Number.isFinite(n) ? n : undefined,
+                            });
+                          }}
+                          placeholder="3"
+                          className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
                         />
                       </div>
                       <div>
-                        <FieldLabel>Teach-back</FieldLabel>
+                        <FieldLabel htmlFor={`hep-reps-${idx}`}>Reps</FieldLabel>
+                        <input
+                          id={`hep-reps-${idx}`}
+                          type="number"
+                          min={1}
+                          inputMode="numeric"
+                          disabled={readOnly}
+                          aria-label={`Exercise ${idx + 1} reps`}
+                          value={ex.reps ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const n = raw === '' ? undefined : Number(raw);
+                            patchHepRow(idx, {
+                              reps: n !== undefined && Number.isFinite(n) ? n : undefined,
+                            });
+                          }}
+                          placeholder="10"
+                          className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
+                        />
+                      </div>
+                      <div>
+                        <FieldLabel htmlFor={`hep-hold-${idx}`}>Hold (s)</FieldLabel>
+                        <input
+                          id={`hep-hold-${idx}`}
+                          type="number"
+                          min={1}
+                          inputMode="numeric"
+                          disabled={readOnly}
+                          aria-label={`Exercise ${idx + 1} hold`}
+                          value={ex.hold ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const n = raw === '' ? undefined : Number(raw);
+                            patchHepRow(idx, {
+                              hold: n !== undefined && Number.isFinite(n) ? n : undefined,
+                            });
+                          }}
+                          placeholder="5"
+                          className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-2">
+                      <div>
+                        <FieldLabel>Frequency</FieldLabel>
                         <SegmentedChoice
-                          ariaLabel={`Exercise ${idx + 1} teach-back`}
+                          ariaLabel={`Exercise ${idx + 1} frequency`}
                           disabled={readOnly}
-                          value={ex.teachBack}
-                          options={HEP_TEACHBACK_OPTIONS}
-                          onChange={(teachBack) => patchHepRow(idx, { teachBack })}
+                          value={ex.frequency}
+                          options={HEP_FREQ_OPTIONS}
+                          onChange={(frequency) => patchHepRow(idx, { frequency })}
                         />
                       </div>
                       <div>
-                        <FieldLabel htmlFor={`hep-barrier-${idx}`}>Adherence barrier</FieldLabel>
+                        <FieldLabel htmlFor={`hep-cue-${idx}`}>Key cue / safety</FieldLabel>
                         <input
-                          id={`hep-barrier-${idx}`}
+                          id={`hep-cue-${idx}`}
                           type="text"
                           disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} adherence barrier`}
-                          value={ex.adherenceBarrier ?? ''}
-                          onChange={(e) =>
-                            patchHepRow(idx, { adherenceBarrier: e.target.value || undefined })
-                          }
-                          placeholder="e.g. No time in the morning"
+                          aria-label={`Exercise ${idx + 1} cue`}
+                          value={ex.cue ?? ''}
+                          onChange={(e) => patchHepRow(idx, { cue: e.target.value || undefined })}
+                          placeholder="e.g. Keep knee straight"
                           className={`${assessmentInputCls} text-xs`}
                         />
                       </div>
-                      <div className="tab:col-span-2">
-                        <FieldLabel>Category</FieldLabel>
-                        <div className="flex flex-wrap gap-1.5">
-                          {HEP_CATEGORY_TAGS.map((cat) => (
-                            <ChipButton
-                              key={cat}
-                              selected={ex.category === cat}
-                              disabled={readOnly}
-                              onClick={() =>
-                                patchHepRow(idx, { category: ex.category === cat ? undefined : cat })
-                              }
-                            >
-                              {cat}
-                            </ChipButton>
-                          ))}
+                    </div>
+
+                    {/* Speed 2: "+ More" as a chip */}
+                    {!readOnly && (
+                      <div>
+                        <Button
+                          type="button"
+                          aria-expanded={moreOpen}
+                          onClick={() =>
+                            setOpenHepMoreIdx((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(idx)) next.delete(idx);
+                              else next.add(idx);
+                              return next;
+                            })
+                          }
+                          className={revealChipCls}
+                        >
+                          {moreOpen ? '− Fewer' : '+ More (load, progression, teach-back…)'}
+                        </Button>
+                      </div>
+                    )}
+
+                    {moreOpen && (
+                      <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/55 pt-2.5 tab:grid-cols-2">
+                        <div>
+                          <FieldLabel htmlFor={`hep-load-${idx}`}>Load</FieldLabel>
+                          <input
+                            id={`hep-load-${idx}`}
+                            type="text"
+                            disabled={readOnly}
+                            aria-label={`Exercise ${idx + 1} load`}
+                            value={ex.load ?? ''}
+                            onChange={(e) => patchHepRow(idx, { load: e.target.value || undefined })}
+                            placeholder="e.g. 2 kg ankle weight"
+                            className={`${assessmentInputCls} text-xs`}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor={`hep-prog-${idx}`}>
+                            Progression / regression
+                          </FieldLabel>
+                          <input
+                            id={`hep-prog-${idx}`}
+                            type="text"
+                            disabled={readOnly}
+                            aria-label={`Exercise ${idx + 1} progression`}
+                            value={ex.progression ?? ''}
+                            onChange={(e) =>
+                              patchHepRow(idx, { progression: e.target.value || undefined })
+                            }
+                            placeholder="e.g. Add 1 kg when 3×15 is easy"
+                            className={`${assessmentInputCls} text-xs`}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel>Teach-back</FieldLabel>
+                          <SegmentedChoice
+                            ariaLabel={`Exercise ${idx + 1} teach-back`}
+                            disabled={readOnly}
+                            value={ex.teachBack}
+                            options={HEP_TEACHBACK_OPTIONS}
+                            onChange={(teachBack) => patchHepRow(idx, { teachBack })}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor={`hep-barrier-${idx}`}>Adherence barrier</FieldLabel>
+                          <input
+                            id={`hep-barrier-${idx}`}
+                            type="text"
+                            disabled={readOnly}
+                            aria-label={`Exercise ${idx + 1} adherence barrier`}
+                            value={ex.adherenceBarrier ?? ''}
+                            onChange={(e) =>
+                              patchHepRow(idx, { adherenceBarrier: e.target.value || undefined })
+                            }
+                            placeholder="e.g. No time in the morning"
+                            className={`${assessmentInputCls} text-xs`}
+                          />
+                        </div>
+                        <div className="tab:col-span-2">
+                          <FieldLabel>Category</FieldLabel>
+                          <div className="flex flex-wrap gap-1.5">
+                            {HEP_CATEGORY_TAGS.map((cat) => (
+                              <ChipButton
+                                key={cat}
+                                selected={ex.category === cat}
+                                disabled={readOnly}
+                                onClick={() =>
+                                  patchHepRow(idx, {
+                                    category: ex.category === cat ? undefined : cat,
+                                  })
+                                }
+                              >
+                                {cat}
+                              </ChipButton>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    )}
+                  </div>
+                );
+              })}
+            </div>
 
             {!readOnly && (
-              <div className="p-2.5">
+              <div>
                 <Button
                   type="button"
                   onClick={() => updateHep((rows) => [...rows, { name: '' }])}
-                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                  className={revealChipCls}
                 >
                   + Add exercise
                 </Button>
@@ -1074,71 +1090,147 @@ export function PlanSection({
             )}
           </div>
         )}
+      </Block>
 
-        {/* Criteria & next steps */}
-        {criteriaOpen && (
-          <div>
-            <FieldLabel htmlFor="plan-criteria">Criteria &amp; next steps</FieldLabel>
-            <textarea
-              id="plan-criteria"
-              rows={2}
-              disabled={readOnly}
-              value={pl.criteria ?? ''}
-              onChange={(e) =>
-                updatePlan((cur) => ({ ...cur, criteria: e.target.value || undefined }))
+      {/* 4. More — Criteria & next steps, Education, Next-visit memo, each a FieldRow behind its "+" */}
+      <Block title="More" testId="plan-block-more">
+        <div>
+          {criteriaOpen ? (
+            <FieldRow
+              label="Criteria & next steps"
+              htmlFor="plan-criteria"
+              action={
+                !readOnly ? (
+                  <InlinePlusToggle
+                    open
+                    label="Criteria & next steps"
+                    count={pl.criteria?.trim() ? 1 : 0}
+                    onToggle={() => setShowCriteria(false)}
+                  />
+                ) : undefined
               }
-              placeholder="e.g. Progress to stairs when walking 30 min with pain ≤2/10"
-              className={assessmentInputCls}
-            />
-          </div>
-        )}
+            >
+              <textarea
+                id="plan-criteria"
+                rows={1}
+                disabled={readOnly}
+                value={pl.criteria ?? ''}
+                onChange={(e) =>
+                  updatePlan((cur) => ({ ...cur, criteria: e.target.value || undefined }))
+                }
+                placeholder="e.g. Progress to stairs when walking 30 min with pain ≤2/10"
+                className={`${assessmentInputCls} field-sizing-content min-h-[2.375rem] max-h-36 resize-none overflow-y-auto`}
+              />
+            </FieldRow>
+          ) : (
+            <FieldRow label="Criteria & next steps">
+              {!readOnly ? (
+                <InlinePlusToggle
+                  open={false}
+                  label="Criteria & next steps"
+                  count={pl.criteria?.trim() ? 1 : 0}
+                  onToggle={() => setShowCriteria(true)}
+                />
+              ) : (
+                <span className="text-xs text-[var(--muted)]">None recorded</span>
+              )}
+            </FieldRow>
+          )}
 
-        {/* Patient education topics */}
-        {educationOpen && (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-            <FieldLabel>Education</FieldLabel>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Patient education">
-              {EDUCATION_TOPICS.map((topic) => {
-                const active = Boolean(pl.education?.includes(topic));
-                return (
-                  <ChipButton
-                    key={topic}
-                    selected={active}
-                    disabled={readOnly}
-                    onClick={() =>
-                      updatePlan((cur) => {
-                        const list = cur.education ?? [];
-                        const next = active ? list.filter((t) => t !== topic) : [...list, topic];
-                        return { ...cur, education: next.length ? next : undefined };
-                      })
-                    }
-                  >
-                    {topic}
-                  </ChipButton>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Next-visit memo */}
-        {memoOpen && (
-          <div>
-            <FieldLabel htmlFor="plan-next-visit-memo">Next-visit memo</FieldLabel>
-            <input
-              id="plan-next-visit-memo"
-              type="text"
-              disabled={readOnly}
-              value={pl.nextVisitMemo ?? ''}
-              onChange={(e) =>
-                updatePlan((cur) => ({ ...cur, nextVisitMemo: e.target.value || undefined }))
+          {educationOpen ? (
+            <FieldRow
+              label="Education"
+              action={
+                !readOnly ? (
+                  <InlinePlusToggle
+                    open
+                    label="Education"
+                    count={pl.education?.length ?? 0}
+                    onToggle={() => setShowEducation(false)}
+                  />
+                ) : undefined
               }
-              placeholder="e.g. Re-check knee flexion ROM and GP feedback"
-              className={assessmentInputCls}
-            />
-          </div>
-        )}
-      </div>
+            >
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Patient education">
+                {EDUCATION_TOPICS.map((topic) => {
+                  const active = Boolean(pl.education?.includes(topic));
+                  return (
+                    <ChipButton
+                      key={topic}
+                      selected={active}
+                      disabled={readOnly}
+                      onClick={() =>
+                        updatePlan((cur) => {
+                          const list = cur.education ?? [];
+                          const next = active ? list.filter((t) => t !== topic) : [...list, topic];
+                          return { ...cur, education: next.length ? next : undefined };
+                        })
+                      }
+                    >
+                      {topic}
+                    </ChipButton>
+                  );
+                })}
+              </div>
+            </FieldRow>
+          ) : (
+            <FieldRow label="Education">
+              {!readOnly ? (
+                <InlinePlusToggle
+                  open={false}
+                  label="Education"
+                  count={pl.education?.length ?? 0}
+                  onToggle={() => setShowEducation(true)}
+                />
+              ) : (
+                <span className="text-xs text-[var(--muted)]">None recorded</span>
+              )}
+            </FieldRow>
+          )}
+
+          {memoOpen ? (
+            <FieldRow
+              label="Next-visit memo"
+              htmlFor="plan-next-visit-memo"
+              action={
+                !readOnly ? (
+                  <InlinePlusToggle
+                    open
+                    label="Next-visit memo"
+                    count={pl.nextVisitMemo?.trim() ? 1 : 0}
+                    onToggle={() => setShowMemo(false)}
+                  />
+                ) : undefined
+              }
+            >
+              <input
+                id="plan-next-visit-memo"
+                type="text"
+                disabled={readOnly}
+                value={pl.nextVisitMemo ?? ''}
+                onChange={(e) =>
+                  updatePlan((cur) => ({ ...cur, nextVisitMemo: e.target.value || undefined }))
+                }
+                placeholder="e.g. Re-check knee flexion ROM and GP feedback"
+                className={assessmentInputCls}
+              />
+            </FieldRow>
+          ) : (
+            <FieldRow label="Next-visit memo">
+              {!readOnly ? (
+                <InlinePlusToggle
+                  open={false}
+                  label="Next-visit memo"
+                  count={pl.nextVisitMemo?.trim() ? 1 : 0}
+                  onToggle={() => setShowMemo(true)}
+                />
+              ) : (
+                <span className="text-xs text-[var(--muted)]">None recorded</span>
+              )}
+            </FieldRow>
+          )}
+        </div>
+      </Block>
     </div>
   );
 }

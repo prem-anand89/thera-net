@@ -469,6 +469,12 @@ question's label row (`FieldLabel` / `FieldRow` `action`, compact `revealChipSmC
 "+ Best & worst". Text boxes start at one line and grow. Every "+" reveal is a pale-teal chip (`InlinePlusToggle`,
 `revealChipCls`). `Block` takes an optional `subtitle` shown beside the title.
 
+Sections on the Labels layout (P3 slices 13–15): Chief complaint (Problem & region · Symptoms & onset · Pain · More),
+History (no blocks), Safety (Red flags · Precautions), Objective (one Block per exam card, suggestions first, R / L in
+plain columns, More last), Impression (Working impression · Precautions · Reasoning), Treatment (Treatment today ·
+Added today · Response & load · Notes) and Plan (Goals · Schedule · Home exercises · More). No boxes inside a section;
+alert strips (risk, taping caution, red flags) stay as messages.
+
 Side choices (`sideOptionsFor(region, current)` in `catalogs.ts`, owner 2026-11-27): Left / Right / Bilateral / N/A
 everywhere, plus **Central** for Cervical, Thoracic and Lumbar Spine (central vs one-sided neck and back pain; stored
 as `side: 'Central'`, prose "central lumbar spine", never "central-sided"). A recorded side is always offered even if

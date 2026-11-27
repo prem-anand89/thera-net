@@ -788,4 +788,49 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(rpeGroup.parentElement?.className).toContain('tab:col-span-2');
     expect(assistGroup.parentElement?.className).toContain('tab:col-span-2');
   });
+
+  it('uses the Labels layout with 4 blocks in order, no inner boxes or paper panels, and no hand-made + underline buttons', () => {
+    const prev = emptyPayloadV14();
+    prev.treatment.interventionDosage = [{ category: 'Manual therapy', type: 'Joint mobilisation' }];
+    const initial = emptyPayloadV14();
+    initial.history.allergies = 'Adhesive / Tape';
+    initial.screening.bloodThinner = { yes: true, details: 'Aspirin 75 mg' };
+
+    const { container } = render(<Harness initial={initial} previous={prev} />);
+
+    // Add treatments across categories so Added today, dose panels, exercise rows,
+    // search drawer, +more drawer, load management, and notes are all mounted
+    fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
+    fireEvent.click(screen.getByTestId('dose-region-Joint mobilisation'));
+    const manualRow = screen.getByTestId('treatment-row-Manual therapy');
+    fireEvent.click(within(manualRow).getByRole('button', { name: /^\+ \d+ more$/ }));
+    fireEvent.change(screen.getByLabelText('Search or add a treatment'), {
+      target: { value: 'cupping' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Load management/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Notes$/ }));
+
+    const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
+    expect(headings).toEqual(['Treatment today', 'Added today', 'Response & load', 'Notes']);
+
+    // No inner rounded-xl bordered cards
+    expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
+
+    // No non-button elements using a bg-[var(--paper)] panel background
+    const paperPanels = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).filter(
+      (el) =>
+        el.tagName !== 'BUTTON' &&
+        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+    );
+    expect(paperPanels).toHaveLength(0);
+
+    // No hand-made teal-text + underline buttons
+    const handmadePlusBtns = Array.from(container.querySelectorAll('button')).filter(
+      (btn) => btn.className.includes('hover:underline') && btn.textContent?.trim().startsWith('+'),
+    );
+    expect(handmadePlusBtns).toHaveLength(0);
+  });
 });

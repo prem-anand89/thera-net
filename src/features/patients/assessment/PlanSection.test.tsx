@@ -408,4 +408,40 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.plan.nextReview).toBe('2026-12-08');
   });
+
+  it('uses the Labels layout with 4 blocks in order, no inner boxes or paper panels, and no hand-made + underline buttons', () => {
+    const prev = emptyPayloadV14();
+    prev.plan.nextVisitMemo = 'Check heel raise tolerance next visit.';
+    prev.plan.goals = [{ description: 'Walk 30 min pain-free', term: 'Short-term', status: 'Active' }];
+
+    const { container } = render(<Harness previous={prev} />);
+
+    // Open all disclosure blocks so every sub-area is mounted and checked
+    fireEvent.click(screen.getByRole('button', { name: '+ Goal detail & more goals' }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Home exercises/ }));
+    fireEvent.click(screen.getByRole('button', { name: /\+ More \(load/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Criteria & next steps/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Education/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^\+ Next-visit memo/ }));
+
+    const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
+    expect(headings).toEqual(['Goals', 'Schedule', 'Home exercises', 'More']);
+
+    // No inner rounded-xl bordered cards
+    expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
+
+    // No non-button elements using a bg-[var(--paper)] panel background
+    const paperPanels = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).filter(
+      (el) =>
+        el.tagName !== 'BUTTON' &&
+        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+    );
+    expect(paperPanels).toHaveLength(0);
+
+    // No hand-made teal-text + underline buttons
+    const handmadePlusBtns = Array.from(container.querySelectorAll('button')).filter(
+      (btn) => btn.className.includes('hover:underline') && btn.textContent?.trim().startsWith('+'),
+    );
+    expect(handmadePlusBtns).toHaveLength(0);
+  });
 });
