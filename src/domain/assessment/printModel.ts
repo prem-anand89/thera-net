@@ -23,7 +23,7 @@ import { safetyAlerts, type SafetyAlert } from './safetyAlerts';
 import { chiefComplaintParts } from './sentences/chiefComplaint';
 import { historyParts } from './sentences/history';
 import { TEMPLATE_LABEL } from './sentences/impression';
-import { findingsSummary } from './sentences/objective';
+import { findingsParts } from './sentences/objective';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondarySentence, sentence } from './sentences/secondary';
 import {
@@ -57,6 +57,8 @@ export interface PrintCell {
   painful?: boolean;
   /** The side that is worse, in rust and bold. */
   flagged?: boolean;
+  /** Pain recorded with no value: the cell reads "Painful" (rust, no asterisk). */
+  painOnly?: boolean;
 }
 export interface ExamRow {
   test: string;
@@ -224,12 +226,18 @@ function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
       /aggravated by ([^;]+)/.exec(x.modifiers)?.[1],
       /eased by (.+)$/.exec(x.modifiers)?.[1],
     ];
-    rows.push({
-      label: 'Aggravating / easing',
-      lines: one(
-        t([agg ? upperFirst(agg) : '', ease ? `eased by ${ease}` : ''].filter(Boolean).join(' · '))
-      ),
-    });
+    // Label says what the factors do (print review, 2026-11-27): "Aggravating", "Easing", or both spelled out.
+    if (agg && ease) {
+      rows.push({
+        label: 'Aggravating / easing',
+        lines: one(t(`Aggravated by ${agg} · eased by ${ease}`)),
+      });
+    } else if (agg || ease) {
+      rows.push({
+        label: agg ? 'Aggravating' : 'Easing',
+        lines: one(t(upperFirst((agg ?? ease)!))),
+      });
+    }
   }
   if (x.limitedActivities.length) {
     rows.push({
@@ -354,8 +362,9 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
   const cell = (row: RomRowV14 | undefined, side: string): PrintCell | undefined => {
     const text = romValue(row);
     if (!row || (!text && !row.painful)) return undefined;
+    if (!text) return { text: 'Painful', painOnly: true };
     return {
-      text: text || '—',
+      text,
       ...(row.painful ? { painful: true } : {}),
       ...(lowSide && lowSide === side ? { flagged: true } : {}),
     };
@@ -394,14 +403,37 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
   return out.r || out.l || out.single || out.note ? out : null;
 }
 
-function strengthExamRow(
+/**
+ * A muscle's table rows: the dynamometer row when force was measured, and the manual-grade row whenever a grade is
+ * shown — both when both were recorded (print review, 2026-11-27: the grade used to drop out of the table).
+ */
+function strengthExamRows(
   muscle: string,
   rows: StrengthRowV14[],
   complaintSide: string | undefined
+): ExamRow[] {
+  const measured = rows.some((r) => r.peak !== undefined || (r.trials?.length ?? 0) > 0);
+  const graded = rows.some((r) => !r.gradeHidden && Boolean(r.grade));
+  const out: ExamRow[] = [];
+  if (measured || (!graded && rows.some((r) => r.gradeHidden))) {
+    const row = strengthExamRow(muscle, rows, complaintSide, true);
+    if (row) out.push(row);
+  }
+  if (graded || !measured) {
+    const gradeRows = rows.map((r) => (r.gradeHidden ? { ...r, grade: undefined } : r));
+    const row = strengthExamRow(muscle, gradeRows, complaintSide, false, out.length > 0);
+    if (row) out.push(row);
+  }
+  return out;
+}
+
+function strengthExamRow(
+  muscle: string,
+  rows: StrengthRowV14[],
+  complaintSide: string | undefined,
+  hhd: boolean,
+  skipSetup = false
 ): ExamRow | null {
-  const hhd = rows.some(
-    (r) => r.peak !== undefined || (r.trials?.length ?? 0) > 0 || r.gradeHidden
-  );
   const r = rows.find((x) => x.side === 'R');
   const l = rows.find((x) => x.side === 'L');
   const v = rows.find((x) => x.side === 'Value' || !x.side);
@@ -469,7 +501,7 @@ function strengthExamRow(
             : [t('L weaker')];
     }
   }
-  const setup = rows.find((x) => x.method || trimmed(x.position));
+  const setup = skipSetup ? undefined : rows.find((x) => x.method || trimmed(x.position));
   if (setup) {
     out.note = [setup.method ? `${upperFirst(setup.method)} test` : '', trimmed(setup.position)]
       .filter(Boolean)
@@ -523,8 +555,7 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
       str.filter((r) => regionOf(r, r.muscle) === region),
       (r) => r.muscle.trim()
     )) {
-      const row = strengthExamRow(name, rs, side);
-      if (row) rows.push(row);
+      rows.push(...strengthExamRows(name, rs, side));
     }
     if (rows.length) groups.push({ region: region ? regionLabel(region) : 'Other', rows });
   }
@@ -545,24 +576,85 @@ function joinLines(items: Span[][], sep = '; '): Span[] {
   return items.flatMap((spans, i) => (i ? [t(sep), ...spans] : spans));
 }
 
+/**
+ * Where a special test prints (print review, 2026-11-27). A name that belongs to one region only ("Talar tilt",
+ * "Lachman") prints under that region even if it was recorded while another region was open; a shared name
+ * ("Anterior drawer") keeps the region it was recorded under; with neither, the main complaint's region is used only
+ * when the note involves one region, otherwise the test prints without a region heading.
+ */
+function specialTestRegion(
+  p: AssessmentPayloadV14,
+  s: NonNullable<AssessmentPayloadV14['objective']['specialTests']>[number]
+): string {
+  const inferred = inferRegionFromFindingName(s.test);
+  if (inferred) return inferred;
+  if (s.region) return s.region;
+  const primary = p.chiefComplaint.anatomicalRegion || '';
+  const others = (p.chiefComplaint.secondaryComplaints ?? []).some(
+    (c) => c.region && c.region !== primary
+  );
+  return primary && !others ? primary : '';
+}
+
+type NeuroLevels = Record<string, { R?: string; L?: string }>;
+
+const NEURO_GROUPS: readonly {
+  key: 'dermatomes' | 'myotomes' | 'reflexes';
+  label: string;
+  abnormal: (v: string) => boolean;
+  show: (v: string) => string;
+}[] = [
+  {
+    key: 'dermatomes',
+    label: 'Dermatomes',
+    abnormal: (v) => v !== 'Normal',
+    show: (v) => v.toLowerCase(),
+  },
+  { key: 'myotomes', label: 'Myotomes', abnormal: (v) => Number(v) < 5, show: (v) => `${v}/5` },
+  { key: 'reflexes', label: 'Reflexes', abnormal: (v) => v !== '2+', show: (v) => v },
+];
+
+/** The neuro screen as one row per group: "C6 R reduced, L normal; C7 normal both sides". Abnormal values in rust. */
+function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): PrintRow[] {
+  const rows: PrintRow[] = [];
+  for (const g of NEURO_GROUPS) {
+    const raw = ns?.[g.key];
+    if (!raw || typeof raw !== 'object') continue;
+    const items: Span[][] = [];
+    for (const [level, sides] of Object.entries(raw as NeuroLevels)) {
+      const r = trimmed(sides?.R);
+      const l = trimmed(sides?.L);
+      if (!r && !l) continue;
+      const val = (v: string): Span =>
+        t(g.show(v), g.abnormal(v) ? { flag: 'concern', strong: true } : {});
+      if (r && l && r === l) items.push([t(`${level} `), val(r), t(' both sides')]);
+      else
+        items.push([
+          t(`${level} `),
+          ...(r ? [t('R '), val(r)] : []),
+          ...(r && l ? [t(', ')] : []),
+          ...(l ? [t('L '), val(l)] : []),
+        ]);
+    }
+    if (items.length) rows.push({ label: g.label, lines: one(...joinLines(items)) });
+  }
+  return rows;
+}
+
 function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
   const obj = p.objective;
   const rows: PrintRow[] = [];
 
-  const observed = findingsSummary(obj);
+  // Observation and palpation are separate rows (print review, 2026-11-27).
+  const { observed, palpated } = findingsParts(obj);
   if (observed.length)
-    rows.push({
-      label: 'Observation & palp.',
-      lines: one(t(asValue(andList(observed.map(lowerFirst))))),
-    });
+    rows.push({ label: 'Observation', lines: one(t(asValue(andList(observed.map(lowerFirst))))) });
+  if (palpated.length)
+    rows.push({ label: 'Palpation', lines: one(t(asValue(andList(palpated.map(lowerFirst))))) });
 
   // Special tests: one line per region, the region in bold ("Knee (R): patellar grind positive, Lachman negative").
-  const primary = p.chiefComplaint.anatomicalRegion || '';
   const tests = (obj.specialTests ?? []).filter((s) => trimmed(s.test) && s.result);
-  const byRegion = groupInOrder(
-    tests,
-    (s) => s.region ?? inferRegionFromFindingName(s.test) ?? primary ?? ''
-  );
+  const byRegion = groupInOrder(tests, (s) => specialTestRegion(p, s));
   byRegion.forEach(([region, list], i) => {
     const sides = [...new Set(list.map((s) => s.side).filter(Boolean))];
     const head = region
@@ -614,6 +706,8 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
     .filter((x): x is Span[] => x !== null);
   if (faultItems.length)
     rows.push({ label: 'Movement faults', lines: one(...joinLines(faultItems, ' · ')) });
+
+  rows.push(...neuroScreenRows(obj.neuroScreen));
 
   if (p.statements?.screenedNoOtherDeficits)
     rows.push({ label: 'Screening', lines: one(t('Screened — no other deficits')) });

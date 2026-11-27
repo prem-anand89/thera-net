@@ -6,6 +6,10 @@ import type { AssessmentPayloadV14, ChartSymptom } from '@/domain/assessment/pay
 import { toLocalDateStr } from '@/domain/schedule';
 import { CHART_HISTORY, chartFill } from '../assessmentColours';
 
+/** Print-only: hatching is drawn thicker and never fainter than this, so it matches its legend on paper. */
+const PRINT_HATCH_SCALE = 1.4;
+const PRINT_HATCH_MIN_OPACITY = 0.8;
+
 /** Spine segments draw only on the back silhouette so thoracic/lumbar complaints never shade the abdomen. */
 const BACK_ONLY_SEGMENTS: ReadonlySet<string> = new Set(['TH|N/A', 'LU|N/A']);
 const VIEWS: readonly ('front' | 'back')[] = ['front', 'back'];
@@ -53,7 +57,10 @@ function visibleMarks(layers: Map<string, SegmentLayer>): {
 }
 
 /** True when the chart has at least one symptom fill or past-history pattern to print. */
-export function hasPrintableBodyMarks(payload: AssessmentPayloadV14, referenceDate?: string): boolean {
+export function hasPrintableBodyMarks(
+  payload: AssessmentPayloadV14,
+  referenceDate?: string
+): boolean {
   const layers = chartLayers(payload, referenceDate ?? toLocalDateStr(new Date()));
   const marks = visibleMarks(layers);
   return marks.symptoms.length > 0 || marks.hasSurgery || marks.hasInjury;
@@ -125,7 +132,7 @@ export function PrintBodyMap({
               x2="0"
               y2={tile}
               stroke={CHART_HISTORY.line}
-              strokeWidth={CHART_HISTORY.surgeryLine}
+              strokeWidth={CHART_HISTORY.surgeryLine * PRINT_HATCH_SCALE}
             />
           </pattern>
           <pattern
@@ -142,7 +149,7 @@ export function PrintBodyMap({
               x2="0"
               y2={tile}
               stroke={CHART_HISTORY.line}
-              strokeWidth={CHART_HISTORY.injuryLine}
+              strokeWidth={CHART_HISTORY.injuryLine * PRINT_HATCH_SCALE}
             />
             <line
               x1="0"
@@ -150,7 +157,7 @@ export function PrintBodyMap({
               x2={tile}
               y2="0"
               stroke={CHART_HISTORY.line}
-              strokeWidth={CHART_HISTORY.injuryLine}
+              strokeWidth={CHART_HISTORY.injuryLine * PRINT_HATCH_SCALE}
             />
           </pattern>
         </defs>
@@ -191,7 +198,11 @@ export function PrintBodyMap({
             const history = layers.get(segKey)?.history;
             if (!history) return null;
             const patUrl = history.pattern === 'surgery' ? `url(#${surgId})` : `url(#${injId})`;
-            const opacity = CHART_HISTORY.opacity[history.strength];
+            // Paper and the 200 px map wash out the faint 'older' hatch; print never goes below 0.8.
+            const opacity = Math.max(
+              CHART_HISTORY.opacity[history.strength],
+              PRINT_HATCH_MIN_OPACITY
+            );
             return VIEWS.map((view) => {
               const pts = polys[view];
               if (!pts || pts.length < 3 || !drawsOn(segKey, view)) return null;
@@ -225,8 +236,21 @@ export function PrintBodyMap({
         })}
         {marks.hasSurgery && (
           <span className="inline-flex items-center gap-1">
-            <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" className="shrink-0 rounded-[2px]">
-              <rect width="8" height="8" fill={CHART_HISTORY.ground} stroke="var(--ink)" strokeOpacity="0.25" strokeWidth="0.7" />
+            <svg
+              width="8"
+              height="8"
+              viewBox="0 0 8 8"
+              aria-hidden="true"
+              className="shrink-0 rounded-[2px]"
+            >
+              <rect
+                width="8"
+                height="8"
+                fill={CHART_HISTORY.ground}
+                stroke="var(--ink)"
+                strokeOpacity="0.25"
+                strokeWidth="0.7"
+              />
               <line x1="0" y1="8" x2="8" y2="0" stroke={CHART_HISTORY.line} strokeWidth="1.2" />
             </svg>
             Past surgery
@@ -234,8 +258,21 @@ export function PrintBodyMap({
         )}
         {marks.hasInjury && (
           <span className="inline-flex items-center gap-1">
-            <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" className="shrink-0 rounded-[2px]">
-              <rect width="8" height="8" fill={CHART_HISTORY.ground} stroke="var(--ink)" strokeOpacity="0.25" strokeWidth="0.7" />
+            <svg
+              width="8"
+              height="8"
+              viewBox="0 0 8 8"
+              aria-hidden="true"
+              className="shrink-0 rounded-[2px]"
+            >
+              <rect
+                width="8"
+                height="8"
+                fill={CHART_HISTORY.ground}
+                stroke="var(--ink)"
+                strokeOpacity="0.25"
+                strokeWidth="0.7"
+              />
               <line x1="0" y1="8" x2="8" y2="0" stroke={CHART_HISTORY.line} strokeWidth="1" />
               <line x1="0" y1="0" x2="8" y2="8" stroke={CHART_HISTORY.line} strokeWidth="1" />
             </svg>

@@ -5,7 +5,13 @@
  * (lines 15068–15099). Pure function over `AssessmentPayloadV14`.
  */
 import { collectKeyFindings } from '../keyFindings';
-import type { AssessmentPayloadV14, NamedFindingV14, ObjectiveV14, RomRowV14, StrengthRowV14 } from '../payload';
+import type {
+  AssessmentPayloadV14,
+  NamedFindingV14,
+  ObjectiveV14,
+  RomRowV14,
+  StrengthRowV14,
+} from '../payload';
 import { andList, lowerFirst, sentence } from './secondary';
 
 const SKIN_ORDER = ['Bruising', 'Erythema', 'Scarring', 'Discoloration'] as const;
@@ -21,6 +27,16 @@ function sortByDomOrder(items: string[], order: readonly string[]): string[] {
     .map((val, idx) => ({ val, idx }))
     .sort((a, b) => rank(a.val) - rank(b.val) || a.idx - b.idx)
     .map((x) => x.val);
+}
+
+/**
+ * Observation and palpation findings as separate lists (print shows them as two rows). Texture words get their
+ * noun ("tissue thickened and fibrotic") so they never dangle at the end of a list.
+ */
+export function findingsParts(obj: ObjectiveV14): { observed: string[]; palpated: string[] } {
+  const all = findingsSummary(obj);
+  const observedCount = observationCount(obj);
+  return { observed: all.slice(0, observedCount), palpated: all.slice(observedCount) };
 }
 
 export function findingsSummary(obj: ObjectiveV14): string[] {
@@ -41,7 +57,12 @@ export function findingsSummary(obj: ObjectiveV14): string[] {
       if (grade) eff.push(`${grade.toLowerCase()} effusion`);
     } else if (low === 'muscle bulk' || low === 'muscle wasting' || low === 'wasting') {
       if (grade) bulk.push(grade.toLowerCase());
-    } else if (low === 'pitting edema' || low === 'pitting oedema' || low === 'oedema' || low === 'edema') {
+    } else if (
+      low === 'pitting edema' ||
+      low === 'pitting oedema' ||
+      low === 'oedema' ||
+      low === 'edema'
+    ) {
       if (grade) oed.push(`oedema ${grade}`);
     } else if (low === 'scar mobility') {
       if (grade) scarMob.push(`scar ${grade.toLowerCase()}`);
@@ -66,7 +87,9 @@ export function findingsSummary(obj: ObjectiveV14): string[] {
     if (low === 'tenderness') {
       if (grade) {
         const sites = (item.site ?? []).map((s) => s.trim().toLowerCase()).filter(Boolean);
-        tender.push(`${grade.toLowerCase()} tenderness${sites.length ? ` — ${sites.join(', ')}` : ''}`);
+        tender.push(
+          `${grade.toLowerCase()} tenderness${sites.length ? ` — ${sites.join(', ')}` : ''}`
+        );
       }
     } else if (TEXTURE_ORDER.some((t) => t.toLowerCase() === low)) {
       texture.push(low);
@@ -75,6 +98,7 @@ export function findingsSummary(obj: ObjectiveV14): string[] {
     }
   }
 
+  const textureSorted = sortByDomOrder(texture, TEXTURE_ORDER);
   return [
     ...eff,
     ...bulk,
@@ -83,32 +107,39 @@ export function findingsSummary(obj: ObjectiveV14): string[] {
     ...scarMob,
     ...deform,
     ...tender,
-    ...sortByDomOrder(texture, TEXTURE_ORDER),
+    ...(textureSorted.length ? [`tissue ${andList(textureSorted)}`] : []),
     ...sortByDomOrder(palpOther, PALP_FINDINGS_ORDER),
   ];
+}
+
+/** How many leading entries of `findingsSummary` come from observation (the rest are palpation). */
+function observationCount(obj: ObjectiveV14): number {
+  return findingsSummary({ ...obj, palpation: [] }).length;
 }
 
 function romRowHasValue(row: RomRowV14): boolean {
   return Boolean(
     row.full ||
-      (typeof row.active === 'number' && Number.isFinite(row.active)) ||
-      (typeof row.passive === 'number' && Number.isFinite(row.passive)) ||
-      (row.endFeel && row.endFeel.trim()) ||
-      row.painful,
+    (typeof row.active === 'number' && Number.isFinite(row.active)) ||
+    (typeof row.passive === 'number' && Number.isFinite(row.passive)) ||
+    (row.endFeel && row.endFeel.trim()) ||
+    row.painful
   );
 }
 
 function strengthRowHasValue(row: StrengthRowV14): boolean {
   const hasGrade = !row.gradeHidden && Boolean(row.grade);
   const hasPeak = typeof row.peak === 'number' && Number.isFinite(row.peak) && row.peak > 0;
-  const hasTrials = Boolean(row.trials?.some((n) => typeof n === 'number' && Number.isFinite(n) && n > 0));
+  const hasTrials = Boolean(
+    row.trials?.some((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+  );
   return Boolean(hasGrade || hasPeak || hasTrials || row.painful);
 }
 
 function countDistinctWithValue<T>(
   rows: readonly T[] | undefined,
   nameOf: (row: T) => string,
-  hasValue: (row: T) => boolean,
+  hasValue: (row: T) => boolean
 ): number {
   const names = new Set<string>();
   for (const row of rows ?? []) {
@@ -128,7 +159,8 @@ function hasAnyDeepValue(val: unknown): boolean {
   if (typeof val === 'number') return Number.isFinite(val);
   if (typeof val === 'boolean') return val;
   if (Array.isArray(val)) return val.some(hasAnyDeepValue);
-  if (typeof val === 'object') return Object.values(val as Record<string, unknown>).some(hasAnyDeepValue);
+  if (typeof val === 'object')
+    return Object.values(val as Record<string, unknown>).some(hasAnyDeepValue);
   return false;
 }
 
@@ -148,9 +180,11 @@ export function movementFaultsText(rows: readonly NamedFindingV14[] | undefined)
         .filter((f) => f.fault.trim())
         .map(
           (f) =>
-            `${f.side && f.side !== 'Bilateral' ? `${f.side} ` : f.side === 'Bilateral' ? 'bilateral ' : ''}${lowerFirst(f.fault.trim())}`,
+            `${f.side && f.side !== 'Bilateral' ? `${f.side} ` : f.side === 'Bilateral' ? 'bilateral ' : ''}${lowerFirst(f.fault.trim())}`
         );
-      return faults.length && r.name.trim() ? `${lowerFirst(r.name.trim())}: ${faults.join(', ')}` : '';
+      return faults.length && r.name.trim()
+        ? `${lowerFirst(r.name.trim())}: ${faults.join(', ')}`
+        : '';
     })
     .filter(Boolean)
     .join('; ');
@@ -170,7 +204,7 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
   const testCount = countDistinctWithValue(
     obj.specialTests,
     (r) => r.test,
-    (r) => Boolean(r.result),
+    (r) => Boolean(r.result)
   );
   const otherCount =
     countDistinctWithValue(obj.jointMobility, (r) => r.name, namedHasValue) +
@@ -184,7 +218,7 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
     plural(
       countDistinctWithValue(obj.neurodynamics, (r) => r.name, namedHasValue),
       'neurodynamic test',
-      'neurodynamic tests',
+      'neurodynamic tests'
     ),
     plural(otherCount, 'other item', 'other items'),
   ].filter(Boolean);
@@ -207,6 +241,10 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
     screened ? 'screened — no other deficits' : '',
     faultText ? `movement faults — ${faultText}` : '',
     // The printed note carries the therapist's own words (owner, 2026-11-25); the short fold keeps the stub.
-    hasNotes ? (mode === 'print' ? `examination notes: ${notesText}` : 'examination notes added') : '',
+    hasNotes
+      ? mode === 'print'
+        ? `examination notes: ${notesText}`
+        : 'examination notes added'
+      : '',
   ]);
 }

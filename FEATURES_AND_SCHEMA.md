@@ -559,6 +559,20 @@ note here and always prints it on A4 (the A4 / A5 picker is hidden); `@page` rul
 and "Page N of M" with the clinic contact in the footer (Chrome; Safari prints without them). Inside the insurer packet
 the same document prints without its own `@page` rules. The interim `AssessmentPrintBody` is removed.
 
+Print review fixes (2026-11-27): the pain-modifier row is labelled by what was filled — "Aggravating", "Easing", or
+"Aggravating / easing" with "Aggravated by … · eased by …"; a muscle with both a dynamometer reading and a shown manual
+grade gets two table rows (dynamometer, manual grade); Observation and Palpation are separate rows (`findingsParts`) and
+texture words read "tissue thickened and fibrotic"; a special test whose name belongs to one region only prints under
+that region even if recorded while another region was open, a shared name ("Anterior drawer") keeps its recorded
+region, and an unplaced test uses the main region only when the note involves one region (otherwise no region
+heading); the neuro screen prints as Dermatomes / Myotomes / Reflexes rows ("C6 R reduced, L normal"), abnormal values
+in rust; pain recorded with no value prints "Painful" (rust, no asterisk); the footnote adds "or a grade under 5/5".
+Completed notes never print "Not recorded" — with no diagnosis the card is titled "Clinical summary"; drafts keep
+"Working impression / Not recorded", and print "Draft — not finalised" in place of the signature image. Body-map history
+hatching prints thicker and never below 0.8 opacity. A section heading keeps its first lines on the same page. The
+browser's PDF file name is `notePrintTitle` (`src/domain/notePrintTitle.ts`): "Sulochana - 12314 - Initial Assessment -
+27 Nov 2026" (clinic's date; older notes "Initial Evaluation" / "Follow-up" / "Session note").
+
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
 (Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and

@@ -11,11 +11,19 @@ import { publicLogoUrl } from '@/lib/supabase';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
+import { notePrintTitle } from '@/domain/notePrintTitle';
+import { clinicToday } from '@/features/hep/useHepData';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
-import { REFERRING_SOURCE_LABELS, type Clinic, type ConsultationNote, type Patient, type Therapist } from '@/domain/types';
+import {
+  REFERRING_SOURCE_LABELS,
+  type Clinic,
+  type ConsultationNote,
+  type Patient,
+  type Therapist,
+} from '@/domain/types';
 import {
   upcastPayload,
   outcomeInstrumentDef,
@@ -86,7 +94,9 @@ export function NoteContent({
   // A v1.4 Assessment prints through its own A4 AssessmentPrintDocument layout; the legacy layout below reads
   // v1.3 fields (screening.yellowFlags, history.anticoagulant …) that a v1.4 note does not have.
   const v14 =
-    note.assessmentPayload?.version === PAYLOAD_VERSION_V14 ? upcastToV14(note.assessmentPayload) : null;
+    note.assessmentPayload?.version === PAYLOAD_VERSION_V14
+      ? upcastToV14(note.assessmentPayload)
+      : null;
 
   if (v14) {
     return (
@@ -104,8 +114,9 @@ export function NoteContent({
     );
   }
 
-  const payload: CoreAssessmentPayload | null =
-    note.assessmentPayload ? upcastPayload(note.assessmentPayload) : null;
+  const payload: CoreAssessmentPayload | null = note.assessmentPayload
+    ? upcastPayload(note.assessmentPayload)
+    : null;
   const cc = payload?.chiefComplaint;
   const h = payload?.history;
   const redFlagsPresent = payload
@@ -113,10 +124,10 @@ export function NoteContent({
     : [];
   const yellowFlagsPresent = payload
     ? YELLOW_FLAG_ITEMS.filter(
-      (f) =>
-        payload.screening.yellowFlags[f] === 'some-concern' ||
-        payload.screening.yellowFlags[f] === 'significant-concern'
-    )
+        (f) =>
+          payload.screening.yellowFlags[f] === 'some-concern' ||
+          payload.screening.yellowFlags[f] === 'significant-concern'
+      )
     : [];
 
   return (
@@ -273,26 +284,26 @@ export function NoteContent({
           {(payload.objective.rom.length > 0 ||
             payload.objective.strength.length > 0 ||
             payload.objective.specialTests.length > 0) && (
-              <Section title="Objective">
-                {payload.objective.rom.map((r, i) => (
-                  <Row
-                    key={`rom-${i}`}
-                    label={`ROM — ${r.movement}${r.side ? ` (${r.side})` : ''}`}
-                    value={`Active ${r.active ?? '—'}${r.unit}, Passive ${r.passive ?? '—'}${r.unit}`}
-                  />
-                ))}
-                {payload.objective.strength.map((s, i) => (
-                  <Row
-                    key={`str-${i}`}
-                    label={`Strength — ${s.movement}${s.side ? ` (${s.side})` : ''}`}
-                    value={s.grade}
-                  />
-                ))}
-                {payload.objective.specialTests.map((t, i) => (
-                  <Row key={`test-${i}`} label={t.testId} value={t.result} />
-                ))}
-              </Section>
-            )}
+            <Section title="Objective">
+              {payload.objective.rom.map((r, i) => (
+                <Row
+                  key={`rom-${i}`}
+                  label={`ROM — ${r.movement}${r.side ? ` (${r.side})` : ''}`}
+                  value={`Active ${r.active ?? '—'}${r.unit}, Passive ${r.passive ?? '—'}${r.unit}`}
+                />
+              ))}
+              {payload.objective.strength.map((s, i) => (
+                <Row
+                  key={`str-${i}`}
+                  label={`Strength — ${s.movement}${s.side ? ` (${s.side})` : ''}`}
+                  value={s.grade}
+                />
+              ))}
+              {payload.objective.specialTests.map((t, i) => (
+                <Row key={`test-${i}`} label={t.testId} value={t.result} />
+              ))}
+            </Section>
+          )}
 
           <Section title="Treatment">
             <Row
@@ -330,7 +341,7 @@ export function NoteContent({
               label="Suture status"
               value={
                 payload.treatment.session.sutureStatus &&
-                  payload.treatment.session.sutureStatus !== 'na'
+                payload.treatment.session.sutureStatus !== 'na'
                   ? payload.treatment.session.sutureStatus
                   : null
               }
@@ -432,33 +443,51 @@ export function NotePrintPage() {
     [note?.patientId]
   );
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const referringSources = useLiveQuery(() => repos.referringSourceCatalog.list(clinic.id), [clinic.id]);
+  const referringSources = useLiveQuery(
+    () => repos.referringSourceCatalog.list(clinic.id),
+    [clinic.id]
+  );
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
-  const partnerLogoUrl = useMemo(() => publicLogoUrl(clinic.partnerHospitalLogoPath), [clinic.partnerHospitalLogoPath]);
+  const partnerLogoUrl = useMemo(
+    () => publicLogoUrl(clinic.partnerHospitalLogoPath),
+    [clinic.partnerHospitalLogoPath]
+  );
 
   useEffect(() => {
     if (!note || !patient) return;
     const previousTitle = document.title;
-    document.title = `${patient.name} - ${patient.mrno}`;
+    // "Save as PDF" file name: patient, MRN, type and date (clinic's zone) so files never overwrite each other.
+    document.title = notePrintTitle({
+      patientName: patient.name,
+      mrno: patient.mrno,
+      noteMode: note.noteMode,
+      isV14: note.assessmentPayload?.version === PAYLOAD_VERSION_V14,
+      date: clinicToday(clinic, new Date(note.updatedAt)),
+    });
     return () => {
       document.title = previousTitle;
     };
-  }, [note, patient]);
+  }, [note, patient, clinic]);
 
   if (!canPrintNotes) {
     // Direct URL visits get the same answer as the missing button; while the plan is still loading, show nothing rather than a false lock.
     return entitlementsLoading ? null : (
       <div className={`mx-auto max-w-xl ${PRINT_EARLY_RETURN_SAFE}`}>
-        <LockedSectionNotice feature="notePrinting" sectionLabel="Printing and PDF export of notes" />
+        <LockedSectionNotice
+          feature="notePrinting"
+          sectionLabel="Printing and PDF export of notes"
+        />
       </div>
     );
   }
 
   if (!note || patient === undefined) {
     return (
-      <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>Note not found (or not yet synced).</div>
+      <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>
+        Note not found (or not yet synced).
+      </div>
     );
   }
 
@@ -486,13 +515,18 @@ export function NotePrintPage() {
       ? REFERRING_SOURCE_LABELS[patient.referringSource]
       : undefined;
   const referredBy =
-    [matchedReferralName, patient.referringSourceDetail?.trim()].filter(Boolean).join(' — ') || null;
+    [matchedReferralName, patient.referringSourceDetail?.trim()].filter(Boolean).join(' — ') ||
+    null;
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
-      {!isV14 && <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>}
+      {!isV14 && (
+        <style>{`@page { size: ${paper}; margin: ${paper === 'A5' ? '10mm' : '16mm'}; }`}</style>
+      )}
 
-      <div className={`no-print mx-auto flex ${isV14 ? 'max-w-[210mm]' : 'max-w-3xl'} flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
+      <div
+        className={`no-print mx-auto flex ${isV14 ? 'max-w-[210mm]' : 'max-w-3xl'} flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}
+      >
         <Link
           to="/patients/$patientId"
           params={{ patientId: patient.id }}

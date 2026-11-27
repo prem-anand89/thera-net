@@ -88,7 +88,7 @@ describe('AssessmentPrintDocument', () => {
           note={note}
           payload={fixture.payload}
           therapist={baseTherapist}
-        />,
+        />
       );
 
       for (const sec of model.sections) {
@@ -107,10 +107,12 @@ describe('AssessmentPrintDocument', () => {
         note={note}
         payload={GOLDEN_CASES.A.payload}
         therapist={baseTherapist}
-      />,
+      />
     );
 
-    const ccSection = document.querySelector('[data-print-section="chief-complaint"]') as HTMLElement;
+    const ccSection = document.querySelector(
+      '[data-print-section="chief-complaint"]'
+    ) as HTMLElement;
     expect(ccSection).toBeTruthy();
     expect(ccSection.textContent).toContain('Right knee pain on stairs');
     expect(within(ccSection).getByText('Pain')).toBeInTheDocument();
@@ -130,10 +132,12 @@ describe('AssessmentPrintDocument', () => {
         note={note}
         payload={edited}
         therapist={baseTherapist}
-      />,
+      />
     );
 
-    const updatedCc = document.querySelector('[data-print-section="chief-complaint"]') as HTMLElement;
+    const updatedCc = document.querySelector(
+      '[data-print-section="chief-complaint"]'
+    ) as HTMLElement;
     expect(updatedCc.textContent).toContain('Therapist edited chief complaint wording.');
     expect(updatedCc.textContent).not.toContain('Right knee pain on stairs');
     expect(within(updatedCc).queryByText('Most limited activity')).toBeNull();
@@ -148,14 +152,14 @@ describe('AssessmentPrintDocument', () => {
         note={note}
         payload={GOLDEN_CASES.A.payload}
         therapist={baseTherapist}
-      />,
+      />
     );
 
     const modelA = assessmentPrintModel(GOLDEN_CASES.A.payload, { noteId: note.id });
     const expectedRegions =
       modelA.sections.find((s) => s.id === 'objective')?.examTable?.map((g) => g.region) ?? [];
     const regionCells = Array.from(document.querySelectorAll('tr.ap-reg td')).map((el) =>
-      el.textContent?.trim(),
+      el.textContent?.trim()
     );
     expect(regionCells).toEqual(expectedRegions);
     expect(screen.getAllByLabelText('painful').length).toBeGreaterThan(0);
@@ -184,7 +188,7 @@ describe('AssessmentPrintDocument', () => {
         note={note}
         payload={spinePayload}
         therapist={baseTherapist}
-      />,
+      />
     );
     const spannedCell = document.querySelector('tbody td[colspan="2"]');
     expect(spannedCell).toBeTruthy();
@@ -222,11 +226,13 @@ describe('AssessmentPrintDocument', () => {
         note={makeNote()}
         payload={payload}
         therapist={baseTherapist}
-      />,
+      />
     );
 
     const summaryCard = screen.getByTestId('print-summary-card');
-    const historySec = document.querySelector('[data-print-section="history-safety"]') as HTMLElement;
+    const historySec = document.querySelector(
+      '[data-print-section="history-safety"]'
+    ) as HTMLElement;
     expect(summaryCard.textContent).toMatch(/Adhesive tape/i);
     expect(historySec.textContent).toMatch(/Adhesive tape/i);
 
@@ -257,7 +263,7 @@ describe('AssessmentPrintDocument', () => {
         note={note}
         payload={GOLDEN_CASES.A.payload}
         therapist={therapistNoDesigNoSig}
-      />,
+      />
     );
 
     const sigBlock = screen.getByTestId('print-signature-block');
@@ -268,12 +274,16 @@ describe('AssessmentPrintDocument', () => {
     // 2. registrationPrint = 'clinic' → clinic registration number in signature block
     rerender(
       <AssessmentPrintDocument
-        clinic={{ ...baseClinic, registrationPrint: 'clinic', registrationNo: 'KPME/BLR/2021/1042' }}
+        clinic={{
+          ...baseClinic,
+          registrationPrint: 'clinic',
+          registrationNo: 'KPME/BLR/2021/1042',
+        }}
         patient={basePatient}
         note={note}
         payload={GOLDEN_CASES.A.payload}
         therapist={baseTherapist}
-      />,
+      />
     );
     expect(screen.getByTestId('print-signature-block').textContent).toContain('KPME/BLR/2021/1042');
 
@@ -286,7 +296,7 @@ describe('AssessmentPrintDocument', () => {
         note={note}
         payload={GOLDEN_CASES.A.payload}
         therapist={{ ...baseTherapist, signaturePath: 'c1/t1-sig.png' }}
-      />,
+      />
     );
     const header = document.querySelector('header') as HTMLElement;
     expect(header.textContent).toContain('KPME/BLR/2021/1042');
@@ -304,7 +314,7 @@ describe('AssessmentPrintDocument', () => {
         note={makeNote({ status: 'draft' })}
         payload={emptyPayloadV14()}
         therapist={baseTherapist}
-      />,
+      />
     );
 
     expect(screen.getByText('DRAFT')).toBeInTheDocument();
@@ -317,7 +327,7 @@ describe('AssessmentPrintDocument', () => {
         note={makeNote({ status: 'completed' })}
         payload={GOLDEN_CASES.A.payload}
         therapist={baseTherapist}
-      />,
+      />
     );
 
     expect(screen.queryByText('DRAFT')).toBeNull();
@@ -344,7 +354,7 @@ describe('AssessmentPrintDocument', () => {
         note={makeNote()}
         payload={payload}
         therapist={baseTherapist}
-      />,
+      />
     );
     const objectiveSec = document.querySelector('[data-print-section="objective"]') as HTMLElement;
     expect(objectiveSec.textContent).toContain('Movement faults');

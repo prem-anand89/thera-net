@@ -33,7 +33,10 @@ function formatSexShort(sex: Patient['sex']): string | null {
 }
 
 function formatAgeSex(patient: Patient): string {
-  const parts = [patient.age != null ? String(patient.age) : null, formatSexShort(patient.sex)].filter(Boolean);
+  const parts = [
+    patient.age != null ? String(patient.age) : null,
+    formatSexShort(patient.sex),
+  ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : '—';
 }
 
@@ -88,7 +91,9 @@ function SafetyBadge({ pill }: { pill: SafetyPill }) {
       ? 'border-[var(--rust)]/45 bg-[var(--rust-light)] text-[var(--rust)]'
       : 'border-[var(--amber)]/45 bg-[var(--amber-light)] text-[var(--amber-strong)]';
   return (
-    <span className={`inline-flex items-baseline gap-1.5 rounded border px-2 py-0.5 text-[10px] leading-snug ${toneCls}`}>
+    <span
+      className={`inline-flex items-baseline gap-1.5 rounded border px-2 py-0.5 text-[10px] leading-snug ${toneCls}`}
+    >
       <strong className="font-bold uppercase tracking-[0.06em]">{pill.label}</strong>
       <span>{pill.text}</span>
     </span>
@@ -97,7 +102,8 @@ function SafetyBadge({ pill }: { pill: SafetyPill }) {
 
 function ExamValueCell({ cell }: { cell?: PrintCell }) {
   if (!cell) return <span className="text-[var(--muted)]">—</span>;
-  const cls = cell.flagged ? 'font-semibold text-[var(--rust)]' : 'text-[var(--ink)]';
+  const cls =
+    cell.flagged || cell.painOnly ? 'font-semibold text-[var(--rust)]' : 'text-[var(--ink)]';
   return (
     <span className={`relative inline-block ${cls}`}>
       {cell.text}
@@ -176,7 +182,10 @@ function ExamTable({
                 </td>
               </tr>
               {group.rows.map((row: ExamRow, rIdx: number) => (
-                <tr key={`${group.region}-${rIdx}`} className="border-b border-[var(--border)]/70 align-top">
+                <tr
+                  key={`${group.region}-${rIdx}`}
+                  className="border-b border-[var(--border)]/70 align-top"
+                >
                   <td className="py-1.5 pr-2 font-medium text-[var(--ink)]">{row.test}</td>
                   {row.single ? (
                     <td colSpan={2} className="px-2 py-1.5 text-center tabular-nums">
@@ -195,7 +204,11 @@ function ExamTable({
                   <td className="px-2 py-1.5 text-[10.5px] text-[var(--muted)]">
                     {row.difference ? <SpanList spans={row.difference} /> : null}
                   </td>
-                  {hasNotes && <td className="py-1.5 pl-2 text-[10.5px] text-[var(--muted)]">{row.note ?? ''}</td>}
+                  {hasNotes && (
+                    <td className="py-1.5 pl-2 text-[10.5px] text-[var(--muted)]">
+                      {row.note ?? ''}
+                    </td>
+                  )}
                 </tr>
               ))}
             </Fragment>
@@ -205,11 +218,17 @@ function ExamTable({
       <p className="mt-1.5 flex flex-wrap items-center gap-1 text-[9.5px] text-[var(--muted)]">
         {complaintSide && (
           <>
-            <span aria-hidden="true" className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--teal)]" />
+            <span
+              aria-hidden="true"
+              className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--teal)]"
+            />
             <span>Main complaint side ·</span>
           </>
         )}
-        <span>* painful · flagged when the side difference is over 10° or LSI under 90%</span>
+        <span>
+          * painful · flagged when the side difference is over 10°, LSI under 90% or a grade under
+          5/5
+        </span>
       </p>
     </div>
   );
@@ -218,7 +237,9 @@ function ExamTable({
 function KeyValueTable({ rows, spaced }: { rows: readonly PrintRow[]; spaced?: boolean }) {
   if (rows.length === 0) return null;
   return (
-    <table className={`ap-kv w-full border-collapse text-[11px] leading-[1.45] ${spaced ? 'mt-2.5' : 'mt-1'}`}>
+    <table
+      className={`ap-kv w-full border-collapse text-[11px] leading-[1.45] ${spaced ? 'mt-2.5' : 'mt-1'}`}
+    >
       <tbody>
         {rows.map((row, idx) => {
           const isContinuation = row.label === '';
@@ -358,7 +379,7 @@ export function AssessmentPrintDocument({
 
   const model = useMemo(
     () => assessmentPrintModel(payload, { noteId: note.id }),
-    [payload, note.id],
+    [payload, note.id]
   );
   // The note's date in the clinic's own time zone (a UTC slice would print the previous day for a note saved
   // between midnight and 5:30 am in India).
@@ -368,7 +389,7 @@ export function AssessmentPrintDocument({
   }, [note.updatedAt, clinic]);
   const showBodyMap = useMemo(
     () => hasPrintableBodyMarks(payload, referenceDate),
-    [payload, referenceDate],
+    [payload, referenceDate]
   );
 
   const dateStr = referenceDate ? dmy(referenceDate) : '';
@@ -381,11 +402,11 @@ export function AssessmentPrintDocument({
   const { summary } = model;
   const hasSummaryContent = Boolean(
     summary.diagnosis ||
-      summary.qualifiers.length > 0 ||
-      summary.reasoning ||
-      summary.template ||
-      summary.safety.length > 0 ||
-      summary.keyFindings.length > 0,
+    summary.qualifiers.length > 0 ||
+    summary.reasoning ||
+    summary.template ||
+    summary.safety.length > 0 ||
+    summary.keyFindings.length > 0
   );
   // The card always sits beside the body map, so the top of page 1 keeps one shape and a missing impression is visible.
   const showSummaryCard = hasSummaryContent || showBodyMap;
@@ -409,6 +430,11 @@ export function AssessmentPrintDocument({
     .ap-sec-head {
       break-after: avoid;
       page-break-after: avoid;
+    }
+    /* Keep a section heading with its first lines (some engines ignore break-after on flex headings). */
+    .ap-sec-head + * {
+      break-before: avoid;
+      page-break-before: avoid;
     }
     .ap-summary, .ap-bodymap, .ap-rf, .ap-sign, .ap-mx tr, .ap-kv tr {
       break-inside: avoid;
@@ -519,23 +545,33 @@ export function AssessmentPrintDocument({
         {/* 5-column patient strip */}
         <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[var(--teal-light)] bg-[var(--teal-mist)] px-3.5 py-2.5 text-[11px] sm:grid-cols-5 print:grid-cols-5">
           <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">Patient</dt>
+            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+              Patient
+            </dt>
             <dd className="mt-0.5 font-semibold text-[var(--ink)]">{patient.name}</dd>
           </div>
           <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">Age / sex</dt>
+            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+              Age / sex
+            </dt>
             <dd className="mt-0.5 font-semibold text-[var(--ink)]">{ageSex}</dd>
           </div>
           <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">Patient ID</dt>
+            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+              Patient ID
+            </dt>
             <dd className="mt-0.5 font-semibold tabular-nums text-[var(--ink)]">{patient.mrno}</dd>
           </div>
           <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">Referred by</dt>
+            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+              Referred by
+            </dt>
             <dd className="mt-0.5 font-semibold text-[var(--ink)]">{referredByText}</dd>
           </div>
           <div>
-            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">Therapist</dt>
+            <dt className="text-[8.5px] font-semibold uppercase tracking-[0.1em] text-[var(--muted)]">
+              Therapist
+            </dt>
             <dd className="mt-0.5 font-semibold text-[var(--ink)]">{therapist?.name ?? '—'}</dd>
           </div>
         </dl>
@@ -556,29 +592,38 @@ export function AssessmentPrintDocument({
                 data-testid="print-summary-card"
               >
                 <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--teal)]">
-                  Working impression
+                  {summary.diagnosis || note.status === 'draft'
+                    ? 'Working impression'
+                    : 'Clinical summary'}
                 </div>
 
-                {!summary.diagnosis && (
+                {/* A reminder on drafts only: a completed report given to a patient or doctor never says it. */}
+                {!summary.diagnosis && note.status === 'draft' && (
                   <p className="mt-1 text-[11px] italic text-[var(--muted)]">Not recorded</p>
                 )}
 
                 {(summary.diagnosis || summary.qualifiers.length > 0) && (
                   <p className="mt-1 text-[12.5px] leading-snug text-[var(--ink)]">
                     {summary.diagnosis && (
-                      <strong className="font-bold text-[var(--teal-deep)]">{summary.diagnosis}</strong>
+                      <strong className="font-bold text-[var(--teal-deep)]">
+                        {summary.diagnosis}
+                      </strong>
                     )}
                     {summary.diagnosis && summary.qualifiers.length > 0 && (
                       <span className="text-[var(--muted)]"> · </span>
                     )}
                     {summary.qualifiers.length > 0 && (
-                      <span className="text-[11px] text-[var(--muted)]">{summary.qualifiers.join(' · ')}</span>
+                      <span className="text-[11px] text-[var(--muted)]">
+                        {summary.qualifiers.join(' · ')}
+                      </span>
                     )}
                   </p>
                 )}
 
                 {summary.template && (
-                  <p className="mt-0.5 text-[10.5px] text-[var(--muted)]">Condition template: {summary.template}</p>
+                  <p className="mt-0.5 text-[10.5px] text-[var(--muted)]">
+                    Condition template: {summary.template}
+                  </p>
                 )}
 
                 {summary.reasoning && (
@@ -594,9 +639,9 @@ export function AssessmentPrintDocument({
                       Safety
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                    {summary.safety.map((pill, idx) => (
-                      <SafetyBadge key={`${pill.label}-${idx}`} pill={pill} />
-                    ))}
+                      {summary.safety.map((pill, idx) => (
+                        <SafetyBadge key={`${pill.label}-${idx}`} pill={pill} />
+                      ))}
                     </div>
                   </div>
                 )}
@@ -607,18 +652,18 @@ export function AssessmentPrintDocument({
                       Key findings
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                    {summary.keyFindings.map((finding, idx) => (
-                      <span
-                        key={idx}
-                        className={`rounded border px-2 py-0.5 text-[10px] leading-snug ${
-                          finding.flagged
-                            ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
-                        }`}
-                      >
-                        {finding.text}
-                      </span>
-                    ))}
+                      {summary.keyFindings.map((finding, idx) => (
+                        <span
+                          key={idx}
+                          className={`rounded border px-2 py-0.5 text-[10px] leading-snug ${
+                            finding.flagged
+                              ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                          }`}
+                        >
+                          {finding.text}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -650,7 +695,14 @@ export function AssessmentPrintDocument({
           </div>
 
           <div className="flex flex-col items-center">
-            {sigUrl && !sigFailed ? (
+            {note.status === 'draft' ? (
+              <div
+                data-testid="print-draft-mark"
+                className="mb-1 rounded border border-[var(--amber)]/50 bg-[var(--amber-light)] px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--amber-strong)]"
+              >
+                Draft — not finalised
+              </div>
+            ) : sigUrl && !sigFailed ? (
               <img
                 src={sigUrl}
                 alt={signer.name ? `${signer.name} signature` : 'Therapist signature'}

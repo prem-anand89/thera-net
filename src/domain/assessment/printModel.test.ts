@@ -173,7 +173,7 @@ describe('assessmentPrintModel', () => {
     const cc = section(sample(), 'chief-complaint');
     expect(text(cc?.lead)).toMatch(/^Right knee pain on stairs/);
     expect(rowText(cc, 'Pain')).toBe('5/10 now · 7/10 worst · worse in the evening');
-    expect(rowText(cc, 'Aggravating / easing')).toBe('Squatting · eased by rest');
+    expect(rowText(cc, 'Aggravating / easing')).toBe('Aggravated by squatting · eased by rest');
     expect(rowText(cc, 'Most limited activity')).toBe('Running 5 km');
   });
 
@@ -447,6 +447,69 @@ describe('assessmentPrintModel', () => {
     const tr = section(p, 'treatment');
     expect(rowText(tr, 'Manual therapy')).toBe('Joint mobilisation');
     expect(rowText(tr, 'Exercise')).toBe('Strengthening (general): Squats — 3 × 10');
+  });
+
+  it('print review fixes: aggravating-only label, grade beside dynamometer, observation vs palpation, test regions, neuro screen, pain-only cell', () => {
+    const p = sample();
+    // 1. only aggravating factors -> "Aggravating", no ambiguous combined label
+    p.chiefComplaint.painProfile = { nrs: { current: 5 }, aggravating: ['Squatting'], easing: [] };
+    const cc = section(p, 'chief-complaint');
+    expect(cc?.rows.find((r) => r.label === 'Aggravating / easing')).toBeUndefined();
+    expect(rowText(cc, 'Aggravating')).toBe('Squatting');
+
+    // 2. dynamometer and manual grade both recorded -> both rows in the table
+    p.objective.strength = [
+      { muscle: 'Dorsiflexors', side: 'R', grade: '3', peak: 52, region: 'Ankle / Foot' },
+      { muscle: 'Dorsiflexors', side: 'L', grade: '4', peak: 80, region: 'Ankle / Foot' },
+    ];
+    // 3. observation and palpation as separate rows; texture gets its noun
+    p.objective.observation = [{ finding: 'Pes planus (flat foot)' }];
+    p.objective.palpation = [{ finding: 'Thickened' }];
+    // 4. talar tilt recorded while Shoulder was open still prints under Ankle; a shared name keeps its region
+    p.chiefComplaint.anatomicalRegion = 'Shoulder';
+    p.objective.specialTests = [
+      { test: 'Talar tilt', side: 'R', result: 'Positive', region: 'Shoulder' },
+      { test: 'Anterior drawer', side: 'R', result: 'Positive', region: 'Shoulder' },
+    ];
+    // 5. neuro screen
+    p.objective.neuroScreen = {
+      dermatomes: { C6: { R: 'Reduced', L: 'Normal' }, C7: { R: 'Normal', L: 'Normal' } },
+      reflexes: { 'Biceps (C5–6)': { R: '1+', L: '2+' } },
+    };
+    // 6. pain recorded with no value
+    p.objective.rom = [
+      { movement: 'Inversion', side: 'R', unit: 'deg', painful: true, region: 'Ankle / Foot' },
+    ];
+
+    const ob = section(p, 'objective');
+    const ankle = ob?.examTable?.find((g) => g.region.startsWith('Ankle'));
+    expect(ankle?.rows.map((r) => r.test)).toEqual([
+      'Inversion',
+      'Dorsiflexors (dynamometer)',
+      'Dorsiflexors (manual grade)',
+    ]);
+    expect(ankle?.rows.find((r) => r.test === 'Dorsiflexors (manual grade)')?.r).toEqual({
+      text: '3/5',
+      flagged: true,
+    });
+    expect(ankle?.rows[0].r).toEqual({ text: 'Painful', painOnly: true });
+
+    expect(rowText(ob, 'Observation')).toBe('Pes planus (flat foot)');
+    expect(rowText(ob, 'Palpation')).toBe('Tissue thickened');
+    expect(ob?.rows.find((r) => r.label === 'Observation & palp.')).toBeUndefined();
+
+    const tests = ob?.rows.filter(
+      (r) =>
+        r.label === 'Special tests' || (r.label === '' && text(r.lines[0]).includes('positive'))
+    );
+    const testText = (tests ?? []).map((r) => text(r.lines[0])).join(' | ');
+    expect(testText).toContain('Ankle / Foot (R): Talar tilt positive');
+    expect(testText).toContain('Shoulder / Scapula (R): Anterior drawer positive');
+
+    expect(rowText(ob, 'Dermatomes')).toBe('C6 R reduced, L normal; C7 normal both sides');
+    expect(rowText(ob, 'Reflexes')).toBe('Biceps (C5–6) R 1+, L 2+');
+    const derm = ob?.rows.find((r) => r.label === 'Dermatomes');
+    expect(derm?.lines[0].find((sp) => sp.text === 'reduced')?.flag).toBe('concern');
   });
 
   it('an empty note prints no sections', () => {
