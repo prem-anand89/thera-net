@@ -452,6 +452,15 @@ count ("+ Notes · 1"), never a pill; the section strip keeps the filled current
 (the body chart uses the side), and collapsing answered choices to "Knee · Change". Sections move onto `Block` in P3
 slices 13–15 (Chief complaint gets Problem & region · Symptoms & onset · Pain · More; History stays unblocked; no boxes inside a section card).
 
+Final look — "Labels" (owner, 2026-11-27; mockup https://claude.ai/code/artifact/f40ed938-5d05-4bf2-9dea-43328b5e9104):
+section headers on a very light teal (`--teal-mist`) with the title in dark teal, one shade deeper on hover and while
+pressed; blocks separated by a 2 px soft-teal line and space (`Block`); questions as `FieldRow` — question in a 120 px
+left column with answers on the right from iPad portrait (744 px) up, question above answers on phones, 1 px pale line
+between questions; used for single-row questions only (wide compound layouts keep a stacked label). Single-choice
+groups end where their options end. Phones: sections edge to edge, no pinned section header, the app header hidden
+in note editors (`shouldShowPhoneAppHeader`; each editor has its own back bar), 0–10 pain on one line, white dot on
+the active strip pill. Rejected: tiles, rails, gutter titles, quiet (borderless) pills, collapsing answered choices.
+
 Side choices (`sideOptionsFor(region, current)` in `catalogs.ts`, owner 2026-11-27): Left / Right / Bilateral / N/A
 everywhere, plus **Central** for Cervical, Thoracic and Lumbar Spine (central vs one-sided neck and back pain; stored
 as `side: 'Central'`, prose "central lumbar spine", never "central-sided"). A recorded side is always offered even if

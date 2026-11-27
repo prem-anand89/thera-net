@@ -23,10 +23,11 @@ export function FieldLabel({
   htmlFor?: string;
   action?: ReactNode;
 }) {
-  // Owner, 2026-11-27: field labels are the third heading level (section title > block heading > label), so
-  // they are medium weight, and grey hints are no longer shown (examples live in placeholders instead).
+  // Owner, 2026-11-27: field labels are the third heading level (section title > block heading > label); grey
+  // hints are no longer shown (examples live in placeholders instead).
   void hint;
-  const inner = <span className="text-[13px] font-medium text-[var(--ink)]">{children}</span>;
+  // Semibold so a label never reads like the pills under it (pill text is regular weight).
+  const inner = <span className="text-[13px] font-semibold text-[var(--ink)]">{children}</span>;
   return (
     <div className="mb-1.5 flex items-center justify-between gap-2">
       {htmlFor ? (
@@ -47,9 +48,51 @@ export function FieldLabel({
  */
 export function Block({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
   return (
-    <div data-testid={testId} className="border-t border-[var(--border)]/70 py-4 first:border-t-0 first:pt-2 last:pb-1">
-      <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">{title}</h3>
-      <div className="space-y-3.5">{children}</div>
+    // Owner, 2026-11-27 ("Labels" layout): blocks are separated by a 2 px soft-teal line and space — a different
+    // level from the 1 px pale lines between questions (FieldRow). Block title: sub-heading with a teal marker.
+    <div
+      data-testid={testId}
+      className="border-t-2 border-[var(--teal)]/30 pb-3 pt-[18px] first:border-t-0 first:pt-3 last:pb-1 tab:pb-4 tab:pt-6"
+    >
+      <h3 className="font-display mb-2 flex items-center gap-2 text-[15px] font-semibold text-[var(--ink)]">
+        <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-[var(--teal)]" />
+        {title}
+      </h3>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * One question inside a Block (owner, 2026-11-27): the question in a 120 px left column with its answers on the
+ * right from iPad portrait up; stacked (question above answers) on phones. A 1 px pale line separates questions.
+ * Use it for single-row questions; wide compound layouts (side-by-side fields, timelines, treatment lists) keep a
+ * stacked FieldLabel instead. `action` sits beside the question (e.g. "+ Best & worst").
+ */
+export function FieldRow({
+  label,
+  htmlFor,
+  action,
+  children,
+  testId,
+}: {
+  label: ReactNode;
+  htmlFor?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  testId?: string;
+}) {
+  const text = <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">{label}</span>;
+  return (
+    <div
+      data-testid={testId}
+      className="grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2.5 first:border-t-0 first:pt-1 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3"
+    >
+      <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1.5">
+        {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
+        {action}
+      </div>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
@@ -85,7 +128,7 @@ export function SegmentedChoice<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex max-w-full flex-wrap overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+      className="inline-flex w-fit max-w-full flex-wrap justify-self-start overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
     >
       {options.map((opt, idx) => {
         const active = value === opt.key;
@@ -203,7 +246,8 @@ export function NrsStrip({
     <div
       role="group"
       aria-label={label}
-      className="flex flex-wrap gap-1"
+      // Phones: 0–10 always on one line (11 equal columns, taller taps); iPad and up: compact squares.
+      className="grid w-full grid-cols-11 gap-1 tab:flex tab:w-auto tab:flex-wrap"
       onKeyDown={(e) => {
         if (disabled) return;
         if (e.key >= '0' && e.key <= '9') {
@@ -224,7 +268,7 @@ export function NrsStrip({
             aria-pressed={active}
             data-tone={active ? tone : undefined}
             onClick={() => onChange(active ? undefined : n)}
-            className={`font-num h-7 w-7 rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 ${toneClasses(
+            className={`font-num min-h-9 w-full rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-7 tab:min-h-0 tab:w-7 ${toneClasses(
               tone,
               active,
             )}`}
@@ -277,7 +321,8 @@ export function SectionShell({
       ? 'bg-[var(--rust-light)]/55 hover:bg-[var(--rust-light)]/75'
       : headerState === 'clear'
         ? 'bg-[var(--moss-light)]/55 hover:bg-[var(--moss-light)]/75'
-        : 'hover:bg-[var(--paper)]/70';
+        : // Owner, 2026-11-27: very light teal header; one shade deeper on hover, deeper still while pressed.
+          'bg-[var(--teal-mist)] hover:bg-[var(--teal-light)] active:bg-[var(--teal-light)] active:brightness-95';
   const badgeCls =
     headerState === 'concern'
       ? 'bg-[var(--rust-light)] text-[var(--rust)] border border-[var(--rust)]/30'
@@ -287,16 +332,18 @@ export function SectionShell({
   return (
     <section
       id={id}
-      className="scroll-mt-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem)+0.5rem)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs"
+      // Phones: edge to edge (no side border or rounding) so answers get the full width; cards from iPad up.
+      className="-mx-4 scroll-mt-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem)+0.5rem)] border-y border-[var(--border)] bg-[var(--surface)] tab:mx-0 tab:rounded-2xl tab:border tab:shadow-xs"
     >
       {/* The open section's header stays pinned under the assessment bar while you scroll inside it. */}
       <div
         data-header-state={headerState ?? 'none'}
         className={
           folded
-            ? 'rounded-2xl'
-            : // Not pinned on short landscape screens (<= 500 px tall): the bars would leave too little room to write.
-              'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem))] z-10 rounded-t-2xl border-b border-[var(--border)] bg-[var(--surface)] [@media(min-height:501px)]:sticky'
+            ? 'tab:rounded-2xl'
+            : // Pinned from iPad up only (on phones the strip already names the section), and not on short
+              // landscape screens (<= 500 px tall), where the bars would leave too little room to write.
+              'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5.25rem))] z-10 border-b border-[var(--border)] bg-[var(--surface)] tab:rounded-t-2xl tab:[@media(min-height:501px)]:sticky'
         }
       >
         <Button
@@ -304,19 +351,19 @@ export function SectionShell({
           onClick={onToggleFold}
           aria-expanded={!folded}
           aria-label={folded ? `Expand ${title}` : `Collapse ${title}`}
-          className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors sm:px-6 ${folded ? 'rounded-2xl' : 'rounded-t-2xl'} ${headerBg}`}
+          className={`group flex w-full items-center gap-2.5 px-3.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--teal)] motion-reduce:transition-none tab:gap-3 tab:px-6 tab:py-3 ${folded ? 'tab:rounded-2xl' : 'tab:rounded-t-2xl'} ${headerBg}`}
         >
           <span
-            className={`font-num inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold tabular-nums ${badgeCls}`}
+            className={`font-num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums tab:h-7 tab:w-7 tab:rounded-lg tab:text-[13px] ${badgeCls}`}
           >
             {number}
           </span>
-          <h2 className="font-display shrink-0 text-lg font-semibold leading-tight text-[var(--ink)]">
+          <h2 className="font-display shrink-0 text-base font-semibold leading-tight text-[var(--teal-strong)] tab:text-lg">
             {title}
           </h2>
           <span
             aria-hidden="true"
-            className={`ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none text-[var(--muted)] transition-transform motion-reduce:transition-none ${
+            className={`ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none text-[var(--muted)] transition-transform group-hover:text-[var(--teal)] motion-reduce:transition-none ${
               !folded ? 'rotate-90 text-[var(--teal)]' : ''
             }`}
           >
@@ -329,7 +376,7 @@ export function SectionShell({
         <div
           data-testid={`${id}-folded`}
           onClick={onToggleFold}
-          className="cursor-pointer px-4 pb-3.5 pl-14 text-sm leading-relaxed sm:px-6 sm:pl-16"
+          className="cursor-pointer px-3.5 pb-3 pl-12 pt-2 text-sm leading-relaxed tab:px-6 tab:pb-3.5 tab:pl-16 tab:pt-2.5"
         >
           {hasSummary ? (
             <div className="space-y-1 text-[var(--ink)]">
@@ -346,7 +393,7 @@ export function SectionShell({
           )}
         </div>
       ) : (
-        <div className="px-4 pb-5 pt-2 sm:px-6">
+        <div className="px-3.5 pb-5 pt-1 tab:px-6">
           {children}
           {nextLabel && onNext && (
             <div className="mt-4 flex justify-end border-t border-dashed border-[var(--border)] pt-3">

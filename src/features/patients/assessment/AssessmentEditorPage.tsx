@@ -524,7 +524,8 @@ function AssessmentEditorInner() {
                 >
                   <span
                     aria-hidden="true"
-                    className={`h-2 w-2 shrink-0 rounded-full ${hasContent ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
+                    // On the active (dark teal) pill the dot is white so it stays visible.
+                    className={`h-2 w-2 shrink-0 rounded-full ${isActive ? (hasContent ? 'bg-white' : 'bg-white/45') : hasContent ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
                       }`}
                   />
                   <span>{item.label}</span>
