@@ -459,6 +459,11 @@ the region changes. Side is shown for every region (SI joint, facial palsy, trig
 one-sided). In Chief complaint, Presenting problem and Most limited activity sit side by side with equal label and
 box heights; "+ Another activity" sits under the box.
 
+History dates (`src/domain/assessment/partialDate.ts`, owner 2026-11-27): stored as `YYYY`, `YYYY-MM` or
+`YYYY-MM-DD` (unchanged). The picker is one line — Year, "≈ N yrs ago" linked both ways, a Month list, a Day box
+limited to the month's days — counting from the clinic's date, refusing dates after today or before 1900. No recent-
+year or month pills, no age-at-the-time readout. UI in P3 slice 13.
+
 Re-assessment carry-forward of the Chief complaint (`src/domain/assessment/carryForward.ts`, owner 2026-11-27): a
 new note in an ongoing episode (`noteMode` follow-up) starts with the last completed assessment's complaint copied in
 by `carryChiefComplaint` — except pain now (`painProfile.nrs.current`) and course (`trend`), asked fresh every visit;
