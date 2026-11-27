@@ -1,13 +1,28 @@
 import type { AssessmentPayloadV14, SinceUnit } from '../payload';
 import { regionPhrase } from '../regions';
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const MON = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
 export function sentence(items: readonly (string | false | null | undefined)[]): string {
   return items
     .filter((x): x is string => Boolean(x))
     .map((raw) => {
-      const x = String(raw).trim().replace(/[.;,\s]+$/, '');
+      const x = String(raw)
+        .trim()
+        .replace(/[.;,\s]+$/, '');
       return x ? x.charAt(0).toUpperCase() + x.slice(1) + '.' : '';
     })
     .filter(Boolean)
@@ -58,7 +73,10 @@ export function cap(items: readonly string[], n: number): string[] {
 export function sinceText(t?: string): string {
   if (!t) return '';
   if (t === 'Years') return 'years';
-  return t.replace(/^</, 'less than ').replace(/^(\d+)\+/, 'over $1').replace('-', '–');
+  return t
+    .replace(/^</, 'less than ')
+    .replace(/^(\d+)\+/, 'over $1')
+    .replace('-', '–');
 }
 
 export function sinceExactText(n?: number, unit: SinceUnit | string = 'days'): string {
@@ -87,11 +105,22 @@ const SECONDARY_TREND: Readonly<Record<string, string>> = {
 };
 
 export function secondarySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
+  return sentence(secondaryItems(p, mode).map((x) => x.prefix + x.body));
+}
+
+/**
+ * Each secondary complaint on its own: `prefix` ("secondary complaint 2: ") and `body`. The print shows one line per
+ * complaint (print review, 2026-11-27); the sentence writer joins them.
+ */
+export function secondaryItems(
+  p: AssessmentPayloadV14,
+  mode: 'fold' | 'print'
+): { prefix: string; body: string }[] {
   const full = mode === 'print';
   const rows = p.chiefComplaint.secondaryComplaints ?? [];
-  if (!rows.length) return '';
+  if (!rows.length) return [];
 
-  const out = rows
+  return rows
     .map((row, i, all) => {
       const reg = (row.region ?? '').trim();
       const sideV = row.side ?? '';
@@ -105,13 +134,15 @@ export function secondarySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
       const head = place ? place + (sy.length ? ' ' + andList(sy) : ' symptoms') : andList(sy);
       const prefix = 'secondary complaint' + (all.length > 1 ? ' ' + (i + 1) : '') + ': ';
 
-      if (!full) return head ? prefix + head : '';
+      if (!full) return head ? { prefix, body: head } : null;
 
       const sev = row.severity ? `${row.severity.toLowerCase()} severity` : '';
       const on = row.onset ? (SECONDARY_ONSET[row.onset] ?? '') : '';
       const rel = row.relation ? (SECONDARY_RELATION[row.relation] ?? '') : '';
       const other = (row.aggravatingOther ?? '').trim();
-      const agg = (row.aggravating ?? []).map((a) => moveWord(a.trim())).concat(other ? [other] : []);
+      const agg = (row.aggravating ?? [])
+        .map((a) => moveWord(a.trim()))
+        .concat(other ? [other] : []);
       const began =
         row.sinceExact && row.sinceExact.n > 0
           ? `began ${sinceExactText(row.sinceExact.n, row.sinceExact.unit || 'days')} ago`
@@ -130,11 +161,9 @@ export function secondarySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
         .filter(Boolean)
         .join('; ');
 
-      if (!bits && !tail) return '';
+      if (!bits && !tail) return null;
       const sep = bits ? (/,/.test(bits) ? '; ' : ', ') : '';
-      return prefix + bits + (tail ? sep + tail : '');
+      return { prefix, body: bits + (tail ? sep + tail : '') };
     })
-    .filter(Boolean);
-
-  return sentence(out);
+    .filter((x): x is { prefix: string; body: string } => x !== null);
 }

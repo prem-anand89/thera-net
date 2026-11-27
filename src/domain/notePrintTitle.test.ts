@@ -23,6 +23,19 @@ describe('notePrintTitle', () => {
     ).toBe('Sulochana - 12314 - Re-assessment - 27 Nov 2026');
   });
 
+  it('names a discharge note "Discharge Summary"', () => {
+    expect(
+      notePrintTitle({
+        patientName: 'A',
+        mrno: '1',
+        noteMode: 'followup',
+        isV14: true,
+        phase: 'Discharge',
+        date: '2026-11-27',
+      })
+    ).toBe('A - 1 - Discharge Summary - 27 Nov 2026');
+  });
+
   it('covers older notes and missing parts', () => {
     expect(notePrintTitle({ patientName: 'A', noteMode: 'followup', isV14: false })).toBe(
       'A - Follow-up'

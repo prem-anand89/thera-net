@@ -264,9 +264,10 @@ describe('assessmentPrintModel', () => {
     expect(flex?.l).toEqual({ text: '135°' });
     expect(text(flex?.difference)).toBe('R 25° less');
     expect(flex?.difference?.[0].flag).toBe('concern');
-    expect(flex?.note).toBe('Passive R 120° · R capsular end-feel');
+    expect(flex?.note).toBe('R: passive 120°, capsular end-feel');
     const quads = knee.rows.find((r) => r.test.startsWith('Quadriceps'));
-    expect(quads?.test).toBe('Quadriceps (dynamometer)');
+    expect(quads?.test).toBe('Quadriceps');
+    expect(quads?.method).toBe('dynamometer');
     expect(text(quads?.difference)).toBe('LSI 74% (< 90%)');
     expect(quads?.note).toBe('Make test · seated, knee 90°');
     const hip = groups[1];
@@ -283,8 +284,9 @@ describe('assessmentPrintModel', () => {
 
   it('objective: special tests one line per region, then the other rows', () => {
     const ob = section(sample(), 'objective');
-    const tests = ob?.rows.filter((r) => r.label === 'Special tests' || r.label === '') ?? [];
-    expect(tests.map((r) => text(r.lines[0]))).toEqual([
+    // One "Special tests" row, one line per region.
+    expect(ob?.rows.filter((r) => r.label === 'Special tests')).toHaveLength(1);
+    expect(ob?.rows.find((r) => r.label === 'Special tests')?.lines.map((l) => text(l))).toEqual([
       'Knee (R): Patellar grind positive, Lachman negative',
       'Hip / Pelvis (L): FADIR negative',
     ]);
@@ -483,12 +485,13 @@ describe('assessmentPrintModel', () => {
 
     const ob = section(p, 'objective');
     const ankle = ob?.examTable?.find((g) => g.region.startsWith('Ankle'));
-    expect(ankle?.rows.map((r) => r.test)).toEqual([
+    expect(ankle?.rows.map((r) => `${r.test}${r.method ? ` (${r.method})` : ''}`)).toEqual([
       'Inversion',
       'Dorsiflexors (dynamometer)',
       'Dorsiflexors (manual grade)',
     ]);
-    expect(ankle?.rows.find((r) => r.test === 'Dorsiflexors (manual grade)')?.r).toEqual({
+    expect(ankle?.rows[2].pairedWithPrevious).toBe(true);
+    expect(ankle?.rows.find((r) => r.method === 'manual grade')?.r).toEqual({
       text: '3/5',
       flagged: true,
     });
@@ -498,11 +501,9 @@ describe('assessmentPrintModel', () => {
     expect(rowText(ob, 'Palpation')).toBe('Tissue thickened');
     expect(ob?.rows.find((r) => r.label === 'Observation & palp.')).toBeUndefined();
 
-    const tests = ob?.rows.filter(
-      (r) =>
-        r.label === 'Special tests' || (r.label === '' && text(r.lines[0]).includes('positive'))
-    );
-    const testText = (tests ?? []).map((r) => text(r.lines[0])).join(' | ');
+    const testText = (ob?.rows.find((r) => r.label === 'Special tests')?.lines ?? [])
+      .map((l) => text(l))
+      .join(' | ');
     expect(testText).toContain('Ankle / Foot (R): Talar tilt positive');
     expect(testText).toContain('Shoulder / Scapula (R): Anterior drawer positive');
 
@@ -510,6 +511,120 @@ describe('assessmentPrintModel', () => {
     expect(rowText(ob, 'Reflexes')).toBe('Biceps (C5–6) R 1+, L 2+');
     const derm = ob?.rows.find((r) => r.label === 'Dermatomes');
     expect(derm?.lines[0].find((sp) => sp.text === 'reduced')?.flag).toBe('concern');
+  });
+
+  it('refinement plan: data gaps, one red-flag callout, discharge title, flags and emphasis', () => {
+    const p = sample();
+    // A1 work & sport, A2 systemic notes, A3 several secondary complaints
+    p.chiefComplaint.occupation = 'Software engineer';
+    p.chiefComplaint.activity = 'Running 25 km/wk';
+    p.chiefComplaint.systemicNoneReported = true;
+    p.chiefComplaint.systemicNotes = 'IBS for 5 years';
+    p.chiefComplaint.secondaryComplaints = [
+      { id: 's1', region: 'Hip', side: 'Right', symptoms: ['Pain'] },
+      { id: 's2', region: 'Lumbar Spine', symptoms: ['Stiffness'] },
+    ];
+    const cc = section(p, 'chief-complaint');
+    expect(rowText(cc, 'Work & sport')).toBe('Software engineer · Running 25 km/wk');
+    expect(rowText(cc, 'Associated symptoms')).toMatch(/· IBS for 5 years$/);
+    const sec = cc?.rows.find((r) => r.label === 'Secondary complaints');
+    expect(sec?.lines).toHaveLength(2);
+
+    // A4 two positive flags share one callout
+    const [f1, f2] = RED_FLAGS;
+    p.statements = {};
+    p.screening = {
+      ...p.screening,
+      redFlags: { ...(p.screening.redFlags ?? {}), [f1!.id]: 'Yes', [f2!.id]: 'Yes' },
+      disposition: { action: 'GP / specialist contact' },
+    };
+    const hs = section(p, 'history-safety');
+    expect(hs?.redFlags).toHaveLength(1);
+    expect(hs?.redFlags?.[0].plural).toBe(true);
+
+    // A7 discharge title
+    p.plan.phase = 'Discharge';
+    expect(assessmentPrintModel(p, { noteId: NOTE_ID }).kind).toBe('Discharge Summary');
+
+    // B1.4 a full-grade gap is flagged; B2.9 screened line closes Objective
+    p.objective.strength = [
+      { muscle: 'Hip abductors', side: 'R', grade: '3', region: 'Hip' },
+      { muscle: 'Hip abductors', side: 'L', grade: '5', region: 'Hip' },
+    ];
+    p.statements = { screenedNoOtherDeficits: true };
+    const ob = section(p, 'objective');
+    const abd = ob?.examTable?.flatMap((g) => g.rows).find((r) => r.test === 'Hip abductors');
+    expect(abd?.difference?.[0]).toEqual({ text: 'R weaker', flag: 'concern', strong: true });
+    expect(ob?.rows.find((r) => r.label === 'Screening')).toBeUndefined();
+    expect(text(ob?.closing)).toBe('✓ Screened — no other deficits');
+
+    // C1.1 names semibold in multi-item lists; A6 HEP extras; C1.3 goal status; C1.2 coloured responses
+    p.treatment = {
+      interventionDosage: [
+        { category: 'Manual therapy', type: 'Joint mobilisation', grade: 'III' },
+        { category: 'Manual therapy', type: 'MFR' },
+      ],
+      categoryResponse: { 'Manual therapy': 'Worse' },
+    };
+    p.hep = {
+      exercises: [
+        {
+          name: 'Clamshells',
+          sets: 3,
+          reps: 15,
+          progression: 'add band',
+          teachBack: 'Needed cues',
+          adherenceBarrier: 'time',
+        },
+        { name: 'Wall sit', sets: 3, hold: 30 },
+      ],
+    };
+    p.plan.goals = [
+      { description: 'Descend stairs without pain', term: 'Short-term', status: 'Met' },
+    ];
+    const tr = section(p, 'treatment');
+    const manual = tr?.rows.find((r) => r.label === 'Manual therapy');
+    expect(manual?.lines[0][0]).toEqual({ text: 'Joint mobilisation', strong: true });
+    const resp = tr?.rows.find((r) => r.label === 'Response');
+    expect(resp?.lines[0].find((sp) => sp.text === 'Worse')?.flag).toBe('concern');
+    const pl = section(p, 'plan');
+    const home = pl?.rows.find((r) => r.label === 'Home program');
+    expect(home?.lines[0][0]).toEqual({ text: 'Clamshells', strong: true });
+    expect(text(home?.lines[0])).toContain('· progress: add band');
+    // Teach-back and adherence barrier stay in the editor only.
+    expect(text(home?.lines[0])).not.toMatch(/teach-back|barrier/);
+    const goal = pl?.rows.find((r) => r.label === 'Goal');
+    expect(goal?.lines[0].find((sp) => sp.text === 'met')).toEqual({
+      text: 'met',
+      strong: true,
+      flag: 'clear',
+    });
+  });
+
+  it('psychosocial notes print only when the therapist includes them; the insurer copy leaves out sensitive rows', () => {
+    const p = sample();
+    p.chiefComplaint.psychosocial = [{ label: 'Fear avoidance', level: 'Some concern' }];
+    p.chiefComplaint.systemicNoneReported = true;
+    p.history.family = [{ relation: 'Parent', condition: 'Osteoarthritis' }];
+    p.history.smoking = 'Former';
+    const cc = (ctx: Parameters<typeof assessmentPrintModel>[1]) =>
+      assessmentPrintModel(p, ctx).sections.find((s) => s.id === 'chief-complaint');
+    const hs = (ctx: Parameters<typeof assessmentPrintModel>[1]) =>
+      assessmentPrintModel(p, ctx).sections.find((s) => s.id === 'history-safety');
+    const labels = (sec: PrintSection | undefined) => sec?.rows.map((r) => r.label) ?? [];
+
+    expect(labels(cc({ noteId: NOTE_ID }))).not.toContain('Psychosocial');
+    expect(labels(cc({ noteId: NOTE_ID, includePsychosocial: true }))).toContain('Psychosocial');
+    expect(labels(cc({ noteId: NOTE_ID }))).toContain('Associated symptoms');
+    expect(labels(hs({ noteId: NOTE_ID }))).toEqual(
+      expect.arrayContaining(['Family history', 'Lifestyle'])
+    );
+
+    const insurer = { noteId: NOTE_ID, audience: 'insurer' as const, includePsychosocial: true };
+    expect(labels(cc(insurer))).not.toContain('Psychosocial');
+    expect(labels(cc(insurer))).not.toContain('Associated symptoms');
+    expect(labels(hs(insurer))).not.toContain('Family history');
+    expect(labels(hs(insurer))).not.toContain('Lifestyle');
   });
 
   it('an empty note prints no sections', () => {

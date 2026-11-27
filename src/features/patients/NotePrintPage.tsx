@@ -15,6 +15,7 @@ import { notePrintTitle } from '@/domain/notePrintTitle';
 import { clinicToday } from '@/features/hep/useHepData';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
+import { hasPrintableBodyMarks } from './assessment/print/PrintBodyMap';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import {
@@ -76,6 +77,9 @@ export function NoteContent({
   partnerLogoUrl,
   referredBy,
   includePageRules = false,
+  includeBodyMap = true,
+  includePsychosocial = false,
+  audience = 'clinical',
 }: {
   note: ConsultationNote;
   patient: Patient;
@@ -86,6 +90,12 @@ export function NoteContent({
   referredBy?: string | null;
   /** True on standalone NotePrintPage; false when embedded inside InsurerPacketPage. */
   includePageRules?: boolean;
+  /** v1.4 Assessment only: print toolbar "Include body map". */
+  includeBodyMap?: boolean;
+  /** v1.4 Assessment only: print toolbar "Include psychosocial notes" (default off). */
+  includePsychosocial?: boolean;
+  /** v1.4 Assessment only: `insurer` inside the insurer packet. */
+  audience?: 'clinical' | 'insurer';
 }) {
   // A clinical record is signed by the treating therapist: their own signature, or a blank line — never the clinic's
   // (documentIdentity.ts, owner 2026-11-26).
@@ -110,6 +120,9 @@ export function NoteContent({
         logoUrl={logoUrl}
         partnerLogoUrl={partnerLogoUrl}
         includePageRules={includePageRules}
+        includeBodyMap={includeBodyMap}
+        includePsychosocial={includePsychosocial}
+        audience={audience}
       />
     );
   }
@@ -448,6 +461,10 @@ export function NotePrintPage() {
     [clinic.id]
   );
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
+  // Print-only choice, never stored in the note: a text-only report for a referral letter.
+  const [includeBodyMap, setIncludeBodyMap] = useState(true);
+  // Print-only, never stored: the therapist decides whether yellow-flag notes go on this copy (owner, 2026-11-27).
+  const [includePsychosocial, setIncludePsychosocial] = useState(false);
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
   const partnerLogoUrl = useMemo(
@@ -464,6 +481,7 @@ export function NotePrintPage() {
       mrno: patient.mrno,
       noteMode: note.noteMode,
       isV14: note.assessmentPayload?.version === PAYLOAD_VERSION_V14,
+      phase: (note.assessmentPayload as { plan?: { phase?: string } } | null)?.plan?.phase,
       date: clinicToday(clinic, new Date(note.updatedAt)),
     });
     return () => {
@@ -509,14 +527,19 @@ export function NotePrintPage() {
 
   const therapist = therapists?.find((t) => t.id === note.therapistId);
   const isV14 = note.assessmentPayload?.version === PAYLOAD_VERSION_V14;
-  const matchedReferralName = patient.referringSourceId
-    ? referringSources?.find((s) => s.id === patient.referringSourceId)?.name
-    : patient.referringSource
-      ? REFERRING_SOURCE_LABELS[patient.referringSource]
-      : undefined;
-  const referredBy =
-    [matchedReferralName, patient.referringSourceDetail?.trim()].filter(Boolean).join(' — ') ||
-    null;
+  const referredBy = resolveReferredBy(patient, referringSources);
+  const hasPsychosocial = Boolean(
+    isV14 &&
+    ((note.assessmentPayload as { chiefComplaint?: { psychosocial?: unknown[] } } | null)
+      ?.chiefComplaint?.psychosocial?.length ?? 0) > 0
+  );
+  const hasBodyMarks =
+    isV14 && note.assessmentPayload
+      ? hasPrintableBodyMarks(
+          upcastToV14(note.assessmentPayload),
+          clinicToday(clinic, new Date(note.updatedAt))
+        )
+      : false;
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
@@ -546,6 +569,28 @@ export function NotePrintPage() {
               <option value="A5">A5</option>
             </select>
           )}
+          {hasPsychosocial && (
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--ink)]">
+              <input
+                type="checkbox"
+                checked={includePsychosocial}
+                onChange={(e) => setIncludePsychosocial(e.target.checked)}
+                className="h-4 w-4 accent-[var(--teal)]"
+              />
+              Include psychosocial notes
+            </label>
+          )}
+          {hasBodyMarks && (
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--ink)]">
+              <input
+                type="checkbox"
+                checked={includeBodyMap}
+                onChange={(e) => setIncludeBodyMap(e.target.checked)}
+                className="h-4 w-4 accent-[var(--teal)]"
+              />
+              Include body map
+            </label>
+          )}
           <button type="button" className={btnPrimary} onClick={() => window.print()}>
             Print / Save PDF
           </button>
@@ -561,7 +606,22 @@ export function NotePrintPage() {
         partnerLogoUrl={partnerLogoUrl}
         referredBy={referredBy}
         includePageRules={isV14}
+        includeBodyMap={includeBodyMap}
+        includePsychosocial={includePsychosocial}
       />
     </div>
   );
+}
+
+/** "Referred by" as printed: the clinic's referral source name (or the built-in label) and any detail typed. */
+export function resolveReferredBy(
+  patient: Pick<Patient, 'referringSourceId' | 'referringSource' | 'referringSourceDetail'>,
+  referringSources: readonly { id: string; name: string }[] | undefined
+): string | null {
+  const matched = patient.referringSourceId
+    ? referringSources?.find((s) => s.id === patient.referringSourceId)?.name
+    : patient.referringSource
+      ? REFERRING_SOURCE_LABELS[patient.referringSource]
+      : undefined;
+  return [matched, patient.referringSourceDetail?.trim()].filter(Boolean).join(' — ') || null;
 }

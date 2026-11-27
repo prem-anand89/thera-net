@@ -25,7 +25,7 @@ import { historyParts } from './sentences/history';
 import { TEMPLATE_LABEL } from './sentences/impression';
 import { findingsParts } from './sentences/objective';
 import { safetyParts } from './sentences/safety';
-import { andList, dmy, lowerFirst, secondarySentence, sentence } from './sentences/secondary';
+import { andList, dmy, lowerFirst, secondaryItems, sentence } from './sentences/secondary';
 import {
   categoryResponse,
   exerciseDoseText,
@@ -43,7 +43,8 @@ import { HHD_LSI_FLAG, peakOf, romDifference, strengthLsi } from './symmetry';
 export interface Span {
   text: string;
   strong?: boolean;
-  flag?: 'concern' | 'clear';
+  /** concern = rust, clear = moss, caution = amber, muted = grey (print review, 2026-11-27). */
+  flag?: 'concern' | 'clear' | 'caution' | 'muted';
 }
 /** A label / value row. Each inner array is one line (several = bullets or numbered goals, per `list`). */
 export interface PrintRow {
@@ -64,6 +65,10 @@ export interface ExamRow {
   test: string;
   /** Range-of-motion or strength row; the table groups and labels them within a region. */
   kind: 'rom' | 'strength';
+  /** Strength only: printed muted after the muscle name. */
+  method?: 'dynamometer' | 'manual grade';
+  /** The second row of one muscle measured both ways: print only the muted method, no line between the pair. */
+  pairedWithPrevious?: boolean;
   r?: PrintCell;
   l?: PrintCell;
   /** Midline / single-value test (spine ROM): one value spanning the R and L columns. */
@@ -81,6 +86,8 @@ export interface RedFlagCallout {
   text: string;
   /** What was done and the advice given, one line. */
   action: string;
+  /** Several positive flags share one callout ("Red flags: …"). */
+  plural?: boolean;
 }
 export type PrintSectionId =
   'chief-complaint' | 'history-safety' | 'objective' | 'treatment' | 'plan';
@@ -96,12 +103,14 @@ export interface PrintSection {
   redFlags?: RedFlagCallout[];
   /** History & safety only: every flag answered No. `reviewed` adds "— reviewed with the patient". */
   noRedFlags?: { reviewed: boolean };
+  /** A quiet closing line under the section (Objective: "✓ Screened — no other deficits"). */
+  closing?: Span[];
 }
 /** The printed summary's safety pills — the shared rule in `safetyAlerts.ts`. */
 export type SafetyPill = SafetyAlert;
 export interface AssessmentPrintModel {
   /** Title line ("INITIAL ASSESSMENT"). */
-  kind: 'Initial Assessment' | 'Re-assessment';
+  kind: 'Initial Assessment' | 'Re-assessment' | 'Discharge Summary';
   /** "A-3F9A2C" — from the note id; notes have no stored number. */
   ref: string;
   /** Side of the main complaint, for the dot in the exam table header. */
@@ -122,6 +131,13 @@ export interface AssessmentPrintModel {
 
 export interface PrintContext {
   noteId: string;
+  /**
+   * Who the print is for (owner, 2026-11-27). `insurer` (the insurer packet) leaves out psychosocial notes, lifestyle,
+   * family history and systemic notes / associated symptoms, which invite pre-existing-condition queries on a claim.
+   */
+  audience?: 'clinical' | 'insurer';
+  /** Clinical print only: the therapist chooses to include psychosocial (yellow-flag) notes; off by default. */
+  includePsychosocial?: boolean;
 }
 
 /* ---------------------------------------------------------------- helpers */
@@ -186,7 +202,8 @@ function summaryOf(p: AssessmentPayloadV14): AssessmentPrintModel['summary'] {
 
 /* ---------------------------------------------------------------- chief complaint */
 
-function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
+function chiefComplaintSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSection | null {
+  const insurer = ctx.audience === 'insurer';
   const edited = override(p, 'sec-chief-complaint');
   if (edited)
     return { id: 'chief-complaint', title: 'Chief complaint', lead: [t(edited)], rows: [] };
@@ -247,16 +264,36 @@ function chiefComplaintSection(p: AssessmentPayloadV14): PrintSection | null {
       lines: one(t(asValue(andList(x.limitedActivities)))),
     });
   }
-  if (x.associated)
-    rows.push({ label: 'Associated symptoms', lines: one(t(asValue(x.associated))) });
-  const secondary = override(p, 'cc-secondary') || secondarySentence(p, 'print');
-  if (secondary) {
+  const sysNotes = trimmed(p.chiefComplaint.systemicNotes);
+  if (!insurer && (x.associated || sysNotes))
+    rows.push({
+      label: 'Associated symptoms',
+      lines: one(
+        t([x.associated ? asValue(x.associated) : '', sysNotes].filter(Boolean).join(' · '))
+      ),
+    });
+  const secondaryEdited = override(p, 'cc-secondary');
+  const secondaryList = secondaryItems(p, 'print');
+  if (secondaryEdited) {
     rows.push({
       label: 'Secondary complaint',
-      lines: one(t(asValue(secondary.replace(/^secondary complaint:\s*/i, '')))),
+      lines: one(t(asValue(secondaryEdited.replace(/^secondary complaint:\s*/i, '')))),
+    });
+  } else if (secondaryList.length) {
+    // One line per complaint, plural label (print review, 2026-11-27).
+    rows.push({
+      label: secondaryList.length > 1 ? 'Secondary complaints' : 'Secondary complaint',
+      lines: secondaryList.map((x) => [t(asValue(x.body))]),
     });
   }
-  if (x.psychosocial) {
+  const work = [
+    trimmed(p.chiefComplaint.occupation),
+    trimmed(p.chiefComplaint.activity),
+    trimmed(p.chiefComplaint.specificDemands),
+  ].filter(Boolean);
+  if (work.length) rows.push({ label: 'Work & sport', lines: one(t(asValue(work.join(' · ')))) });
+  // Psychosocial notes print only when the therapist ticks "Include psychosocial notes", never for an insurer.
+  if (x.psychosocial && ctx.includePsychosocial && !insurer) {
     rows.push({
       label: 'Psychosocial',
       lines: one(t(asValue(x.psychosocial.replace(/^psychosocial:\s*/, '')))),
@@ -282,7 +319,8 @@ const HISTORY_PLURAL = {
   'Past pain episode': 'Past pain episodes',
 } as const;
 
-function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
+function historySafetySection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSection | null {
+  const insurer = ctx.audience === 'insurer';
   const sp = safetyParts(p, 'print');
   const histEdited = override(p, 'sec-history');
   const safetyEdited = override(p, 'sec-safety-checkpoint');
@@ -311,8 +349,10 @@ function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
     if (hx.allergies)
       rows.push({ label: 'Allergies', lines: one(t(hx.allergies, { strong: true })) });
     if (hx.family.length)
-      rows.push({ label: 'Family history', lines: one(t(asValue(hx.family.join('; ')))) });
-    if (hx.lifestyle) rows.push({ label: 'Lifestyle', lines: one(t(asValue(hx.lifestyle))) });
+      if (!insurer)
+        rows.push({ label: 'Family history', lines: one(t(asValue(hx.family.join('; ')))) });
+    if (hx.lifestyle && !insurer)
+      rows.push({ label: 'Lifestyle', lines: one(t(asValue(hx.lifestyle))) });
     if (!rows.length && hx.noRelevantHistory) lead.push(t('No relevant history.'));
   }
 
@@ -324,14 +364,20 @@ function historySafetySection(p: AssessmentPayloadV14): PrintSection | null {
     sentence([redInProse, sp.unableToAssess, sp.bloodThinner, sp.implants, sp.pregnancy]);
   if (safetyText) rows.push({ label: 'Safety', lines: one(t(safetyText.replace(/\.$/, ''))) });
 
-  const redFlags: RedFlagCallout[] = sp.positives.map((label) => ({
-    text: label,
-    action: sentence([
-      sp.action ? `${sp.action}` : '',
-      sp.rationale ? `rationale: ${sp.rationale}` : '',
-      sp.advice ? `advice given: ${sp.advice}` : '',
-    ]),
-  }));
+  // One callout for every positive flag, with the disposition once (print review, 2026-11-27).
+  const redFlags: RedFlagCallout[] = sp.positives.length
+    ? [
+        {
+          text: sp.positives.join('; '),
+          action: sentence([
+            sp.action ? `${sp.action}` : '',
+            sp.rationale ? `rationale: ${sp.rationale}` : '',
+            sp.advice ? `advice given: ${sp.advice}` : '',
+          ]),
+          ...(sp.positives.length > 1 ? { plural: true } : {}),
+        },
+      ]
+    : [];
 
   if (!lead.length && !rows.length && !redFlags.length && !sp.allClear) return null;
   return {
@@ -371,20 +417,28 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
       ...(lowSide && lowSide === side ? { flagged: true } : {}),
     };
   };
+  // Notes grouped per side: "R: passive 45°, capsular end-feel" (one item keeps "Passive R 45°").
   const notes = rows
     .slice()
     .sort((a, b) => SIDE_FIRST(a) - SIDE_FIRST(b))
     .flatMap((row) => {
-      const tag = row.side && row.side !== 'Value' ? `${row.side} ` : '';
-      return [
+      const side = row.side && row.side !== 'Value' ? row.side : '';
+      const items = [
         typeof row.passive === 'number' && Number.isFinite(row.passive)
-          ? `Passive ${tag}${row.passive}${row.unit === 'cm' ? ' cm' : '°'}`
+          ? `passive ${row.passive}${row.unit === 'cm' ? ' cm' : '°'}`
           : '',
-        trimmed(row.endFeel) ? `${tag}${trimmed(row.endFeel).toLowerCase()} end-feel` : '',
-        trimmed(row.painNote) ? `${tag}${trimmed(row.painNote)}` : '',
+        trimmed(row.endFeel) ? `${trimmed(row.endFeel).toLowerCase()} end-feel` : '',
+        trimmed(row.painNote),
+      ].filter(Boolean);
+      if (!items.length) return [];
+      if (items.length > 1) return [`${side ? `${side}: ` : ''}${items.join(', ')}`];
+      const one = items[0]!;
+      return [
+        one.startsWith('passive ')
+          ? `Passive ${side ? `${side} ` : ''}${one.slice(8)}`
+          : `${side ? `${side} ` : ''}${one}`,
       ];
-    })
-    .filter(Boolean);
+    });
   const out: ExamRow = { test: movement, kind: 'rom' };
   if (v && !r && !l) {
     const s = cell(v, '');
@@ -426,6 +480,7 @@ function strengthExamRows(
     const row = strengthExamRow(muscle, gradeRows, complaintSide, false, out.length > 0);
     if (row) out.push(row);
   }
+  if (out.length === 2) out[1]!.pairedWithPrevious = true;
   return out;
 }
 
@@ -440,8 +495,9 @@ function strengthExamRow(
   const l = rows.find((x) => x.side === 'L');
   const v = rows.find((x) => x.side === 'Value' || !x.side);
   const out: ExamRow = {
-    test: `${muscle} (${hhd ? 'dynamometer' : 'manual grade'})`,
+    test: muscle,
     kind: 'strength',
+    method: hhd ? 'dynamometer' : 'manual grade',
   };
 
   if (hhd) {
@@ -498,12 +554,15 @@ function strengthExamRow(
       if (sc) out.single = sc;
     }
     if (r?.grade && l?.grade) {
+      const gap = Math.abs(gradeRank(r.grade) - gradeRank(l.grade));
+      // A gap of a full grade or more is flagged in rust, like a ROM or LSI flag (same rule as the editor).
+      const weakText = gradeRank(r.grade) < gradeRank(l.grade) ? 'R weaker' : 'L weaker';
       out.difference =
         r.grade === l.grade
           ? [t('Symmetrical')]
-          : gradeRank(r.grade) < gradeRank(l.grade)
-            ? [t('R weaker')]
-            : [t('L weaker')];
+          : gap >= 3
+            ? [t(weakText, { flag: 'concern', strong: true })]
+            : [t(weakText)];
     }
   }
   const setup = skipSetup ? undefined : rows.find((x) => x.method || trimmed(x.position));
@@ -615,7 +674,12 @@ const NEURO_GROUPS: readonly {
     abnormal: (v) => v !== 'Normal',
     show: (v) => v.toLowerCase(),
   },
-  { key: 'myotomes', label: 'Myotomes', abnormal: (v) => Number(v) < 5, show: (v) => `${v}/5` },
+  {
+    key: 'myotomes',
+    label: 'Myotomes',
+    abnormal: (v) => parseInt(v, 10) < 5,
+    show: (v) => `${v}/5`,
+  },
   { key: 'reflexes', label: 'Reflexes', abnormal: (v) => v !== '2+', show: (v) => v },
 ];
 
@@ -660,7 +724,8 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
   // Special tests: one line per region, the region in bold ("Knee (R): patellar grind positive, Lachman negative").
   const tests = (obj.specialTests ?? []).filter((s) => trimmed(s.test) && s.result);
   const byRegion = groupInOrder(tests, (s) => specialTestRegion(p, s));
-  byRegion.forEach(([region, list], i) => {
+  const testLines: Span[][] = [];
+  byRegion.forEach(([region, list]) => {
     const sides = [...new Set(list.map((s) => s.side).filter(Boolean))];
     const head = region
       ? `${regionLabel(region)}${sides.length === 1 ? ` (${sides[0]})` : ''}: `
@@ -676,11 +741,10 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
     });
     const first = items[0];
     if (!head && first?.[0]) first[0] = t(upperFirst(first[0].text));
-    rows.push({
-      label: i === 0 ? 'Special tests' : '',
-      lines: one(...(head ? [t(head, { strong: true })] : []), ...joinLines(items, ', ')),
-    });
+    testLines.push([...(head ? [t(head, { strong: true })] : []), ...joinLines(items, ', ')]);
   });
+  // One "Special tests" row, one line per region (print review, 2026-11-27).
+  if (testLines.length) rows.push({ label: 'Special tests', lines: testLines });
 
   const named = (label: string, list: NamedFindingV14[] | undefined, flagPositive = false) => {
     const withValue = (list ?? []).filter((r) => trimmed(r.name) && trimmed(r.value));
@@ -714,14 +778,22 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
 
   rows.push(...neuroScreenRows(obj.neuroScreen));
 
-  if (p.statements?.screenedNoOtherDeficits)
-    rows.push({ label: 'Screening', lines: one(t('Screened — no other deficits')) });
+  // "Screened — no other deficits" is a quiet closing line, like "✓ No red flags" (print review, 2026-11-27).
+  const closing: Span[] | undefined = p.statements?.screenedNoOtherDeficits
+    ? [t('✓ Screened', { flag: 'clear', strong: true }), t(' — no other deficits')]
+    : undefined;
   const notes = trimmed(p.notes?.objective);
   if (notes) rows.push({ label: 'Exam notes', lines: one(t(notes)) });
 
   const examTable = examTableOf(p);
-  if (!rows.length && !examTable.length) return null;
-  return { id: 'objective', title: 'Objective', rows, ...(examTable.length ? { examTable } : {}) };
+  if (!rows.length && !examTable.length && !closing) return null;
+  return {
+    id: 'objective',
+    title: 'Objective',
+    rows,
+    ...(examTable.length ? { examTable } : {}),
+    ...(closing ? { closing } : {}),
+  };
 }
 
 /* ---------------------------------------------------------------- treatment */
@@ -776,16 +848,33 @@ function doseLine(
   return `${head}${bits.length ? `${sep}${bits.join(', ')}` : ''}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
 }
 
+function responseFlag(r: string): Pick<Span, 'flag'> {
+  return r === 'Better' ? { flag: 'clear' } : r === 'Worse' ? { flag: 'concern' } : {};
+}
+
+/** A list line with its item name semibold when the list has several items ("**Clamshells** — 3 × 15, daily"). */
+function nameFirst(line: string, name: string, emphasise: boolean): Span[] {
+  if (!emphasise || !name || !line.startsWith(name)) return [t(line)];
+  return [t(name, { strong: true }), t(line.slice(name.length))];
+}
+
 function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   const rows: PrintRow[] = [];
   const doses = (p.treatment.interventionDosage ?? []).filter((d) => trimmed(d.type));
   const showPlace = treatmentRegionsDiffer(p);
-  const catResponses: string[] = [];
+  const catResponses: Span[][] = [];
   for (const [cat, list] of groupInOrder(doses, (d) => d.category)) {
     const category = cat as InterventionDoseV14['category'];
     const catResp = categoryResponse(p.treatment, category);
-    if (catResp) catResponses.push(`${CATEGORY_LABEL[category] ?? cat}: ${catResp}`);
-    const lines = list.map((d) => [t(doseLine(p, d, showPlace, Boolean(catResp)))]);
+    if (catResp)
+      catResponses.push([
+        t(`${CATEGORY_LABEL[category] ?? cat}: `),
+        t(catResp, responseFlag(catResp)),
+      ]);
+    // In a list of several, each treatment's name is semibold so the list scans quickly (print review, 2026-11-27).
+    const lines = list.map((d) =>
+      nameFirst(doseLine(p, d, showPlace, Boolean(catResp)), d.type.trim(), list.length > 1)
+    );
     rows.push({
       label: CATEGORY_LABEL[category] ?? cat,
       lines,
@@ -796,19 +885,12 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   if (resp || catResponses.length) {
     const spans: Span[] = [];
     if (resp) {
-      spans.push(
-        t(resp, {
-          strong: true,
-          ...(resp === 'Better'
-            ? { flag: 'clear' as const }
-            : resp === 'Worse'
-              ? { flag: 'concern' as const }
-              : {}),
-        })
-      );
+      spans.push(t(resp, { strong: true, ...responseFlag(resp) }));
     }
-    if (catResponses.length)
-      spans.push(t(`${resp ? ' (whole visit) · ' : ''}${catResponses.join(' · ')}`));
+    if (catResponses.length) {
+      if (resp) spans.push(t(' (whole visit) · '));
+      spans.push(...joinLines(catResponses, ' · '));
+    }
     rows.push({ label: 'Response', lines: [spans] });
   }
   const lm = p.treatment.loadManagement;
@@ -826,9 +908,12 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
     ] as const
   )
     .filter(([, v]) => trimmed(v))
-    .map(([k, v]) => `${k}: ${trimmed(v)}`);
-  if (load.length)
-    rows.push({ label: 'Load management', lines: one(t(upperFirst(load.join(' · ')))) });
+    .map(([k, v], i): Span[] => [
+      t(`${i === 0 ? upperFirst(k) : k}:`, { strong: true }),
+      t(` ${trimmed(v)}`),
+    ]);
+  // Load keys semibold for quick post-op protocol reading.
+  if (load.length) rows.push({ label: 'Load management', lines: [joinLines(load, ' · ')] });
   const notes = trimmed(p.treatment.notes);
   if (notes) rows.push({ label: 'Notes', lines: one(t(notes)) });
   return rows.length ? { id: 'treatment', title: 'Treatment today', rows } : null;
@@ -857,6 +942,20 @@ function hepLine(e: HepLineV14): string {
   const bits = [dose.join(', '), freq].filter(Boolean).join(', ');
   const cue = trimmed(e.cue);
   return `${e.name.trim()}${bits ? ` — ${bits}` : ''}${cue ? ` · cue: ${cue}` : ''}`;
+}
+
+/**
+ * A home exercise as printed: name (semibold in a list) — dose, frequency · cue · progress. Teach-back and adherence
+ * barrier stay in the editor only (owner, 2026-11-27): judgemental to a patient, and usable by an insurer against
+ * further sessions.
+ */
+function hepSpans(e: HepLineV14, emphasise: boolean): Span[] {
+  const progress = trimmed(e.progression);
+  return nameFirst(
+    `${hepLine(e)}${progress ? ` · progress: ${progress}` : ''}`,
+    e.name.trim(),
+    emphasise
+  );
 }
 
 function planSection(p: AssessmentPayloadV14): PrintSection | null {
@@ -898,12 +997,26 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
             trimmed(g.measureBaseline) ? `baseline ${trimmed(g.measureBaseline)}` : '',
             trimmed(g.target) ? `target ${trimmed(g.target)}` : '',
             trimmed(g.targetDate) ? `by ${dmy(trimmed(g.targetDate))}` : '',
-            g.status && g.status !== 'Active' ? g.status.toLowerCase() : '',
             (g.status === 'Revised' || g.status === 'Discontinued') && trimmed(g.reason)
               ? `reason: ${trimmed(g.reason)}`
               : '',
           ].filter(Boolean);
-          return [t(`${g.description.trim()}${bits.length ? ` (${bits.join('; ')})` : ''}`)];
+          // Status stands out: met in moss, revised in amber, discontinued muted (print review, 2026-11-27).
+          const status = g.status && g.status !== 'Active' ? g.status.toLowerCase() : '';
+          const statusSpan: Span[] = status
+            ? [
+                t(status, {
+                  strong: g.status === 'Met',
+                  flag: g.status === 'Met' ? 'clear' : g.status === 'Revised' ? 'caution' : 'muted',
+                }),
+              ]
+            : [];
+          const inner: Span[] = [
+            ...statusSpan,
+            ...(statusSpan.length && bits.length ? [t('; ')] : []),
+            ...(bits.length ? [t(bits.join('; '))] : []),
+          ];
+          return [t(g.description.trim()), ...(inner.length ? [t(' ('), ...inner, t(')')] : [])];
         }),
       });
     }
@@ -913,7 +1026,7 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
   if (hep.length) {
     rows.push({
       label: 'Home program',
-      lines: hep.map((e) => [t(hepLine(e))]),
+      lines: hep.map((e) => hepSpans(e, hep.length > 1)),
       ...(hep.length > 1 ? { list: 'bullet' as const } : {}),
     });
   }
@@ -936,14 +1049,19 @@ export function assessmentPrintModel(
 ): AssessmentPrintModel {
   const side = p.chiefComplaint.side;
   const sections = [
-    chiefComplaintSection(p),
-    historySafetySection(p),
+    chiefComplaintSection(p, ctx),
+    historySafetySection(p, ctx),
     objectiveSection(p),
     treatmentSection(p),
     planSection(p),
   ].filter((s): s is PrintSection => s !== null);
   return {
-    kind: p.noteMode === 'followup' ? 'Re-assessment' : 'Initial Assessment',
+    kind:
+      p.plan.phase === 'Discharge'
+        ? 'Discharge Summary'
+        : p.noteMode === 'followup'
+          ? 'Re-assessment'
+          : 'Initial Assessment',
     ref: printRef(ctx.noteId),
     ...(side === 'Right'
       ? { complaintSide: 'R' as const }

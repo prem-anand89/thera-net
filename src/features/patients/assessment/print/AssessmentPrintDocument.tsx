@@ -72,6 +72,20 @@ function SpanList({ spans }: { spans: readonly Span[] }) {
             </strong>
           );
         }
+        if (span.flag === 'caution') {
+          return (
+            <strong key={idx} className="font-semibold text-[var(--amber-strong)]">
+              {span.text}
+            </strong>
+          );
+        }
+        if (span.flag === 'muted') {
+          return (
+            <span key={idx} className="text-[var(--muted)]">
+              {span.text}
+            </span>
+          );
+        }
         if (span.strong) {
           return (
             <strong key={idx} className="font-semibold text-[var(--ink)]">
@@ -133,14 +147,15 @@ function ExamTable({
   const hasNotes = groups.some((g) => g.rows.some((row) => Boolean(row.note)));
   const span = 5;
   const sideHead = (side: 'R' | 'L') => (
+    // Dot before the letter ("• R") so the letter stays flush right above its numbers.
     <span className="inline-flex items-center justify-end gap-1">
-      {side}
       {complaintSide === side && (
         <span
           aria-label="main complaint side"
           className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--teal)]"
         />
       )}
+      {side}
     </span>
   );
 
@@ -153,7 +168,7 @@ function ExamTable({
               Movement &amp; strength
             </th>
             <th className="w-[1%] min-w-[46px] py-1.5 text-right font-semibold">{sideHead('R')}</th>
-            <th className="w-[1%] min-w-[46px] py-1.5 pl-[14px] text-right font-semibold">
+            <th className="w-[1%] min-w-[46px] py-1.5 pl-[18px] text-right font-semibold">
               {sideHead('L')}
             </th>
             <th className="w-[1%] whitespace-nowrap py-1.5 pl-[26px] text-left font-semibold">
@@ -174,7 +189,7 @@ function ExamTable({
                 <tr className="ap-reg bg-[var(--teal-mist)]">
                   <td
                     colSpan={span}
-                    className="border-y border-[var(--teal-light)] px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--teal-deep)]"
+                    className="border-y border-l-2 border-[var(--teal-light)] border-l-[var(--teal)] py-1 pl-1.5 pr-2 text-[9.5px] font-bold uppercase tracking-[0.1em] text-[var(--teal-deep)]"
                   >
                     {group.region}
                   </td>
@@ -193,36 +208,61 @@ function ExamTable({
                     </tr>
                     {group.rows
                       .filter((row) => row.kind === kind)
-                      .map((row: ExamRow, rIdx: number) => (
-                        <tr
-                          key={`${group.region}-${kind}-${rIdx}`}
-                          className="border-b border-[var(--border)]/70 align-top"
-                        >
-                          <td className="whitespace-nowrap py-1.5 pr-[18px] font-medium text-[var(--ink)]">
-                            {row.test}
-                          </td>
-                          {row.single ? (
-                            <td colSpan={2} className="py-1.5 text-right tabular-nums">
-                              <ExamValueCell cell={row.single} />
+                      .map((row: ExamRow, rIdx: number, list: ExamRow[]) => {
+                        // No line inside a dynamometer + manual-grade pair, and none under the last row of a group
+                        // that the next group's label line already closes.
+                        const nextPaired = Boolean(list[rIdx + 1]?.pairedWithPrevious);
+                        const lastBeforeNext = rIdx === list.length - 1 && kIdx < kinds.length - 1;
+                        const border =
+                          nextPaired || lastBeforeNext ? '' : 'border-b border-[var(--border)]/70';
+                        return (
+                          <tr
+                            key={`${group.region}-${kind}-${rIdx}`}
+                            className={`${border} align-top`}
+                          >
+                            <td className="whitespace-nowrap py-1.5 pr-[18px] font-medium text-[var(--ink)]">
+                              {/* One line (the column is as wide as the longest name); the method is muted, and a paired row shows only it. */}
+                              <span className="whitespace-nowrap">
+                                {row.pairedWithPrevious ? (
+                                  <span className="pl-3 text-[10px] font-normal text-[var(--muted)]">
+                                    {row.method}
+                                  </span>
+                                ) : (
+                                  <>
+                                    {row.test}
+                                    {row.method && (
+                                      <span className="text-[10px] font-normal text-[var(--muted)]">
+                                        {' '}
+                                        · {row.method}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                              </span>
                             </td>
-                          ) : (
-                            <>
-                              <td className="whitespace-nowrap py-1.5 text-right tabular-nums">
-                                <ExamValueCell cell={row.r} />
+                            {row.single ? (
+                              <td colSpan={2} className="py-1.5 text-center tabular-nums">
+                                <ExamValueCell cell={row.single} />
                               </td>
-                              <td className="whitespace-nowrap py-1.5 pl-[14px] text-right tabular-nums">
-                                <ExamValueCell cell={row.l} />
-                              </td>
-                            </>
-                          )}
-                          <td className="whitespace-nowrap py-1.5 pl-[26px] text-[10.5px] text-[var(--muted)]">
-                            {row.difference ? <SpanList spans={row.difference} /> : null}
-                          </td>
-                          <td className="py-1.5 pl-4 text-[10.5px] text-[var(--muted)]">
-                            {row.note ?? ''}
-                          </td>
-                        </tr>
-                      ))}
+                            ) : (
+                              <>
+                                <td className="whitespace-nowrap py-1.5 text-right tabular-nums">
+                                  <ExamValueCell cell={row.r} />
+                                </td>
+                                <td className="whitespace-nowrap py-1.5 pl-[18px] text-right tabular-nums">
+                                  <ExamValueCell cell={row.l} />
+                                </td>
+                              </>
+                            )}
+                            <td className="whitespace-nowrap py-1.5 pl-[26px] text-[10.5px] text-[var(--muted)]">
+                              {row.difference ? <SpanList spans={row.difference} /> : null}
+                            </td>
+                            <td className="py-1.5 pl-4 text-[10.5px] text-[var(--muted)]">
+                              {row.note ?? ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </Fragment>
                 ))}
               </Fragment>
@@ -254,7 +294,9 @@ function KeyValueTable({ rows, spaced }: { rows: readonly PrintRow[]; spaced?: b
   return (
     // One grid per row (not one table) so each row narrows beside the floated body map and returns to full width
     // below it (owner, 2026-11-27).
-    <div className={`ap-kv text-[11px] leading-[1.45] ${spaced ? 'mt-2.5' : 'mt-1'}`}>
+    <div
+      className={`ap-kv text-[11px] leading-[1.45] ${spaced ? 'mt-2.5 border-t border-[var(--border)] pt-1.5' : 'mt-1'}`}
+    >
       {rows.map((row, idx) => {
         const isContinuation = row.label === '';
         const rowBorder = idx === 0 || isContinuation ? '' : 'border-t border-[var(--border)]/70';
@@ -271,7 +313,7 @@ function KeyValueTable({ rows, spaced }: { rows: readonly PrintRow[]; spaced?: b
               {row.label}
             </div>
             <div
-              className={`min-w-0 text-[var(--ink)] ${isContinuation ? 'pb-1 pt-0.5' : 'py-1.5'}`}
+              className={`min-w-0 whitespace-pre-line text-[var(--ink)] ${isContinuation ? 'pb-1 pt-0.5' : 'py-1.5'}`}
             >
               {row.list === 'bullet' ? (
                 <ul className="list-disc space-y-0.5 pl-4">
@@ -324,7 +366,7 @@ function SectionBlock({
       </h3>
 
       {section.lead && section.lead.length > 0 && (
-        <p className="text-[11.5px] leading-[1.5] text-[var(--ink)]">
+        <p className="whitespace-pre-line text-[11.5px] leading-[1.5] text-[var(--ink)]">
           <SpanList spans={section.lead} />
         </p>
       )}
@@ -337,7 +379,9 @@ function SectionBlock({
               className="ap-rf rounded-r border-l-[3px] border-[var(--rust)] bg-[var(--rust-light)] px-3 py-2 text-[11px] leading-[1.45] text-[var(--ink)]"
               data-testid="print-red-flag-callout"
             >
-              <strong className="font-semibold text-[var(--rust)]">Red flag: {rf.text}</strong>
+              <strong className="font-semibold text-[var(--rust)]">
+                {rf.plural ? 'Red flags' : 'Red flag'}: {rf.text}
+              </strong>
               {rf.action ? ` — ${rf.action}` : ''}
             </div>
           ))}
@@ -361,6 +405,15 @@ function SectionBlock({
           spaced={Boolean(section.examTable && section.examTable.length > 0)}
         />
       )}
+
+      {section.closing && section.closing.length > 0 && (
+        <p
+          className="mt-1.5 text-[11px] leading-[1.45] text-[var(--ink)]"
+          data-testid="print-section-closing"
+        >
+          <SpanList spans={section.closing} />
+        </p>
+      )}
     </section>
   );
 }
@@ -376,6 +429,12 @@ export interface AssessmentPrintDocumentProps {
   partnerLogoUrl?: string | null;
   /** Emits `@page` A4 rules with running header and footer; set false when embedded in a multi-doc packet. */
   includePageRules?: boolean;
+  /** Print toolbar "Include body map" (default on); off prints a text-only report. */
+  includeBodyMap?: boolean;
+  /** Print toolbar "Include psychosocial notes" (default off). */
+  includePsychosocial?: boolean;
+  /** `insurer` inside the insurer packet: leaves out psychosocial, lifestyle, family history, systemic notes. */
+  audience?: 'clinical' | 'insurer';
 }
 
 /**
@@ -392,12 +451,15 @@ export function AssessmentPrintDocument({
   logoUrl = null,
   partnerLogoUrl = null,
   includePageRules = true,
+  includeBodyMap = true,
+  includePsychosocial = false,
+  audience = 'clinical',
 }: AssessmentPrintDocumentProps) {
   const [sigFailed, setSigFailed] = useState(false);
 
   const model = useMemo(
-    () => assessmentPrintModel(payload, { noteId: note.id }),
-    [payload, note.id]
+    () => assessmentPrintModel(payload, { noteId: note.id, audience, includePsychosocial }),
+    [payload, note.id, audience, includePsychosocial]
   );
   // The note's date in the clinic's own time zone (a UTC slice would print the previous day for a note saved
   // between midnight and 5:30 am in India).
@@ -406,8 +468,8 @@ export function AssessmentPrintDocument({
     return Number.isNaN(t.getTime()) ? undefined : clinicToday(clinic, t);
   }, [note.updatedAt, clinic]);
   const showBodyMap = useMemo(
-    () => hasPrintableBodyMarks(payload, referenceDate),
-    [payload, referenceDate]
+    () => includeBodyMap && hasPrintableBodyMarks(payload, referenceDate),
+    [includeBodyMap, payload, referenceDate]
   );
 
   const dateStr = referenceDate ? dmy(referenceDate) : '';
@@ -736,7 +798,7 @@ export function AssessmentPrintDocument({
               <div aria-hidden="true" className="h-9" />
             )}
             <div className="w-[165px] border-t border-[var(--ink)] pt-1 text-center text-[9.5px] text-[var(--muted)]">
-              Signature
+              {note.status === 'draft' ? 'Unsigned draft' : 'Signature'}
             </div>
           </div>
         </footer>

@@ -581,6 +581,26 @@ Difference columns are only as wide as their content (R and L together right aft
 no shading; the main complaint side keeps its dot), and the last column (Notes, or an empty filler) takes the spare
 width; each region labels "Range of motion" and "Strength" (`ExamRow.kind`) with a line between them.
 
+Print refinements (owner, 2026-11-27; plan reviewed with Gemini): Chief complaint prints Work & sport, systemic notes
+after Associated symptoms, and one line per secondary complaint ("Secondary complaints"); several positive red flags
+share one callout ("Red flags: …") with the disposition once; a discharge note (`plan.phase` Discharge) is titled
+"Discharge Summary" (title, running header, PDF name). Exam table: "• R" (dot before the letter), the method printed
+muted after the muscle (`ExamRow.method`), a dynamometer + manual-grade pair shown as one muscle with the second row
+"manual grade" only (`pairedWithPrevious`, no line between), R / L weaker in rust when the grade gap is a full grade
+or more, notes grouped per side ("R: passive 125°, springy end-feel"), midline values centred, region bars with a teal
+left edge, no doubled line above "Strength", a line between the footnote and the rows below. One "Special tests" row
+with a line per region; "✓ Screened — no other deficits" is a quiet closing line (`PrintSection.closing`). In lists of
+several, treatment and home-exercise names are semibold; category responses and goal status are coloured (met moss,
+revised amber, discontinued muted); load-management keys semibold; home exercises print "progress:". Free text keeps
+its line breaks. Drafts caption the signature line "Unsigned draft".
+
+Who sees what (owner, 2026-11-27): teach-back and adherence barrier never print (editor only). Psychosocial notes
+print only when the therapist ticks "Include psychosocial notes" on the print toolbar (off by default, not stored;
+shown only when the note has them). The print toolbar also has "Include body map" (on by default, shown when there
+are marks). The insurer packet prints the Assessment with `audience: 'insurer'`: no psychosocial notes, lifestyle,
+family history or systemic notes / associated symptoms, and with the patient's resolved referral source
+(`resolveReferredBy`). An empty field never prints in any version.
+
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
 (Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and

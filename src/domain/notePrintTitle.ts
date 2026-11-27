@@ -10,13 +10,17 @@ export function notePrintTitle(opts: {
   mrno?: string | null;
   noteMode?: string | null;
   isV14: boolean;
+  /** v1.4 plan phase: "Discharge" names the file "Discharge Summary". */
+  phase?: string | null;
   /** The note's date in the clinic's zone, `YYYY-MM-DD`. */
   date?: string | null;
 }): string {
   const kind = opts.isV14
-    ? opts.noteMode === 'followup'
-      ? 'Re-assessment'
-      : 'Initial Assessment'
+    ? opts.phase === 'Discharge'
+      ? 'Discharge Summary'
+      : opts.noteMode === 'followup'
+        ? 'Re-assessment'
+        : 'Initial Assessment'
     : opts.noteMode === 'session'
       ? 'Session note'
       : opts.noteMode === 'followup'
