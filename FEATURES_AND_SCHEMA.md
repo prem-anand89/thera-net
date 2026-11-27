@@ -601,6 +601,11 @@ are marks). The insurer packet prints the Assessment with `audience: 'insurer'`:
 family history or systemic notes / associated symptoms, and with the patient's resolved referral source
 (`resolveReferredBy`). An empty field never prints in any version.
 
+Also (owner, 2026-11-27): passive range of motion prints as its own row — paired under the active row ("passive",
+muted, no line between), or alone with the movement name when only passive was measured — and Notes keep end-feel
+and pain notes only. The treatment response (whole visit and per category) is recorded in the note but never printed.
+The exam table leaves a 36 px gap before Difference.
+
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
 (Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and

@@ -171,7 +171,7 @@ function ExamTable({
             <th className="w-[1%] min-w-[46px] py-1.5 pl-[18px] text-right font-semibold">
               {sideHead('L')}
             </th>
-            <th className="w-[1%] whitespace-nowrap py-1.5 pl-[26px] text-left font-semibold">
+            <th className="w-[1%] whitespace-nowrap py-1.5 pl-[36px] text-left font-semibold">
               Difference
             </th>
             <th className="w-full py-1.5 pl-4 text-left font-semibold">
@@ -254,7 +254,7 @@ function ExamTable({
                                 </td>
                               </>
                             )}
-                            <td className="whitespace-nowrap py-1.5 pl-[26px] text-[10.5px] text-[var(--muted)]">
+                            <td className="whitespace-nowrap py-1.5 pl-[36px] text-[10.5px] text-[var(--muted)]">
                               {row.difference ? <SpanList spans={row.difference} /> : null}
                             </td>
                             <td className="py-1.5 pl-4 text-[10.5px] text-[var(--muted)]">

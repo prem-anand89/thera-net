@@ -27,7 +27,6 @@ import { findingsParts } from './sentences/objective';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondaryItems, sentence } from './sentences/secondary';
 import {
-  categoryResponse,
   exerciseDoseText,
   exerciseLines,
   isPickedPlace,
@@ -66,7 +65,7 @@ export interface ExamRow {
   /** Range-of-motion or strength row; the table groups and labels them within a region. */
   kind: 'rom' | 'strength';
   /** Strength only: printed muted after the muscle name. */
-  method?: 'dynamometer' | 'manual grade';
+  method?: 'dynamometer' | 'manual grade' | 'passive';
   /** The second row of one muscle measured both ways: print only the muted method, no line between the pair. */
   pairedWithPrevious?: boolean;
   r?: PrintCell;
@@ -401,6 +400,38 @@ function romValue(row: RomRowV14 | undefined): string {
   return row.unit === 'cm' ? `${row.active} cm` : `${row.active}°`;
 }
 
+/** A movement's rows: active (as before) and, when passive range was recorded, a paired "passive" row below. */
+function romExamRows(movement: string, rows: RomRowV14[]): ExamRow[] {
+  const out: ExamRow[] = [];
+  const active = romExamRow(movement, rows);
+  const hasActive = Boolean(active && (active.r || active.l || active.single));
+  const passiveVal = (row: RomRowV14 | undefined): PrintCell | undefined =>
+    row && typeof row.passive === 'number' && Number.isFinite(row.passive)
+      ? { text: row.unit === 'cm' ? `${row.passive} cm` : `${row.passive}°` }
+      : undefined;
+  const pr = passiveVal(rows.find((x) => x.side === 'R'));
+  const pl = passiveVal(rows.find((x) => x.side === 'L'));
+  const pv = passiveVal(rows.find((x) => x.side === 'Value' || !x.side));
+  const passive: ExamRow | null =
+    pr || pl || pv
+      ? {
+          test: movement,
+          kind: 'rom',
+          method: 'passive',
+          ...(pr ? { r: pr } : {}),
+          ...(pl ? { l: pl } : {}),
+          ...(pv && !pr && !pl ? { single: pv } : {}),
+        }
+      : null;
+  if (active && hasActive) out.push(active);
+  if (passive) {
+    if (out.length) passive.pairedWithPrevious = true;
+    else if (active?.note) passive.note = active.note;
+    out.push(passive);
+  } else if (active && !hasActive) out.push(active);
+  return out;
+}
+
 function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
   const r = rows.find((x) => x.side === 'R');
   const l = rows.find((x) => x.side === 'L');
@@ -417,26 +448,22 @@ function romExamRow(movement: string, rows: RomRowV14[]): ExamRow | null {
       ...(lowSide && lowSide === side ? { flagged: true } : {}),
     };
   };
-  // Notes grouped per side: "R: passive 45°, capsular end-feel" (one item keeps "Passive R 45°").
+  // Notes carry end-feel and pain notes, grouped per side ("R: capsular end-feel, pain at end range"); passive range
+  // has its own row below (owner, 2026-11-27).
   const notes = rows
     .slice()
     .sort((a, b) => SIDE_FIRST(a) - SIDE_FIRST(b))
     .flatMap((row) => {
       const side = row.side && row.side !== 'Value' ? row.side : '';
       const items = [
-        typeof row.passive === 'number' && Number.isFinite(row.passive)
-          ? `passive ${row.passive}${row.unit === 'cm' ? ' cm' : '°'}`
-          : '',
         trimmed(row.endFeel) ? `${trimmed(row.endFeel).toLowerCase()} end-feel` : '',
         trimmed(row.painNote),
       ].filter(Boolean);
       if (!items.length) return [];
-      if (items.length > 1) return [`${side ? `${side}: ` : ''}${items.join(', ')}`];
-      const one = items[0]!;
       return [
-        one.startsWith('passive ')
-          ? `Passive ${side ? `${side} ` : ''}${one.slice(8)}`
-          : `${side ? `${side} ` : ''}${one}`,
+        items.length > 1
+          ? `${side ? `${side}: ` : ''}${items.join(', ')}`
+          : `${side ? `${side} ` : ''}${items[0]}`,
       ];
     });
   const out: ExamRow = { test: movement, kind: 'rom' };
@@ -612,8 +639,7 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
       rom.filter((r) => regionOf(r, r.movement) === region),
       (r) => r.movement.trim()
     )) {
-      const row = romExamRow(name, rs);
-      if (row) rows.push(row);
+      rows.push(...romExamRows(name, rs));
     }
     for (const [name, rs] of groupInOrder(
       str.filter((r) => regionOf(r, r.muscle) === region),
@@ -809,14 +835,9 @@ const CATEGORY_LABEL: Readonly<Record<InterventionDoseV14['category'], string>> 
  * applied away from the main complaint's region.
  *   "Joint mobilisation (R knee) — grade III, 5 min · contraindications checked"
  *   "Strengthening (general): clamshells — 3 × 12 (R hip); step-ups — 2 × 10, 5 kg (R knee) · RPE 6, Assisted"
- * Older notes: typed region text always prints; a per-treatment response prints only when its category has none.
+ * Older notes: typed region text always prints. Treatment responses are not printed (owner, 2026-11-27).
  */
-function doseLine(
-  p: AssessmentPayloadV14,
-  d: InterventionDoseV14,
-  showPlace: boolean,
-  catHasResponse: boolean
-): string {
+function doseLine(p: AssessmentPayloadV14, d: InterventionDoseV14, showPlace: boolean): string {
   const typedRegion =
     trimmed(d.region) && !isPickedPlace(trimmed(d.region)) ? trimmed(d.region) : '';
   const place = typedRegion || (showPlace ? placeText(resolvedPlace(p, d)) : '');
@@ -840,16 +861,9 @@ function doseLine(
     trimmed(d.parameters),
     trimmed(d.location),
   ].filter(Boolean);
-  const tail = [
-    d.contraindicationsChecked ? 'contraindications checked' : '',
-    !catHasResponse && d.response ? `response ${d.response.toLowerCase()}` : '',
-  ].filter(Boolean);
+  const tail = [d.contraindicationsChecked ? 'contraindications checked' : ''].filter(Boolean);
   const sep = lineTexts.length ? ' · ' : ' — ';
   return `${head}${bits.length ? `${sep}${bits.join(', ')}` : ''}${tail.length ? ` · ${tail.join(' · ')}` : ''}`;
-}
-
-function responseFlag(r: string): Pick<Span, 'flag'> {
-  return r === 'Better' ? { flag: 'clear' } : r === 'Worse' ? { flag: 'concern' } : {};
 }
 
 /** A list line with its item name semibold when the list has several items ("**Clamshells** — 3 × 15, daily"). */
@@ -862,18 +876,11 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   const rows: PrintRow[] = [];
   const doses = (p.treatment.interventionDosage ?? []).filter((d) => trimmed(d.type));
   const showPlace = treatmentRegionsDiffer(p);
-  const catResponses: Span[][] = [];
   for (const [cat, list] of groupInOrder(doses, (d) => d.category)) {
     const category = cat as InterventionDoseV14['category'];
-    const catResp = categoryResponse(p.treatment, category);
-    if (catResp)
-      catResponses.push([
-        t(`${CATEGORY_LABEL[category] ?? cat}: `),
-        t(catResp, responseFlag(catResp)),
-      ]);
     // In a list of several, each treatment's name is semibold so the list scans quickly (print review, 2026-11-27).
     const lines = list.map((d) =>
-      nameFirst(doseLine(p, d, showPlace, Boolean(catResp)), d.type.trim(), list.length > 1)
+      nameFirst(doseLine(p, d, showPlace), d.type.trim(), list.length > 1)
     );
     rows.push({
       label: CATEGORY_LABEL[category] ?? cat,
@@ -881,18 +888,8 @@ function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
       ...(lines.length > 1 ? { list: 'bullet' as const } : {}),
     });
   }
-  const resp = trimmed(p.treatment.session?.response);
-  if (resp || catResponses.length) {
-    const spans: Span[] = [];
-    if (resp) {
-      spans.push(t(resp, { strong: true, ...responseFlag(resp) }));
-    }
-    if (catResponses.length) {
-      if (resp) spans.push(t(' (whole visit) · '));
-      spans.push(...joinLines(catResponses, ' · '));
-    }
-    rows.push({ label: 'Response', lines: [spans] });
-  }
+  // Owner, 2026-11-27: the treatment response (whole visit and per category) is not printed; it stays in the note.
+  // On a page a patient or insurer reads, it invites disagreement about how a session went.
   const lm = p.treatment.loadManagement;
   const load = (
     [

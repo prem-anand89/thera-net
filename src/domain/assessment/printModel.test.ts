@@ -264,7 +264,14 @@ describe('assessmentPrintModel', () => {
     expect(flex?.l).toEqual({ text: '135°' });
     expect(text(flex?.difference)).toBe('R 25° less');
     expect(flex?.difference?.[0].flag).toBe('concern');
-    expect(flex?.note).toBe('R: passive 120°, capsular end-feel');
+    expect(flex?.note).toBe('R capsular end-feel');
+    // Passive range has its own paired row under the active one.
+    const flexRows = knee.rows.filter((r) => r.test === 'Flexion');
+    expect(flexRows[1]).toMatchObject({
+      method: 'passive',
+      pairedWithPrevious: true,
+      r: { text: '120°' },
+    });
     const quads = knee.rows.find((r) => r.test.startsWith('Quadriceps'));
     expect(quads?.test).toBe('Quadriceps');
     expect(quads?.method).toBe('dynamometer');
@@ -302,11 +309,8 @@ describe('assessmentPrintModel', () => {
     expect(rowText(tr, 'Exercise')).toBe(
       'Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12'
     );
-    expect(tr?.rows.find((r) => r.label === 'Response')?.lines[0][0]).toEqual({
-      text: 'Better',
-      strong: true,
-      flag: 'clear',
-    });
+    // The treatment response is recorded but never printed (owner, 2026-11-27).
+    expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
     const pl = section(p, 'plan');
     expect(rowText(pl, 'Schedule')).toBe(
       'Subacute phase · 2×/week for 6 weeks · review on 9 Dec 2026'
@@ -370,7 +374,7 @@ describe('assessmentPrintModel', () => {
     expect(rowText(tr, 'Exercise')).toBe(
       'Strengthening (general): Quad sets — 3 × 12, light band · RPE 6, Assisted'
     );
-    expect(rowText(tr, 'Response')).toBe('Exercise: Better');
+    expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
     expect(rowText(tr, 'Manual therapy')).toBe(
       'Joint mobilisation (right knee) — grade III, 5 mins · contraindications checked'
     );
@@ -427,9 +431,7 @@ describe('assessmentPrintModel', () => {
     expect(rowText(tr, 'Exercise')).toBe(
       'Strengthening (general): Clamshells — 3 × 12 (R hip); Step-ups — 2 × 10, 5 kg (R knee); Wall sit — 3 sets, hold 30 s (R knee) · RPE 6 | Aerobic conditioning (general) — 10 min'
     );
-    expect(rowText(tr, 'Response')).toBe(
-      'Better (whole visit) · Manual therapy: Better · Modalities: Same'
-    );
+    expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
   });
 
   it('treatment: no region text when everything is on the main complaint region', () => {
@@ -585,8 +587,7 @@ describe('assessmentPrintModel', () => {
     const tr = section(p, 'treatment');
     const manual = tr?.rows.find((r) => r.label === 'Manual therapy');
     expect(manual?.lines[0][0]).toEqual({ text: 'Joint mobilisation', strong: true });
-    const resp = tr?.rows.find((r) => r.label === 'Response');
-    expect(resp?.lines[0].find((sp) => sp.text === 'Worse')?.flag).toBe('concern');
+    expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
     const pl = section(p, 'plan');
     const home = pl?.rows.find((r) => r.label === 'Home program');
     expect(home?.lines[0][0]).toEqual({ text: 'Clamshells', strong: true });
@@ -625,6 +626,32 @@ describe('assessmentPrintModel', () => {
     expect(labels(cc(insurer))).not.toContain('Associated symptoms');
     expect(labels(hs(insurer))).not.toContain('Family history');
     expect(labels(hs(insurer))).not.toContain('Lifestyle');
+  });
+
+  it('passive range: a paired row under active; on its own when only passive was measured', () => {
+    const p = sample();
+    p.objective.rom = [
+      {
+        movement: 'Abduction',
+        side: 'R',
+        passive: 150,
+        endFeel: 'Firm',
+        unit: 'deg',
+        region: 'Shoulder',
+      },
+      { movement: 'Abduction', side: 'L', passive: 170, unit: 'deg', region: 'Shoulder' },
+    ];
+    p.objective.strength = [];
+    const sh = section(p, 'objective')?.examTable?.find((g) => g.region.startsWith('Shoulder'));
+    expect(sh?.rows).toHaveLength(1);
+    expect(sh?.rows[0]).toMatchObject({
+      test: 'Abduction',
+      method: 'passive',
+      r: { text: '150°' },
+      l: { text: '170°' },
+      note: 'R firm end-feel',
+    });
+    expect(sh?.rows[0].pairedWithPrevious).toBeUndefined();
   });
 
   it('an empty note prints no sections', () => {
