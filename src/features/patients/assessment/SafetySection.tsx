@@ -3,7 +3,7 @@ import { Button } from '@/components/Button';
 import { SYSTEMIC_GROUPS } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, ScreeningV14 } from '@/domain/assessment/payload';
 import { isRedFlagActive, RED_FLAGS } from '@/domain/assessment/sentences/safety';
-import { assessmentInputCls, FieldLabel, SegmentedChoice } from './AssessmentControls';
+import { assessmentInputCls, Block, FieldRow, SegmentedChoice } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 
 type DispositionAction = NonNullable<NonNullable<ScreeningV14['disposition']>['action']>;
@@ -177,118 +177,118 @@ export function SafetySection({
   const impVal = s.implants === undefined ? undefined : s.implants.yes ? 'yes' : 'no';
 
   return (
-    <div className="space-y-3.5">
-      {/* Cross-reference from Chief complaint systemic red-flag symptoms (read-only) */}
-      {systemicRedFlags.length > 0 && (
-        <div className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber-strong)]">
-          ⚠ Noted in Chief complaint (review here; nothing is marked for you):{' '}
-          <span className="font-semibold">{systemicRedFlags.join(', ')}</span>
-        </div>
-      )}
+    <div>
+      <Block title="Red flags" testId="safety-block-red-flags">
+        {/* Cross-reference from Chief complaint systemic red-flag symptoms (read-only) */}
+        {systemicRedFlags.length > 0 && (
+          <FieldRow label="Noted earlier">
+            <p className="border-l-2 border-[var(--amber)] pl-2.5 text-xs text-[var(--amber-strong)]">
+              ⚠ Noted in Chief complaint (review here; nothing is marked for you):{' '}
+              <span className="font-semibold">{systemicRedFlags.join(', ')}</span>
+            </p>
+          </FieldRow>
+        )}
 
-      {/* Gate button + active Red-Flag pills (folds to a clear summary strip once gate is confirmed) */}
-      <div className="space-y-2.5">
-        <div
-          data-testid="safety-gate-bar"
-          data-tone={gateOn && !reopenedPills ? 'clear' : undefined}
-          className={`flex flex-wrap items-center gap-2 transition-colors ${
-            gateOn && !reopenedPills
-              ? 'rounded-lg border border-[var(--moss)]/50 bg-[var(--moss-light)] px-3 py-2 text-[var(--moss-strong)]'
-              : ''
-          }`}
-        >
-          <Button
-            type="button"
-            disabled={readOnly || hasYes}
-            aria-pressed={gateOn}
-            data-tone={gateOn ? 'clear' : undefined}
-            onClick={handleGateToggle}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
-              'clear',
-              gateOn,
-            )}`}
+        {/* Gate button (folds red-flag pills once confirmed) */}
+        <FieldRow label="Screening">
+          <div
+            data-testid="safety-gate-bar"
+            data-tone={gateOn && !reopenedPills ? 'clear' : undefined}
+            className={`flex flex-wrap items-center gap-2 transition-colors ${
+              gateOn && !reopenedPills ? 'text-[var(--moss-strong)]' : ''
+            }`}
           >
-            ✓ No red flags — reviewed with patient
-          </Button>
-          {gateOn && !reopenedPills ? (
             <Button
               type="button"
-              onClick={() => setReopenedPills(true)}
-              className="text-xs font-medium text-[var(--moss-strong)] underline hover:text-[var(--ink)]"
+              disabled={readOnly || hasYes}
+              aria-pressed={gateOn}
+              data-tone={gateOn ? 'clear' : undefined}
+              onClick={handleGateToggle}
+              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
+                'clear',
+                gateOn,
+              )}`}
             >
-              Show red-flag pills
+              ✓ No red flags — reviewed with patient
             </Button>
-          ) : (
-            <span className="text-xs text-[var(--muted)]">or tap any that apply:</span>
-          )}
-        </div>
-
-        {pillsVisible && (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Red flags">
-            {activeDefs.map((def) => {
-              const isYes = rfMap?.[def.id] === 'Yes';
-              return (
-                <Button
-                  key={def.id}
-                  type="button"
-                  disabled={readOnly}
-                  aria-pressed={isYes}
-                  data-tone={isYes ? 'concern' : undefined}
-                  title={def.label}
-                  onClick={() => handlePillClick(def.id)}
-                  className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
-                    'concern',
-                    isYes,
-                  )}`}
-                >
-                  {isYes && <span aria-hidden="true">⚠</span>}
-                  {def.short}
-                </Button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Positive Red Flag callout + optional Safety Disposition */}
-      {hasYes && (
-        <div className="space-y-3 rounded-xl border border-[var(--amber)]/50 bg-[var(--amber-light)] p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-[var(--amber-strong)]">
-                ⚠ Safety disposition
-              </div>
-              <p className="mt-0.5 text-xs text-[var(--ink)]">
-                Flagged: {yesDefs.map((d) => d.label).join('; ')}
-              </p>
-            </div>
-            {!readOnly && hasUnanswered && (
+            {gateOn && !reopenedPills ? (
               <Button
                 type="button"
-                onClick={handleMarkRestNo}
-                className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--amber-strong)] hover:bg-[var(--paper)]"
+                onClick={() => setReopenedPills(true)}
+                className="text-xs font-medium text-[var(--moss-strong)] underline hover:text-[var(--ink)]"
               >
-                Mark the rest as No
+                Show red-flag pills
               </Button>
+            ) : (
+              <span className="text-xs text-[var(--muted)]">or tap any that apply:</span>
             )}
           </div>
+        </FieldRow>
 
-          <div>
-            <FieldLabel hint="optional — never blocks saving">Action taken</FieldLabel>
-            <SegmentedChoice
-              ariaLabel="Action taken"
-              disabled={readOnly}
-              value={s.disposition?.action}
-              options={DISPOSITION_ACTIONS}
-              onChange={(action) => patchDisposition({ action })}
-            />
-          </div>
+        {pillsVisible && (
+          <FieldRow label="Flags">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Red flags">
+              {activeDefs.map((def) => {
+                const isYes = rfMap?.[def.id] === 'Yes';
+                return (
+                  <Button
+                    key={def.id}
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={isYes}
+                    data-tone={isYes ? 'concern' : undefined}
+                    title={def.label}
+                    onClick={() => handlePillClick(def.id)}
+                    className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
+                      'concern',
+                      isYes,
+                    )}`}
+                  >
+                    {isYes && <span aria-hidden="true">⚠</span>}
+                    {def.short}
+                  </Button>
+                );
+              })}
+            </div>
+          </FieldRow>
+        )}
 
-          <div className="grid grid-cols-1 gap-3 desktop:grid-cols-2">
-            <div>
-              <FieldLabel htmlFor="sf-rationale" hint="optional">
-                What was found and done
-              </FieldLabel>
+        {/* Positive Red Flag disposition — plain FieldRows without an inner card */}
+        {hasYes && (
+          <>
+            <FieldRow
+              label={
+                <span className="font-semibold text-[var(--rust)]">⚠ Safety disposition</span>
+              }
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[var(--rust)]">
+                  <span className="font-semibold">Flagged: </span>
+                  {yesDefs.map((d) => d.label).join('; ')}
+                </p>
+                {!readOnly && hasUnanswered && (
+                  <Button
+                    type="button"
+                    onClick={handleMarkRestNo}
+                    className="rounded-full border border-[var(--rust)]/50 bg-[var(--surface)] px-3 py-1 text-xs font-semibold text-[var(--rust)] hover:border-[var(--rust)] hover:bg-[var(--rust-light)]"
+                  >
+                    Mark the rest as No
+                  </Button>
+                )}
+              </div>
+            </FieldRow>
+
+            <FieldRow label="Action taken">
+              <SegmentedChoice
+                ariaLabel="Action taken"
+                disabled={readOnly}
+                value={s.disposition?.action}
+                options={DISPOSITION_ACTIONS}
+                onChange={(action) => patchDisposition({ action })}
+              />
+            </FieldRow>
+
+            <FieldRow label="What was found and done" htmlFor="sf-rationale">
               <input
                 id="sf-rationale"
                 type="text"
@@ -298,12 +298,9 @@ export function SafetySection({
                 placeholder="e.g. Night pain waking patient; GP notified"
                 className={assessmentInputCls}
               />
-            </div>
+            </FieldRow>
 
-            <div>
-              <FieldLabel htmlFor="sf-advice" hint="optional">
-                Patient advice &amp; escalation instructions
-              </FieldLabel>
+            <FieldRow label="Patient advice & escalation instructions" htmlFor="sf-advice">
               <input
                 id="sf-advice"
                 type="text"
@@ -313,115 +310,115 @@ export function SafetySection({
                 placeholder="e.g. Seek urgent review if symptoms worsen"
                 className={assessmentInputCls}
               />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Medical precautions in one compact row (wraps cleanly on phones; Pregnancy hidden for male patients) */}
-      <div
-        data-testid="safety-precautions-row"
-        className="flex flex-wrap items-center gap-x-5 gap-y-2.5 border-t border-[var(--border)]/60 pt-3"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold text-[var(--ink)]">Blood thinner</span>
-          <SegmentedChoice
-            ariaLabel="On blood thinner"
-            disabled={readOnly}
-            value={btVal}
-            options={YES_NO_OPTIONS}
-            onChange={(val) =>
-              updateScreening((cur) => ({
-                ...cur,
-                bloodThinner:
-                  val === undefined
-                    ? undefined
-                    : {
-                        yes: val === 'yes',
-                        ...(val === 'yes' && cur.bloodThinner?.details
-                          ? { details: cur.bloodThinner.details }
-                          : {}),
-                      },
-              }))
-            }
-          />
-          {s.bloodThinner?.yes && (
-            <input
-              type="text"
-              aria-label="Blood thinner details"
-              disabled={readOnly}
-              value={s.bloodThinner.details ?? ''}
-              onChange={(e) =>
-                updateScreening((cur) => ({
-                  ...cur,
-                  bloodThinner: {
-                    yes: true,
-                    details: e.target.value || undefined,
-                  },
-                }))
-              }
-              placeholder="Which medication?"
-              className={`${assessmentInputCls} !w-44 !py-1 !text-xs`}
-            />
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-semibold text-[var(--ink)]">Implants / pacemaker</span>
-          <SegmentedChoice
-            ariaLabel="Implants or pacemaker"
-            disabled={readOnly}
-            value={impVal}
-            options={YES_NO_OPTIONS}
-            onChange={(val) =>
-              updateScreening((cur) => ({
-                ...cur,
-                implants:
-                  val === undefined
-                    ? undefined
-                    : {
-                        yes: val === 'yes',
-                        ...(val === 'yes' && cur.implants?.details
-                          ? { details: cur.implants.details }
-                          : {}),
-                      },
-              }))
-            }
-          />
-          {s.implants?.yes && (
-            <input
-              type="text"
-              aria-label="Implant or pacemaker details"
-              disabled={readOnly}
-              value={s.implants.details ?? ''}
-              onChange={(e) =>
-                updateScreening((cur) => ({
-                  ...cur,
-                  implants: {
-                    yes: true,
-                    details: e.target.value || undefined,
-                  },
-                }))
-              }
-              placeholder="Type / details"
-              className={`${assessmentInputCls} !w-44 !py-1 !text-xs`}
-            />
-          )}
-        </div>
-
-        {showPregnancy && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13px] font-semibold text-[var(--ink)]">Pregnancy</span>
-            <SegmentedChoice
-              ariaLabel="Pregnancy status"
-              disabled={readOnly}
-              value={s.pregnancy}
-              options={PREGNANCY_OPTIONS}
-              onChange={(pregnancy) => updateScreening((cur) => ({ ...cur, pregnancy }))}
-            />
-          </div>
+            </FieldRow>
+          </>
         )}
-      </div>
+      </Block>
+
+      {/* Medical precautions (each Yes / No question is a FieldRow; Pregnancy hidden for male patients) */}
+      <Block title="Precautions" testId="safety-block-precautions">
+        <div data-testid="safety-precautions-row">
+          <FieldRow label="Blood thinner">
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedChoice
+                ariaLabel="On blood thinner"
+                disabled={readOnly}
+                value={btVal}
+                options={YES_NO_OPTIONS}
+                onChange={(val) =>
+                  updateScreening((cur) => ({
+                    ...cur,
+                    bloodThinner:
+                      val === undefined
+                        ? undefined
+                        : {
+                            yes: val === 'yes',
+                            ...(val === 'yes' && cur.bloodThinner?.details
+                              ? { details: cur.bloodThinner.details }
+                              : {}),
+                          },
+                  }))
+                }
+              />
+              {s.bloodThinner?.yes && (
+                <input
+                  type="text"
+                  aria-label="Blood thinner details"
+                  disabled={readOnly}
+                  value={s.bloodThinner.details ?? ''}
+                  onChange={(e) =>
+                    updateScreening((cur) => ({
+                      ...cur,
+                      bloodThinner: {
+                        yes: true,
+                        details: e.target.value || undefined,
+                      },
+                    }))
+                  }
+                  placeholder="Which medication?"
+                  className={`${assessmentInputCls} !w-44 !py-1 !text-xs`}
+                />
+              )}
+            </div>
+          </FieldRow>
+
+          <FieldRow label="Implants / pacemaker">
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedChoice
+                ariaLabel="Implants or pacemaker"
+                disabled={readOnly}
+                value={impVal}
+                options={YES_NO_OPTIONS}
+                onChange={(val) =>
+                  updateScreening((cur) => ({
+                    ...cur,
+                    implants:
+                      val === undefined
+                        ? undefined
+                        : {
+                            yes: val === 'yes',
+                            ...(val === 'yes' && cur.implants?.details
+                              ? { details: cur.implants.details }
+                              : {}),
+                          },
+                  }))
+                }
+              />
+              {s.implants?.yes && (
+                <input
+                  type="text"
+                  aria-label="Implant or pacemaker details"
+                  disabled={readOnly}
+                  value={s.implants.details ?? ''}
+                  onChange={(e) =>
+                    updateScreening((cur) => ({
+                      ...cur,
+                      implants: {
+                        yes: true,
+                        details: e.target.value || undefined,
+                      },
+                    }))
+                  }
+                  placeholder="Type / details"
+                  className={`${assessmentInputCls} !w-44 !py-1 !text-xs`}
+                />
+              )}
+            </div>
+          </FieldRow>
+
+          {showPregnancy && (
+            <FieldRow label="Pregnancy">
+              <SegmentedChoice
+                ariaLabel="Pregnancy status"
+                disabled={readOnly}
+                value={s.pregnancy}
+                options={PREGNANCY_OPTIONS}
+                onChange={(pregnancy) => updateScreening((cur) => ({ ...cur, pregnancy }))}
+              />
+            </FieldRow>
+          )}
+        </div>
+      </Block>
     </div>
   );
 }

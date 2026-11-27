@@ -8,7 +8,9 @@ import { romDifference } from '@/domain/assessment/symmetry';
 import {
   assessmentInputCls,
   assessmentSelectCls,
+  Block,
   ChipButton,
+  FieldRow,
   noSpinnerCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
@@ -101,7 +103,7 @@ function DegreeBox({
           const n = Number(raw);
           if (Number.isFinite(n)) onChange(n);
         }}
-        className={`${noSpinnerCls} font-num w-[48px] tab:w-[56px] rounded-l-md border bg-[var(--surface)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:text-[var(--muted)] ${
+        className={`${noSpinnerCls} font-num w-[48px] tab:w-[56px] rounded-l-md border bg-[var(--surface)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 disabled:text-[var(--muted)] ${
           implausible
             ? 'border-[var(--amber)] ring-1 ring-[var(--amber)]/40'
             : 'border-[var(--border)]'
@@ -398,145 +400,132 @@ export function ObjectiveRomCard({
     : 'select a region in Chief complaint to suggest movements';
 
   return (
-    <div
-      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5"
-      onKeyDown={handleNumberEnterNav}
-    >
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-          {heading}
-          <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-            {hintText}
-          </span>
-        </h3>
-      </div>
+    <Block title={heading} testId={namePrefix ? undefined : 'objective-block-rom'}>
+      <p className="pb-1 text-[11px] text-[var(--muted)]">{hintText}</p>
 
-      {/* Suggestion chips + "+ Other" */}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {suggestions.map((name) => {
-          const added = activeEntryNames.has(name);
-          return (
-            <ChipButton
-              key={name}
-              selected={added}
-              disabled={readOnly || added}
-              onClick={() => addMovement(name)}
+      <div onKeyDown={handleNumberEnterNav}>
+        {/* Suggestion chips + "+ Other" as the first row of the block */}
+        <FieldRow label="Add a movement">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {suggestions.map((name) => {
+              const added = activeEntryNames.has(name);
+              return (
+                <ChipButton
+                  key={name}
+                  selected={added}
+                  disabled={readOnly || added}
+                  onClick={() => addMovement(name)}
+                >
+                  {added ? `✓ ${name}` : `+ ${name}`}
+                </ChipButton>
+              );
+            })}
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => addMovement('', true)}
+              className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
             >
-              {added ? `✓ ${name}` : `+ ${name}`}
-            </ChipButton>
-          );
-        })}
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => addMovement('', true)}
-          className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
-        >
-          + Other
-        </Button>
-      </div>
+              + Other
+            </Button>
+          </div>
+        </FieldRow>
 
-      {/* Divided lines inside the card (one level of boxes) */}
-      {entries.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {entries.map((entry) => {
-            const movement = fullMovementName(entry.name);
-            const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
-            const diff = entry.sides.length === 2 ? romDifference(movementRows) : null;
-            const pinId = makePinId('rom', region, entry.name);
-            const isPinned = Boolean(pinnedIds?.includes(pinId));
+        {/* Movement measurement rows */}
+        {entries.map((entry) => {
+          const movement = fullMovementName(entry.name);
+          const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
+          const diff = entry.sides.length === 2 ? romDifference(movementRows) : null;
+          const pinId = makePinId('rom', region, entry.name);
+          const isPinned = Boolean(pinnedIds?.includes(pinId));
 
-            const actionButtons = (
-              <div className="flex shrink-0 items-center gap-1">
-                {allowPin && onTogglePin && (
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`Pin ${entry.name || 'movement'} for follow-up`}
-                    aria-pressed={isPinned}
-                    title="Pin to re-measure at every visit"
-                    onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
-                      isPinned
-                        ? 'text-[var(--amber-strong)]'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {isPinned ? '★' : '☆'}
-                  </Button>
-                )}
-
+          const actionButtons = (
+            <div className="flex shrink-0 items-center gap-1">
+              {allowPin && onTogglePin && (
                 <Button
                   type="button"
                   disabled={readOnly}
-                  aria-label={`Remove ${entry.name || 'movement'}`}
-                  onClick={() => removeEntry(entry)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+                  aria-label={`Pin ${entry.name || 'movement'} for follow-up`}
+                  aria-pressed={isPinned}
+                  title="Pin to re-measure at every visit"
+                  onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
+                    isPinned
+                      ? 'text-[var(--amber-strong)]'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                  }`}
                 >
-                  ✕
+                  {isPinned ? '★' : '☆'}
                 </Button>
-              </div>
-            );
+              )}
 
-            return (
-              <div
-                key={entry.id}
-                data-testid={`rom-row-${entry.name || entry.id}`}
-                className="py-2 first:pt-2.5 last:pb-0.5"
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-label={`Remove ${entry.name || 'movement'}`}
+                onClick={() => removeEntry(entry)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
               >
-                <div className="flex flex-col gap-1.5 tab:flex-row tab:items-start tab:gap-2.5">
-                  {/* Line 1 on phone: full-width movement name + ☆ and ✕ at right; fixed column on >= 744px */}
-                  <div className="flex items-center justify-between gap-2 tab:w-[116px] tab:shrink-0 tab:pt-1">
-                    <div className="min-w-0 flex-1">
-                      {entry.custom ? (
-                        <div className="space-y-1">
-                          <input
-                            type="text"
-                            disabled={readOnly}
-                            aria-label="Custom movement name"
-                            placeholder="Movement name…"
-                            value={entry.name}
-                            onChange={(e) => renameCustomEntry(entry, e.target.value)}
-                            className={`${assessmentInputCls} !py-1 !text-xs`}
-                          />
-                          {!namePrefix && (
-                            <select
-                              disabled={readOnly}
-                              aria-label="Custom movement region"
-                              value={entry.entryRegion ?? ''}
-                              onChange={(e) =>
-                                changeCustomRegion(
-                                  entry,
-                                  isRegionKey(e.target.value) ? e.target.value : undefined,
-                                )
-                              }
-                              className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
-                            >
-                              <option value="">Region…</option>
-                              {REGION_OPTIONS.map((opt) => (
-                                <option key={opt.key} value={opt.key}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="block truncate text-xs font-semibold text-[var(--ink)]">
-                          {entry.name}
-                        </span>
-                      )}
-                    </div>
-                    <div className="tab:hidden">{actionButtons}</div>
-                  </div>
+                ✕
+              </Button>
+            </div>
+          );
 
-                  {/* Line 2: R and L side by side (two equal columns even on 390px phone!) */}
+          const rowLabel = entry.custom ? (
+            <div className="flex flex-col gap-1">
+              <input
+                type="text"
+                disabled={readOnly}
+                aria-label="Custom movement name"
+                placeholder="Movement name…"
+                value={entry.name}
+                onChange={(e) => renameCustomEntry(entry, e.target.value)}
+                className={`${assessmentInputCls} !py-1 !text-xs`}
+              />
+              {!namePrefix && (
+                <select
+                  disabled={readOnly}
+                  aria-label="Custom movement region"
+                  value={entry.entryRegion ?? ''}
+                  onChange={(e) =>
+                    changeCustomRegion(
+                      entry,
+                      isRegionKey(e.target.value) ? e.target.value : undefined,
+                    )
+                  }
+                  className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+                >
+                  <option value="">Region…</option>
+                  {REGION_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <span className="block truncate font-semibold text-[var(--ink)]">{entry.name}</span>
+          );
+
+          return (
+            <FieldRow
+              key={entry.id}
+              testId={`rom-row-${entry.name || entry.id}`}
+              label={rowLabel}
+              action={<div className="tab:hidden">{actionButtons}</div>}
+            >
+              <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1.5 tab:flex-row tab:items-start tab:gap-2.5">
+                  {/* R and L: stacked on phones, two plain side-by-side columns with a thin divider from iPad portrait up */}
                   <div
-                    className={`grid min-w-0 flex-1 gap-1.5 tab:gap-2 ${
-                      entry.sides.length === 2 ? 'grid-cols-2' : 'grid-cols-1'
+                    className={`grid min-w-0 flex-1 ${
+                      entry.sides.length === 2
+                        ? 'grid-cols-1 divide-y divide-[var(--border)]/70 tab:grid-cols-2 tab:divide-x tab:divide-y-0'
+                        : 'grid-cols-1'
                     }`}
                   >
-                    {entry.sides.map((side) => {
+                    {entry.sides.map((side, sideIdx) => {
                       const sideRow = findSideRow(entry.name, side);
                       const prevRomText = formatPreviousRom(findPreviousSideRow(entry.name, side));
                       const isFull = Boolean(sideRow?.full);
@@ -554,19 +543,22 @@ export function ObjectiveRomCard({
                         <div
                           key={side}
                           data-side={side}
-                          className={`min-w-0 rounded-md px-1.5 py-1.5 tab:px-2 ${
-                            affected ? 'bg-[var(--teal-light)]/40' : 'bg-[var(--paper)]/75'
+                          className={`flex min-w-0 flex-col gap-1.5 ${
+                            entry.sides.length === 2
+                              ? sideIdx === 0
+                                ? 'pb-2 tab:pb-0 tab:pr-2.5'
+                                : 'pt-2 tab:pt-0 tab:pl-2.5'
+                              : ''
                           }`}
                         >
-                          {/* Phone: value+▲▼ on line 1, Full/Passive/Pain on line 2; desktop wraps cleanly */}
-                          <div className="flex flex-col gap-1 desktop:flex-row desktop:flex-wrap desktop:items-center desktop:gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <div className="flex items-center gap-1">
                               {side !== 'Value' && (
                                 <span
                                   className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                                     affected
                                       ? 'bg-[var(--teal-mid)] text-white'
-                                      : 'bg-[var(--surface)] text-[var(--muted)]'
+                                      : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
                                   }`}
                                 >
                                   {side}
@@ -661,7 +653,7 @@ export function ObjectiveRomCard({
                           {prevRomText && (
                             <div
                               data-testid={`rom-last-${entry.name}-${side}`}
-                              className="font-num mt-0.5 text-[10px] leading-tight text-[var(--muted)]/80 tabular-nums"
+                              className="font-num text-[10px] leading-tight text-[var(--muted)]/80 tabular-nums"
                             >
                               {prevRomText}
                             </div>
@@ -669,7 +661,7 @@ export function ObjectiveRomCard({
 
                           {/* Passive° + End-feel opens directly below its own side (grows downwards only) */}
                           {isPassiveOpen && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-[var(--border)]/50 pt-1.5">
+                            <div className="flex flex-wrap items-center gap-1 border-t border-[var(--border)]/50 pt-1.5">
                               <span className="text-[10px] font-medium text-[var(--muted)]">
                                 Pass.
                               </span>
@@ -712,7 +704,7 @@ export function ObjectiveRomCard({
 
                           {/* Pain note opens strictly below its own side */}
                           {isPainful && (
-                            <div className="mt-1.5">
+                            <div>
                               <input
                                 type="text"
                                 disabled={readOnly}
@@ -734,11 +726,11 @@ export function ObjectiveRomCard({
                     })}
                   </div>
 
-                  {/* Tablet/desktop: fixed-width difference column (always rendered so row never jumps) + ☆ ✕ */}
+                  {/* Desktop (>= 1000px): fixed-width difference column + ☆ ✕; iPad portrait (744–999px): ☆ ✕ only here */}
                   <div className="hidden shrink-0 items-center gap-1 pt-0.5 tab:flex">
                     <div
                       data-testid={`rom-diff-${entry.name}`}
-                      className={`font-num w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums ${
+                      className={`font-num hidden w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums desktop:block ${
                         diff?.flagged
                           ? 'font-semibold text-[var(--amber-strong)]'
                           : 'text-[var(--muted)]'
@@ -757,11 +749,11 @@ export function ObjectiveRomCard({
                   </div>
                 </div>
 
-                {/* Phone (< 744px): difference text sits directly under the two side columns */}
+                {/* Phone & iPad portrait (< 1000px): difference text sits on its own line below R & L */}
                 {diff && (
                   <div
                     data-testid={`rom-diff-phone-${entry.name}`}
-                    className={`font-num mt-1 flex items-center gap-1.5 text-[11px] leading-tight tabular-nums tab:hidden ${
+                    className={`font-num flex items-center gap-1.5 text-[11px] leading-tight tabular-nums desktop:hidden ${
                       diff.flagged
                         ? 'font-semibold text-[var(--amber-strong)]'
                         : 'text-[var(--muted)]'
@@ -772,10 +764,10 @@ export function ObjectiveRomCard({
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+            </FieldRow>
+          );
+        })}
+      </div>
+    </Block>
   );
 }

@@ -438,4 +438,34 @@ describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 },
     expect(first.textContent).toContain(`${flag.short} — Urgent referral`);
     expect(first.parentElement?.firstElementChild).toBe(first);
   });
+
+  it('renders Working impression, Precautions, and Reasoning Blocks in order with no inner cards or paper panels (P3 slice 14)', () => {
+    const prev = emptyPayloadV14();
+    prev.impression = { workingDiagnosis: 'Patellofemoral pain', irritability: 'Low' };
+
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    initial.objective.specialTests = [{ test: 'Lachman', side: 'R', result: 'Positive' }];
+    initial.objective.observation = [{ finding: 'Genu valgum' }];
+    initial.history.allergies = 'adhesive tape';
+    initial.impression = {
+      precautions: 'Avoid deep loaded flexion',
+      reasoning: 'Joint-line tenderness favours OA',
+    };
+
+    const { container } = render(<Harness initial={initial} previous={prev} />);
+
+    const blockTitles = Array.from(container.querySelectorAll('h3')).map((h) =>
+      h.textContent?.trim(),
+    );
+    expect(blockTitles).toEqual(['Working impression', 'Precautions', 'Reasoning']);
+    expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
+    const hasPaperPanel = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).some(
+      (el) =>
+        el.tagName !== 'BUTTON' &&
+        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+    );
+    expect(hasPaperPanel).toBe(false);
+  });
 });

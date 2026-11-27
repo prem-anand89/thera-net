@@ -205,4 +205,26 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(impNo);
     expect(impNo.getAttribute('data-tone')).toBe('quiet');
   });
+
+  it('renders Red flags and Precautions Blocks in order with no inner cards or paper panels (P3 slice 14)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.systemicSymptoms = ['Fever'];
+    const { container } = render(<Harness initial={initial} patientSex="F" />);
+
+    // Open disposition by flagging a red flag
+    fireEvent.click(screen.getByRole('button', { name: 'Constant or night pain' }));
+
+    const blockTitles = Array.from(container.querySelectorAll('h3')).map((h) =>
+      h.textContent?.trim(),
+    );
+    expect(blockTitles).toEqual(['Red flags', 'Precautions']);
+    expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
+    const hasPaperPanel = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).some(
+      (el) =>
+        el.tagName !== 'BUTTON' &&
+        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+    );
+    expect(hasPaperPanel).toBe(false);
+  });
 });

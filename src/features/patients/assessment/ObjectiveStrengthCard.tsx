@@ -8,7 +8,9 @@ import { peakOf, strengthLsi, trialMean } from '@/domain/assessment/symmetry';
 import {
   assessmentInputCls,
   assessmentSelectCls,
+  Block,
   ChipButton,
+  FieldRow,
   noSpinnerCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
@@ -567,291 +569,279 @@ export function ObjectiveStrengthCard({
   const activeEntryNames = new Set(entries.map((e) => e.name));
 
   return (
-    <div
-      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5"
-      onKeyDown={handleNumberEnterNav}
-    >
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-          {heading}
-          <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-            standard 0–5 grading or dynamometer
-          </span>
-        </h3>
+    <Block title={heading} testId={namePrefix ? undefined : 'objective-block-strength'}>
+      <p className="pb-1 text-[11px] text-[var(--muted)]">standard 0–5 grading or dynamometer</p>
 
-        {/* Measure strip */}
-        <div
-          role="group"
-          aria-label="Strength measure strip"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          <span className="text-[11px] font-semibold text-[var(--muted)]">Measure:</span>
-          <div className="inline-flex overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+      <div onKeyDown={handleNumberEnterNav}>
+        {/* Suggestion chips + "+ Other" as the first row of the block */}
+        <FieldRow label="Add a muscle">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {suggestions.map((name) => {
+              const added = activeEntryNames.has(name);
+              return (
+                <ChipButton
+                  key={name}
+                  selected={added}
+                  disabled={readOnly || added}
+                  onClick={() => addMuscle(name)}
+                >
+                  {added ? `✓ ${name}` : `+ ${name}`}
+                </ChipButton>
+              );
+            })}
             <Button
               type="button"
               disabled={readOnly}
-              aria-pressed={stripMmt}
-              onClick={() => toggleStrip('mmt')}
-              className={`px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                stripMmt
-                  ? 'bg-[var(--teal-mid)] text-white'
-                  : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-              }`}
+              onClick={() => addMuscle('', true)}
+              className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
             >
-              Manual grade
-            </Button>
-            <Button
-              type="button"
-              disabled={readOnly}
-              aria-pressed={stripHhd}
-              onClick={() => toggleStrip('hhd')}
-              className={`border-l border-[var(--border)] px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                stripHhd
-                  ? 'bg-[var(--teal-mid)] text-white'
-                  : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-              }`}
-            >
-              Dynamometer
+              + Other
             </Button>
           </div>
+        </FieldRow>
 
-          {stripHhd && (
-            <>
-              <div
-                role="group"
-                aria-label="Dynamometer unit"
-                className="inline-flex overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+        {/* Measure strip */}
+        <FieldRow label="Measure">
+          <div
+            role="group"
+            aria-label="Strength measure strip"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <div className="inline-flex overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-pressed={stripMmt}
+                onClick={() => toggleStrip('mmt')}
+                className={`px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                  stripMmt
+                    ? 'bg-[var(--teal-mid)] text-white'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
               >
-                {(['N', 'kg', 'lb'] as const).map((u, idx) => (
-                  <Button
-                    key={u}
-                    type="button"
-                    disabled={readOnly}
-                    aria-pressed={stripUnit === u}
-                    onClick={() => changeStripUnit(u)}
-                    className={`px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                      idx > 0 ? 'border-l border-[var(--border)]' : ''
-                    } ${
-                      stripUnit === u
-                        ? 'bg-[var(--teal-mid)] text-white'
-                        : 'text-[var(--muted)] hover:bg-[var(--paper)]'
-                    }`}
-                  >
-                    {u}
-                  </Button>
-                ))}
-              </div>
-
-              <div
-                role="group"
-                aria-label="Dynamometer test method"
-                className="inline-flex overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+                Manual grade
+              </Button>
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-pressed={stripHhd}
+                onClick={() => toggleStrip('hhd')}
+                className={`border-l border-[var(--border)] px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                  stripHhd
+                    ? 'bg-[var(--teal-mid)] text-white'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
               >
-                {(['make', 'break'] as const).map((m, idx) => (
-                  <Button
-                    key={m}
-                    type="button"
-                    disabled={readOnly}
-                    aria-pressed={stripMethod === m}
-                    onClick={() => changeStripMethod(stripMethod === m ? undefined : m)}
-                    className={`px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
-                      idx > 0 ? 'border-l border-[var(--border)]' : ''
-                    } ${
-                      stripMethod === m
-                        ? 'bg-[var(--teal-mid)] text-white'
-                        : 'text-[var(--muted)] hover:bg-[var(--paper)]'
-                    }`}
-                  >
-                    {m === 'make' ? 'Make' : 'Break'}
-                  </Button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+                Dynamometer
+              </Button>
+            </div>
 
-      {/* Suggestion chips + "+ Other" */}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {suggestions.map((name) => {
-          const added = activeEntryNames.has(name);
-          return (
-            <ChipButton
-              key={name}
-              selected={added}
-              disabled={readOnly || added}
-              onClick={() => addMuscle(name)}
-            >
-              {added ? `✓ ${name}` : `+ ${name}`}
-            </ChipButton>
+            {stripHhd && (
+              <>
+                <div
+                  role="group"
+                  aria-label="Dynamometer unit"
+                  className="inline-flex overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+                >
+                  {(['N', 'kg', 'lb'] as const).map((u, idx) => (
+                    <Button
+                      key={u}
+                      type="button"
+                      disabled={readOnly}
+                      aria-pressed={stripUnit === u}
+                      onClick={() => changeStripUnit(u)}
+                      className={`px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                      } ${
+                        stripUnit === u
+                          ? 'bg-[var(--teal-mid)] text-white'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {u}
+                    </Button>
+                  ))}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Dynamometer test method"
+                  className="inline-flex overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+                >
+                  {(['make', 'break'] as const).map((m, idx) => (
+                    <Button
+                      key={m}
+                      type="button"
+                      disabled={readOnly}
+                      aria-pressed={stripMethod === m}
+                      onClick={() => changeStripMethod(stripMethod === m ? undefined : m)}
+                      className={`px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                      } ${
+                        stripMethod === m
+                          ? 'bg-[var(--teal-mid)] text-white'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {m === 'make' ? 'Make' : 'Break'}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </FieldRow>
+
+        {/* Strength measurement rows */}
+        {entries.map((entry) => {
+          const cfg = getRowConfig(entry);
+          const entryRows = rowsForEntry(entry.name);
+          const meta = rowMeta[entry.id];
+          const rowMethod =
+            meta && 'method' in meta ? meta.method : entryRows.find((r) => r.method)?.method;
+          const rowPosition =
+            meta && 'position' in meta
+              ? (meta.position ?? '')
+              : (entryRows.find((r) => r.position)?.position ?? '');
+          const hasMoreData = Boolean(
+            rowPosition ||
+              (rowMethod && rowMethod !== stripMethod) ||
+              entryRows.some((r) => r.trials && r.trials.length > 0),
           );
-        })}
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => addMuscle('', true)}
-          className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
-        >
-          + Other
-        </Button>
-      </div>
+          const isDetailOpen =
+            detailOpen[entry.id] !== undefined
+              ? detailOpen[entry.id]
+              : cfg.showHhd && hasMoreData;
 
-      {/* Divided lines inside card (one level of boxes) */}
-      {entries.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {entries.map((entry) => {
-            const cfg = getRowConfig(entry);
-            const entryRows = rowsForEntry(entry.name);
-            const meta = rowMeta[entry.id];
-            const rowMethod =
-              meta && 'method' in meta ? meta.method : entryRows.find((r) => r.method)?.method;
-            const rowPosition =
-              meta && 'position' in meta
-                ? (meta.position ?? '')
-                : (entryRows.find((r) => r.position)?.position ?? '');
-            const hasMoreData = Boolean(
-              rowPosition ||
-                (rowMethod && rowMethod !== stripMethod) ||
-                entryRows.some((r) => r.trials && r.trials.length > 0),
-            );
-            const isDetailOpen =
-              detailOpen[entry.id] !== undefined
-                ? detailOpen[entry.id]
-                : cfg.showHhd && hasMoreData;
-
-            const diffParts: string[] = [];
-            let diffFlagged = false;
-            if (entry.sides.length === 2) {
-              if (cfg.showMmt) {
-                const rVal = gradeNumericValue(findSideRow(entry.name, 'R')?.grade);
-                const lVal = gradeNumericValue(findSideRow(entry.name, 'L')?.grade);
-                if (rVal !== null && lVal !== null) {
-                  const gap = Math.abs(rVal - lVal);
-                  diffParts.push(gap < 0.01 ? 'equal' : rVal < lVal ? 'R weaker' : 'L weaker');
-                  if (gap >= 1) diffFlagged = true;
-                }
-              }
-              if (cfg.showHhd) {
-                const lsi = strengthLsi(entryRows, complaintSide);
-                if (lsi) {
-                  diffParts.push(`${lsi.label} ${lsi.pct}%`);
-                  if (lsi.flagged) diffFlagged = true;
-                }
+          const diffParts: string[] = [];
+          let diffFlagged = false;
+          if (entry.sides.length === 2) {
+            if (cfg.showMmt) {
+              const rVal = gradeNumericValue(findSideRow(entry.name, 'R')?.grade);
+              const lVal = gradeNumericValue(findSideRow(entry.name, 'L')?.grade);
+              if (rVal !== null && lVal !== null) {
+                const gap = Math.abs(rVal - lVal);
+                diffParts.push(gap < 0.01 ? 'equal' : rVal < lVal ? 'R weaker' : 'L weaker');
+                if (gap >= 1) diffFlagged = true;
               }
             }
+            if (cfg.showHhd) {
+              const lsi = strengthLsi(entryRows, complaintSide);
+              if (lsi) {
+                diffParts.push(`${lsi.label} ${lsi.pct}%`);
+                if (lsi.flagged) diffFlagged = true;
+              }
+            }
+          }
 
-            const pinId = makePinId('mmt', region, entry.name);
-            const isPinned = Boolean(pinnedIds?.includes(pinId));
+          const pinId = makePinId('mmt', region, entry.name);
+          const isPinned = Boolean(pinnedIds?.includes(pinId));
 
-            const actionButtons = (
-              <div className="flex shrink-0 items-center gap-1">
+          const actionButtons = (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-expanded={isDetailOpen}
+                aria-label={`More options for ${entry.name || 'muscle'}`}
+                title="Trials, make / break, position, measures"
+                onClick={() =>
+                  setDetailOpen((prev) => ({ ...prev, [entry.id]: !isDetailOpen }))
+                }
+                className={`inline-flex h-6 items-center justify-center rounded border px-1.5 text-xs font-bold leading-none transition-colors disabled:opacity-40 ${
+                  isDetailOpen
+                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                }`}
+              >
+                ⋯
+              </Button>
+
+              {allowPin && onTogglePin && (
                 <Button
                   type="button"
                   disabled={readOnly}
-                  aria-expanded={isDetailOpen}
-                  aria-label={`More options for ${entry.name || 'muscle'}`}
-                  title="Trials, make / break, position, measures"
-                  onClick={() =>
-                    setDetailOpen((prev) => ({ ...prev, [entry.id]: !isDetailOpen }))
-                  }
-                  className={`inline-flex h-6 items-center justify-center rounded border px-1.5 text-xs font-bold leading-none transition-colors disabled:opacity-40 ${
-                    isDetailOpen
-                      ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
-                      : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  aria-label={`Pin ${entry.name || 'muscle'} for follow-up`}
+                  aria-pressed={isPinned}
+                  title="Pin to re-measure at every visit"
+                  onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
+                    isPinned
+                      ? 'text-[var(--amber-strong)]'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`}
                 >
-                  ⋯
+                  {isPinned ? '★' : '☆'}
                 </Button>
+              )}
 
-                {allowPin && onTogglePin && (
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`Pin ${entry.name || 'muscle'} for follow-up`}
-                    aria-pressed={isPinned}
-                    title="Pin to re-measure at every visit"
-                    onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
-                    className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
-                      isPinned
-                        ? 'text-[var(--amber-strong)]'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {isPinned ? '★' : '☆'}
-                  </Button>
-                )}
-
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  aria-label={`Remove ${entry.name || 'muscle'}`}
-                  onClick={() => removeEntry(entry)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                >
-                  ✕
-                </Button>
-              </div>
-            );
-
-            return (
-              <div
-                key={entry.id}
-                data-testid={`strength-row-${entry.name || entry.id}`}
-                className="py-2 first:pt-2.5 last:pb-0.5"
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-label={`Remove ${entry.name || 'muscle'}`}
+                onClick={() => removeEntry(entry)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
               >
-                <div className="flex flex-col gap-1.5 tab:flex-row tab:items-start tab:gap-2.5">
-                  {/* Line 1 on phone: full-width muscle name + ⋯ ☆ ✕ at right */}
-                  <div className="flex items-center justify-between gap-2 tab:w-[116px] tab:shrink-0 tab:pt-1">
-                    <div className="min-w-0 flex-1">
-                      {entry.custom ? (
-                        <div className="space-y-1">
-                          <input
-                            type="text"
-                            disabled={readOnly}
-                            aria-label="Custom muscle group name"
-                            placeholder="Muscle group…"
-                            value={entry.name}
-                            onChange={(e) => renameCustomEntry(entry, e.target.value)}
-                            className={`${assessmentInputCls} !py-1 !text-xs`}
-                          />
-                          {!namePrefix && (
-                            <select
-                              disabled={readOnly}
-                              aria-label="Custom muscle region"
-                              value={entry.entryRegion ?? ''}
-                              onChange={(e) =>
-                                changeCustomRegion(
-                                  entry,
-                                  isRegionKey(e.target.value) ? e.target.value : undefined,
-                                )
-                              }
-                              className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
-                            >
-                              <option value="">Region…</option>
-                              {REGION_OPTIONS.map((opt) => (
-                                <option key={opt.key} value={opt.key}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="block truncate text-xs font-semibold text-[var(--ink)]">
-                          {entry.name}
-                        </span>
-                      )}
-                    </div>
-                    <div className="tab:hidden">{actionButtons}</div>
-                  </div>
+                ✕
+              </Button>
+            </div>
+          );
 
-                  {/* R and L side by side (two equal columns even on phone) */}
+          const rowLabel = entry.custom ? (
+            <div className="flex flex-col gap-1">
+              <input
+                type="text"
+                disabled={readOnly}
+                aria-label="Custom muscle group name"
+                placeholder="Muscle group…"
+                value={entry.name}
+                onChange={(e) => renameCustomEntry(entry, e.target.value)}
+                className={`${assessmentInputCls} !py-1 !text-xs`}
+              />
+              {!namePrefix && (
+                <select
+                  disabled={readOnly}
+                  aria-label="Custom muscle region"
+                  value={entry.entryRegion ?? ''}
+                  onChange={(e) =>
+                    changeCustomRegion(
+                      entry,
+                      isRegionKey(e.target.value) ? e.target.value : undefined,
+                    )
+                  }
+                  className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+                >
+                  <option value="">Region…</option>
+                  {REGION_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <span className="block truncate font-semibold text-[var(--ink)]">{entry.name}</span>
+          );
+
+          return (
+            <FieldRow
+              key={entry.id}
+              testId={`strength-row-${entry.name || entry.id}`}
+              label={rowLabel}
+              action={<div className="tab:hidden">{actionButtons}</div>}
+            >
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5 tab:flex-row tab:items-start tab:gap-2.5">
+                  {/* R and L: stacked on phones, two plain side-by-side columns with a thin divider from iPad portrait up */}
                   <div
-                    className={`grid min-w-0 flex-1 gap-1.5 tab:gap-2 ${
-                      entry.sides.length === 2 ? 'grid-cols-2' : 'grid-cols-1'
+                    className={`grid min-w-0 flex-1 ${
+                      entry.sides.length === 2
+                        ? 'grid-cols-1 divide-y divide-[var(--border)]/70 tab:grid-cols-2 tab:divide-x tab:divide-y-0'
+                        : 'grid-cols-1'
                     }`}
                   >
-                    {entry.sides.map((side) => {
+                    {entry.sides.map((side, sideIdx) => {
                       const sideRow = findSideRow(entry.name, side);
                       const prevStrengthText = formatPreviousStrength(
                         findPreviousSideRow(entry.name, side),
@@ -908,11 +898,15 @@ export function ObjectiveStrengthCard({
                         <div
                           key={side}
                           data-side={side}
-                          className={`min-w-0 space-y-1.5 rounded-md px-1.5 py-1.5 tab:px-2 ${
-                            affected ? 'bg-[var(--teal-light)]/40' : 'bg-[var(--paper)]/75'
+                          className={`flex min-w-0 flex-col gap-1.5 ${
+                            entry.sides.length === 2
+                              ? sideIdx === 0
+                                ? 'pb-2 tab:pb-0 tab:pr-2.5'
+                                : 'pt-2 tab:pt-0 tab:pl-2.5'
+                              : ''
                           }`}
                         >
-                          {/* Manual grade: 0–5 on its own line on phones if tight; −/+ + grade + Pain directly after */}
+                          {/* Manual grade: 0–5 + −/+ + grade + Pain */}
                           {cfg.showMmt && (
                             <div
                               role="group"
@@ -925,7 +919,7 @@ export function ObjectiveStrengthCard({
                                     className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                                       affected
                                         ? 'bg-[var(--teal-mid)] text-white'
-                                        : 'bg-[var(--surface)] text-[var(--muted)]'
+                                        : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
                                     }`}
                                   >
                                     {side}
@@ -956,7 +950,7 @@ export function ObjectiveStrengthCard({
                                       } ${
                                         num === n
                                           ? 'bg-[var(--teal-mid)] text-white'
-                                          : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
                                       }`}
                                     >
                                       {n}
@@ -994,7 +988,7 @@ export function ObjectiveStrengthCard({
                                       } ${
                                         mod === val
                                           ? 'bg-[var(--teal-mid)] text-white'
-                                          : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
                                       }`}
                                     >
                                       {glyph}
@@ -1025,7 +1019,7 @@ export function ObjectiveStrengthCard({
                                   className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
                                     affected
                                       ? 'bg-[var(--teal-mid)] text-white'
-                                      : 'bg-[var(--surface)] text-[var(--muted)]'
+                                      : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
                                   }`}
                                 >
                                   {side}
@@ -1066,7 +1060,7 @@ export function ObjectiveStrengthCard({
                                     ...(!cfg.showMmt ? { gradeHidden: true } : {}),
                                   }));
                                 }}
-                                className={`${noSpinnerCls} font-num w-[56px] tab:w-[64px] rounded border bg-[var(--surface)] px-1.5 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none read-only:bg-[var(--paper)] ${
+                                className={`${noSpinnerCls} font-num w-[56px] tab:w-[64px] rounded border bg-[var(--surface)] px-1.5 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none read-only:opacity-75 ${
                                   peakImplausible
                                     ? 'border-[var(--amber)] ring-1 ring-[var(--amber)]/40'
                                     : 'border-[var(--border)]'
@@ -1102,11 +1096,11 @@ export function ObjectiveStrengthCard({
                             </div>
                           )}
 
-                          {/* Amendments 2: Trials sit directly under their own side, left-aligned to the side block */}
+                          {/* Trials sit directly under their own side */}
                           {isDetailOpen && cfg.showHhd && (
                             <div
                               data-testid={`strength-trials-${entry.name}-${side}`}
-                              className="space-y-1 border-t border-[var(--border)]/50 pt-1.5"
+                              className="flex flex-col gap-1 border-t border-[var(--border)]/50 pt-1.5"
                             >
                               <div className="flex flex-wrap items-center gap-1">
                                 <span className="text-[10px] font-semibold text-[var(--muted)]">
@@ -1155,11 +1149,11 @@ export function ObjectiveStrengthCard({
                     })}
                   </div>
 
-                  {/* Tablet/desktop: fixed-width difference column (never jumps) + ⋯ ☆ ✕ */}
+                  {/* Desktop (>= 1000px): fixed-width difference column + ⋯ ☆ ✕; iPad portrait: ⋯ ☆ ✕ only */}
                   <div className="hidden shrink-0 items-center gap-1 pt-0.5 tab:flex">
                     <div
                       data-testid={`strength-diff-${entry.name}`}
-                      className={`font-num w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums ${
+                      className={`font-num hidden w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums desktop:block ${
                         diffFlagged
                           ? 'font-semibold text-[var(--amber-strong)]'
                           : 'text-[var(--muted)]'
@@ -1180,11 +1174,11 @@ export function ObjectiveStrengthCard({
                   </div>
                 </div>
 
-                {/* Phone: difference text directly under the two side columns */}
+                {/* Phone & iPad portrait (< 1000px): difference text sits on its own line below R & L */}
                 {diffParts.length > 0 && (
                   <div
                     data-testid={`strength-diff-phone-${entry.name}`}
-                    className={`font-num mt-1 flex items-center gap-1.5 text-[11px] leading-tight tabular-nums tab:hidden ${
+                    className={`font-num flex items-center gap-1.5 text-[11px] leading-tight tabular-nums desktop:hidden ${
                       diffFlagged
                         ? 'font-semibold text-[var(--amber-strong)]'
                         : 'text-[var(--muted)]'
@@ -1197,7 +1191,7 @@ export function ObjectiveStrengthCard({
 
                 {/* Collapsible row-level options line (only when ⋯ open): MMT/Dynamometer, Unit, Make/Break, Position (capped max-w-64) */}
                 {isDetailOpen && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)]/60 pt-2">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)]/60 pt-2">
                     {!entry.fixedHhd && (
                       <div
                         role="group"
@@ -1222,7 +1216,7 @@ export function ObjectiveStrengthCard({
                           className={`px-2 py-0.5 text-[11px] font-medium transition-colors ${
                             cfg.showMmt
                               ? 'bg-[var(--teal-mid)] text-white'
-                              : 'text-[var(--muted)] hover:bg-[var(--paper)]'
+                              : 'text-[var(--muted)] hover:text-[var(--ink)]'
                           }`}
                         >
                           MMT
@@ -1242,7 +1236,7 @@ export function ObjectiveStrengthCard({
                           className={`border-l border-[var(--border)] px-2 py-0.5 text-[11px] font-medium transition-colors ${
                             cfg.showHhd
                               ? 'bg-[var(--teal-mid)] text-white'
-                              : 'text-[var(--muted)] hover:bg-[var(--paper)]'
+                              : 'text-[var(--muted)] hover:text-[var(--ink)]'
                           }`}
                         >
                           Dynamometer
@@ -1297,7 +1291,7 @@ export function ObjectiveStrengthCard({
                                   } ${
                                     rowMethod === m
                                       ? 'bg-[var(--teal-mid)] text-white'
-                                      : 'text-[var(--muted)] hover:bg-[var(--paper)]'
+                                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                                   }`}
                                 >
                                   {m === 'make' ? 'Make' : 'Break'}
@@ -1329,10 +1323,10 @@ export function ObjectiveStrengthCard({
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+            </FieldRow>
+          );
+        })}
+      </div>
+    </Block>
   );
 }

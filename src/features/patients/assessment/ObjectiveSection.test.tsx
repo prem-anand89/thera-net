@@ -565,4 +565,60 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(gaitRow).toEqual({ name: 'Gait', value: 'Poor' });
     expect('faults' in (gaitRow ?? {})).toBe(false);
   });
+
+  it('renders Objective Blocks in order with populated optional cards before More, no inner cards or paper panels, and R/L ROM columns with diff and pin/remove buttons (P3 slice 14)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    initial.chiefComplaint.side = 'Right';
+    initial.objective.rom = [
+      { movement: 'Flexion', side: 'R', active: 90, unit: 'deg' },
+      { movement: 'Flexion', side: 'L', active: 130, unit: 'deg' },
+    ];
+    initial.objective.jointMobility = [{ name: 'Tibiofemoral', side: 'R', value: 'II' }];
+    initial.objective.functionalScreen = [{ name: 'Gait', value: 'Fair' }];
+
+    const { container } = render(<Harness initial={initial} />);
+
+    const blockTitles = Array.from(container.querySelectorAll('h3')).map((h) =>
+      h.textContent?.trim(),
+    );
+    expect(blockTitles).toEqual([
+      'Observation & palpation',
+      'Range of motion',
+      'Strength / MMT',
+      'Special tests',
+      'Joint mobility',
+      'Functional screening',
+      'More',
+    ]);
+
+    // Open remaining optional blocks to verify none introduce inner cards or paper panels
+    clickTextBtn(container, '+ Muscle length');
+    clickTextBtn(container, '+ Neurodynamics');
+    clickTextBtn(container, '+ Neuro screen');
+    expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
+    const hasPaperPanel = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).some(
+      (el) =>
+        el.tagName !== 'BUTTON' &&
+        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+    );
+    expect(hasPaperPanel).toBe(false);
+
+    // ROM row renders R and L columns, difference text, and pin (☆/★) + remove (✕) buttons
+    const romRow = screen.getByTestId('rom-row-Flexion');
+    expect(romRow.querySelector('[data-side="R"]')).toBeTruthy();
+    expect(romRow.querySelector('[data-side="L"]')).toBeTruthy();
+    expect(screen.getByTestId('rom-diff-Flexion').textContent).toContain('R 40° less');
+    expect(screen.getByTestId('rom-diff-phone-Flexion').textContent).toContain('R 40° less');
+    expect(
+      romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]'),
+    ).toBeTruthy();
+    expect(romRow.querySelector('button[aria-label="Remove Flexion"]')).toBeTruthy();
+
+    // Pin toggles ☆ -> ★
+    clickAriaBtn(romRow, 'Pin Flexion for follow-up');
+    expect(
+      romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]')?.textContent,
+    ).toContain('★');
+  });
 });

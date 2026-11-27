@@ -4,7 +4,13 @@ import { Button } from '@/components/Button';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import type { NamedFindingV14, ObjectiveV14, RegionKey, Side } from '@/domain/assessment/payload';
 import { REGION_OPTIONS } from '@/domain/assessment/regions';
-import { assessmentInputCls, assessmentSelectCls, ChipButton } from './AssessmentControls';
+import {
+  assessmentInputCls,
+  assessmentSelectCls,
+  Block,
+  ChipButton,
+  FieldRow,
+} from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import {
   ALL_NEURODYNAMIC_TESTS,
@@ -237,92 +243,97 @@ export function ObjectiveSpecialTestsCard({
   const activeNames = new Set(entries.map((e) => e.test));
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
-      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-        {heading}
-        <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-          provocative / diagnostic
-        </span>
-      </h3>
+    <Block title={heading} testId={namePrefix ? undefined : 'objective-block-special-tests'}>
+      <p className="pb-1 text-[11px] text-[var(--muted)]">provocative / diagnostic</p>
 
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {suggestions.map((name) => {
-          const added = activeNames.has(name);
-          return (
-            <ChipButton
-              key={name}
-              selected={added}
-              disabled={readOnly || added}
-              onClick={() => addTest(name)}
+      <div>
+        <FieldRow label="Add a test">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {suggestions.map((name) => {
+              const added = activeNames.has(name);
+              return (
+                <ChipButton
+                  key={name}
+                  selected={added}
+                  disabled={readOnly || added}
+                  onClick={() => addTest(name)}
+                >
+                  {added ? `✓ ${name}` : `+ ${name}`}
+                </ChipButton>
+              );
+            })}
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => addTest('', true)}
+              className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
             >
-              {added ? `✓ ${name}` : `+ ${name}`}
-            </ChipButton>
+              + Other
+            </Button>
+          </div>
+        </FieldRow>
+
+        {entries.map((entry) => {
+          const row = findRow(entry.test);
+          const label = entry.test || 'Special test';
+
+          const removeBtn = (
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-label={`Remove ${label}`}
+              onClick={() => removeEntry(entry)}
+              className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+            >
+              ✕
+            </Button>
           );
-        })}
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => addTest('', true)}
-          className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
-        >
-          + Other
-        </Button>
-      </div>
 
-      {entries.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {entries.map((entry) => {
-            const row = findRow(entry.test);
-            const label = entry.test || 'Special test';
-            return (
-              <div
-                key={entry.id}
-                className="flex flex-wrap items-center gap-2 py-2 first:pt-2.5 last:pb-0.5"
-              >
-                <div className="min-w-[140px] flex-1">
-                  {entry.custom ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="text"
-                        disabled={readOnly}
-                        aria-label="Custom special test name"
-                        placeholder="Test name…"
-                        value={entry.test}
-                        onChange={(e) => renameEntry(entry, e.target.value)}
-                        className={`${assessmentInputCls} min-w-[120px] flex-1 !py-1 !text-xs`}
-                      />
-                      {!namePrefix && (
-                        <select
-                          disabled={readOnly}
-                          aria-label="Custom special test region"
-                          value={entry.entryRegion ?? ''}
-                          onChange={(e) =>
-                            changeCustomRegion(
-                              entry,
-                              isRegionKey(e.target.value) ? e.target.value : undefined,
-                            )
-                          }
-                          className={`${assessmentSelectCls} w-[132px] shrink-0 !px-1.5 !py-1 !text-[11px]`}
-                        >
-                          <option value="">Region…</option>
-                          {REGION_OPTIONS.map((opt) => (
-                            <option key={opt.key} value={opt.key}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-xs font-semibold text-[var(--ink)]">{entry.test}</span>
-                  )}
-                </div>
+          const rowLabel = entry.custom ? (
+            <div className="flex flex-col gap-1">
+              <input
+                type="text"
+                disabled={readOnly}
+                aria-label="Custom special test name"
+                placeholder="Test name…"
+                value={entry.test}
+                onChange={(e) => renameEntry(entry, e.target.value)}
+                className={`${assessmentInputCls} !py-1 !text-xs`}
+              />
+              {!namePrefix && (
+                <select
+                  disabled={readOnly}
+                  aria-label="Custom special test region"
+                  value={entry.entryRegion ?? ''}
+                  onChange={(e) =>
+                    changeCustomRegion(
+                      entry,
+                      isRegionKey(e.target.value) ? e.target.value : undefined,
+                    )
+                  }
+                  className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+                >
+                  <option value="">Region…</option>
+                  {REGION_OPTIONS.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <span className="font-semibold text-[var(--ink)]">{entry.test}</span>
+          );
 
+          return (
+            <FieldRow key={entry.id} label={rowLabel}>
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Optional side */}
                 <div
                   role="group"
                   aria-label={`${label} side`}
-                  className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--paper)]"
+                  className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
                 >
                   {(['R', 'L'] as const).map((s, idx) => (
                     <Button
@@ -368,7 +379,7 @@ export function ObjectiveSpecialTestsCard({
                               : res === 'Equivocal'
                                 ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                 : 'bg-[var(--teal-mid)] font-semibold text-white'
-                            : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
                         {res}
@@ -377,21 +388,13 @@ export function ObjectiveSpecialTestsCard({
                   })}
                 </div>
 
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  aria-label={`Remove ${label}`}
-                  onClick={() => removeEntry(entry)}
-                  className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                >
-                  ✕
-                </Button>
+                <div className="ml-auto">{removeBtn}</div>
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+            </FieldRow>
+          );
+        })}
+      </div>
+    </Block>
   );
 }
 
@@ -409,6 +412,7 @@ interface NamedScaleEntry {
 export function ObjectiveSideScaleCard({
   heading,
   hint,
+  addLabel = 'Add an item',
   region,
   complaintSide,
   suggestions,
@@ -420,6 +424,7 @@ export function ObjectiveSideScaleCard({
 }: {
   heading: string;
   hint: string;
+  addLabel?: string;
   region: string;
   complaintSide?: Side;
   suggestions: readonly string[];
@@ -542,127 +547,126 @@ export function ObjectiveSideScaleCard({
 
   const activeNames = new Set(entries.map((e) => e.name));
 
+  const blockTestId = `objective-block-${heading.toLowerCase().replace(/\s+/g, '-')}`;
+
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
-      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-        {heading}
-        <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-          {hint}
-        </span>
-      </h3>
+    <Block title={heading} testId={blockTestId}>
+      <p className="pb-1 text-[11px] text-[var(--muted)]">{hint}</p>
 
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {suggestions.map((name) => {
-          const added = activeNames.has(name);
-          return (
-            <ChipButton
-              key={name}
-              selected={added}
-              disabled={readOnly || added}
-              onClick={() => addItem(name)}
+      <div>
+        <FieldRow label={addLabel}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {suggestions.map((name) => {
+              const added = activeNames.has(name);
+              return (
+                <ChipButton
+                  key={name}
+                  selected={added}
+                  disabled={readOnly || added}
+                  onClick={() => addItem(name)}
+                >
+                  {added ? `✓ ${name}` : `+ ${name}`}
+                </ChipButton>
+              );
+            })}
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => addItem('', true)}
+              className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
             >
-              {added ? `✓ ${name}` : `+ ${name}`}
-            </ChipButton>
+              + Other
+            </Button>
+          </div>
+        </FieldRow>
+
+        {entries.map((entry) => {
+          const removeBtn = (
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-label={`Remove ${entry.name || heading}`}
+              onClick={() => removeEntry(entry)}
+              className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+            >
+              ✕
+            </Button>
           );
-        })}
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => addItem('', true)}
-          className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
-        >
-          + Other
-        </Button>
-      </div>
 
-      {entries.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {entries.map((entry) => (
-            <div key={entry.id} className="py-2 first:pt-2.5 last:pb-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="min-w-[120px]">
-                  {entry.custom ? (
-                    <input
-                      type="text"
-                      disabled={readOnly}
-                      aria-label={`Custom ${heading.toLowerCase()} name`}
-                      placeholder={placeholder}
-                      value={entry.name}
-                      onChange={(e) => renameEntry(entry, e.target.value)}
-                      className={`${assessmentInputCls} !py-1 !text-xs`}
-                    />
-                  ) : (
-                    <span className="text-xs font-semibold text-[var(--ink)]">{entry.name}</span>
-                  )}
-                </div>
+          const rowLabel = entry.custom ? (
+            <input
+              type="text"
+              disabled={readOnly}
+              aria-label={`Custom ${heading.toLowerCase()} name`}
+              placeholder={placeholder}
+              value={entry.name}
+              onChange={(e) => renameEntry(entry, e.target.value)}
+              className={`${assessmentInputCls} !py-1 !text-xs`}
+            />
+          ) : (
+            <span className="font-semibold text-[var(--ink)]">{entry.name}</span>
+          );
 
-                <div className="flex flex-1 flex-wrap items-center gap-2.5">
-                  {entry.sides.map((side) => {
-                    const cur = rows.find(
-                      (r) => r.name === entry.name.trim() && (r.side ?? 'Value') === side,
-                    );
-                    const affected =
-                      (complaintSide === 'Right' && side === 'R') ||
-                      (complaintSide === 'Left' && side === 'L') ||
-                      complaintSide === 'Bilateral';
-                    const ariaName = `${heading} ${entry.name || 'item'} ${side}`;
-                    return (
-                      <div key={side} className="inline-flex items-center gap-1.5">
-                        {side !== 'Value' && (
-                          <span
-                            className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
-                              affected
-                                ? 'bg-[var(--teal-mid)] text-white'
-                                : 'bg-[var(--paper)] text-[var(--muted)]'
+          return (
+            <FieldRow key={entry.id} label={rowLabel}>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {entry.sides.map((side) => {
+                  const cur = rows.find(
+                    (r) => r.name === entry.name.trim() && (r.side ?? 'Value') === side,
+                  );
+                  const affected =
+                    (complaintSide === 'Right' && side === 'R') ||
+                    (complaintSide === 'Left' && side === 'L') ||
+                    complaintSide === 'Bilateral';
+                  const ariaName = `${heading} ${entry.name || 'item'} ${side}`;
+                  return (
+                    <div key={side} className="inline-flex items-center gap-1.5">
+                      {side !== 'Value' && (
+                        <span
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
+                            affected
+                              ? 'bg-[var(--teal-mid)] text-white'
+                              : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+                          }`}
+                        >
+                          {side}
+                        </span>
+                      )}
+                      <div
+                        role="group"
+                        aria-label={ariaName}
+                        className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                      >
+                        {grades.map((g, idx) => (
+                          <Button
+                            key={g}
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={cur?.value === g}
+                            onClick={() => toggleValue(entry.name, side, g)}
+                            className={`px-2 py-1 text-xs font-medium transition-colors ${
+                              idx > 0 ? 'border-l border-[var(--border)]' : ''
+                            } ${
+                              cur?.value === g
+                                ? 'bg-[var(--teal-mid)] font-semibold text-white'
+                                : 'text-[var(--muted)] hover:text-[var(--ink)]'
                             }`}
                           >
-                            {side}
-                          </span>
-                        )}
-                        <div
-                          role="group"
-                          aria-label={ariaName}
-                          className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
-                        >
-                          {grades.map((g, idx) => (
-                            <Button
-                              key={g}
-                              type="button"
-                              disabled={readOnly}
-                              aria-pressed={cur?.value === g}
-                              onClick={() => toggleValue(entry.name, side, g)}
-                              className={`px-2 py-1 text-xs font-medium transition-colors ${
-                                idx > 0 ? 'border-l border-[var(--border)]' : ''
-                              } ${
-                                cur?.value === g
-                                  ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                                  : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-                              }`}
-                            >
-                              {g}
-                            </Button>
-                          ))}
-                        </div>
+                            {g}
+                          </Button>
+                        ))}
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })}
 
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  aria-label={`Remove ${entry.name || heading}`}
-                  onClick={() => removeEntry(entry)}
-                  className="ml-auto rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                >
-                  ✕
-                </Button>
+                <div className="ml-auto">{removeBtn}</div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+            </FieldRow>
+          );
+        })}
+      </div>
+    </Block>
   );
 }
 
@@ -875,80 +879,107 @@ export function ObjectiveFuncScreenCard({
   const activeNames = new Set(entries.map((e) => e.name));
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
-      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-        Functional screening
-        <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-          loaded / compound movement quality &amp; faults
-        </span>
-      </h3>
+    <Block title="Functional screening" testId="objective-block-functional-screening">
+      <p className="pb-1 text-[11px] text-[var(--muted)]">
+        loaded / compound movement quality &amp; faults
+      </p>
 
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
-        {suggestions.map((name) => {
-          const added = activeNames.has(name);
-          return (
-            <ChipButton
-              key={name}
-              selected={added}
-              disabled={readOnly || added}
-              onClick={() => addItem(name)}
+      <div>
+        <FieldRow label="Add a test">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {suggestions.map((name) => {
+              const added = activeNames.has(name);
+              return (
+                <ChipButton
+                  key={name}
+                  selected={added}
+                  disabled={readOnly || added}
+                  onClick={() => addItem(name)}
+                >
+                  {added ? `✓ ${name}` : `+ ${name}`}
+                </ChipButton>
+              );
+            })}
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => addItem('', true)}
+              className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
             >
-              {added ? `✓ ${name}` : `+ ${name}`}
-            </ChipButton>
+              + Other
+            </Button>
+          </div>
+        </FieldRow>
+
+        {entries.map((entry) => {
+          const trimmedName = entry.name.trim();
+          const cur = rows.find((r) => r.name === trimmedName);
+          const pinId = makePinId('func', region, entry.name);
+          const isPinned = pinnedIds.includes(pinId);
+          const label = entry.name || 'Functional screen';
+          const suggestedFaults = faultsForTask(trimmedName);
+          const activeFaults = cur?.faults ?? [];
+          const activeFaultSet = new Set(activeFaults.map((f) => f.fault.toLowerCase()));
+          const unselectedSuggestions = suggestedFaults.filter(
+            (f) => !activeFaultSet.has(f.toLowerCase()),
           );
-        })}
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => addItem('', true)}
-          className="inline-flex min-h-7 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
-        >
-          + Other
-        </Button>
-      </div>
+          const customDraft = customFaultDrafts[entry.id] ?? '';
 
-      {entries.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {entries.map((entry) => {
-            const trimmedName = entry.name.trim();
-            const cur = rows.find((r) => r.name === trimmedName);
-            const pinId = makePinId('func', region, entry.name);
-            const isPinned = pinnedIds.includes(pinId);
-            const label = entry.name || 'Functional screen';
-            const suggestedFaults = faultsForTask(trimmedName);
-            const activeFaults = cur?.faults ?? [];
-            const activeFaultSet = new Set(activeFaults.map((f) => f.fault.toLowerCase()));
-            const unselectedSuggestions = suggestedFaults.filter(
-              (f) => !activeFaultSet.has(f.toLowerCase()),
-            );
-            const customDraft = customFaultDrafts[entry.id] ?? '';
+          const submitCustomFault = () => {
+            const trimmedFault = customDraft.trim();
+            if (!trimmedFault || !trimmedName) return;
+            addFault(trimmedName, trimmedFault);
+            setCustomFaultDrafts((prev) => ({ ...prev, [entry.id]: '' }));
+          };
 
-            const submitCustomFault = () => {
-              const trimmedFault = customDraft.trim();
-              if (!trimmedFault || !trimmedName) return;
-              addFault(trimmedName, trimmedFault);
-              setCustomFaultDrafts((prev) => ({ ...prev, [entry.id]: '' }));
-            };
+          const actionButtons = (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-label={`Pin ${label} for follow-up`}
+                aria-pressed={isPinned}
+                title="Pin to re-measure at every visit"
+                onClick={() => onTogglePin(pinId, Boolean(trimmedName))}
+                className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
+                  isPinned
+                    ? 'text-[var(--amber-strong)]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {isPinned ? '★' : '☆'}
+              </Button>
 
-            return (
-              <div key={entry.id} className="space-y-2 py-2.5 first:pt-2.5 last:pb-1">
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-label={`Remove ${label}`}
+                onClick={() => removeEntry(entry)}
+                className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+              >
+                ✕
+              </Button>
+            </div>
+          );
+
+          const rowLabel = entry.custom ? (
+            <input
+              type="text"
+              disabled={readOnly}
+              aria-label="Custom functional screen name"
+              placeholder="Test / activity name…"
+              value={entry.name}
+              onChange={(e) => renameEntry(entry, e.target.value)}
+              className={`${assessmentInputCls} !py-1 !text-xs`}
+            />
+          ) : (
+            <span className="font-semibold text-[var(--ink)]">{entry.name}</span>
+          );
+
+          return (
+            <FieldRow key={entry.id} label={rowLabel}>
+              <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="min-w-[140px] flex-1">
-                    {entry.custom ? (
-                      <input
-                        type="text"
-                        disabled={readOnly}
-                        aria-label="Custom functional screen name"
-                        placeholder="Test / activity name…"
-                        value={entry.name}
-                        onChange={(e) => renameEntry(entry, e.target.value)}
-                        className={`${assessmentInputCls} !py-1 !text-xs`}
-                      />
-                    ) : (
-                      <span className="text-xs font-semibold text-[var(--ink)]">{entry.name}</span>
-                    )}
-                  </div>
-
                   <div
                     role="group"
                     aria-label={`${label} quality`}
@@ -966,7 +997,7 @@ export function ObjectiveFuncScreenCard({
                         } ${
                           cur?.value === g
                             ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                            : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
                         {g}
@@ -974,38 +1005,14 @@ export function ObjectiveFuncScreenCard({
                     ))}
                   </div>
 
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`Pin ${label} for follow-up`}
-                    aria-pressed={isPinned}
-                    title="Pin to re-measure at every visit"
-                    onClick={() => onTogglePin(pinId, Boolean(trimmedName))}
-                    className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
-                      isPinned
-                        ? 'text-[var(--amber-strong)]'
-                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {isPinned ? '★' : '☆'}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`Remove ${label}`}
-                    onClick={() => removeEntry(entry)}
-                    className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                  >
-                    ✕
-                  </Button>
+                  <div className="ml-auto">{actionButtons}</div>
                 </div>
 
                 {/* Movement faults under this task (each with optional R / L / Both side) */}
                 {trimmedName && (activeFaults.length > 0 || !readOnly) && (
                   <div
                     data-testid={`func-faults-${trimmedName}`}
-                    className="space-y-1.5 rounded-lg bg-[var(--paper)]/70 px-2.5 py-2"
+                    className="flex flex-col gap-1.5 border-l-2 border-[var(--border)] pl-2.5 py-0.5"
                   >
                     {activeFaults.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1105,11 +1112,11 @@ export function ObjectiveFuncScreenCard({
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+            </FieldRow>
+          );
+        })}
+      </div>
+    </Block>
   );
 }
 
@@ -1210,31 +1217,41 @@ export function ObjectiveNeurodynamicsCard({
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-          Neurodynamics
-          <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-            NDT &amp; structural differentiation
-          </span>
-        </h3>
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={addRow}
-          className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
-        >
-          + Add neurodynamic test
-        </Button>
-      </div>
+    <Block title="Neurodynamics" testId="objective-block-neurodynamics">
+      <p className="pb-1 text-[11px] text-[var(--muted)]">NDT &amp; structural differentiation</p>
 
-      {drafts.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/80 border-t border-[var(--border)]/70">
-          {drafts.map((d, idx) => {
-            const maneuvers = ndtManeuversForTest(d.name);
-            const showDiff = d.repro === 'Concordant' || d.repro === 'Discordant';
-            return (
-              <div key={d.id} className="space-y-2 py-2.5 first:pt-2.5 last:pb-0.5">
+      <div>
+        <FieldRow label="Add a test">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={addRow}
+              className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)] disabled:opacity-50"
+            >
+              + Add neurodynamic test
+            </Button>
+          </div>
+        </FieldRow>
+
+        {drafts.map((d, idx) => {
+          const maneuvers = ndtManeuversForTest(d.name);
+          const showDiff = d.repro === 'Concordant' || d.repro === 'Discordant';
+          const removeBtn = (
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-label={`Remove neurodynamic test ${idx + 1}`}
+              onClick={() => removeDraft(d.id)}
+              className="rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+            >
+              ✕
+            </Button>
+          );
+
+          return (
+            <FieldRow key={d.id} label={`Test ${idx + 1}`}>
+              <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     disabled={readOnly}
@@ -1253,7 +1270,7 @@ export function ObjectiveNeurodynamicsCard({
                   <div
                     role="group"
                     aria-label={`Neurodynamic test ${idx + 1} side`}
-                    className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--paper)]"
+                    className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
                   >
                     {(['R', 'L'] as const).map((s, sIdx) => (
                       <Button
@@ -1298,7 +1315,7 @@ export function ObjectiveNeurodynamicsCard({
                               : res === 'Equivocal'
                                 ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                 : 'bg-[var(--teal-mid)] font-semibold text-white'
-                            : 'text-[var(--muted)] hover:bg-[var(--paper)]'
+                            : 'text-[var(--muted)] hover:text-[var(--ink)]'
                         }`}
                       >
                         {res}
@@ -1306,15 +1323,7 @@ export function ObjectiveNeurodynamicsCard({
                     ))}
                   </div>
 
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`Remove neurodynamic test ${idx + 1}`}
-                    onClick={() => removeDraft(d.id)}
-                    className="ml-auto rounded-md px-1.5 py-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
-                  >
-                    ✕
-                  </Button>
+                  <div className="ml-auto">{removeBtn}</div>
                 </div>
 
                 {/* Structural differentiation + notes */}
@@ -1385,7 +1394,7 @@ export function ObjectiveNeurodynamicsCard({
                                 } ${
                                   d.diffResult === opt
                                     ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                                    : 'text-[var(--muted)] hover:bg-[var(--paper)]'
+                                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
                                 }`}
                               >
                                 {short}
@@ -1408,11 +1417,11 @@ export function ObjectiveNeurodynamicsCard({
                   />
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+            </FieldRow>
+          );
+        })}
+      </div>
+    </Block>
   );
 }
 
@@ -1569,155 +1578,156 @@ export function ObjectiveNeuroScreenCard({
   ) {
     const unused = pool.filter((p) => !levels.includes(p));
     return (
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            {title}
-          </span>
+      <FieldRow label={title}>
+        <div className="flex flex-col gap-1.5">
           {unused.length > 0 && (
-            <select
-              disabled={readOnly}
-              aria-label={`Add ${title.toLowerCase()} level`}
-              value=""
-              onChange={(e) => {
-                if (e.target.value) onAddLevel(e.target.value);
-              }}
-              className={`${assessmentSelectCls} !py-0.5 !text-xs`}
-            >
-              <option value="">+ Add level…</option>
-              {unused.map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  {lvl}
-                </option>
-              ))}
-            </select>
+            <div>
+              <select
+                disabled={readOnly}
+                aria-label={`Add ${title.toLowerCase()} level`}
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) onAddLevel(e.target.value);
+                }}
+                className={`${assessmentSelectCls} !py-0.5 !text-xs`}
+              >
+                <option value="">+ Add level…</option>
+                {unused.map((lvl) => (
+                  <option key={lvl} value={lvl}>
+                    {lvl}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
-        </div>
 
-        <div className="divide-y divide-[var(--border)]/70 border-t border-[var(--border)]/60">
-        {levels.map((lvl) => {
-          const vals = map[lvl] ?? {};
-          return (
-            <div
-              key={lvl}
-              className="flex flex-wrap items-center gap-2 py-1.5"
-            >
-              <span className="min-w-[140px] text-xs font-semibold text-[var(--ink)]">{lvl}</span>
-              <div className="flex flex-1 flex-wrap items-center gap-2.5">
-                {(['R', 'L'] as const).map((side) => (
-                  <div key={side} className="inline-flex items-center gap-1">
-                    <span className="text-[11px] font-bold text-[var(--muted)]">{side}</span>
-                    <div
-                      role="group"
-                      aria-label={`${title} ${lvl} ${side}`}
-                      className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
-                    >
-                      {options.map((opt, oIdx) => (
-                        <Button
-                          key={opt}
-                          type="button"
-                          disabled={readOnly}
-                          aria-pressed={vals[side] === opt}
-                          onClick={() => setGrade(group, lvl, side, opt)}
-                          className={`font-num px-2 py-0.5 text-[11px] font-medium tabular-nums ${
-                            oIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                          } ${
-                            vals[side] === opt
-                              ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                              : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-                          }`}
-                        >
-                          {opt}
-                        </Button>
+          {levels.length > 0 && (
+            <div className="divide-y divide-[var(--border)]/55">
+              {levels.map((lvl) => {
+                const vals = map[lvl] ?? {};
+                return (
+                  <div
+                    key={lvl}
+                    className="flex flex-wrap items-center gap-2 py-1.5 first:pt-0 last:pb-0"
+                  >
+                    <span className="min-w-[140px] text-xs font-semibold text-[var(--ink)]">
+                      {lvl}
+                    </span>
+                    <div className="flex flex-1 flex-wrap items-center gap-2.5">
+                      {(['R', 'L'] as const).map((side) => (
+                        <div key={side} className="inline-flex items-center gap-1">
+                          <span className="text-[11px] font-bold text-[var(--muted)]">{side}</span>
+                          <div
+                            role="group"
+                            aria-label={`${title} ${lvl} ${side}`}
+                            className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                          >
+                            {options.map((opt, oIdx) => (
+                              <Button
+                                key={opt}
+                                type="button"
+                                disabled={readOnly}
+                                aria-pressed={vals[side] === opt}
+                                onClick={() => setGrade(group, lvl, side, opt)}
+                                className={`font-num px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+                                  oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                } ${
+                                  vals[side] === opt
+                                    ? 'bg-[var(--teal-mid)] font-semibold text-white'
+                                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                }`}
+                              >
+                                {opt}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
                       ))}
                     </div>
+                    <Button
+                      type="button"
+                      disabled={readOnly}
+                      aria-label={`Remove ${lvl}`}
+                      onClick={() => removeLevel(group, lvl)}
+                      className="rounded px-1 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                    >
+                      ✕
+                    </Button>
                   </div>
-                ))}
-              </div>
-              <Button
-                type="button"
-                disabled={readOnly}
-                aria-label={`Remove ${lvl}`}
-                onClick={() => removeLevel(group, lvl)}
-                className="rounded px-1 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-              >
-                ✕
-              </Button>
+                );
+              })}
             </div>
-          );
-        })}
+          )}
         </div>
-      </div>
+      </FieldRow>
     );
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 tab:p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-          Neurological screen
-          <span className="ml-2 font-normal normal-case tracking-normal text-[var(--muted)]/80">
-            dermatomes, myotomes &amp; reflexes (untouched rows stay absent)
-          </span>
-        </h3>
-      </div>
+    <Block title="Neurological screen" testId="objective-block-neuro-screen">
+      <p className="pb-1 text-[11px] text-[var(--muted)]">
+        dermatomes, myotomes &amp; reflexes (untouched rows stay absent)
+      </p>
 
-      {/* Additive presets — never auto-mark normal */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] text-[var(--muted)]">Add rows:</span>
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => applyPreset('ul')}
-          className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
-        >
-          + Upper limb (C5–T1)
-        </Button>
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => applyPreset('ll')}
-          className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
-        >
-          + Lower limb (L2–S2)
-        </Button>
-        <Button
-          type="button"
-          disabled={readOnly}
-          onClick={() => applyPreset('reflex')}
-          className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
-        >
-          + Standard reflexes
-        </Button>
-      </div>
+      <div>
+        {/* Additive presets — never auto-mark normal */}
+        <FieldRow label="Add rows">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => applyPreset('ul')}
+              className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+            >
+              + Upper limb (C5–T1)
+            </Button>
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => applyPreset('ll')}
+              className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+            >
+              + Lower limb (L2–S2)
+            </Button>
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => applyPreset('reflex')}
+              className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+            >
+              + Standard reflexes
+            </Button>
+          </div>
+        </FieldRow>
 
-      {renderGroup(
-        'Dermatomes',
-        'dermatomes',
-        dermRows,
-        DERMATOME_POOL,
-        ['Normal', 'Reduced', 'Absent'],
-        dermMap,
-        (lvl) => setDermRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
-      )}
-      {renderGroup(
-        'Myotomes',
-        'myotomes',
-        myoRows,
-        MYOTOME_POOL,
-        ['0', '1', '2', '3', '4', '5'],
-        myoMap,
-        (lvl) => setMyoRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
-      )}
-      {renderGroup(
-        'Reflexes',
-        'reflexes',
-        reflexRows,
-        REFLEX_POOL,
-        ['0', '1+', '2+', '3+', '4+'],
-        reflexMap,
-        (lvl) => setReflexRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
-      )}
-    </div>
+        {renderGroup(
+          'Dermatomes',
+          'dermatomes',
+          dermRows,
+          DERMATOME_POOL,
+          ['Normal', 'Reduced', 'Absent'],
+          dermMap,
+          (lvl) => setDermRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
+        )}
+        {renderGroup(
+          'Myotomes',
+          'myotomes',
+          myoRows,
+          MYOTOME_POOL,
+          ['0', '1', '2', '3', '4', '5'],
+          myoMap,
+          (lvl) => setMyoRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
+        )}
+        {renderGroup(
+          'Reflexes',
+          'reflexes',
+          reflexRows,
+          REFLEX_POOL,
+          ['0', '1+', '2+', '3+', '4+'],
+          reflexMap,
+          (lvl) => setReflexRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
+        )}
+      </div>
+    </Block>
   );
 }

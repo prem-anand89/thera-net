@@ -11,8 +11,9 @@ import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { toneClasses } from './assessmentColours';
 import {
   assessmentInputCls,
+  Block,
   ChipButton,
-  FieldLabel,
+  FieldRow,
   InlinePlusToggle,
   SegmentedChoice,
 } from './AssessmentControls';
@@ -176,19 +177,16 @@ export function ImpressionSection({
   const showSummaryCard = findings.length > 0 || Boolean(observedLine);
 
   return (
-    <div className="space-y-4">
-      {/* Unified read-only summary card: Key findings + Observed */}
+    <div>
+      {/* Plain read-only summary at the top of the section: Key findings + Observed */}
       {showSummaryCard && (
-        <div
-          data-testid="impression-summary-card"
-          className="overflow-hidden rounded-lg border border-[var(--border)]/70 bg-[var(--paper)]"
-        >
+        <div data-testid="impression-summary-card" className="pb-2">
           {findings.length > 0 && (
             <div
               data-testid="impression-key-findings"
-              className="flex flex-wrap items-center gap-1.5 px-2.5 py-2"
+              className="flex flex-wrap items-center gap-1.5 py-1.5"
             >
-              <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                 Key findings
               </span>
               {findings.slice(0, 12).map((f, i) => {
@@ -217,13 +215,13 @@ export function ImpressionSection({
           )}
 
           {observedLine && (
-            <div className={findings.length > 0 ? 'border-t border-[var(--border)]/70' : undefined}>
+            <div className={findings.length > 0 ? 'border-t border-[var(--border)]/55 pt-1.5' : 'py-1'}>
               <Button
                 type="button"
                 data-testid="impression-observed"
                 onClick={() => onJump?.('objective')}
                 title="Jump to Objective"
-                className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-[var(--surface)]/70"
+                className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 py-0.5 text-left text-xs transition-colors hover:text-[var(--teal-strong)]"
               >
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Observed
@@ -235,11 +233,13 @@ export function ImpressionSection({
         </div>
       )}
 
-      {/* Previous impression on re-assessment */}
+      {/* Previous impression on re-assessment (plain row, no box) */}
       {showPreviousBanner && (
         <div
           data-testid="impression-previous"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs"
+          className={`flex flex-wrap items-center justify-between gap-2 pb-2 text-xs ${
+            showSummaryCard ? 'border-t border-[var(--border)]/55 pt-2' : 'pt-0.5'
+          }`}
         >
           <span className="min-w-0 flex-1 text-[var(--ink)]">
             <span className="font-semibold text-[var(--muted)]">Previous: </span>
@@ -256,49 +256,47 @@ export function ImpressionSection({
         </div>
       )}
 
-      {/* Working diagnosis + read-only condition template badge + template quick-fill chip */}
-      <div>
-        <FieldLabel
+      {/* Block 1: Working impression */}
+      <Block title="Working impression" testId="impression-block-working">
+        <FieldRow
+          label="Working diagnosis"
           htmlFor="imp-working-diagnosis"
           action={
             templateLabel ? (
               <span
                 data-testid="impression-template-badge"
-                className="inline-flex items-center rounded-full border border-[var(--teal)]/35 bg-[var(--teal-light)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--teal-strong)]"
+                className="inline-flex items-center rounded-full border border-[var(--teal)]/35 bg-[var(--teal-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal-strong)]"
               >
                 {templateLabel}
               </span>
             ) : undefined
           }
         >
-          Working diagnosis
-        </FieldLabel>
-        <input
-          id="imp-working-diagnosis"
-          type="text"
-          disabled={readOnly}
-          value={imp?.workingDiagnosis ?? ''}
-          onChange={(e) => patchImpression({ workingDiagnosis: e.target.value || undefined })}
-          placeholder={diagnosisPlaceholder}
-          className={assessmentInputCls}
-        />
-        {!readOnly && templateLabel && !imp?.workingDiagnosis?.trim() && (
-          <div className="mt-1.5">
-            <ChipButton
-              selected={false}
-              dashed
-              onClick={() => patchImpression({ workingDiagnosis: templateLabel })}
-            >
-              Use as working diagnosis: {templateLabel}
-            </ChipButton>
+          <div className="flex flex-col gap-1.5">
+            <input
+              id="imp-working-diagnosis"
+              type="text"
+              disabled={readOnly}
+              value={imp?.workingDiagnosis ?? ''}
+              onChange={(e) => patchImpression({ workingDiagnosis: e.target.value || undefined })}
+              placeholder={diagnosisPlaceholder}
+              className={assessmentInputCls}
+            />
+            {!readOnly && templateLabel && !imp?.workingDiagnosis?.trim() && (
+              <div>
+                <ChipButton
+                  selected={false}
+                  dashed
+                  onClick={() => patchImpression({ workingDiagnosis: templateLabel })}
+                >
+                  Use as working diagnosis: {templateLabel}
+                </ChipButton>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </FieldRow>
 
-      {/* Irritability & Prognosis */}
-      <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)]/60 pt-3 tab:grid-cols-2">
-        <div>
-          <FieldLabel>Irritability</FieldLabel>
+        <FieldRow label="Irritability">
           <SegmentedChoice
             ariaLabel="Irritability"
             disabled={readOnly}
@@ -306,9 +304,9 @@ export function ImpressionSection({
             options={IRRITABILITY_OPTIONS}
             onChange={(irritability) => patchImpression({ irritability })}
           />
-        </div>
-        <div>
-          <FieldLabel>Prognosis</FieldLabel>
+        </FieldRow>
+
+        <FieldRow label="Prognosis">
           <SegmentedChoice
             ariaLabel="Prognosis"
             disabled={readOnly}
@@ -316,34 +314,33 @@ export function ImpressionSection({
             options={PROGNOSIS_OPTIONS}
             onChange={(prognosis) => patchImpression({ prognosis })}
           />
-        </div>
-      </div>
+        </FieldRow>
+      </Block>
 
-      {/* "+ Precautions" — single home of precautions (`impression.precautions`), opens directly below */}
-      <div className="space-y-2 border-t border-[var(--border)]/60 pt-3">
-        {!readOnly && (
-          <InlinePlusToggle
-            open={precautionsOpen}
-            label="Precautions"
-            count={imp?.precautions?.trim() ? 1 : 0}
-            onToggle={() => setShowPrecautions((v) => !v)}
-          />
-        )}
-        {precautionsOpen && (
-          <div className="space-y-2">
-            {safetyReminderItems.length > 0 && (
-              <p
-                data-testid="impression-safety-reminder"
-                className={`rounded-lg border px-2.5 py-1.5 text-xs ${toneClasses('caution', true)}`}
-              >
-                <span className="font-semibold">Already noted: </span>
-                {safetyReminderItems.join(' · ')}
-              </p>
-            )}
-            <div>
-              <FieldLabel htmlFor="imp-precautions" hint="shown in header &amp; Visit Snapshot">
-                Precautions / contraindications
-              </FieldLabel>
+      {/* Block 2: Precautions */}
+      <Block title="Precautions" testId="impression-block-precautions">
+        {precautionsOpen ? (
+          <FieldRow label="Precautions / contraindications" htmlFor="imp-precautions">
+            <div className="flex flex-col gap-2">
+              {!readOnly && (
+                <div>
+                  <InlinePlusToggle
+                    open
+                    label="Precautions"
+                    count={imp?.precautions?.trim() ? 1 : 0}
+                    onToggle={() => setShowPrecautions(false)}
+                  />
+                </div>
+              )}
+              {safetyReminderItems.length > 0 && (
+                <p
+                  data-testid="impression-safety-reminder"
+                  className="border-l-2 border-[var(--amber)] pl-2.5 text-xs text-[var(--amber-strong)]"
+                >
+                  <span className="font-semibold">Already noted: </span>
+                  {safetyReminderItems.join(' · ')}
+                </p>
+              )}
               <textarea
                 ref={precautionsRef}
                 id="imp-precautions"
@@ -355,35 +352,64 @@ export function ImpressionSection({
                 className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
               />
             </div>
-          </div>
+          </FieldRow>
+        ) : (
+          <FieldRow label="Precautions / contraindications">
+            {!readOnly ? (
+              <InlinePlusToggle
+                open={false}
+                label="Precautions"
+                count={imp?.precautions?.trim() ? 1 : 0}
+                onToggle={() => setShowPrecautions(true)}
+              />
+            ) : (
+              <span className="text-xs text-[var(--muted)]">None recorded</span>
+            )}
+          </FieldRow>
         )}
-      </div>
+      </Block>
 
-      {/* "+ Reasoning & differential" — opens directly below */}
-      <div className="space-y-2 border-t border-[var(--border)]/60 pt-3">
-        {!readOnly && (
-          <InlinePlusToggle
-            open={reasoningOpen}
-            label="Reasoning & differential"
-            count={imp?.reasoning?.trim() ? 1 : 0}
-            onToggle={() => setShowReasoning((v) => !v)}
-          />
+      {/* Block 3: Reasoning (keeps content behind its existing "+") */}
+      <Block title="Reasoning" testId="impression-block-reasoning">
+        {reasoningOpen ? (
+          <FieldRow label="Reasoning & differential" htmlFor="imp-reasoning">
+            <div className="flex flex-col gap-2">
+              {!readOnly && (
+                <div>
+                  <InlinePlusToggle
+                    open
+                    label="Reasoning & differential"
+                    count={imp?.reasoning?.trim() ? 1 : 0}
+                    onToggle={() => setShowReasoning(false)}
+                  />
+                </div>
+              )}
+              <textarea
+                id="imp-reasoning"
+                rows={3}
+                disabled={readOnly}
+                value={imp?.reasoning ?? ''}
+                onChange={(e) => patchImpression({ reasoning: e.target.value || undefined })}
+                placeholder="e.g. Joint-line tenderness and morning stiffness favour OA; r/o meniscal tear"
+                className={assessmentInputCls}
+              />
+            </div>
+          </FieldRow>
+        ) : (
+          <FieldRow label="Reasoning & differential">
+            {!readOnly ? (
+              <InlinePlusToggle
+                open={false}
+                label="Reasoning & differential"
+                count={imp?.reasoning?.trim() ? 1 : 0}
+                onToggle={() => setShowReasoning(true)}
+              />
+            ) : (
+              <span className="text-xs text-[var(--muted)]">None recorded</span>
+            )}
+          </FieldRow>
         )}
-        {reasoningOpen && (
-          <div>
-            <FieldLabel htmlFor="imp-reasoning">Reasoning &amp; differential</FieldLabel>
-            <textarea
-              id="imp-reasoning"
-              rows={3}
-              disabled={readOnly}
-              value={imp?.reasoning ?? ''}
-              onChange={(e) => patchImpression({ reasoning: e.target.value || undefined })}
-              placeholder="e.g. Joint-line tenderness and morning stiffness favour OA; r/o meniscal tear"
-              className={assessmentInputCls}
-            />
-          </div>
-        )}
-      </div>
+      </Block>
     </div>
   );
 }
