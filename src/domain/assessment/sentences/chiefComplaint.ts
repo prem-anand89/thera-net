@@ -28,6 +28,7 @@ const SIDE_LOWER: Readonly<Record<string, string>> = {
   Left: 'left',
   Right: 'right',
   Bilateral: 'bilateral',
+  Central: 'central',
 };
 
 const WHERE_PHRASE: Readonly<Record<string, string>> = {
@@ -180,9 +181,9 @@ export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'pri
 
   const covered = Boolean(pp && key && REGION_WORDS[key as RegionKey]?.test(pp));
   const sideAdj =
-    side && !/\b(right|left|bilateral|both)\b/i.test(pp)
-      ? side === 'bilateral'
-        ? 'bilateral '
+    side && !/\b(right|left|bilateral|both|central|midline)\b/i.test(pp)
+      ? side === 'bilateral' || side === 'central'
+        ? `${side} `
         : `${side}-sided `
       : '';
   const place = key ? regionPhrase(key, sideRaw) : side;

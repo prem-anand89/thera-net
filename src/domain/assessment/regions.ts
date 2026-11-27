@@ -41,6 +41,7 @@ const SIDE_WORD: Readonly<Record<string, string>> = {
   Left: 'left',
   Right: 'right',
   Bilateral: 'bilateral',
+  Central: 'central',
   left: 'left',
   right: 'right',
   bilateral: 'bilateral',
@@ -66,6 +67,6 @@ export function regionPhrase(key: string, side?: Side | string): string {
       : (REGION_PROSE[key as RegionKey] ?? regionLabel(key).toLowerCase());
   const sd = side ? (SIDE_WORD[side] ?? '') : '';
   const axial = AXIAL_REGIONS.has(key);
-  const sidePart = sd ? (axial && sd !== 'bilateral' ? `${sd}-sided` : sd) : '';
+  const sidePart = sd ? (axial && sd !== 'bilateral' && sd !== 'central' ? `${sd}-sided` : sd) : '';
   return [sidePart, w].filter(Boolean).join(' ');
 }

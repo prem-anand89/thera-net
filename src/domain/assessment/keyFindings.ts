@@ -73,6 +73,7 @@ const SIDE_SHORT: Readonly<Record<string, string>> = {
   Right: 'R',
   Left: 'L',
   Bilateral: 'Bilateral',
+  Central: 'central',
 };
 
 function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): [string, T[]][] {

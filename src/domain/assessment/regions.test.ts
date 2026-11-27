@@ -19,6 +19,11 @@ describe('regions', () => {
     expect(regionPhrase('Other', 'Left')).toBe('left');
   });
 
+  it('central spine pain reads "central", not "central-sided"', () => {
+    expect(regionPhrase('Lumbar Spine', 'Central')).toBe('central lumbar spine');
+    expect(regionPhrase('Cervical Spine', 'Central')).toBe('central cervical spine');
+  });
+
   it('handles N/A, missing side, and midline head/face', () => {
     expect(regionPhrase('Knee', 'N/A')).toBe('knee');
     expect(regionPhrase('Knee')).toBe('knee');

@@ -29,7 +29,8 @@ export const REGION_KEYS = [
 ] as const;
 export type RegionKey = (typeof REGION_KEYS)[number];
 
-export type Side = 'Left' | 'Right' | 'Bilateral' | 'N/A';
+/** `Central` is offered for the spine only (owner, 2026-11-27): central vs one-sided back / neck pain. */
+export type Side = 'Left' | 'Right' | 'Bilateral' | 'Central' | 'N/A';
 export type HeadFaceProblem =
   'Headache' | 'Jaw (TMJ)' | 'Facial palsy' | 'Facial pain / TN' | 'Dizziness / vertigo';
 export type SinceBand =

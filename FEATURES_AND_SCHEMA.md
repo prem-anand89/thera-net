@@ -452,6 +452,13 @@ count ("+ Notes · 1"), never a pill; the section strip keeps the filled current
 (the body chart uses the side), and collapsing answered choices to "Knee · Change". Sections move onto `Block` in P3
 slices 13–15 (Chief complaint gets Problem & region · Symptoms & onset · Pain · More; History stays unblocked; no boxes inside a section card).
 
+Side choices (`sideOptionsFor(region, current)` in `catalogs.ts`, owner 2026-11-27): Left / Right / Bilateral / N/A
+everywhere, plus **Central** for Cervical, Thoracic and Lumbar Spine (central vs one-sided neck and back pain; stored
+as `side: 'Central'`, prose "central lumbar spine", never "central-sided"). A recorded side is always offered even if
+the region changes. Side is shown for every region (SI joint, facial palsy, trigeminal pain and headache are often
+one-sided). In Chief complaint, Presenting problem and Most limited activity sit side by side with equal label and
+box heights; "+ Another activity" sits under the box.
+
 Re-assessment carry-forward of the Chief complaint (`src/domain/assessment/carryForward.ts`, owner 2026-11-27): a
 new note in an ongoing episode (`noteMode` follow-up) starts with the last completed assessment's complaint copied in
 by `carryChiefComplaint` — except pain now (`painProfile.nrs.current`) and course (`trend`), asked fresh every visit;

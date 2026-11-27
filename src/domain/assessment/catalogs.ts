@@ -47,6 +47,20 @@ export const HEAD_FACE_PROBLEMS: readonly HeadFaceProblem[] = [
 
 export const SIDE_OPTIONS: readonly Side[] = ['Left', 'Right', 'Bilateral', 'N/A'];
 
+const SPINE_REGIONS: ReadonlySet<string> = new Set(['Cervical Spine', 'Thoracic Spine', 'Lumbar Spine']);
+
+/**
+ * Side choices for a region: the spine adds Central (owner, 2026-11-27). A side already recorded is always
+ * offered, so changing the region never hides the stored value.
+ */
+export function sideOptionsFor(region: string | undefined, current?: Side): readonly Side[] {
+  const base: Side[] = SPINE_REGIONS.has(region ?? '')
+    ? ['Left', 'Right', 'Bilateral', 'Central', 'N/A']
+    : [...SIDE_OPTIONS];
+  if (current && !base.includes(current)) base.splice(base.length - 1, 0, current);
+  return base;
+}
+
 export const ONSET_OPTIONS: readonly OptionItem<NonNullable<ChiefComplaintV14['onset']>>[] = [
   { key: 'Insidious', label: 'Gradual' },
   { key: 'Sudden', label: 'Injury' },

@@ -16,7 +16,7 @@ import {
   ONSET_OPTIONS,
   parsePresentingProblem,
   PSYCHOSOCIAL_ITEMS,
-  SIDE_OPTIONS,
+  sideOptionsFor,
   SINCE_BANDS,
   SINCE_UNITS,
   SURG_CATS,
@@ -481,30 +481,20 @@ export function ChiefComplaintSection({
         </div>
 
         <div>
-          <FieldLabel
-            htmlFor="cc-limited-0"
-            action={
-              !readOnly && limited.length < 3 ? (
-                <Button
-                  type="button"
-                  onClick={addLimitedSlot}
-                  className="text-xs font-semibold text-[var(--teal)] hover:underline"
-                >
-                  + another
-                </Button>
-              ) : undefined
-            }
-          >
-            Most limited activity today
-          </FieldLabel>
-          <input
+          {/* Same label height and box height as Presenting problem so the two line up side by side
+              (owner, 2026-11-27); "+ another" sits under the box instead of in the label row. */}
+          <FieldLabel htmlFor="cc-limited-0">Most limited activity today</FieldLabel>
+          <textarea
             id="cc-limited-0"
-            type="text"
+            rows={2}
             disabled={readOnly}
             value={primaryLimited}
-            onChange={(e) => setLimitedAt(0, e.target.value)}
+            onChange={(e) => setLimitedAt(0, e.target.value.replace(/\n/g, ' '))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.preventDefault();
+            }}
             placeholder="e.g. Running 5 km"
-            className={assessmentInputCls}
+            className={`${assessmentInputCls} min-h-[3.5rem] resize-none leading-snug`}
           />
           {extraLimited.map((val, idx) => (
             <div key={idx + 1} className="mt-1.5 flex items-center gap-1.5">
@@ -528,6 +518,15 @@ export function ChiefComplaintSection({
               )}
             </div>
           ))}
+          {!readOnly && limited.length < 3 && (
+            <Button
+              type="button"
+              onClick={addLimitedSlot}
+              className="mt-1 inline-flex min-h-8 items-center px-1 text-[13px] font-semibold text-[var(--teal)] hover:underline"
+            >
+              + Another activity
+            </Button>
+          )}
         </div>
       </div>
 
@@ -585,7 +584,7 @@ export function ChiefComplaintSection({
             ariaLabel="Side"
             disabled={readOnly}
             value={cc.side}
-            options={SIDE_OPTIONS.map((s) => ({ key: s, label: s }))}
+            options={sideOptionsFor(cc.anatomicalRegion, cc.side).map((s) => ({ key: s, label: s }))}
             onChange={(side) => updateCC({ side })}
           />
         </div>
@@ -1519,7 +1518,7 @@ export function ChiefComplaintSection({
                         ariaLabel={`Secondary complaint ${idx + 1} side`}
                         disabled={readOnly}
                         value={row.side}
-                        options={SIDE_OPTIONS.map((s) => ({ key: s, label: s }))}
+                        options={sideOptionsFor(row.region, row.side).map((s) => ({ key: s, label: s }))}
                         onChange={(side) => patchRow({ side })}
                       />
                     </div>
