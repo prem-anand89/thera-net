@@ -55,7 +55,9 @@ import {
   InlinePlusToggle,
   NrsStrip,
   SegmentedChoice,
+  FieldRow,
   revealChipCls,
+  revealChipSmCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
@@ -367,7 +369,9 @@ export function ChiefComplaintSection({
     const arr = [...(cc.limitedActivities ?? [''])];
     while (arr.length <= idx) arr.push('');
     arr[idx] = val;
-    const trimmed = arr.map((x) => x).filter((x, i) => i < arr.length - 1 || x.trim() !== '' || i > 0);
+    const trimmed = arr
+      .map((x) => x)
+      .filter((x, i) => i < arr.length - 1 || x.trim() !== '' || i > 0);
     const hasAny = trimmed.some((x) => x.trim() !== '');
     updateCC({ limitedActivities: hasAny ? trimmed : undefined });
   }
@@ -420,10 +424,7 @@ export function ChiefComplaintSection({
   // ---- Systemic visibility ----
   const sysSymptoms = cc.systemicSymptoms ?? [];
   const sysAutoOpen = Boolean(
-    sysSymptoms.length ||
-      cc.internalLocation?.length ||
-      cc.systemicNotes?.trim() ||
-      internalOn,
+    sysSymptoms.length || cc.internalLocation?.length || cc.systemicNotes?.trim() || internalOn
   );
   const sysOpen = sysAutoOpen || sysOpenManual;
   const sysDetailOpen = showSysDetail || Boolean(cc.systemicDetail?.length);
@@ -432,7 +433,9 @@ export function ChiefComplaintSection({
   const secondaryList = cc.secondaryComplaints ?? [];
   const secondaryOpen = showSecondary || secondaryList.length > 0;
   const psychOpen =
-    showPsych || Boolean(cc.psychosocial?.length) || Boolean(payload.statements?.noPsychosocialConcerns);
+    showPsych ||
+    Boolean(cc.psychosocial?.length) ||
+    Boolean(payload.statements?.noPsychosocialConcerns);
   const workOpen =
     showWork || Boolean(cc.occupation) || Boolean(cc.activity) || Boolean(cc.specificDemands);
   const subjNotesOpen = showSubjNotes || Boolean(payload.notes?.subjective?.trim());
@@ -463,7 +466,10 @@ export function ChiefComplaintSection({
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-1">
-              <p data-testid="cc-carried-sentence" className="text-sm leading-snug text-[var(--ink)]">
+              <p
+                data-testid="cc-carried-sentence"
+                className="text-sm leading-snug text-[var(--ink)]"
+              >
                 {chiefComplaintSentence(payload, 'fold') || 'Previous complaint carried forward.'}
               </p>
               <p data-testid="cc-carried-date" className="text-xs text-[var(--muted)]">
@@ -511,7 +517,9 @@ export function ChiefComplaintSection({
                   label="Pain now"
                   disabled={readOnly}
                   value={pain?.nrs.current}
-                  onChange={(current) => updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, current } }))}
+                  onChange={(current) =>
+                    updatePain((pp) => ({ ...pp, nrs: { ...pp.nrs, current } }))
+                  }
                 />
                 {prevNrs?.current !== undefined && (
                   <span
@@ -548,7 +556,7 @@ export function ChiefComplaintSection({
                 <textarea
                   ref={presentingRef}
                   id="cc-presenting-problem"
-                  rows={2}
+                  rows={1}
                   disabled={readOnly}
                   value={cc.presentingProblem ?? ''}
                   onChange={(e) => updateCC({ presentingProblem: e.target.value || undefined })}
@@ -559,7 +567,7 @@ export function ChiefComplaintSection({
                     }
                   }}
                   placeholder="e.g. Right knee pain on stairs for 3 months after a fall"
-                  className={`${assessmentInputCls} min-h-[3.5rem] resize-none overflow-hidden leading-snug`}
+                  className={`${assessmentInputCls} min-h-[2.375rem] resize-none overflow-hidden leading-snug`}
                 />
                 {!readOnly && suggestions.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
@@ -591,10 +599,21 @@ export function ChiefComplaintSection({
               <div>
                 {/* Same label height and box height as Presenting problem so the two line up side by side
                     (owner, 2026-11-27); "+ another" sits under the box instead of in the label row. */}
-                <FieldLabel htmlFor="cc-limited-0">Most limited activity today</FieldLabel>
+                <FieldLabel
+                  htmlFor="cc-limited-0"
+                  action={
+                    !readOnly && limited.length < 3 ? (
+                      <Button type="button" onClick={addLimitedSlot} className={revealChipSmCls}>
+                        + Another activity
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  Most limited activity today
+                </FieldLabel>
                 <textarea
                   id="cc-limited-0"
-                  rows={2}
+                  rows={1}
                   disabled={readOnly}
                   value={primaryLimited}
                   onChange={(e) => setLimitedAt(0, e.target.value.replace(/\n/g, ' '))}
@@ -602,7 +621,7 @@ export function ChiefComplaintSection({
                     if (e.key === 'Enter') e.preventDefault();
                   }}
                   placeholder="e.g. Running 5 km"
-                  className={`${assessmentInputCls} min-h-[3.5rem] resize-none leading-snug`}
+                  className={`${assessmentInputCls} min-h-[2.375rem] resize-none leading-snug`}
                 />
                 {extraLimited.map((val, idx) => (
                   <div key={idx + 1} className="mt-1.5 flex items-center gap-1.5">
@@ -626,21 +645,11 @@ export function ChiefComplaintSection({
                     )}
                   </div>
                 ))}
-                {!readOnly && limited.length < 3 && (
-                  <Button
-                    type="button"
-                    onClick={addLimitedSlot}
-                    className={`mt-1.5 ${revealChipCls}`}
-                  >
-                    + Another activity
-                  </Button>
-                )}
               </div>
             </div>
 
             {/* Anatomical region + Head / Face sub-row */}
-            <div>
-              <FieldLabel>Anatomical region</FieldLabel>
+            <FieldRow label="Anatomical region">
               <div className="flex flex-wrap gap-1.5">
                 {REGION_OPTIONS.map((opt) => (
                   <ChipButton
@@ -680,11 +689,10 @@ export function ChiefComplaintSection({
                   )}
                 </div>
               )}
-            </div>
+            </FieldRow>
 
             {/* Side — always visible for every region (spine includes Central via sideOptionsFor) */}
-            <div data-testid="cc-side-col">
-              <FieldLabel>Side</FieldLabel>
+            <FieldRow label="Side" testId="cc-side-col">
               <SegmentedChoice
                 ariaLabel="Side"
                 disabled={readOnly}
@@ -695,14 +703,13 @@ export function ChiefComplaintSection({
                 }))}
                 onChange={(side) => updateCC({ side })}
               />
-            </div>
+            </FieldRow>
           </Block>
 
           {/* 2. Symptoms & onset */}
           <Block title="Symptoms & onset" testId="cc-block-symptoms">
             {/* Primary symptoms */}
-            <div data-testid="cc-symptoms-col">
-              <FieldLabel>Primary symptoms</FieldLabel>
+            <FieldRow label="Primary symptoms" testId="cc-symptoms-col">
               <div className="flex flex-wrap gap-1.5">
                 {SYMPTOM_OPTIONS.map((opt) => (
                   <ChipButton
@@ -732,11 +739,10 @@ export function ChiefComplaintSection({
                     </ChipButton>
                   ))}
               </div>
-            </div>
+            </FieldRow>
 
             {/* Onset + inline reveal */}
-            <div>
-              <FieldLabel>Onset</FieldLabel>
+            <FieldRow label="Onset">
               <SegmentedChoice
                 ariaLabel="Onset"
                 disabled={readOnly}
@@ -879,16 +885,16 @@ export function ChiefComplaintSection({
                   </div>
                 </div>
               )}
-            </div>
+            </FieldRow>
 
             {/* Since (bands + "+ Exact" reveal for number & unit) */}
-            <div>
-              <FieldLabel>Since</FieldLabel>
+            <FieldRow label="Since">
               {derivedReadout ? (
                 <p className="font-num py-1 text-sm text-[var(--ink)] tabular-nums">
                   {derivedReadout}{' '}
                   <span className="text-xs text-[var(--muted)]">
-                    — from the date of {cc.sinceDerivedFrom === 'surgeryDate' ? 'surgery' : 'injury'}
+                    — from the date of{' '}
+                    {cc.sinceDerivedFrom === 'surgeryDate' ? 'surgery' : 'injury'}
                   </span>
                 </p>
               ) : (
@@ -900,7 +906,8 @@ export function ChiefComplaintSection({
                         selected={cc.since === b.key}
                         disabled={readOnly}
                         onClick={() => {
-                          const next: SinceBand | undefined = cc.since === b.key ? undefined : b.key;
+                          const next: SinceBand | undefined =
+                            cc.since === b.key ? undefined : b.key;
                           updateCC({
                             since: next,
                             sinceExact: undefined,
@@ -975,11 +982,10 @@ export function ChiefComplaintSection({
                   )}
                 </div>
               )}
-            </div>
+            </FieldRow>
 
             {/* Course (Episode + Trend) */}
-            <div>
-              <FieldLabel>Course</FieldLabel>
+            <FieldRow label="Course">
               <div className="flex flex-col gap-2.5 tab:flex-row tab:flex-wrap tab:items-center tab:gap-x-5 tab:gap-y-2">
                 {!postOpAtSite && (
                   <div className="flex flex-col items-start gap-1 tab:flex-row tab:items-center tab:gap-2">
@@ -1004,7 +1010,7 @@ export function ChiefComplaintSection({
                   />
                 </div>
               </div>
-            </div>
+            </FieldRow>
 
             {/* Systemic & associated symptoms (one line until needed or tapped) */}
             <div>
@@ -1085,7 +1091,7 @@ export function ChiefComplaintSection({
                               onClick={() => {
                                 const next = toggleInList(cc.systemicSymptoms, item.label);
                                 const nextDetail = (cc.systemicDetail ?? []).filter((d) =>
-                                  next.includes(d.symptom),
+                                  next.includes(d.symptom)
                                 );
                                 updateCC({
                                   systemicSymptoms: next.length ? next : undefined,
@@ -1165,14 +1171,14 @@ export function ChiefComplaintSection({
                             const patchEntry = (
                               patch: Partial<
                                 NonNullable<ChiefComplaintV14['systemicDetail']>[number]
-                              >,
+                              >
                             ) => {
                               const rest = (cc.systemicDetail ?? []).filter(
-                                (d) => d.symptom !== sym,
+                                (d) => d.symptom !== sym
                               );
                               const next = { symptom: sym, ...entry, ...patch };
                               const hasData = Boolean(
-                                next.duration || next.frequency || next.note?.trim(),
+                                next.duration || next.frequency || next.note?.trim()
                               );
                               const merged = hasData ? [...rest, next] : rest;
                               updateCC({ systemicDetail: merged.length ? merged : undefined });
@@ -1192,8 +1198,7 @@ export function ChiefComplaintSection({
                                   onChange={(e) =>
                                     patchEntry({
                                       duration: (e.target.value || undefined) as
-                                        | (typeof SYS_DURATION_OPTIONS)[number]
-                                        | undefined,
+                                        (typeof SYS_DURATION_OPTIONS)[number] | undefined,
                                     })
                                   }
                                   className={assessmentSelectCls}
@@ -1212,8 +1217,7 @@ export function ChiefComplaintSection({
                                   onChange={(e) =>
                                     patchEntry({
                                       frequency: (e.target.value || undefined) as
-                                        | (typeof SYS_FREQ_OPTIONS)[number]
-                                        | undefined,
+                                        (typeof SYS_FREQ_OPTIONS)[number] | undefined,
                                     })
                                   }
                                   className={assessmentSelectCls}
@@ -1260,11 +1264,22 @@ export function ChiefComplaintSection({
           {hasPain && (
             <Block title="Pain" testId="cc-block-pain">
               {/* NRS 0–10 + Best & Worst toggle */}
-              <div className="space-y-2.5">
+              <FieldRow
+                label="Pain now (0–10)"
+                action={
+                  !readOnly ? (
+                    <Button
+                      type="button"
+                      aria-expanded={bestWorstOpen}
+                      onClick={() => setShowBestWorst((v) => !v)}
+                      className={revealChipSmCls}
+                    >
+                      {bestWorstOpen ? '− Best & worst' : '+ Best & worst'}
+                    </Button>
+                  ) : undefined
+                }
+              >
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-[13px] font-medium text-[var(--ink)]">
-                    Pain intensity (NRS 0–10)
-                  </span>
                   <NrsStrip
                     label="Current pain NRS"
                     disabled={readOnly}
@@ -1280,13 +1295,6 @@ export function ChiefComplaintSection({
                     >
                       last: {prevNrs.current}/10
                     </span>
-                  )}
-                  {!readOnly && (
-                    <InlinePlusToggle
-                      open={bestWorstOpen}
-                      label="Best & worst"
-                      onToggle={() => setShowBestWorst((v) => !v)}
-                    />
                   )}
                 </div>
 
@@ -1336,11 +1344,10 @@ export function ChiefComplaintSection({
                     </div>
                   </div>
                 )}
-              </div>
+              </FieldRow>
 
               {/* Aggravating movements */}
-              <div>
-                <FieldLabel>Aggravating movements</FieldLabel>
+              <FieldRow label="Aggravating movements">
                 {cc.anatomicalRegion ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {AGGRAVATING_BY_REGION[cc.anatomicalRegion].map((mov) => (
@@ -1387,7 +1394,7 @@ export function ChiefComplaintSection({
                     className={`${assessmentInputCls} mt-2`}
                   />
                 )}
-              </div>
+              </FieldRow>
 
               {/* Easing factors behind "+ Easing" (open by default when items exist) */}
               <div>
@@ -1584,16 +1591,16 @@ export function ChiefComplaintSection({
                     openSecMoreIds.has(row.id) ||
                     Boolean(
                       row.onset ||
-                        row.severity ||
-                        row.relation ||
-                        row.aggravating?.length ||
-                        row.aggravatingOther ||
-                        row.easing?.length ||
-                        row.trend,
+                      row.severity ||
+                      row.relation ||
+                      row.aggravating?.length ||
+                      row.aggravatingOther ||
+                      row.easing?.length ||
+                      row.trend
                     );
                   const patchRow = (patch: Partial<SecondaryComplaintV14>) => {
                     const next = secondaryList.map((r) =>
-                      r.id === row.id ? { ...r, ...patch } : r,
+                      r.id === row.id ? { ...r, ...patch } : r
                     );
                     updateCC({ secondaryComplaints: next });
                   };
@@ -1886,7 +1893,7 @@ export function ChiefComplaintSection({
                           onChange={(level) => {
                             onChange((prev) => {
                               const rest = (prev.chiefComplaint.psychosocial ?? []).filter(
-                                (x) => x.label !== label,
+                                (x) => x.label !== label
                               );
                               const next = level ? [...rest, { label, level }] : rest;
                               return {

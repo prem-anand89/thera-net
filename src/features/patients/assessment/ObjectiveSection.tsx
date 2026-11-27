@@ -64,8 +64,8 @@ function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
   if (!ns) return false;
   return Boolean(
     (ns.dermatomes && Object.keys(ns.dermatomes as Record<string, unknown>).length) ||
-      (ns.myotomes && Object.keys(ns.myotomes as Record<string, unknown>).length) ||
-      (ns.reflexes && Object.keys(ns.reflexes as Record<string, unknown>).length),
+    (ns.myotomes && Object.keys(ns.myotomes as Record<string, unknown>).length) ||
+    (ns.reflexes && Object.keys(ns.reflexes as Record<string, unknown>).length)
   );
 }
 
@@ -173,7 +173,7 @@ export function ObjectiveSection({
   function setObsGrade(finding: string, grade: string | undefined) {
     patchObjective((cur) => {
       const list = (cur.observation ?? []).filter(
-        (o) => o.finding.toLowerCase() !== finding.toLowerCase(),
+        (o) => o.finding.toLowerCase() !== finding.toLowerCase()
       );
       if (grade) list.push({ finding, grade });
       return { ...cur, observation: list };
@@ -199,7 +199,7 @@ export function ObjectiveSection({
   const selectedPostures = extractPostureFindings(obj);
   const postureOptionSet = new Set(postureOptions.map((p) => p.toLowerCase()));
   const customSelectedPostures = selectedPostures.filter(
-    (p) => !postureOptionSet.has(p.toLowerCase()),
+    (p) => !postureOptionSet.has(p.toLowerCase())
   );
 
   function addCustomPosture() {
@@ -227,7 +227,11 @@ export function ObjectiveSection({
       const rest = (cur.palpation ?? []).filter((p) => p.finding.toLowerCase() !== 'tenderness');
       if (grade) {
         const prevSites =
-          grade === 'Localised' ? (tendernessItem?.site?.length ? tendernessItem.site : undefined) : undefined;
+          grade === 'Localised'
+            ? tendernessItem?.site?.length
+              ? tendernessItem.site
+              : undefined
+            : undefined;
         rest.push({
           finding: 'Tenderness',
           grade,
@@ -240,9 +244,7 @@ export function ObjectiveSection({
 
   function toggleTenderSite(siteName: string) {
     patchObjective((cur) => {
-      const existing = (cur.palpation ?? []).find(
-        (p) => p.finding.toLowerCase() === 'tenderness',
-      );
+      const existing = (cur.palpation ?? []).find((p) => p.finding.toLowerCase() === 'tenderness');
       if (!existing || existing.grade !== 'Localised') return cur;
       const curSites = existing.site ?? [];
       const nextSites = curSites.includes(siteName)
@@ -397,9 +399,7 @@ export function ObjectiveSection({
                           : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    <span className="truncate">
-                      {active ? `✓ ${key} · ${badge}` : key}
-                    </span>
+                    <span className="truncate">{active ? `✓ ${key} · ${badge}` : key}</span>
                   </Button>
                 );
               })}
@@ -482,9 +482,7 @@ export function ObjectiveSection({
 
             {openObsGrade === 'Posture / alignment' && (
               <div className="flex flex-col gap-2 border-l-2 border-[var(--teal)]/45 pl-3 py-0.5">
-                <div className="text-xs font-semibold text-[var(--muted)]">
-                  Posture / alignment
-                </div>
+                <div className="text-xs font-semibold text-[var(--muted)]">Posture / alignment</div>
                 {postureOptions.length > 0 || customSelectedPostures.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {postureOptions.map((chip) => (
@@ -510,8 +508,8 @@ export function ObjectiveSection({
                   </div>
                 ) : (
                   <p className="text-xs text-[var(--muted)]">
-                    Select an anatomical region to see region-specific alignment options, or add your
-                    own below.
+                    Select an anatomical region to see region-specific alignment options, or add
+                    your own below.
                   </p>
                 )}
                 {!readOnly && (
@@ -560,7 +558,7 @@ export function ObjectiveSection({
                           ? g
                             ? { finding: 'Scarring', grade: g }
                             : { finding: 'Scarring' }
-                          : o,
+                          : o
                       ),
                     }));
                   }}
@@ -782,9 +780,7 @@ export function ObjectiveSection({
         <ObjectiveNeuroScreenCard
           region={effectiveRegion}
           neuroScreen={obj.neuroScreen}
-          onChangeNeuroScreen={(next) =>
-            patchObjective((cur) => ({ ...cur, neuroScreen: next }))
-          }
+          onChangeNeuroScreen={(next) => patchObjective((cur) => ({ ...cur, neuroScreen: next }))}
           readOnly={readOnly}
         />
       )}
@@ -870,9 +866,7 @@ export function ObjectiveSection({
                 <ObjectiveSpecialTestsCard
                   region={secReg}
                   rows={obj.specialTests ?? []}
-                  onChangeRows={(next) =>
-                    patchObjective((cur) => ({ ...cur, specialTests: next }))
-                  }
+                  onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
                   readOnly={readOnly}
                   namePrefix={prefix}
                   heading={`${regionLabel(secReg)} — Special tests`}

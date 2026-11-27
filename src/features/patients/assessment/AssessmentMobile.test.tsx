@@ -130,9 +130,10 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     expect(within(screen.getByTestId('cc-block-problem')).getByTestId('cc-side-col')).toBeTruthy();
     expect(within(screen.getByTestId('cc-block-symptoms')).getByTestId('cc-symptoms-col')).toBeTruthy();
 
-    // Presenting problem textarea has at least 2 rows
+    // Space rules (owner, 2026-11-27): Presenting problem starts at one line and grows with its text
     const presenting = screen.getByLabelText('Presenting problem') as HTMLTextAreaElement;
-    expect(presenting.rows).toBeGreaterThanOrEqual(2);
+    expect(presenting.rows).toBe(1);
+    expect(presenting.className).toContain('resize-none');
 
     // Unmount cleans up editorFocus & wideMain
     unmount();

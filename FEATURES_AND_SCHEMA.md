@@ -461,6 +461,14 @@ groups end where their options end. Phones: sections edge to edge, no pinned sec
 in note editors (`shouldShowPhoneAppHeader`; each editor has its own back bar), 0–10 pain on one line, white dot on
 the active strip pill. Rejected: tiles, rails, gutter titles, quiet (borderless) pills, collapsing answered choices.
 
+Space rules (owner, 2026-11-27): single-row questions use `FieldRow` (question left from iPad up, above on phones);
+full width only for wide compound fields (side-by-side text boxes, treatment / exercise lists, History timeline);
+8 px around each question row with a 1 px pale line, 20 px above a block title and 8 px below it, 12 px between plain
+stacked fields, 6 px between a stacked question and its answers and between pills. Small "+" actions sit in the
+question's label row (`FieldLabel` / `FieldRow` `action`, compact `revealChipSmCls`), e.g. "+ Another activity",
+"+ Best & worst". Text boxes start at one line and grow. Every "+" reveal is a pale-teal chip (`InlinePlusToggle`,
+`revealChipCls`). `Block` takes an optional `subtitle` shown beside the title.
+
 Side choices (`sideOptionsFor(region, current)` in `catalogs.ts`, owner 2026-11-27): Left / Right / Bilateral / N/A
 everywhere, plus **Central** for Cervical, Thoracic and Lumbar Spine (central vs one-sided neck and back pain; stored
 as `side: 'Central'`, prose "central lumbar spine", never "central-sided"). A recorded side is always offered even if

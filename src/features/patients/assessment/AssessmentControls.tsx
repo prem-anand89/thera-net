@@ -29,7 +29,7 @@ export function FieldLabel({
   // Semibold so a label never reads like the pills under it (pill text is regular weight).
   const inner = <span className="text-[13px] font-semibold text-[var(--ink)]">{children}</span>;
   return (
-    <div className="mb-1.5 flex items-center justify-between gap-2">
+    <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
       {htmlFor ? (
         <label htmlFor={htmlFor} className="block">
           {inner}
@@ -46,20 +46,35 @@ export function FieldLabel({
  * A titled group of fields inside a section (owner, 2026-11-27): the second heading level, small capitals,
  * with a rule and space above every block but the first. Layout only.
  */
-export function Block({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
+export function Block({
+  title,
+  subtitle,
+  children,
+  testId,
+}: {
+  title: string;
+  /** Short muted description beside the title, e.g. "provocative / diagnostic". */
+  subtitle?: string;
+  children: ReactNode;
+  testId?: string;
+}) {
   return (
     // Owner, 2026-11-27 ("Labels" layout): blocks are separated by a 2 px soft-teal line and space — a different
     // level from the 1 px pale lines between questions (FieldRow). Block title: sub-heading with a teal marker.
     <div
       data-testid={testId}
-      className="border-t-2 border-[var(--teal)]/30 pb-3 pt-[18px] first:border-t-0 first:pt-3 last:pb-1 tab:pb-4 tab:pt-6"
+      className="border-t-2 border-[var(--teal)]/30 pb-2 pt-4 first:border-t-0 first:pt-3 last:pb-0 tab:pt-5"
     >
-      <h3 className="font-display mb-2 flex items-center gap-2 text-[15px] font-semibold text-[var(--ink)]">
+      <h3 className="font-display mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-semibold text-[var(--ink)]">
         <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-[var(--teal)]" />
         {title}
+        {subtitle && (
+          <span className="font-sans text-xs font-normal text-[var(--muted)]">{subtitle}</span>
+        )}
       </h3>
-      {/* Plain fields get 16 px between them; FieldRows opt out (!mt-0) because they carry their own padding and line. */}
-      <div className="[&>*+*]:mt-4">{children}</div>
+      {/* Space rules (owner, 2026-11-27): plain stacked fields 12 px apart; FieldRows opt out (!mt-0) because they
+          carry their own 8 px padding and 1 px line. */}
+      <div className="[&>*+*]:mt-3">{children}</div>
     </div>
   );
 }
@@ -83,13 +98,17 @@ export function FieldRow({
   children: ReactNode;
   testId?: string;
 }) {
-  const text = <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">{label}</span>;
+  const text = (
+    <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+      {label}
+    </span>
+  );
   return (
     <div
       data-testid={testId}
-      className="!mt-0 grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2.5 first:border-t-0 first:pt-1 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3"
+      className="!mt-0 grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2 first:border-t-0 first:pt-0.5 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3"
     >
-      <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1.5">
+      <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1">
         {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
         {action}
       </div>
@@ -142,11 +161,13 @@ export function SegmentedChoice<T extends string>({
             aria-pressed={active}
             data-tone={active ? activeTone : undefined}
             onClick={() => onChange(active && allowDeselect ? undefined : opt.key)}
-            className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-              } ${active
+            className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+              idx > 0 ? 'border-l border-[var(--border)]' : ''
+            } ${
+              active
                 ? SEG_ACTIVE_TONE[activeTone]
                 : 'bg-transparent text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
-              }`}
+            }`}
           >
             {opt.label}
           </Button>
@@ -182,8 +203,9 @@ export function ChipButton({
       aria-pressed={selected}
       data-tone={selected ? tone : undefined}
       onClick={onClick}
-      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${dashed ? 'border-dashed' : ''
-        } ${toneClasses(tone, selected)}`}
+      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+        dashed ? 'border-dashed' : ''
+      } ${toneClasses(tone, selected)}`}
     >
       {warningMark && (
         <span
@@ -203,6 +225,10 @@ export function ChipButton({
 /** The tinted-chip look of every "+" reveal or "+ add" button (owner, 2026-11-27). Use with `Button`. */
 export const revealChipCls =
   'inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--teal-mist)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
+
+/** Compact chip for a "+" placed in a label row (fits the 28 px label row height). */
+export const revealChipSmCls =
+  'inline-flex items-center gap-1 rounded-md bg-[var(--teal-mist)] px-2 py-0.5 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
 
 export function InlinePlusToggle({
   open,
@@ -230,7 +256,9 @@ export function InlinePlusToggle({
       aria-expanded={open}
       onClick={onToggle}
       className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors disabled:opacity-50 motion-reduce:transition-none ${
-        open ? 'bg-[var(--teal-light)] hover:bg-[var(--teal-light)]/80' : 'bg-[var(--teal-mist)] hover:bg-[var(--teal-light)]'
+        open
+          ? 'bg-[var(--teal-light)] hover:bg-[var(--teal-light)]/80'
+          : 'bg-[var(--teal-mist)] hover:bg-[var(--teal-light)]'
       }`}
     >
       {hasCount ? `${text} · ${count}` : text}
@@ -278,7 +306,7 @@ export function NrsStrip({
             onClick={() => onChange(active ? undefined : n)}
             className={`font-num min-h-9 w-full rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-7 tab:min-h-0 tab:w-7 ${toneClasses(
               tone,
-              active,
+              active
             )}`}
           >
             {n}

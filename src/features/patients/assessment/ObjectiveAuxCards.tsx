@@ -76,7 +76,7 @@ export function ObjectiveSpecialTestsCard({
           r.region ??
           inferRegionFromFindingName(r.test) ??
           (isRegionKey(region) ? region : undefined),
-      })),
+      }))
   );
 
   useEffect(() => {
@@ -130,7 +130,8 @@ export function ObjectiveSpecialTestsCard({
       onChangeRows(rows.filter((r) => r.test !== key));
       return;
     }
-    const rowRegion = entry.entryRegion ?? existing?.region ?? (isRegionKey(region) ? region : undefined);
+    const rowRegion =
+      entry.entryRegion ?? existing?.region ?? (isRegionKey(region) ? region : undefined);
     const nextRow: SpecialTestRow = {
       test: key,
       result,
@@ -160,19 +161,20 @@ export function ObjectiveSpecialTestsCard({
         if (nextSide) copy.side = nextSide;
         else delete copy.side;
         return copy;
-      }),
+      })
     );
   }
 
   function renameEntry(entry: SpecialEntry, nextName: string) {
     const oldKey = fullTestName(entry.test);
     const newKey = fullTestName(nextName);
-    const inferred = !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+    const inferred =
+      !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
     const nextRegion = entry.regionManual
       ? entry.entryRegion
       : (inferred ?? (isRegionKey(region) ? region : undefined));
     setEntries((prev) =>
-      prev.map((e) => (e.id === entry.id ? { ...e, test: nextName, entryRegion: nextRegion } : e)),
+      prev.map((e) => (e.id === entry.id ? { ...e, test: nextName, entryRegion: nextRegion } : e))
     );
     if (oldKey && (oldKey !== newKey || nextRegion !== entry.entryRegion)) {
       onChangeRows(
@@ -184,7 +186,7 @@ export function ObjectiveSpecialTestsCard({
             else delete copy.region;
             return copy;
           })
-          .filter((r) => Boolean(r.test)),
+          .filter((r) => Boolean(r.test))
       );
     }
   }
@@ -193,8 +195,8 @@ export function ObjectiveSpecialTestsCard({
     const key = fullTestName(entry.test);
     setEntries((prev) =>
       prev.map((e) =>
-        e.id === entry.id ? { ...e, entryRegion: nextRegion, regionManual: true } : e,
-      ),
+        e.id === entry.id ? { ...e, entryRegion: nextRegion, regionManual: true } : e
+      )
     );
     if (key) {
       onChangeRows(
@@ -204,7 +206,7 @@ export function ObjectiveSpecialTestsCard({
           if (nextRegion) copy.region = nextRegion;
           else delete copy.region;
           return copy;
-        }),
+        })
       );
     }
   }
@@ -308,7 +310,7 @@ export function ObjectiveSpecialTestsCard({
                   onChange={(e) =>
                     changeCustomRegion(
                       entry,
-                      isRegionKey(e.target.value) ? e.target.value : undefined,
+                      isRegionKey(e.target.value) ? e.target.value : undefined
                     )
                   }
                   className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
@@ -443,9 +445,7 @@ export function ObjectiveSideScaleCard({
     for (const r of rows) {
       const cur = seen.get(r.name) ?? [];
       const sd = (r.side === 'R' || r.side === 'L' || r.side === 'Value' ? r.side : 'Value') as
-        | 'R'
-        | 'L'
-        | 'Value';
+        'R' | 'L' | 'Value';
       if (!cur.includes(sd)) cur.push(sd);
       seen.set(r.name, cur);
     }
@@ -523,7 +523,7 @@ export function ObjectiveSideScaleCard({
         const next = [...rowsRef.current];
         for (const { row, idx } of removedRowsWithIdx) {
           const exists = next.some(
-            (r) => r.name === row.name && (r.side ?? 'Value') === (row.side ?? 'Value'),
+            (r) => r.name === row.name && (r.side ?? 'Value') === (row.side ?? 'Value')
           );
           if (!exists) next.splice(Math.min(idx, next.length), 0, row);
         }
@@ -540,7 +540,7 @@ export function ObjectiveSideScaleCard({
       onChangeRows(
         rows
           .map((r) => (r.name === oldName ? { ...r, name: newName } : r))
-          .filter((r) => Boolean(r.name)),
+          .filter((r) => Boolean(r.name))
       );
     }
   }
@@ -612,7 +612,7 @@ export function ObjectiveSideScaleCard({
               <div className="flex flex-wrap items-center gap-2.5">
                 {entry.sides.map((side) => {
                   const cur = rows.find(
-                    (r) => r.name === entry.name.trim() && (r.side ?? 'Value') === side,
+                    (r) => r.name === entry.name.trim() && (r.side ?? 'Value') === side
                   );
                   const affected =
                     (complaintSide === 'Right' && side === 'R') ||
@@ -710,7 +710,7 @@ export function ObjectiveFuncScreenCard({
   rowsRef.current = rows;
   const [customFaultDrafts, setCustomFaultDrafts] = useState<Record<string, string>>({});
   const [entries, setEntries] = useState<FuncEntry[]>(() =>
-    rows.map((r) => ({ id: `fn-${nextIdRef.current++}`, name: r.name })),
+    rows.map((r) => ({ id: `fn-${nextIdRef.current++}`, name: r.name }))
   );
 
   useEffect(() => {
@@ -746,11 +746,15 @@ export function ObjectiveFuncScreenCard({
     if (existing?.value === val) {
       const updated = cleanRow({ ...existing, value: undefined });
       onChangeRows(
-        updated ? rows.map((r) => (r.name === trimmed ? updated : r)) : rows.filter((r) => r.name !== trimmed),
+        updated
+          ? rows.map((r) => (r.name === trimmed ? updated : r))
+          : rows.filter((r) => r.name !== trimmed)
       );
       return;
     }
-    const nextItem: NamedFindingV14 = existing ? { ...existing, value: val } : { name: trimmed, value: val };
+    const nextItem: NamedFindingV14 = existing
+      ? { ...existing, value: val }
+      : { name: trimmed, value: val };
     if (existing) onChangeRows(rows.map((r) => (r.name === trimmed ? nextItem : r)));
     else onChangeRows([...rows, nextItem]);
   }
@@ -782,7 +786,7 @@ export function ObjectiveFuncScreenCard({
           return { fault: f.fault, side };
         });
         return { ...r, faults: nextFaults };
-      }),
+      })
     );
   }
 
@@ -814,7 +818,9 @@ export function ObjectiveFuncScreenCard({
       if (idx >= 0) {
         const target = latest[idx];
         const existingFaults = [...(target.faults ?? [])];
-        if (!existingFaults.some((f) => f.fault.toLowerCase() === removedFault.fault.toLowerCase())) {
+        if (
+          !existingFaults.some((f) => f.fault.toLowerCase() === removedFault.fault.toLowerCase())
+        ) {
           existingFaults.splice(Math.min(faultIdx, existingFaults.length), 0, removedFault);
           latest[idx] = { ...target, faults: existingFaults };
           onChangeRows(latest);
@@ -867,7 +873,7 @@ export function ObjectiveFuncScreenCard({
       onChangeRows(
         rows
           .map((r) => (r.name === oldName ? { ...r, name: newName } : r))
-          .filter((r) => Boolean(r.name)),
+          .filter((r) => Boolean(r.name))
       );
     }
   }
@@ -921,7 +927,7 @@ export function ObjectiveFuncScreenCard({
           const activeFaults = cur?.faults ?? [];
           const activeFaultSet = new Set(activeFaults.map((f) => f.fault.toLowerCase()));
           const unselectedSuggestions = suggestedFaults.filter(
-            (f) => !activeFaultSet.has(f.toLowerCase()),
+            (f) => !activeFaultSet.has(f.toLowerCase())
           );
           const customDraft = customFaultDrafts[entry.id] ?? '';
 
@@ -1140,9 +1146,7 @@ function buildNdtNote(d: NdtDraft): string | undefined {
   if (d.repro && d.repro !== 'None') parts.push(d.repro);
   if (d.repro && d.repro !== 'None' && d.maneuver && d.diffResult) {
     const interp =
-      d.diffResult === 'No change'
-        ? 'neural origin less likely'
-        : 'neural origin supported';
+      d.diffResult === 'No change' ? 'neural origin less likely' : 'neural origin supported';
     parts.push(`${d.maneuver}: ${d.diffResult} (${interp})`);
   }
   if (d.extraNote?.trim()) parts.push(d.extraNote.trim());
@@ -1170,7 +1174,7 @@ export function ObjectiveNeurodynamicsCard({
       side: r.side === 'R' || r.side === 'L' ? r.side : undefined,
       value: r.value,
       extraNote: r.note,
-    })),
+    }))
   );
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
@@ -1193,10 +1197,7 @@ export function ObjectiveNeurodynamicsCard({
 
   function addRow() {
     const defaultTest = options[0] ?? ALL_NEURODYNAMIC_TESTS[0];
-    setDrafts((prev) => [
-      ...prev,
-      { id: `ndt-${nextIdRef.current++}`, name: defaultTest },
-    ]);
+    setDrafts((prev) => [...prev, { id: `ndt-${nextIdRef.current++}`, name: defaultTest }]);
   }
 
   function updateDraft(id: string, patch: Partial<NdtDraft>) {
@@ -1400,7 +1401,7 @@ export function ObjectiveNeurodynamicsCard({
                                 {short}
                               </Button>
                             );
-                          },
+                          }
                         )}
                       </div>
                     </>
@@ -1487,7 +1488,7 @@ export function ObjectiveNeuroScreenCard({
     group: 'dermatomes' | 'myotomes' | 'reflexes',
     level: string,
     side: 'R' | 'L',
-    val: string,
+    val: string
   ) {
     const curMap = asLevelMap(neuroScreen?.[group]);
     const prevSides = curMap[level] ?? {};
@@ -1574,7 +1575,7 @@ export function ObjectiveNeuroScreenCard({
     pool: readonly string[],
     options: readonly string[],
     map: NeuroLevelMap,
-    onAddLevel: (lvl: string) => void,
+    onAddLevel: (lvl: string) => void
   ) {
     const unused = pool.filter((p) => !levels.includes(p));
     return (
@@ -1707,7 +1708,7 @@ export function ObjectiveNeuroScreenCard({
           DERMATOME_POOL,
           ['Normal', 'Reduced', 'Absent'],
           dermMap,
-          (lvl) => setDermRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
+          (lvl) => setDermRows((p) => (p.includes(lvl) ? p : [...p, lvl]))
         )}
         {renderGroup(
           'Myotomes',
@@ -1716,7 +1717,7 @@ export function ObjectiveNeuroScreenCard({
           MYOTOME_POOL,
           ['0', '1', '2', '3', '4', '5'],
           myoMap,
-          (lvl) => setMyoRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
+          (lvl) => setMyoRows((p) => (p.includes(lvl) ? p : [...p, lvl]))
         )}
         {renderGroup(
           'Reflexes',
@@ -1725,7 +1726,7 @@ export function ObjectiveNeuroScreenCard({
           REFLEX_POOL,
           ['0', '1+', '2+', '3+', '4+'],
           reflexMap,
-          (lvl) => setReflexRows((p) => (p.includes(lvl) ? p : [...p, lvl])),
+          (lvl) => setReflexRows((p) => (p.includes(lvl) ? p : [...p, lvl]))
         )}
       </div>
     </Block>

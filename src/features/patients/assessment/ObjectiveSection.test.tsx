@@ -46,7 +46,7 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
 /** Fast button click helpers (avoids full-tree ARIA role traversal over large jsdom trees). */
 function clickTextBtn(container: HTMLElement, text: string, index = 0) {
   const matches = Array.from(container.querySelectorAll('button')).filter(
-    (b) => b.textContent?.trim() === text,
+    (b) => b.textContent?.trim() === text
   );
   const btn = index < 0 ? matches[matches.length + index] : matches[index];
   if (!btn) throw new Error(`Button with text "${text}" not found`);
@@ -63,7 +63,7 @@ function clickGroupBtn(container: HTMLElement, groupLabel: string, btnText: stri
   const group = container.querySelector(`[role="group"][aria-label="${CSS.escape(groupLabel)}"]`);
   if (!group) throw new Error(`Group "${groupLabel}" not found`);
   const btn = Array.from(group.querySelectorAll('button')).find(
-    (b) => b.textContent?.trim() === btnText,
+    (b) => b.textContent?.trim() === btnText
   );
   if (!btn) throw new Error(`Button "${btnText}" not found in group "${groupLabel}"`);
   fireEvent.click(btn);
@@ -75,8 +75,8 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const expectedN = JSON.parse(
       fs.readFileSync(
         path.resolve(__dirname, '../../../domain/assessment/golden/expected/N-objective-wide.json'),
-        'utf8',
-      ),
+        'utf8'
+      )
     ) as {
       export: {
         sections: { 'sec-objective': { fold: string; print: string } };
@@ -208,13 +208,13 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
 
     // Assertions against golden Case N
     expect(screen.getByTestId('obj-fold').textContent).toBe(
-      expectedN.export.sections['sec-objective'].fold,
+      expectedN.export.sections['sec-objective'].fold
     );
     expect(screen.getByTestId('obj-print').textContent).toBe(
-      PORT_DEVIATIONS['N|sec-objective|print'] ?? expectedN.export.sections['sec-objective'].print,
+      PORT_DEVIATIONS['N|sec-objective|print'] ?? expectedN.export.sections['sec-objective'].print
     );
     expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
-      expectedN.export.keyFindings,
+      expectedN.export.keyFindings
     );
     expect(screen.getByTestId('objective-hint-line').textContent).toBe(expectedN.export.hints);
 
@@ -227,10 +227,10 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       fs.readFileSync(
         path.resolve(
           __dirname,
-          '../../../domain/assessment/golden/expected/J-strength-dynamometer.json',
+          '../../../domain/assessment/golden/expected/J-strength-dynamometer.json'
         ),
-        'utf8',
-      ),
+        'utf8'
+      )
     ) as {
       export: {
         sections: { 'sec-objective': { fold: string; print: string } };
@@ -273,13 +273,13 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
 
     // Matches golden Case J
     expect(screen.getByTestId('obj-fold').textContent).toBe(
-      expectedJ.export.sections['sec-objective'].fold,
+      expectedJ.export.sections['sec-objective'].fold
     );
     expect(screen.getByTestId('obj-print').textContent).toBe(
-      expectedJ.export.sections['sec-objective'].print,
+      expectedJ.export.sections['sec-objective'].print
     );
     expect(JSON.parse(screen.getByTestId('kf-json').textContent!)).toEqual(
-      expectedJ.export.keyFindings,
+      expectedJ.export.keyFindings
     );
 
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
@@ -322,7 +322,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     clickTextBtn(container, '+ Extension');
     clickAriaBtn(container, 'Extension R active degrees down one degree');
     expect((screen.getByLabelText('Extension R active degrees') as HTMLInputElement).value).toBe(
-      '-1',
+      '-1'
     );
     clickTextBtn(container, '+ Extensor lag');
 
@@ -353,8 +353,8 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     // New Shoulder suggestions appear
     expect(
       Array.from(container.querySelectorAll('button')).some(
-        (b) => b.textContent?.trim() === '+ Abduction',
-      ),
+        (b) => b.textContent?.trim() === '+ Abduction'
+      )
     ).toBe(true);
 
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
@@ -372,7 +372,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     // Grip strength opens dynamometer-only in kg (no manual grade group)
     clickTextBtn(container, '+ Grip strength');
     expect(
-      container.querySelector('[role="group"][aria-label="Grip strength R manual grade"]'),
+      container.querySelector('[role="group"][aria-label="Grip strength R manual grade"]')
     ).toBeNull();
     const peakInput = screen.getByLabelText('Grip strength R peak force') as HTMLInputElement;
     fireEvent.change(peakInput, { target: { value: '250' } }); // > 200 kg -> implausible outline
@@ -404,7 +404,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     clickTextBtn(container, 'Joint effusion');
     clickGroupBtn(container, 'Joint effusion grade', 'Moderate');
     expect(
-      container.querySelector('[role="group"][aria-label="Joint effusion grade"]'),
+      container.querySelector('[role="group"][aria-label="Joint effusion grade"]')
     ).not.toBeNull();
     const effusionPill = container.querySelector('button[aria-label="Joint effusion"]')!;
     expect(effusionPill.textContent).toContain('✓');
@@ -412,7 +412,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
 
     const p1 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(screen.getByTestId('obs-palp-summary').textContent).toBe(
-      `Recorded: ${findingsSummary(p1.objective)}`,
+      `Recorded: ${findingsSummary(p1.objective)}`
     );
 
     // ROM row: no native spinners, fixed-width diff column always rendered, L block does not jump when typing R degree + toggling Pain
@@ -447,7 +447,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     // R and L trial blocks sit in separate side containers (not shared across the row)
     expect(rTrials.parentElement).not.toBe(lTrials.parentElement);
     expect((screen.getByLabelText('Quadriceps R trial 1') as HTMLInputElement).className).toContain(
-      '[appearance:textfield]',
+      '[appearance:textfield]'
     );
 
     const posInput = screen.getByLabelText('Quadriceps test position');
@@ -471,7 +471,9 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     clickGroupBtn(container, 'Glute med L manual grade', '3');
 
     let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.objective.strength).toEqual([{ muscle: 'Glute med', side: 'L', grade: '3', region: 'Hip' }]);
+    expect(p.objective.strength).toEqual([
+      { muscle: 'Glute med', side: 'L', grade: '3', region: 'Hip' },
+    ]);
 
     // Manual override updates the saved row region immediately
     fireEvent.change(muscleRegion, { target: { value: 'Thoracic Spine' } });
@@ -504,7 +506,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const { container } = render(
       <AssessmentUndoProvider>
         <Harness initial={initial} />
-      </AssessmentUndoProvider>,
+      </AssessmentUndoProvider>
     );
 
     // Pill is renamed to "Posture / alignment" and does not falsely count "Scar mobility"
@@ -516,14 +518,18 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     // Open Posture / alignment, verify no literal "Other" chip, and type "Left rib flare"
     fireEvent.click(postureBtn);
     expect(
-      Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Other'),
+      Array.from(container.querySelectorAll('button')).some(
+        (b) => b.textContent?.trim() === 'Other'
+      )
     ).toBe(false);
     const postureInput = screen.getByLabelText('Other posture or alignment');
     fireEvent.change(postureInput, { target: { value: 'Left rib flare' } });
     fireEvent.keyDown(postureInput, { key: 'Enter' });
 
     expect(postureBtn.textContent).toContain('✓ Posture / alignment · Left rib flare');
-    expect(screen.getByTestId('obj-print').textContent).toContain('Observed: scar mobile and left rib flare.');
+    expect(screen.getByTestId('obj-print').textContent).toContain(
+      'Observed: scar mobile and left rib flare.'
+    );
 
     // Open Functional screening: add custom "Single-leg squat" row + "+ Gait" row
     clickTextBtn(container, '+ Functional screening');
@@ -542,7 +548,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     clickTextBtn(container, '+ Antalgic');
 
     expect(screen.getByTestId('obj-print').textContent).toContain(
-      'Movement faults — single-leg squat: R dynamic knee valgus, trunk lean; gait: antalgic.',
+      'Movement faults — single-leg squat: R dynamic knee valgus, trunk lean; gait: antalgic.'
     );
 
     // Removing the last fault on Gait removes `faults` (and the empty row), and Undo restores it
@@ -580,7 +586,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const { container } = render(<Harness initial={initial} />);
 
     const blockTitles = Array.from(container.querySelectorAll('h3')).map((h) =>
-      h.textContent?.trim(),
+      h.textContent?.trim()
     );
     expect(blockTitles).toEqual([
       'Observation & palpation',
@@ -597,10 +603,12 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     clickTextBtn(container, '+ Neurodynamics');
     clickTextBtn(container, '+ Neuro screen');
     expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
-    const hasPaperPanel = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).some(
+    const hasPaperPanel = Array.from(
+      container.querySelectorAll('[class*="bg-[var(--paper)]"]')
+    ).some(
       (el) =>
         el.tagName !== 'BUTTON' &&
-        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]'))
     );
     expect(hasPaperPanel).toBe(false);
 
@@ -610,15 +618,13 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(romRow.querySelector('[data-side="L"]')).toBeTruthy();
     expect(screen.getByTestId('rom-diff-Flexion').textContent).toContain('R 40° less');
     expect(screen.getByTestId('rom-diff-phone-Flexion').textContent).toContain('R 40° less');
-    expect(
-      romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]'),
-    ).toBeTruthy();
+    expect(romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]')).toBeTruthy();
     expect(romRow.querySelector('button[aria-label="Remove Flexion"]')).toBeTruthy();
 
     // Pin toggles ☆ -> ★
     clickAriaBtn(romRow, 'Pin Flexion for follow-up');
     expect(
-      romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]')?.textContent,
+      romRow.querySelector('button[aria-label="Pin Flexion for follow-up"]')?.textContent
     ).toContain('★');
   });
 });

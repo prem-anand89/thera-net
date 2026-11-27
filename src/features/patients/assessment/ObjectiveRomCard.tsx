@@ -34,10 +34,10 @@ interface RomEntry {
 function romRowHasValue(row: RomRowV14): boolean {
   return Boolean(
     row.full ||
-      (typeof row.active === 'number' && Number.isFinite(row.active)) ||
-      (typeof row.passive === 'number' && Number.isFinite(row.passive)) ||
-      (row.endFeel && row.endFeel.trim()) ||
-      row.painful,
+    (typeof row.active === 'number' && Number.isFinite(row.active)) ||
+    (typeof row.passive === 'number' && Number.isFinite(row.passive)) ||
+    (row.endFeel && row.endFeel.trim()) ||
+    row.painful
   );
 }
 
@@ -237,20 +237,20 @@ export function ObjectiveRomCard({
 
   function findPreviousSideRow(
     displayName: string,
-    side: 'R' | 'L' | 'Value',
+    side: 'R' | 'L' | 'Value'
   ): RomRowV14 | undefined {
     if (!previousRom?.length) return undefined;
     const target = fullMovementName(displayName).toLowerCase();
     if (!target) return undefined;
     return previousRom.find(
-      (r) => r.movement.trim().toLowerCase() === target && (r.side ?? 'Value') === side,
+      (r) => r.movement.trim().toLowerCase() === target && (r.side ?? 'Value') === side
     );
   }
 
   function upsertSideRow(
     entry: RomEntry,
     side: 'R' | 'L' | 'Value',
-    updater: (cur: RomRowV14) => RomRowV14,
+    updater: (cur: RomRowV14) => RomRowV14
   ) {
     const movement = fullMovementName(entry.name);
     if (!movement) return;
@@ -304,9 +304,7 @@ export function ObjectiveRomCard({
     if (entryIdx < 0) return;
     const movement = fullMovementName(entry.name);
     const removedRowsWithIdx = movement
-      ? rows
-          .map((row, idx) => ({ row, idx }))
-          .filter((item) => item.row.movement === movement)
+      ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.movement === movement)
       : [];
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
     if (movement) {
@@ -325,7 +323,7 @@ export function ObjectiveRomCard({
         const next = [...rowsRef.current];
         for (const { row, idx } of removedRowsWithIdx) {
           const exists = next.some(
-            (r) => r.movement === row.movement && (r.side ?? 'Value') === (row.side ?? 'Value'),
+            (r) => r.movement === row.movement && (r.side ?? 'Value') === (row.side ?? 'Value')
           );
           if (!exists) next.splice(Math.min(idx, next.length), 0, row);
         }
@@ -337,21 +335,23 @@ export function ObjectiveRomCard({
   function renameCustomEntry(entry: RomEntry, nextName: string) {
     const oldMovement = fullMovementName(entry.name);
     const newMovement = fullMovementName(nextName);
-    const inferred = !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+    const inferred =
+      !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
     const nextRegion = entry.regionManual
       ? entry.entryRegion
       : (inferred ?? (isRegionKey(region) ? region : undefined));
     const hasSavedRows = Boolean(oldMovement && rows.some((r) => r.movement === oldMovement));
     const nextSides =
-      !hasSavedRows && nextRegion && entry.sides.length === 1 && sidesForRegion(nextRegion).length === 2
+      !hasSavedRows &&
+      nextRegion &&
+      entry.sides.length === 1 &&
+      sidesForRegion(nextRegion).length === 2
         ? (['R', 'L'] as const)
         : entry.sides;
     setEntries((prev) =>
       prev.map((e) =>
-        e.id === entry.id
-          ? { ...e, name: nextName, entryRegion: nextRegion, sides: nextSides }
-          : e,
-      ),
+        e.id === entry.id ? { ...e, name: nextName, entryRegion: nextRegion, sides: nextSides } : e
+      )
     );
     if (oldMovement && (oldMovement !== newMovement || nextRegion !== entry.entryRegion)) {
       onChangeRows(
@@ -363,7 +363,7 @@ export function ObjectiveRomCard({
             else delete copy.region;
             return copy;
           })
-          .filter((r) => Boolean(r.movement)),
+          .filter((r) => Boolean(r.movement))
       );
     }
   }
@@ -372,15 +372,18 @@ export function ObjectiveRomCard({
     const movement = fullMovementName(entry.name);
     const hasSavedRows = Boolean(movement && rows.some((r) => r.movement === movement));
     const nextSides =
-      !hasSavedRows && nextRegion && entry.sides.length === 1 && sidesForRegion(nextRegion).length === 2
+      !hasSavedRows &&
+      nextRegion &&
+      entry.sides.length === 1 &&
+      sidesForRegion(nextRegion).length === 2
         ? (['R', 'L'] as const)
         : entry.sides;
     setEntries((prev) =>
       prev.map((e) =>
         e.id === entry.id
           ? { ...e, entryRegion: nextRegion, regionManual: true, sides: nextSides }
-          : e,
-      ),
+          : e
+      )
     );
     if (movement) {
       onChangeRows(
@@ -390,7 +393,7 @@ export function ObjectiveRomCard({
           if (nextRegion) copy.region = nextRegion;
           else delete copy.region;
           return copy;
-        }),
+        })
       );
     }
   }
@@ -490,7 +493,7 @@ export function ObjectiveRomCard({
                   onChange={(e) =>
                     changeCustomRegion(
                       entry,
-                      isRegionKey(e.target.value) ? e.target.value : undefined,
+                      isRegionKey(e.target.value) ? e.target.value : undefined
                     )
                   }
                   className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
@@ -532,7 +535,7 @@ export function ObjectiveRomCard({
                       const isPainful = Boolean(sideRow?.painful);
                       const sideKey = `${entry.id}:${side}`;
                       const hasPassiveData = Boolean(
-                        sideRow?.passive !== undefined || sideRow?.endFeel,
+                        sideRow?.passive !== undefined || sideRow?.endFeel
                       );
                       const isPassiveOpen = Boolean(passiveOpen[sideKey] || hasPassiveData);
                       const affected = isAffectedSide(complaintSide, side);
@@ -592,7 +595,9 @@ export function ObjectiveRomCard({
                                     return {
                                       ...cur,
                                       full: nextFull,
-                                      ...(nextFull ? { active: undefined, passive: undefined } : {}),
+                                      ...(nextFull
+                                        ? { active: undefined, passive: undefined }
+                                        : {}),
                                     };
                                   })
                                 }
