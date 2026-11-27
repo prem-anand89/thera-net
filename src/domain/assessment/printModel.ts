@@ -8,6 +8,7 @@
  * A therapist's edited wording (`narrativeOverrides`) wins: the section prints that text as its lead and drops the
  * generated rows it replaces.
  */
+import { jointMobilityText } from './jointMobilityScale';
 import { collectKeyFindings, inferRegionFromFindingName } from './keyFindings';
 import type {
   AssessmentPayloadV14,
@@ -784,7 +785,10 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
         lines: one(...joinLines(withValue.map((r) => namedLine(r, flagPositive)))),
       });
   };
-  named('Joint mobility', obj.jointMobility);
+  named(
+    'Joint mobility',
+    obj.jointMobility?.map((r) => ({ ...r, value: jointMobilityText(r.value) }))
+  );
   named('Muscle length', obj.muscleLength);
   named('Neurodynamics', obj.neurodynamics, true);
   named('Functional tests', obj.functionalScreen);
