@@ -55,6 +55,7 @@ import {
   InlinePlusToggle,
   NrsStrip,
   SegmentedChoice,
+  revealChipCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 
@@ -629,7 +630,7 @@ export function ChiefComplaintSection({
                   <Button
                     type="button"
                     onClick={addLimitedSlot}
-                    className="mt-1 inline-flex min-h-8 items-center px-1 text-[13px] font-semibold text-[var(--teal)] hover:underline"
+                    className={`mt-1.5 ${revealChipCls}`}
                   >
                     + Another activity
                   </Button>
@@ -1571,7 +1572,7 @@ export function ChiefComplaintSection({
                           secondaryComplaints: [...secondaryList, { id: crypto.randomUUID() }],
                         })
                       }
-                      className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                      className={revealChipCls}
                     >
                       + Add another
                     </Button>

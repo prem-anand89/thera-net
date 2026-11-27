@@ -199,6 +199,10 @@ export function ChipButton({
 }
 
 /** Quiet "+" chip that reveals optional sub-fields directly below itself. Shows `· count` when populated. */
+/** The tinted-chip look of every "+" reveal or "+ add" button (owner, 2026-11-27). Use with `Button`. */
+export const revealChipCls =
+  'inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--teal-mist)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
+
 export function InlinePlusToggle({
   open,
   label,
@@ -216,14 +220,17 @@ export function InlinePlusToggle({
 }) {
   const hasCount = typeof count === 'number' && count > 0;
   const text = open ? (openLabel ?? `− ${label}`) : `+ ${label}`;
-  // Owner, 2026-11-27: reveals are plain teal text (not pills), so they never look like an answer.
+  // Owner, 2026-11-27: every reveal is a pale-teal chip with no border — clearly a button, and never mistaken for an
+  // answer (answers are white, outlined pills). An open reveal turns one shade deeper.
   return (
     <Button
       type="button"
       disabled={disabled}
       aria-expanded={open}
       onClick={onToggle}
-      className="inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-[13px] font-semibold text-[var(--teal)] transition-colors hover:text-[var(--teal-strong)] hover:underline disabled:opacity-50"
+      className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors disabled:opacity-50 motion-reduce:transition-none ${
+        open ? 'bg-[var(--teal-light)] hover:bg-[var(--teal-light)]/80' : 'bg-[var(--teal-mist)] hover:bg-[var(--teal-light)]'
+      }`}
     >
       {hasCount ? `${text} · ${count}` : text}
     </Button>

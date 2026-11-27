@@ -21,6 +21,7 @@ import {
   InlinePlusToggle,
   noSpinnerCls,
   SegmentedChoice,
+  revealChipCls,
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
@@ -1133,7 +1134,7 @@ export function HistorySection({
                     family: [...(cur.family ?? []), { relation: '', condition: '' }],
                   }))
                 }
-                className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                className={revealChipCls}
               >
                 + Add family history
               </Button>
