@@ -8,7 +8,8 @@
  * A therapist's edited wording (`narrativeOverrides`) wins: the section prints that text as its lead and drops the
  * generated rows it replaces.
  */
-import { jointMobilityText } from './jointMobilityScale';
+import { jointMobilityText, mobilityTone, type FindingTone } from './jointMobilityScale';
+import { neuroTone, isBeightonScore, UMN_SIGNS } from './neuroScreen';
 import { collectKeyFindings, inferRegionFromFindingName } from './keyFindings';
 import type {
   AssessmentPayloadV14,
@@ -689,25 +690,21 @@ function specialTestRegion(
 
 type NeuroLevels = Record<string, { R?: string; L?: string }>;
 
+/** Print colour for a finding tone: only caution / concern are coloured (normal stays plain). */
+function toneSpan(text: string, tone: FindingTone): Span {
+  if (tone === 'concern') return t(text, { flag: 'concern', strong: true });
+  if (tone === 'caution') return t(text, { flag: 'caution', strong: true });
+  return t(text);
+}
+
 const NEURO_GROUPS: readonly {
   key: 'dermatomes' | 'myotomes' | 'reflexes';
   label: string;
-  abnormal: (v: string) => boolean;
   show: (v: string) => string;
 }[] = [
-  {
-    key: 'dermatomes',
-    label: 'Dermatomes',
-    abnormal: (v) => v !== 'Normal',
-    show: (v) => v.toLowerCase(),
-  },
-  {
-    key: 'myotomes',
-    label: 'Myotomes',
-    abnormal: (v) => parseInt(v, 10) < 5,
-    show: (v) => `${v}/5`,
-  },
-  { key: 'reflexes', label: 'Reflexes', abnormal: (v) => v !== '2+', show: (v) => v },
+  { key: 'dermatomes', label: 'Dermatomes', show: (v) => v.toLowerCase() },
+  { key: 'myotomes', label: 'Myotomes', show: (v) => `${v}/5` },
+  { key: 'reflexes', label: 'Reflexes', show: (v) => v },
 ];
 
 /** The neuro screen as one row per group: "C6 R reduced, L normal; C7 normal both sides". Abnormal values in rust. */
@@ -721,8 +718,7 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
       const r = trimmed(sides?.R);
       const l = trimmed(sides?.L);
       if (!r && !l) continue;
-      const val = (v: string): Span =>
-        t(g.show(v), g.abnormal(v) ? { flag: 'concern', strong: true } : {});
+      const val = (v: string): Span => toneSpan(g.show(v), neuroTone(g.key, v));
       if (r && l && r === l) items.push([t(`${level} `), val(r), t(' both sides')]);
       else
         items.push([
@@ -733,6 +729,28 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
         ]);
     }
     if (items.length) rows.push({ label: g.label, lines: one(...joinLines(items)) });
+  }
+  // Upper motor neurone signs (owner, 2026-11-28): "Babinski R positive; Hoffmann's negative both sides".
+  const umn = ns?.umn;
+  if (umn && typeof umn === 'object') {
+    const names = [...UMN_SIGNS, ...Object.keys(umn).filter((k) => !(UMN_SIGNS as readonly string[]).includes(k))];
+    const items: Span[][] = [];
+    for (const name of names) {
+      const r = umn[name]?.R;
+      const l = umn[name]?.L;
+      if (!r && !l) continue;
+      const val = (v: string): Span =>
+        toneSpan(v.toLowerCase(), v === 'Positive' ? 'concern' : 'neutral');
+      if (r && l && r === l) items.push([t(`${name} `), val(r), t(' both sides')]);
+      else
+        items.push([
+          t(`${name} `),
+          ...(r ? [t('R '), val(r)] : []),
+          ...(r && l ? [t(', ')] : []),
+          ...(l ? [t('L '), val(l)] : []),
+        ]);
+    }
+    if (items.length) rows.push({ label: 'UMN signs', lines: one(...joinLines(items)) });
   }
   return rows;
 }
@@ -785,10 +803,23 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
         lines: one(...joinLines(withValue.map((r) => namedLine(r, flagPositive)))),
       });
   };
-  named(
-    'Joint mobility',
-    obj.jointMobility?.map((r) => ({ ...r, value: jointMobilityText(r.value) }))
-  );
+  // Joint mobility: "grade 2 — slight hypomobility"; considerable 1 / 5 amber, 0 / 6 rust (review 2026-11-28, H4).
+  const mobility = (obj.jointMobility ?? []).filter((r) => trimmed(r.name) && trimmed(r.value));
+  if (mobility.length)
+    rows.push({
+      label: 'Joint mobility',
+      lines: one(
+        ...joinLines(
+          mobility.map((r) => [
+            t(`${r.name.trim()}${r.side ? ` ${r.side}` : ''} `),
+            toneSpan(jointMobilityText(r.value), mobilityTone(r.value)),
+            ...(trimmed(r.note) ? [t(` (${trimmed(r.note)})`)] : []),
+          ])
+        )
+      ),
+    });
+  if (isBeightonScore(obj.beighton))
+    rows.push({ label: 'Generalised hypermobility', lines: one(t(`Beighton ${obj.beighton}/9`)) });
   named('Muscle length', obj.muscleLength);
   named('Neurodynamics', obj.neurodynamics, true);
   named('Functional tests', obj.functionalScreen);

@@ -33,3 +33,25 @@ export function jointMobilityText(value: string | undefined): string {
   if (hit) return `grade ${hit.value} — ${hit.words}`;
   return v;
 }
+
+export type FindingTone = 'clear' | 'neutral' | 'caution' | 'concern';
+
+/**
+ * One colour rule for editor and print (review 2026-11-28, H4): 3 normal → clear; 2 / 4 slight (often normal
+ * variation) → neutral; 1 / 5 considerable → caution; 0 ankylosed / 6 unstable → concern. Legacy I–IV and free
+ * text → neutral.
+ */
+export function mobilityTone(value: string | undefined): FindingTone {
+  switch ((value ?? '').trim()) {
+    case '3':
+      return 'clear';
+    case '1':
+    case '5':
+      return 'caution';
+    case '0':
+    case '6':
+      return 'concern';
+    default:
+      return 'neutral';
+  }
+}

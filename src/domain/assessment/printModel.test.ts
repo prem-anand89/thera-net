@@ -512,7 +512,7 @@ describe('assessmentPrintModel', () => {
     expect(rowText(ob, 'Dermatomes')).toBe('C6 R reduced, L normal; C7 normal both sides');
     expect(rowText(ob, 'Reflexes')).toBe('Biceps (C5–6) R 1+, L 2+');
     const derm = ob?.rows.find((r) => r.label === 'Dermatomes');
-    expect(derm?.lines[0].find((sp) => sp.text === 'reduced')?.flag).toBe('concern');
+    expect(derm?.lines[0].find((sp) => sp.text === 'reduced')?.flag).toBe('caution');
   });
 
   it('refinement plan: data gaps, one red-flag callout, discharge title, flags and emphasis', () => {
@@ -712,10 +712,60 @@ describe('assessmentPrintModel', () => {
     };
     const tr = section(p, 'treatment');
     const manual = tr?.rows.find((r) => r.label === 'Manual therapy');
-    expect(manual?.lines).toEqual([[{ text: 'Dry needling' }], [{ text: 'Fascial Manipulation (FM)' }]]);
+    expect(manual?.lines).toEqual([
+      [{ text: 'Dry needling' }],
+      [{ text: 'Fascial Manipulation (FM)' }],
+    ]);
 
     const exercise = tr?.rows.find((r) => r.label === 'Exercise');
     expect(exercise?.lines[0]?.[0]).toEqual({ text: 'Strengthening (general)', strong: true });
     expect(exercise?.lines[1]).toEqual([{ text: 'Isometric loading' }]);
+  });
+
+  it('slice 5 rules: joint mobility tone, neuro tones, UMN signs and Beighton print', () => {
+    const p = sample();
+    p.objective.jointMobility = [
+      { name: 'Tibiofemoral', side: 'R', value: '1' },
+      { name: 'Patellofemoral', side: 'R', value: '3' },
+      { name: 'Talocrural', side: 'L', value: '6' },
+      { name: 'Subtalar', side: 'L', value: 'II' },
+    ];
+    p.objective.neuroScreen = {
+      myotomes: { C5: { R: '4', L: '5' }, C6: { R: '2' } },
+      reflexes: { 'Triceps (C7)': { R: '4+', L: '2+' } },
+      umn: {
+        Babinski: { R: 'Positive', L: 'Negative' },
+        "Hoffmann's": { R: 'Negative', L: 'Negative' },
+      },
+    };
+    p.objective.beighton = 6;
+    const ob = section(p, 'objective');
+    const jm = ob?.rows.find((r) => r.label === 'Joint mobility')?.lines[0] ?? [];
+    expect(text(jm)).toBe(
+      'Tibiofemoral R grade 1 — considerable hypomobility; Patellofemoral R grade 3 — normal; Talocrural L grade 6 — unstable (hypermobility with instability); Subtalar L II'
+    );
+    expect(jm.find((sp) => sp.text.startsWith('grade 1'))?.flag).toBe('caution');
+    expect(jm.find((sp) => sp.text.startsWith('grade 3'))?.flag).toBeUndefined();
+    expect(jm.find((sp) => sp.text.startsWith('grade 6'))?.flag).toBe('concern');
+    expect(jm.find((sp) => sp.text === 'II')?.flag).toBeUndefined();
+
+    const myo = ob?.rows.find((r) => r.label === 'Myotomes')?.lines[0] ?? [];
+    expect(myo.find((sp) => sp.text === '4/5')?.flag).toBe('caution');
+    expect(myo.find((sp) => sp.text === '2/5')?.flag).toBe('concern');
+    expect(myo.find((sp) => sp.text === '5/5')?.flag).toBeUndefined();
+    const refl = ob?.rows.find((r) => r.label === 'Reflexes')?.lines[0] ?? [];
+    expect(refl.find((sp) => sp.text === '4+')?.flag).toBe('concern');
+
+    expect(rowText(ob, 'UMN signs')).toBe(
+      "Hoffmann's negative both sides; Babinski R positive, L negative"
+    );
+    const umn = ob?.rows.find((r) => r.label === 'UMN signs')?.lines[0] ?? [];
+    expect(umn.find((sp) => sp.text === 'positive')?.flag).toBe('concern');
+    expect(rowText(ob, 'Generalised hypermobility')).toBe('Beighton 6/9');
+
+    p.objective.beighton = 12;
+    expect(
+      section(p, 'objective')?.rows.find((r) => r.label === 'Generalised hypermobility')
+    ).toBeUndefined();
   });
 });

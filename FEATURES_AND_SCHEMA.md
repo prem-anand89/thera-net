@@ -620,6 +620,14 @@ any already-populated field (e.g. Manipulation hides Duration unless already set
 parameters prompt); Exercise doses offer `EXERCISE_PRESETS` (`3×10`, `3×12`, `3×15`, `3×30s hold`) and fold Assistance
 behind `+ Assistance` (auto-open when set). Load management shows `loadFieldsFor(primaryRegion)` plus any populated field
 with region-group placeholders (`+ All load fields` still reveals every field).
+Review fixes and shared rules (2026-11-28): Also-assess chips say "past surgery" or "past injury"; exercise presets
+show on every exercise line; with no region chosen, Load management shows every field. **One colour rule for editor and
+print:** `mobilityTone` (joint mobility: 3 clear, 2/4 neutral, 1/5 caution, 0/6 concern) and `neuroTone`
+(`src/domain/assessment/neuroScreen.ts`: myotomes keep MRC 0–5 — 4 caution, 0–3 concern; reflexes 2+ normal, 1+/3+
+caution, 0/4+ concern; dermatomes Reduced caution, Absent concern); the print colours only caution / concern. Payload
+(jsonb, no migration): `objective.beighton` (Beighton 0–9, generalised hypermobility, printed "Beighton 6/9", separate
+from focal joint mobility) and `objective.neuroScreen.umn` (Hoffmann's, Babinski, ankle clonus, R / L Negative /
+Positive; printed as a "UMN signs" row, positive in rust). No "mark the rest normal" in the neuro screen (owner).
 
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*

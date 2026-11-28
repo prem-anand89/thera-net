@@ -72,7 +72,8 @@ function countNeuroScreenLevels(ns: ObjectiveV14['neuroScreen']): number {
   return (
     (ns.dermatomes ? Object.keys(ns.dermatomes as Record<string, unknown>).length : 0) +
     (ns.myotomes ? Object.keys(ns.myotomes as Record<string, unknown>).length : 0) +
-    (ns.reflexes ? Object.keys(ns.reflexes as Record<string, unknown>).length : 0)
+    (ns.reflexes ? Object.keys(ns.reflexes as Record<string, unknown>).length : 0) +
+    (ns.umn ? Object.keys(ns.umn).length : 0)
   );
 }
 
@@ -171,9 +172,10 @@ export function ObjectiveSection({
     const secondary = (payload.chiefComplaint.secondaryComplaints ?? [])
       .map((c) => c.region)
       .filter((r): r is RegionKey => isRegionKey(r));
-    const past = [...(payload.history.surgeries ?? []), ...(payload.history.traumas ?? [])]
-      .map((r) => r.region)
-      .filter((r): r is RegionKey => isRegionKey(r));
+    const past = [
+      ...(payload.history.surgeries ?? []).map((r) => ({ region: r.region, kind: 'surgery' as const })),
+      ...(payload.history.traumas ?? []).map((r) => ({ region: r.region, kind: 'injury' as const })),
+    ].filter((r): r is { region: RegionKey; kind: 'surgery' | 'injury' } => isRegionKey(r.region));
     return alsoAssessChips({
       primary,
       secondary,
@@ -772,9 +774,11 @@ export function ObjectiveSection({
             const reasonText =
               chip.reason === 'secondary'
                 ? 'secondary'
-                : chip.reason === 'past'
-                  ? 'past injury'
-                  : 'neighbour';
+                : chip.reason === 'surgery'
+                  ? 'past surgery'
+                  : chip.reason === 'injury'
+                    ? 'past injury'
+                    : 'neighbour';
             return (
               <Button
                 key={chip.region}

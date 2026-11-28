@@ -19,14 +19,14 @@ export const REGION_NEIGHBOURS: Readonly<Record<RegionKey, readonly RegionKey[]>
 
 export interface AlsoAssessChip {
   region: RegionKey;
-  reason: 'secondary' | 'past' | 'neighbour';
+  reason: 'secondary' | 'surgery' | 'injury' | 'neighbour';
 }
 
 /** At most `max` chips: secondary complaints, then past surgery / injury, then neighbours; never the primary or an already-examined region. */
 export function alsoAssessChips(args: {
   primary: RegionKey | '';
   secondary: readonly RegionKey[];
-  past: readonly RegionKey[];
+  past: readonly { region: RegionKey; kind: 'surgery' | 'injury' }[];
   examined: readonly string[];
   max?: number;
 }): AlsoAssessChip[] {
@@ -38,7 +38,7 @@ export function alsoAssessChips(args: {
     out.push({ region, reason });
   };
   args.secondary.forEach((r) => add(r, 'secondary'));
-  args.past.forEach((r) => add(r, 'past'));
+  args.past.forEach((r) => add(r.region, r.kind));
   if (args.primary) REGION_NEIGHBOURS[args.primary].forEach((r) => add(r, 'neighbour'));
   return out.slice(0, args.max ?? 3);
 }

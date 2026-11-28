@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diagnosisChips, REGION_DIAGNOSES } from './diagnosisSuggestions';
-import { jointMobilityText, KALTENBORN_GRADES } from './jointMobilityScale';
+import { jointMobilityText, KALTENBORN_GRADES, mobilityTone } from './jointMobilityScale';
+import { isBeightonScore, neuroTone } from './neuroScreen';
 import { emptyPayloadV14 } from './catalogs';
 import { alsoAssessChips, REGION_NEIGHBOURS } from './regionNeighbours';
 import { loadFieldsFor, manualFieldsFor, regionGroup } from './treatmentFields';
@@ -23,12 +24,15 @@ describe('alsoAssessChips', () => {
     const chips = alsoAssessChips({
       primary: 'Elbow',
       secondary: ['Hip'],
-      past: ['Shoulder', 'Elbow'],
+      past: [
+        { region: 'Shoulder', kind: 'surgery' },
+        { region: 'Elbow', kind: 'injury' },
+      ],
       examined: [],
     });
     expect(chips).toEqual([
       { region: 'Hip', reason: 'secondary' },
-      { region: 'Shoulder', reason: 'past' },
+      { region: 'Shoulder', reason: 'surgery' },
       { region: 'Wrist / Hand', reason: 'neighbour' },
     ]);
   });
@@ -72,5 +76,32 @@ describe('treatment fields', () => {
     expect(loadFieldsFor('Elbow')).not.toContain('weightBearing');
     expect(loadFieldsFor('Elbow')).toContain('sling');
     expect(loadFieldsFor('Lumbar Spine')).not.toContain('sling');
+    expect(loadFieldsFor('')).toContain('weightBearing');
+    expect(loadFieldsFor('')).toContain('sling');
+    expect(loadFieldsFor('Head / Face')).toEqual(['restrictions']);
+  });
+});
+
+
+describe('slice 5 tones', () => {
+  it('mobilityTone', () => {
+    expect(['0', '1', '2', '3', '4', '5', '6', 'III', ''].map(mobilityTone)).toEqual([
+      'concern', 'caution', 'neutral', 'clear', 'neutral', 'caution', 'concern', 'neutral', 'neutral',
+    ]);
+  });
+  it('neuroTone', () => {
+    expect(neuroTone('myotomes', '5')).toBe('neutral');
+    expect(neuroTone('myotomes', '4')).toBe('caution');
+    expect(neuroTone('myotomes', '0')).toBe('concern');
+    expect(neuroTone('reflexes', '2+')).toBe('neutral');
+    expect(neuroTone('reflexes', '1+')).toBe('caution');
+    expect(neuroTone('reflexes', '3+')).toBe('caution');
+    expect(neuroTone('reflexes', '0')).toBe('concern');
+    expect(neuroTone('dermatomes', 'Reduced')).toBe('caution');
+    expect(neuroTone('dermatomes', 'Absent')).toBe('concern');
+  });
+  it('isBeightonScore', () => {
+    expect([0, 9, 5].every(isBeightonScore)).toBe(true);
+    expect([10, -1, 2.5, '5'].some(isBeightonScore)).toBe(false);
   });
 });

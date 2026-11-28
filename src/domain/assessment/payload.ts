@@ -215,7 +215,15 @@ export interface ObjectiveV14 {
   functionalScreen?: NamedFindingV14[];
   /** Neurodynamic tests (slump, SLR, ULTT …): `value` holds the result. Missing from the prototype export; added 2026-11-24. */
   neurodynamics?: NamedFindingV14[];
-  neuroScreen?: { dermatomes?: unknown; myotomes?: unknown; reflexes?: unknown };
+  neuroScreen?: {
+    dermatomes?: unknown;
+    myotomes?: unknown;
+    reflexes?: unknown;
+    /** Upper motor neurone signs (spine regions): Hoffmann's, Babinski, ankle clonus (owner, 2026-11-28). */
+    umn?: Partial<Record<string, { R?: 'Negative' | 'Positive'; L?: 'Negative' | 'Positive' }>>;
+  };
+  /** Generalised joint hypermobility, Beighton 0–9 — separate from focal joint mobility (owner, 2026-11-28). */
+  beighton?: number;
 }
 
 export interface ImpressionV14 {

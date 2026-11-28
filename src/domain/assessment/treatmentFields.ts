@@ -61,6 +61,18 @@ export const LOAD_FIELDS_BY_GROUP: Readonly<Record<RegionGroup, readonly LoadFie
   other: ['restrictions'],
 };
 
+const ALL_LOAD_FIELDS: readonly LoadField[] = [
+  'weightBearing',
+  'romLimit',
+  'brace',
+  'sling',
+  'motionPermission',
+  'liftCap',
+  'restrictions',
+];
+
+/** No region chosen yet → every field (narrowed once a region is set; review 2026-11-28). */
 export function loadFieldsFor(region: RegionKey | string): readonly LoadField[] {
+  if (!region.trim()) return ALL_LOAD_FIELDS;
   return LOAD_FIELDS_BY_GROUP[regionGroup(region)];
 }

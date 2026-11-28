@@ -1763,9 +1763,9 @@ export function InterventionSection({
                                               />
                                             )}
 
-                                            {idx === 0 && !readOnly && (
+                                            {!readOnly && (
                                               <div
-                                                data-testid={`exercise-presets-${dose.type}`}
+                                                data-testid={`exercise-presets-${dose.type}${idx ? `-${idx}` : ''}`}
                                                 className="flex flex-wrap items-center gap-1.5"
                                               >
                                                 <span className="text-[11px] font-medium text-[var(--muted)]">
