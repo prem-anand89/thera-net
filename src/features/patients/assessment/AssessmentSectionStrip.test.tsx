@@ -5,11 +5,21 @@ import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { secondarySentence } from '@/domain/assessment/sentences/secondary';
+import { syncStatus } from '@/sync/status';
 
 let mockPayload: AssessmentPayloadV14 = emptyPayloadV14();
 let mockReadOnly = false;
 let mockSaveIndicator: 'saved' | 'unsaved' | 'saving' = 'saved';
 let mockError = '';
+let mockLastSavedAt: string | null = null;
+let mockNoteMode: 'initial' | 'followup' = 'initial';
+let mockPatient: {
+  id: string;
+  name: string;
+  mrno: string;
+  age?: number | null;
+  sex?: 'M' | 'F' | 'Other' | null;
+} = { id: 'pat-1', name: 'Priya Reddy', mrno: '00214', age: 34, sex: 'F' };
 const mockSave = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
@@ -30,11 +40,14 @@ vi.mock('./useAssessmentEditor', () => ({
     canViewClinicalNotes: true,
     canPrintNotes: true,
     ready: true,
-    patient: { id: 'pat-1', name: 'Priya Reddy', mrno: '00214' },
+    patient: mockPatient,
     therapists: [{ id: 'th-1', name: 'Dr. Kumar' }],
     therapistId: 'th-1',
     setTherapistId: vi.fn(),
+    noteMode: mockNoteMode,
     visitDate: '2026-11-24',
+    clinicTimezone: 'Asia/Kolkata',
+    lastSavedAt: mockLastSavedAt,
     status: mockReadOnly ? 'completed' : 'draft',
     persistedNoteId: 'note-1',
     readOnly: mockReadOnly,
@@ -57,7 +70,11 @@ afterEach(() => {
   mockReadOnly = false;
   mockSaveIndicator = 'saved';
   mockError = '';
+  mockLastSavedAt = null;
+  mockNoteMode = 'initial';
+  mockPatient = { id: 'pat-1', name: 'Priya Reddy', mrno: '00214', age: 34, sex: 'F' };
   mockSave.mockReset();
+  syncStatus.set({ online: true, pending: 0, error: null });
   delete document.documentElement.dataset.wideMain;
 });
 
@@ -365,10 +382,109 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     expect(mockSave).toHaveBeenCalledWith('draft');
     unmountUnsaved();
 
-    // H2: Save now also appears when an error is present so the user can retry
+    // H2b: Error status renders "Not saved — Retry" button invoking draft save
     mockSaveIndicator = 'saved';
     mockError = 'Network timeout';
     render(<AssessmentEditorPage />);
-    expect(screen.getByRole('button', { name: 'Save now' })).toBeTruthy();
+    const retryBtn = screen.getByRole('button', { name: 'Not saved — Retry' });
+    fireEvent.click(retryBtn);
+    expect(mockSave).toHaveBeenCalledWith('draft');
+  });
+
+  it('implements H2b single counter, Focus dropdown, save states, Complete outline/solid threshold, Chart badge, and iPad portrait layout', () => {
+    // 1. Single counter only (no duplicate "n of 7 sections recorded"), identity + Re-assessment chip, Focus dropdown
+    mockNoteMode = 'followup';
+    mockLastSavedAt = '2026-11-28T08:35:00.000Z'; // 14:05 Asia/Kolkata
+    mockPayload = emptyPayloadV14();
+    mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
+    mockPayload.history.medicalConditions = ['Hypertension'];
+    mockPayload.screening.redFlags = { 'cancer-weight': 'No' };
+    mockPayload.objective.observation = [{ finding: 'Guarding' }];
+    mockPayload.bodyChart = {
+      marks: [],
+      segments: [
+        { segment: 'knee_ant|Right', symptom: 'Pain' },
+        { segment: 'calf|Right', symptom: 'Stiffness' },
+      ],
+    };
+
+    const { rerender, unmount } = render(<AssessmentEditorPage />);
+
+    // Single counter: 4/7 recorded on strip row; duplicate counter completely gone
+    expect(screen.getByTestId('strip-position').textContent).toBe('4/7 recorded');
+    expect(screen.queryByText(/of 7 sections recorded/)).toBeNull();
+
+    // Identity + assessment-type chip + Chart badge count (2) + saved time in clinic timezone
+    const desktopRow = screen.getByTestId('desktop-header-row');
+    expect(desktopRow.textContent).toContain('34 F · 00214');
+    expect(desktopRow.textContent).toContain('Re-assessment');
+    expect(screen.getByTestId('save-status').textContent).toBe('✓ Saved 14:05');
+    expect(within(screen.getByTestId('header-chart-btn')).getByTestId('chart-mark-count').textContent).toBe('2');
+
+    // Focus dropdown switches lens and closes on choice
+    const focusBtn = screen.getByTestId('focus-lens-btn');
+    expect(focusBtn.textContent).toContain('Focus: MSK');
+    fireEvent.click(focusBtn);
+    const focusMenu = screen.getByTestId('focus-lens-menu');
+    const neuroBtn = within(focusMenu).getByRole('button', { name: 'Neuro' });
+    expect(neuroBtn.className).toContain('min-h-11');
+    fireEvent.click(neuroBtn);
+    expect(mockPayload.lenses?.neuro).toBe(true);
+    expect(screen.queryByTestId('focus-lens-menu')).toBeNull();
+
+    // Complete is outlined at 4/7 and still opens reminder sheet on tap
+    const completeBtn = screen.getByTestId('header-complete-btn');
+    expect(completeBtn.getAttribute('data-variant')).toBe('outlined');
+    fireEvent.click(completeBtn);
+    expect(screen.getByTestId('complete-reminder-sheet')).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId('complete-reminder-sheet')).getByRole('button', { name: 'Go back' }));
+
+    // Add 5th section (Impression) -> Complete turns solid teal
+    mockPayload = {
+      ...mockPayload,
+      impression: { workingDiagnosis: 'Patellofemoral pain' },
+    };
+    rerender(<AssessmentEditorPage />);
+    expect(screen.getByTestId('strip-position').textContent).toBe('5/7 recorded');
+    expect(screen.getByTestId('header-complete-btn').getAttribute('data-variant')).toBe('solid');
+
+    // Offline save status
+    syncStatus.set({ online: false });
+    rerender(<AssessmentEditorPage />);
+    expect(screen.getByTestId('save-status').textContent).toBe('Offline — saved on this device');
+    syncStatus.set({ online: true });
+    unmount();
+
+    // 2. iPad portrait (820px): compact tablet row with ⚠ badge, ⋯ menu, Complete always visible (no overflow scroll)
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 820 });
+    try {
+      mockPayload = emptyPayloadV14();
+      mockPayload.history.allergies = 'Latex';
+      mockPayload.screening.redFlags = { 'cancer-weight': 'Yes' };
+      render(<AssessmentEditorPage />);
+
+      const tabletRow = screen.getByTestId('tablet-header-row');
+      expect(tabletRow.className).not.toContain('overflow-x-auto');
+      expect(within(tabletRow).getByTestId('header-complete-btn')).toBeTruthy();
+
+      // Safety badge shows count and opens popover listing alerts
+      const badge = within(tabletRow).getByTestId('header-safety-badge');
+      expect(badge.textContent).toContain('2');
+      fireEvent.click(badge);
+      const pop = screen.getByTestId('header-safety-popover');
+      expect(pop.textContent).toContain('Allergy:');
+      expect(pop.textContent).toContain('Red flag:');
+
+      // ⋯ menu holds Therapist, Expand all, Print, Save now
+      fireEvent.click(within(tabletRow).getByTestId('tablet-header-menu-btn'));
+      const menu = screen.getByTestId('tablet-header-menu');
+      expect(within(menu).getByLabelText('Attending therapist')).toBeTruthy();
+      expect(within(menu).getByRole('menuitem', { name: /Expand all sections/ })).toBeTruthy();
+      expect(within(menu).getByRole('menuitem', { name: 'Print' })).toBeTruthy();
+      expect(within(menu).getByRole('menuitem', { name: 'Save now' })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
+    }
   });
 });

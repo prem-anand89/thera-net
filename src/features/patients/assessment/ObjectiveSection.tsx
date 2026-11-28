@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
 import { isLegacyMobilityGrade, mobilityTone } from '@/domain/assessment/jointMobilityScale';
+import { BEIGHTON_KEY, isBeightonScore } from '@/domain/assessment/neuroScreen';
 import type {
   AssessmentPayloadV14,
   NamedFindingV14,
@@ -23,6 +24,7 @@ import {
   FieldRow,
   InlinePlusToggle,
   revealChipSmCls,
+  ScaleKeyButton,
   SegmentedChoice,
   useRevealFocus,
 } from './AssessmentControls';
@@ -134,6 +136,7 @@ export function ObjectiveSection({
   const [openFuncScreen, setOpenFuncScreen] = useState(() => Boolean(obj.functionalScreen?.length));
   const [openNeurodyn, setOpenNeurodyn] = useState(() => Boolean(obj.neurodynamics?.length));
   const [openNeuroScreen, setOpenNeuroScreen] = useState(() => hasNeuroScreenData(obj.neuroScreen));
+  const [openBeighton, setOpenBeighton] = useState(() => isBeightonScore(obj.beighton));
   const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
   const [openQuestionnaire, setOpenQuestionnaire] = useState(false);
 
@@ -207,6 +210,9 @@ export function ObjectiveSection({
       if (nextObj.neurodynamics && nextObj.neurodynamics.length === 0) delete nextObj.neurodynamics;
       if (nextObj.neuroScreen && !hasNeuroScreenData(nextObj.neuroScreen)) {
         delete nextObj.neuroScreen;
+      }
+      if (!isBeightonScore(nextObj.beighton)) {
+        delete nextObj.beighton;
       }
       return { ...prev, objective: nextObj };
     });
@@ -874,6 +880,71 @@ export function ObjectiveSection({
         />
       )}
 
+      {openBeighton && (
+        <Block
+          title="Generalised hypermobility"
+          testId="objective-block-beighton"
+          highlighted={isHighlighted('objective-block-beighton')}
+        >
+          <p className="pb-1 text-[11px] text-[var(--muted)]">
+            Beighton score 0–9 (whole-body constitutional trait — separate from focal joint mobility)
+          </p>
+          <FieldRow
+            label={
+              <span className="inline-flex items-center gap-0.5">
+                <span>Beighton score</span>
+                <ScaleKeyButton title="Beighton score (0–9)" rows={BEIGHTON_KEY} />
+              </span>
+            }
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Beighton score 0–9"
+                className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+              >
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((score, idx) => {
+                  const selected = obj.beighton === score;
+                  return (
+                    <Button
+                      key={score}
+                      type="button"
+                      disabled={readOnly}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        patchObjective((cur) => {
+                          const next = { ...cur };
+                          if (cur.beighton === score) delete next.beighton;
+                          else next.beighton = score;
+                          return next;
+                        })
+                      }
+                      className={`font-num min-h-8 px-2.5 py-1 text-xs font-medium tabular-nums tab:min-h-0 tab:px-2 tab:py-0.5 ${
+                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                      } ${
+                        selected
+                          ? 'bg-[var(--teal-mid)] font-semibold text-white'
+                          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {score}
+                    </Button>
+                  );
+                })}
+              </div>
+              {isBeightonScore(obj.beighton) && (
+                <span
+                  data-testid="beighton-score-readout"
+                  className="font-num text-xs font-semibold tabular-nums text-[var(--ink)]"
+                >
+                  {obj.beighton}/9
+                </span>
+              )}
+            </div>
+          </FieldRow>
+        </Block>
+      )}
+
       {(openAnotherRegion || secondaryRegions.length > 0) && (
         <>
           <Block
@@ -1033,6 +1104,16 @@ export function ObjectiveSection({
               onToggle={() => {
                 if (!openNeuroScreen) reveal('objective-block-neuro-screen');
                 setOpenNeuroScreen((v) => !v);
+              }}
+              disabled={readOnly}
+            />
+            <InlinePlusToggle
+              open={openBeighton}
+              label="Hypermobility (Beighton)"
+              count={isBeightonScore(obj.beighton) ? 1 : 0}
+              onToggle={() => {
+                if (!openBeighton) reveal('objective-block-beighton');
+                setOpenBeighton((v) => !v);
               }}
               disabled={readOnly}
             />

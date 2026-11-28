@@ -90,11 +90,13 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     expect(header?.className).not.toContain('bg-[var(--surface)]/95');
     expect(header?.className).not.toContain('backdrop-blur');
 
-    // Progress count moves to the start of the section strip as "2/7"; separate line is removed
-    expect(screen.getByTestId('phone-strip-progress').textContent).toBe('2/7');
+    // Progress count moves to the start of the section strip as plain text "2/7" (not a pill); separate line is removed
+    const phoneProgress = screen.getByTestId('phone-strip-progress');
+    expect(phoneProgress.textContent).toBe('2/7');
+    expect(phoneProgress.className).not.toContain('rounded-full');
     expect(screen.queryByText('2 of 7 sections recorded')).toBeNull();
 
-    // Open ⋯ menu: contains Patient ID in header + Therapist, Body chart, Print, Save draft
+    // Open ⋯ menu: contains Patient ID in header + Therapist, Body chart, Print, Save now
     const menuBtn = screen.getByTestId('phone-header-menu-btn');
     expect(menuBtn.className).toContain('min-h-11');
     fireEvent.click(menuBtn);
@@ -104,18 +106,19 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     expect(within(menu).getByLabelText('Attending therapist')).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Body chart/ })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: 'Print' })).toBeTruthy();
-    expect(within(menu).getByRole('menuitem', { name: 'Save draft' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Save now' })).toBeTruthy();
 
-    // Save draft from menu invokes editor.save('draft') and closes menu
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Save draft' }));
+    // Save now from menu invokes editor.save('draft') and closes menu
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Save now' }));
     expect(mockSave).toHaveBeenCalledWith('draft');
     expect(screen.queryByTestId('phone-header-menu')).toBeNull();
 
-    // Sticky bottom action bar shows save status + Complete (>= 44px)
+    // Sticky bottom action bar shows save status + Complete (>= 44px, outlined below 5/7)
     const bottomBar = screen.getByTestId('phone-bottom-bar');
-    expect(within(bottomBar).getByRole('status').textContent).toBe('Saved');
+    expect(within(bottomBar).getByRole('status').textContent).toBe('✓ Saved');
     const completeBtn = within(bottomBar).getByRole('button', { name: 'Complete' });
     expect(completeBtn.className).toContain('min-h-11');
+    expect(completeBtn.getAttribute('data-variant')).toBe('outlined');
     fireEvent.click(completeBtn);
     // Partial note opens the non-blocking reminder sheet; "Complete anyway" saves completed
     const reminderSheet = screen.getByTestId('complete-reminder-sheet');
@@ -177,10 +180,11 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     fireEvent.scroll(strip);
     expect(screen.queryByTestId('strip-left-fade')).toBeNull();
 
-    // R6: 1-tap Chart button sits in phone sticky bottom bar and toggles the body chart rail/sheet
+    // R6 + H2b: 1-tap Chart button sits in phone sticky bottom bar with optional mark badge and toggles rail/sheet
     const bottomBar = screen.getByTestId('phone-bottom-bar');
     const chartBtn = within(bottomBar).getByTestId('phone-bottom-chart-btn');
-    expect(chartBtn.textContent).toBe('Chart');
+    expect(chartBtn.textContent).toContain('Chart');
+    expect(within(chartBtn).queryByTestId('chart-mark-count')).toBeNull();
     expect(chartBtn.getAttribute('aria-pressed')).toBe('false');
 
     fireEvent.click(chartBtn);

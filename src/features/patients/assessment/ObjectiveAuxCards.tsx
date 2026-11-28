@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
+import {
+  neuroTone,
+  UMN_REGIONS,
+  UMN_SIGNS,
+  type UmnResult,
+  type UmnSigns,
+} from '@/domain/assessment/neuroScreen';
 import type { NamedFindingV14, ObjectiveV14, RegionKey, Side } from '@/domain/assessment/payload';
 import { REGION_OPTIONS } from '@/domain/assessment/regions';
 import {
@@ -14,7 +21,7 @@ import {
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import { type Tone } from './assessmentColours';
-import { REFLEX_SCALE_KEY, type ScaleKeyRow } from './scaleKeys';
+import { MMT_SCALE_KEY, REFLEX_SCALE_KEY, type ScaleKeyRow } from './scaleKeys';
 
 const GRADE_ACTIVE_TONE: Record<Tone, string> = {
   neutral: 'bg-[var(--teal-mid)] font-semibold text-white',
@@ -1495,6 +1502,7 @@ export function ObjectiveNeuroScreenCard({
   const dermMap = asLevelMap(neuroScreen?.dermatomes);
   const myoMap = asLevelMap(neuroScreen?.myotomes);
   const reflexMap = asLevelMap(neuroScreen?.reflexes);
+  const umnMap: UmnSigns = neuroScreen?.umn ?? {};
 
   const [dermRows, setDermRows] = useState<string[]>(() => {
     const grp = neuroScreenGroupForRegion(region);
@@ -1514,6 +1522,19 @@ export function ObjectiveNeuroScreenCard({
     if (grp) NEURO_SCREEN_CONFIG[grp].reflexes.forEach((r) => seed.add(r));
     return [...seed];
   });
+  const [umnRows, setUmnRows] = useState<string[]>(() => Object.keys(umnMap));
+  const visibleUmnRows = Array.from(new Set([...umnRows, ...Object.keys(umnMap)]));
+  const showUmnPreset =
+    UMN_REGIONS.has(region) || Object.keys(umnMap).length > 0 || visibleUmnRows.length > 0;
+
+  function hasAnyNeuro(ns: NonNullable<ObjectiveV14['neuroScreen']>): boolean {
+    return (
+      Object.keys(asLevelMap(ns.dermatomes)).length > 0 ||
+      Object.keys(asLevelMap(ns.myotomes)).length > 0 ||
+      Object.keys(asLevelMap(ns.reflexes)).length > 0 ||
+      Object.keys(ns.umn ?? {}).length > 0
+    );
+  }
 
   // Additive region refresh (never removes existing rows)
   useEffect(() => {
@@ -1545,11 +1566,7 @@ export function ObjectiveNeuroScreenCard({
     if (Object.keys(nextGroupMap).length > 0) nextNs[group] = nextGroupMap;
     else delete nextNs[group];
 
-    const hasAny =
-      Object.keys(asLevelMap(nextNs.dermatomes)).length > 0 ||
-      Object.keys(asLevelMap(nextNs.myotomes)).length > 0 ||
-      Object.keys(asLevelMap(nextNs.reflexes)).length > 0;
-    onChangeNeuroScreen(hasAny ? nextNs : undefined);
+    onChangeNeuroScreen(hasAnyNeuro(nextNs) ? nextNs : undefined);
   }
 
   function removeLevel(group: 'dermatomes' | 'myotomes' | 'reflexes', level: string) {
@@ -1568,11 +1585,7 @@ export function ObjectiveNeuroScreenCard({
       const nextNs: NonNullable<ObjectiveV14['neuroScreen']> = { ...(neuroScreen ?? {}) };
       if (Object.keys(nextGroupMap).length > 0) nextNs[group] = nextGroupMap;
       else delete nextNs[group];
-      const hasAny =
-        Object.keys(asLevelMap(nextNs.dermatomes)).length > 0 ||
-        Object.keys(asLevelMap(nextNs.myotomes)).length > 0 ||
-        Object.keys(asLevelMap(nextNs.reflexes)).length > 0;
-      onChangeNeuroScreen(hasAny ? nextNs : undefined);
+      onChangeNeuroScreen(hasAnyNeuro(nextNs) ? nextNs : undefined);
     }
 
     notifyRemove(level, () => {
@@ -1597,15 +1610,66 @@ export function ObjectiveNeuroScreenCard({
     });
   }
 
-  function applyPreset(preset: 'ul' | 'll' | 'reflex') {
+  function setUmnResult(sign: string, side: 'R' | 'L', val: UmnResult) {
+    const curUmn: UmnSigns = neuroScreen?.umn ?? {};
+    const prevSides = curUmn[sign] ?? {};
+    const nextSides = { ...prevSides };
+    if (nextSides[side] === val) delete nextSides[side];
+    else nextSides[side] = val;
+
+    const nextUmn: UmnSigns = { ...curUmn };
+    if (nextSides.R || nextSides.L) nextUmn[sign] = nextSides;
+    else delete nextUmn[sign];
+
+    const nextNs: NonNullable<ObjectiveV14['neuroScreen']> = { ...(neuroScreen ?? {}) };
+    if (Object.keys(nextUmn).length > 0) nextNs.umn = nextUmn;
+    else delete nextNs.umn;
+
+    onChangeNeuroScreen(hasAnyNeuro(nextNs) ? nextNs : undefined);
+  }
+
+  function removeUmnSign(sign: string) {
+    const removedIdx = visibleUmnRows.indexOf(sign);
+    setUmnRows((p) => p.filter((x) => x !== sign));
+    const curUmn: UmnSigns = neuroScreen?.umn ?? {};
+    const removedVal = curUmn[sign];
+    if (removedVal) {
+      const nextUmn: UmnSigns = { ...curUmn };
+      delete nextUmn[sign];
+      const nextNs: NonNullable<ObjectiveV14['neuroScreen']> = { ...(neuroScreen ?? {}) };
+      if (Object.keys(nextUmn).length > 0) nextNs.umn = nextUmn;
+      else delete nextNs.umn;
+      onChangeNeuroScreen(hasAnyNeuro(nextNs) ? nextNs : undefined);
+    }
+
+    notifyRemove(sign, () => {
+      setUmnRows((p) => {
+        if (p.includes(sign)) return p;
+        const copy = [...p];
+        copy.splice(removedIdx >= 0 ? Math.min(removedIdx, copy.length) : copy.length, 0, sign);
+        return copy;
+      });
+      if (removedVal) {
+        const latestNs = neuroScreenRef.current ?? {};
+        onChangeNeuroScreen({
+          ...latestNs,
+          umn: { ...(latestNs.umn ?? {}), [sign]: removedVal },
+        });
+      }
+    });
+  }
+
+  function applyPreset(preset: 'ul' | 'll' | 'reflex' | 'umn') {
     if (preset === 'ul') {
       setDermRows((p) => Array.from(new Set([...p, ...NEURO_SCREEN_CONFIG.cervical.dermatomes])));
       setMyoRows((p) => Array.from(new Set([...p, ...NEURO_SCREEN_CONFIG.cervical.myotomes])));
     } else if (preset === 'll') {
       setDermRows((p) => Array.from(new Set([...p, ...NEURO_SCREEN_CONFIG.lumbar.dermatomes])));
       setMyoRows((p) => Array.from(new Set([...p, ...NEURO_SCREEN_CONFIG.lumbar.myotomes])));
-    } else {
+    } else if (preset === 'reflex') {
       setReflexRows((p) => Array.from(new Set([...p, ...REFLEX_POOL])));
+    } else {
+      setUmnRows((p) => Array.from(new Set([...p, ...UMN_SIGNS])));
     }
   }
 
@@ -1626,6 +1690,11 @@ export function ObjectiveNeuroScreenCard({
             <span className="inline-flex items-center gap-0.5">
               <span>{title}</span>
               <ScaleKeyButton title="Deep tendon reflexes (0–4+)" rows={REFLEX_SCALE_KEY} />
+            </span>
+          ) : group === 'myotomes' ? (
+            <span className="inline-flex items-center gap-0.5">
+              <span>{title}</span>
+              <ScaleKeyButton title="MRC manual muscle testing (0–5)" rows={MMT_SCALE_KEY} />
             </span>
           ) : (
             title
@@ -1675,22 +1744,27 @@ export function ObjectiveNeuroScreenCard({
                             aria-label={`${title} ${lvl} ${side}`}
                             className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
                           >
-                            {options.map((opt, oIdx) => (
-                              <Button
-                                key={opt}
-                                type="button"
-                                disabled={readOnly}
-                                aria-pressed={vals[side] === opt}
-                                onClick={() => setGrade(group, lvl, side, opt)}
-                                className={`font-num min-h-8 px-2.5 py-1 text-[11px] font-medium tabular-nums tab:min-h-0 tab:px-2 tab:py-0.5 ${oIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                                  } ${vals[side] === opt
-                                    ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                  }`}
-                              >
-                                {opt}
-                              </Button>
-                            ))}
+                            {options.map((opt, oIdx) => {
+                              const isSelected = vals[side] === opt;
+                              const activeTone = isSelected ? neuroTone(group, opt) : undefined;
+                              return (
+                                <Button
+                                  key={opt}
+                                  type="button"
+                                  disabled={readOnly}
+                                  aria-pressed={isSelected}
+                                  data-tone={activeTone}
+                                  onClick={() => setGrade(group, lvl, side, opt)}
+                                  className={`font-num min-h-8 px-2.5 py-1 text-[11px] font-medium tabular-nums tab:min-h-0 tab:px-2 tab:py-0.5 ${oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                    } ${activeTone
+                                      ? GRADE_ACTIVE_TONE[activeTone]
+                                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                    }`}
+                                >
+                                  {opt}
+                                </Button>
+                              );
+                            })}
                           </div>
                         </div>
                       ))}
@@ -1713,6 +1787,8 @@ export function ObjectiveNeuroScreenCard({
       </FieldRow>
     );
   }
+
+  const unusedUmnSigns = UMN_SIGNS.filter((s) => !visibleUmnRows.includes(s));
 
   return (
     <Block
@@ -1752,6 +1828,16 @@ export function ObjectiveNeuroScreenCard({
             >
               + Standard reflexes
             </Button>
+            {showUmnPreset && (
+              <Button
+                type="button"
+                disabled={readOnly}
+                onClick={() => applyPreset('umn')}
+                className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+              >
+                + UMN signs
+              </Button>
+            )}
           </div>
         </FieldRow>
 
@@ -1781,6 +1867,102 @@ export function ObjectiveNeuroScreenCard({
           ['0', '1+', '2+', '3+', '4+'],
           reflexMap,
           (lvl) => setReflexRows((p) => (p.includes(lvl) ? p : [...p, lvl]))
+        )}
+
+        {visibleUmnRows.length > 0 && (
+          <FieldRow label="UMN signs">
+            <div data-testid="neuro-umn-group" className="flex flex-col gap-1.5">
+              {unusedUmnSigns.length > 0 && (
+                <div>
+                  <select
+                    disabled={readOnly}
+                    aria-label="Add UMN sign"
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setUmnRows((p) => (p.includes(e.target.value) ? p : [...p, e.target.value]));
+                      }
+                    }}
+                    className={`${assessmentSelectCls} !py-0.5 !text-xs`}
+                  >
+                    <option value="">+ Add sign…</option>
+                    {unusedUmnSigns.map((sign) => (
+                      <option key={sign} value={sign}>
+                        {sign}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="divide-y divide-[var(--border)]/55">
+                {visibleUmnRows.map((sign) => {
+                  const vals = umnMap[sign] ?? {};
+                  return (
+                    <div
+                      key={sign}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 py-2 first:pt-0 last:pb-0 tab:grid-cols-[116px_minmax(0,1fr)_auto] tab:items-center tab:gap-2"
+                    >
+                      <span className="col-start-1 row-start-1 text-xs font-semibold text-[var(--ink)]">
+                        {sign}
+                      </span>
+                      <div className="col-span-2 flex flex-col gap-1.5 tab:col-span-1 tab:col-start-2 tab:row-start-1 tab:flex-row tab:flex-wrap tab:items-center tab:gap-2.5">
+                        {(['R', 'L'] as const).map((side) => (
+                          <div key={side} className="inline-flex items-center gap-1.5">
+                            <span className="w-3 text-[11px] font-bold text-[var(--muted)]">
+                              {side}
+                            </span>
+                            <div
+                              role="group"
+                              aria-label={`UMN signs ${sign} ${side}`}
+                              className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                            >
+                              {(['Negative', 'Positive'] as const).map((opt, oIdx) => {
+                                const isSelected = vals[side] === opt;
+                                const activeTone: Tone | undefined = isSelected
+                                  ? opt === 'Positive'
+                                    ? 'concern'
+                                    : 'neutral'
+                                  : undefined;
+                                return (
+                                  <Button
+                                    key={opt}
+                                    type="button"
+                                    disabled={readOnly}
+                                    aria-pressed={isSelected}
+                                    data-tone={activeTone}
+                                    onClick={() => setUmnResult(sign, side, opt)}
+                                    className={`min-h-8 px-2.5 py-1 text-[11px] font-medium tab:min-h-0 tab:px-2 tab:py-0.5 ${
+                                      oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                    } ${
+                                      activeTone
+                                        ? GRADE_ACTIVE_TONE[activeTone]
+                                        : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                    }`}
+                                  >
+                                    {opt}
+                                  </Button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        disabled={readOnly}
+                        aria-label={`Remove ${sign}`}
+                        onClick={() => removeUmnSign(sign)}
+                        className="col-start-2 row-start-1 inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1 text-xs text-[var(--muted)] hover:text-[var(--rust)] tab:col-start-3 tab:min-h-0 tab:min-w-0"
+                      >
+                        ✕
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </FieldRow>
         )}
       </div>
     </Block>

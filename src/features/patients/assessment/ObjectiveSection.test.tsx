@@ -900,9 +900,115 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
 
     // H3: Reflexes ? button sits inline beside "Reflexes" in the FieldRow label
     const neuroBlock = screen.getByTestId('objective-block-neuro-screen');
-    const reflexKeyBtn = within(neuroBlock).getByRole('button', { name: 'Scale key' });
-    const inlineLabelWrap = reflexKeyBtn.parentElement?.parentElement;
-    expect(inlineLabelWrap?.textContent).toContain('Reflexes');
-    expect(inlineLabelWrap?.className).toContain('inline-flex');
+    const neuroKeyBtns = within(neuroBlock).getAllByRole('button', { name: 'Scale key' });
+    const reflexKeyBtn = neuroKeyBtns.find((btn) =>
+      btn.parentElement?.parentElement?.textContent?.includes('Reflexes'),
+    );
+    expect(reflexKeyBtn).toBeTruthy();
+    expect(reflexKeyBtn?.parentElement?.parentElement?.className).toContain('inline-flex');
+  });
+
+  it('adds opt-in Beighton 0–9 block in More (H5), inline Myotomes ? key (H6.1), neuroTone colours (H6.3), and spine-gated UMN signs (H6.4) (Slice 5b)', () => {
+    // 1. Non-spine region (Elbow): Beighton starts hidden; Neuro screen hides + UMN signs when no UMN data exists
+    const elbow = emptyPayloadV14();
+    elbow.chiefComplaint.anatomicalRegion = 'Elbow';
+    elbow.chiefComplaint.side = 'Right';
+
+    const { container, unmount } = render(<Harness initial={elbow} />);
+    expect(screen.queryByTestId('objective-block-beighton')).toBeNull();
+
+    // H5: Open Beighton from More, inspect key, select 6, tap 6 again to clear
+    clickTextBtn(container, '+ Hypermobility (Beighton)');
+    const beightonBlock = screen.getByTestId('objective-block-beighton');
+    const beightonKeyBtn = within(beightonBlock).getByRole('button', { name: 'Scale key' });
+    fireEvent.click(beightonKeyBtn);
+    expect(within(beightonBlock).getByTestId('scale-key-popover').textContent).toContain('Palms flat on the floor');
+    fireEvent.click(beightonKeyBtn);
+
+    clickGroupBtn(container, 'Beighton score 0–9', '6');
+    expect(screen.getByTestId('beighton-score-readout').textContent).toBe('6/9');
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.beighton).toBe(6);
+
+    clickGroupBtn(container, 'Beighton score 0–9', '6');
+    expect(screen.queryByTestId('beighton-score-readout')).toBeNull();
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.beighton).toBeUndefined();
+
+    // H6.4: Non-spine Neuro screen does not offer + UMN signs when no UMN data exists
+    clickTextBtn(container, '+ Neuro screen');
+    const elbowNeuro = screen.getByTestId('objective-block-neuro-screen');
+    expect(within(elbowNeuro).queryByRole('button', { name: '+ UMN signs' })).toBeNull();
+    unmount();
+
+    // 2. Spine region (Cervical Spine) + pre-existing Beighton score auto-opens Beighton
+    const cervical = emptyPayloadV14();
+    cervical.chiefComplaint.anatomicalRegion = 'Cervical Spine';
+    cervical.objective.beighton = 5;
+    cervical.objective.neuroScreen = {
+      dermatomes: { C5: { R: 'Normal' } },
+      myotomes: { 'C5 — Deltoid': { R: '5' } },
+      reflexes: { 'Biceps (C5)': { R: '2+' } },
+    };
+
+    const { container: cContainer, unmount: unmountCervical } = render(<Harness initial={cervical} />);
+    expect(screen.getByTestId('objective-block-beighton')).toBeTruthy();
+    expect(screen.getByTestId('beighton-score-readout').textContent).toBe('5/9');
+
+    const neuroBlock = screen.getByTestId('objective-block-neuro-screen');
+
+    // H6.1: Inline Myotomes ? key opens MMT_SCALE_KEY
+    const myoKeyBtn = within(neuroBlock)
+      .getAllByRole('button', { name: 'Scale key' })
+      .find((btn) => btn.parentElement?.parentElement?.textContent?.includes('Myotomes'));
+    expect(myoKeyBtn).toBeTruthy();
+    fireEvent.click(myoKeyBtn!);
+    expect(within(neuroBlock).getByTestId('scale-key-popover').textContent).toContain('movement without gravity');
+    fireEvent.click(myoKeyBtn!);
+
+    // H6.3: neuroTone colours on Dermatomes, Myotomes, Reflexes
+    const btnIn = (aria: string, label: string) =>
+      within(cContainer.querySelector(`[aria-label="${aria}"]`) as HTMLElement).getByRole('button', { name: label });
+
+    expect(btnIn('Dermatomes C5 R', 'Normal').getAttribute('data-tone')).toBe('neutral');
+    fireEvent.click(btnIn('Dermatomes C5 R', 'Reduced'));
+    expect(btnIn('Dermatomes C5 R', 'Reduced').getAttribute('data-tone')).toBe('caution');
+    fireEvent.click(btnIn('Dermatomes C5 R', 'Absent'));
+    expect(btnIn('Dermatomes C5 R', 'Absent').getAttribute('data-tone')).toBe('concern');
+
+    expect(btnIn('Myotomes C5 — Deltoid R', '5').getAttribute('data-tone')).toBe('neutral');
+    fireEvent.click(btnIn('Myotomes C5 — Deltoid R', '4'));
+    expect(btnIn('Myotomes C5 — Deltoid R', '4').getAttribute('data-tone')).toBe('caution');
+    fireEvent.click(btnIn('Myotomes C5 — Deltoid R', '3'));
+    expect(btnIn('Myotomes C5 — Deltoid R', '3').getAttribute('data-tone')).toBe('concern');
+
+    expect(btnIn('Reflexes Biceps (C5) R', '2+').getAttribute('data-tone')).toBe('neutral');
+    fireEvent.click(btnIn('Reflexes Biceps (C5) R', '3+'));
+    expect(btnIn('Reflexes Biceps (C5) R', '3+').getAttribute('data-tone')).toBe('caution');
+    fireEvent.click(btnIn('Reflexes Biceps (C5) R', '4+'));
+    expect(btnIn('Reflexes Biceps (C5) R', '4+').getAttribute('data-tone')).toBe('concern');
+
+    // H6.4: + UMN signs offered for spine; untouched rows stay absent; Positive = concern, Negative = neutral
+    fireEvent.click(within(neuroBlock).getByRole('button', { name: '+ UMN signs' }));
+    expect(screen.getByTestId('neuro-umn-group')).toBeTruthy();
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.neuroScreen?.umn).toBeUndefined();
+
+    fireEvent.click(btnIn('UMN signs Babinski R', 'Positive'));
+    fireEvent.click(btnIn('UMN signs Babinski L', 'Negative'));
+    expect(btnIn('UMN signs Babinski R', 'Positive').getAttribute('data-tone')).toBe('concern');
+    expect(btnIn('UMN signs Babinski L', 'Negative').getAttribute('data-tone')).toBe('neutral');
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.neuroScreen?.umn).toEqual({ Babinski: { R: 'Positive', L: 'Negative' } });
+    unmountCervical();
+
+    // H6.4: Non-spine region still shows UMN signs when UMN data already exists, and preserves UMN-only neuroScreen
+    const umnOnly = emptyPayloadV14();
+    umnOnly.chiefComplaint.anatomicalRegion = 'Knee';
+    umnOnly.objective.neuroScreen = { umn: { "Hoffmann's": { R: 'Positive' } } };
+    render(<Harness initial={umnOnly} />);
+    const kneeNeuro = screen.getByTestId('objective-block-neuro-screen');
+    expect(within(kneeNeuro).getByRole('button', { name: '+ UMN signs' })).toBeTruthy();
+    expect(screen.getByTestId('neuro-umn-group').textContent).toContain("Hoffmann's");
   });
 });

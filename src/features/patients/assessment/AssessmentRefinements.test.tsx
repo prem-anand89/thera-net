@@ -428,10 +428,10 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
 
     render(<AssessmentEditorPage />);
 
-    // Part 4: header PatientFollowUpLine receives label="Patient follow-up" emptyText="not set"
+    // Part 4 + H2b: header Row 2 PatientFollowUpLine receives label="Follow-up:" emptyText="not set"
     expect(followUpPropsSeen.length).toBeGreaterThan(0);
     for (const seen of followUpPropsSeen) {
-      expect(seen.label).toBe('Patient follow-up');
+      expect(seen.label).toBe('Follow-up:');
       expect(seen.emptyText).toBe('not set');
     }
 

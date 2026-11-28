@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { followUpState, type FollowUpState } from '@/domain/followUp';
-import { formatDateDMY } from '@/domain/fiscalYear';
+import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
 import type { Patient } from '@/domain/types';
 import { repos } from '@/services';
@@ -35,12 +35,15 @@ export function PatientFollowUpLine({
   patient,
   label = 'Follow-up',
   emptyText = 'none',
+  compact = false,
 }: {
   patient: Patient;
   /** Leading label; defaults keep every existing screen unchanged. */
   label?: string;
   /** Shown when no follow-up date is set. */
   emptyText?: string;
+  /** Quiet inline layout for sticky bars ("Follow-up: not set · Set" / "Follow-up: 12 Dec"). */
+  compact?: boolean;
 }) {
   const clinic = useClinic();
   const [open, setOpen] = useState(false);
@@ -50,6 +53,36 @@ export function PatientFollowUpLine({
   const { state, daysFromDue } = followUpState(patient, visits ?? [], appointments ?? [], today);
   const tone =
     state === 'due' || state === 'overdue' ? 'text-[var(--rust)]' : state === 'missed' || state === 'expired' ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]';
+
+  if (compact) {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs" data-testid="patient-follow-up">
+        <span className="text-[var(--muted)]">{label}</span>
+        {patient.followUpOn ? (
+          <button
+            type="button"
+            className={`font-medium hover:underline ${tone}`}
+            onClick={() => setOpen(true)}
+          >
+            {formatDateDM(patient.followUpOn)}
+          </button>
+        ) : (
+          <>
+            <span className="text-[var(--muted)]">{emptyText}</span>
+            <span aria-hidden="true" className="text-[var(--border)]">·</span>
+            <button
+              type="button"
+              className="font-medium text-[var(--teal)] hover:underline"
+              onClick={() => setOpen(true)}
+            >
+              Set
+            </button>
+          </>
+        )}
+        <FollowUpDialog open={open} patientId={patient.id} onClose={() => setOpen(false)} />
+      </span>
+    );
+  }
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm" data-testid="patient-follow-up">

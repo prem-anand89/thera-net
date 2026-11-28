@@ -3,6 +3,7 @@ import { useBlocker } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import {
   computeDerivedFieldsV14,
   emptyPayloadV14,
@@ -55,6 +56,8 @@ export interface AssessmentEditorState {
   persistedNoteId: string | undefined;
   visitDate: string | null;
   today: string;
+  clinicTimezone?: string;
+  lastSavedAt?: string | null;
   busy: boolean;
   error: string | null;
   setError: (e: string | null) => void;
@@ -107,6 +110,7 @@ export function useAssessmentEditor({
   const [ready, setReady] = useState(false);
   const [persistedNoteId, setPersistedNoteId] = useState<string | undefined>(noteId);
   const [saveIndicator, setSaveIndicator] = useState<'saved' | 'saving' | 'unsaved'>('saved');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedNoteIdRef = useRef<string | null>(null);
@@ -189,6 +193,7 @@ export function useAssessmentEditor({
           : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
         setPayload(hydrated);
         savedSnapshotRef.current = JSON.stringify(hydrated);
+        setLastSavedAt(existingNote.updatedAt ?? null);
         setSaveIndicator('saved');
         setReady(true);
         return;
@@ -215,6 +220,7 @@ export function useAssessmentEditor({
           : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
         setPayload(hydrated);
         savedSnapshotRef.current = JSON.stringify(hydrated);
+        setLastSavedAt(openDraft.updatedAt ?? null);
         setSaveIndicator('saved');
         setReady(true);
         notifyNoteId(openDraft.id);
@@ -269,6 +275,7 @@ export function useAssessmentEditor({
       setPrevious(prevPayload);
       setPayload(fresh);
       savedSnapshotRef.current = JSON.stringify(fresh);
+      setLastSavedAt(null);
       setSaveIndicator('saved');
       setReady(true);
     }
@@ -366,6 +373,7 @@ export function useAssessmentEditor({
         savedSnapshotRef.current = JSON.stringify(payload);
         isDirtyRef.current = false;
         setStatus(nextStatus);
+        setLastSavedAt(saved.updatedAt || new Date().toISOString());
         setSaveIndicator('saved');
         notifyNoteId(saved.id);
         if (explicit) onSaved();
@@ -446,6 +454,8 @@ export function useAssessmentEditor({
     persistedNoteId,
     visitDate: linkedVisit?.visitDate ?? null,
     today: clinicToday(clinic ?? {}),
+    clinicTimezone: clinicTimezone(clinic ?? {}),
+    lastSavedAt,
     busy,
     error,
     setError,
