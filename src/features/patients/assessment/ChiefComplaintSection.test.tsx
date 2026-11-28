@@ -178,7 +178,13 @@ describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 sl
     fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
 
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Problem & region', 'Symptoms & onset', 'Pain', 'More']);
+    expect(headings).toEqual([
+      'Problem & region',
+      'Symptoms & onset',
+      'Pain',
+      'Function & outcomes',
+      'More',
+    ]);
 
     const problemBlock = screen.getByTestId('cc-block-problem');
     expect(within(problemBlock).getByLabelText('Most limited activity today')).toBeTruthy();

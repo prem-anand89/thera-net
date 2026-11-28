@@ -60,6 +60,7 @@ import {
   revealChipSmCls,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
 
 function toggleInList<T extends string>(list: readonly T[] | undefined, item: T): T[] {
   const cur = list ?? [];
@@ -545,6 +546,11 @@ export function ChiefComplaintSection({
             </div>
           )}
         </div>
+      )}
+
+      {/* Function & outcomes stays visible while carried complaint is folded */}
+      {!showFullForm && (
+        <OutcomeMeasuresBlock payload={payload} onChange={onChange} readOnly={readOnly} />
       )}
 
       {showFullForm && (
@@ -1529,6 +1535,9 @@ export function ChiefComplaintSection({
               </div>
             </Block>
           )}
+
+          {/* Function & outcomes (right after Pain block) */}
+          <OutcomeMeasuresBlock payload={payload} onChange={onChange} readOnly={readOnly} />
 
           {/* 4. More: Secondary complaint, Psychosocial, Work & sport, Subjective notes */}
           <Block title="More" testId="cc-block-more">

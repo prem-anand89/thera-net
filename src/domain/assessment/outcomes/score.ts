@@ -1,6 +1,7 @@
 import type { MeasureChange, OutcomeEntryV14, OutcomeScale, ScoreResult } from './types';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
+const sumOf = (xs: number[]) => xs.reduce((s, v) => s + v, 0);
 
 /** Pure scoring of a questionnaire from its answers. Unanswered items stay absent; nothing is invented. */
 export function scoreQuestionnaire(
@@ -14,39 +15,86 @@ export function scoreQuestionnaire(
     if (typeof v === 'boolean') return v ? 1 : 0;
     return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
   };
-  const answeredItems = items.filter((i) => num(i.id) !== undefined);
-  const answered = answeredItems.length;
+  const vals = (ids: readonly string[]) =>
+    ids.map(num).filter((v): v is number => v !== undefined);
+  const allVals = vals(items.map((i) => i.id));
+  const answered = allVals.length;
+  const none: ScoreResult = { score: null, answered, total, complete: false };
   const sc = scale.scoring;
-  if (!sc) return { score: null, answered, total, complete: false };
+  if (!sc) return none;
 
-  if (sc.method === 'sum') {
-    const need = sc.minAnswered ?? total;
-    if (answered < need || answered === 0) return { score: null, answered, total, complete: false };
-    const sum = answeredItems.reduce((s, i) => s + (num(i.id) ?? 0), 0);
-    const score = answered === total ? sum : round1((sum / answered) * total);
-    return { score, answered, total, complete: true };
-  }
-
-  // sectionPercent
-  const spec = scale.answer?.kind === 'range' ? scale.answer : undefined;
-  const maxPer = spec ? spec.max - spec.min : 1;
-  const subscores: Record<string, number> = {};
-  let allOk = true;
-  for (const section of sc.sections) {
-    const inSection = items.filter((i) => i.section === section);
-    const got = inSection.filter((i) => num(i.id) !== undefined);
-    const need = sc.minAnsweredPerSection[section] ?? inSection.length;
-    if (got.length < need || got.length === 0) {
-      allOk = false;
-      continue;
+  switch (sc.method) {
+    case 'sum': {
+      if (answered === 0 || answered < sc.minAnswered) return none;
+      const s = sumOf(allVals);
+      const score =
+        answered === total
+          ? s
+          : sc.missing === 'mean' || sc.missing === 'prorate'
+            ? round1((s / answered) * total)
+            : s;
+      return { score, answered, total, complete: true };
     }
-    const sum = got.reduce((s, i) => s + (num(i.id) ?? 0), 0);
-    subscores[section] = round1((sum / (got.length * maxPer)) * 100);
+    case 'lookup': {
+      if (answered < total) return none;
+      const raw = sumOf(allVals);
+      const score = sc.table[raw];
+      return score === undefined ? none : { score: round1(score), answered, total, complete: true };
+    }
+    case 'percentOfMax': {
+      if (answered === 0 || answered < sc.minAnswered) return none;
+      return {
+        score: round1((sumOf(allVals) / (answered * sc.maxPerItem)) * 100),
+        answered,
+        total,
+        complete: true,
+      };
+    }
+    case 'pooledPercent': {
+      const subscores: Record<string, number> = {};
+      for (const section of sc.sections) {
+        const ids = items.filter((i) => i.section === section).map((i) => i.id);
+        const got = vals(ids);
+        if (got.length === 0 || got.length < (sc.minAnsweredPerSection[section] ?? ids.length))
+          return { ...none, subscores };
+        subscores[section] = round1((sumOf(got) / (got.length * sc.maxPerItem)) * 100);
+      }
+      return {
+        score: round1((sumOf(allVals) / (answered * sc.maxPerItem)) * 100),
+        subscores,
+        answered,
+        total,
+        complete: true,
+      };
+    }
+    case 'weightedSections': {
+      const subscores: Record<string, number> = {};
+      let score = 0;
+      for (const sec of sc.sections) {
+        const ids = items.filter((i) => i.section === sec.id).map((i) => i.id);
+        const got = vals(ids);
+        if (got.length === 0 || got.length < sec.minAnswered) return { ...none, subscores };
+        const filled = (sumOf(got) / got.length) * ids.length;
+        const part = round1(filled * sec.weight);
+        subscores[sec.id] = part;
+        score += part;
+      }
+      return { score: round1(score), subscores, answered, total, complete: true };
+    }
+    case 'meanScaled': {
+      if (answered === 0 || answered < sc.minAnswered) return none;
+      return {
+        score: round1((sumOf(allVals) / answered - sc.subtract) * sc.multiply),
+        answered,
+        total,
+        complete: true,
+      };
+    }
+    case 'countYes': {
+      if (!answers) return none;
+      return { score: sumOf(allVals), answered: total, total, complete: true };
+    }
   }
-  if (!allOk) return { score: null, subscores, answered, total, complete: false };
-  const vals = Object.values(subscores);
-  const score = round1(vals.reduce((s, v) => s + v, 0) / vals.length);
-  return { score, subscores, answered, total, complete: true };
 }
 
 /** PSFS: mean of the rated activities, one decimal. */
@@ -55,7 +103,7 @@ export function psfsMean(entry: OutcomeEntryV14 | undefined): number | null {
     (r) => typeof r.score === 'number' && Number.isFinite(r.score)
   );
   if (!rated.length) return null;
-  return round1(rated.reduce((s, r) => s + (r.score as number), 0) / rated.length);
+  return round1(sumOf(rated.map((r) => r.score as number)) / rated.length);
 }
 
 /** The one number a recorded scale stands for: PSFS mean, GROC value, or the (re)computed / typed total. */

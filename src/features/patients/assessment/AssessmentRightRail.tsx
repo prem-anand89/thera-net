@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { keyFindings } from '@/domain/assessment/keyFindings';
+import { outcomeLine, type OutcomeLine } from '@/domain/assessment/outcomes';
 import { pinnedMeasures } from '@/domain/assessment/pins';
 import { redFlagStatus, safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { dmy } from '@/domain/assessment/sentences/secondary';
@@ -32,6 +33,9 @@ function VisitSnapshotPane({
   const red = redFlagStatus(payload);
   const impression = payload.impression;
   const findings = keyFindings(payload).filter((f) => f.kind !== 'subj');
+  const outcomes = (payload.outcomes ?? [])
+    .map(outcomeLine)
+    .filter((l): l is OutcomeLine => l !== null);
   const pins = pinnedMeasures(payload);
   const goals = (payload.plan.goals ?? []).filter((g) => g.description.trim());
   const nextReview = payload.plan.nextReview?.trim();
@@ -44,7 +48,14 @@ function VisitSnapshotPane({
     .join(' · ');
 
   const hasAny = Boolean(
-    alerts.length || red.text || impressionLine || findings.length || pins.length || goals.length || nextReview,
+    alerts.length ||
+      red.text ||
+      impressionLine ||
+      findings.length ||
+      outcomes.length ||
+      pins.length ||
+      goals.length ||
+      nextReview,
   );
 
   if (!hasAny) {
@@ -112,6 +123,47 @@ function VisitSnapshotPane({
               </li>
             ))}
             {findings.length > 6 && <li className="text-[var(--muted)]">+{findings.length - 6} more</li>}
+          </ul>
+        </Button>
+      )}
+
+      {outcomes.length > 0 && (
+        <Button
+          type="button"
+          data-testid="snapshot-outcomes"
+          onClick={() => {
+            onJump('chiefComplaint');
+            setTimeout(() => {
+              const el = document.getElementById('cc-block-outcomes');
+              if (typeof el?.scrollIntoView === 'function') {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }, 0);
+          }}
+          className={CARD}
+        >
+          <div className={CARD_TITLE}>Outcome measures</div>
+          <ul className="mt-1 space-y-0.5 text-xs text-[var(--ink)]">
+            {outcomes.map((o) => (
+              <li key={o.short} data-testid={`snapshot-outcome-${o.short.toLowerCase()}`}>
+                <span className="font-num font-medium tabular-nums">{o.head}</span>
+                {o.tail && (
+                  <span
+                    data-tone={o.tone}
+                    className={
+                      o.tone === 'clear'
+                        ? ' font-medium text-[var(--moss-strong)]'
+                        : o.tone === 'concern'
+                          ? ' font-medium text-[var(--rust)]'
+                          : ' text-[var(--muted)]'
+                    }
+                  >
+                    {' · '}
+                    {o.tail}
+                  </span>
+                )}
+              </li>
+            ))}
           </ul>
         </Button>
       )}

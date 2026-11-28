@@ -16,19 +16,44 @@ export type AnswerSpec =
 export interface OutcomeItem {
   id: string;
   text: string;
-  /** Subscale name for scales that score sections (SPADI: pain / disability). */
+  /** Section id (SPADI pain / disability, KOOS-JR stiffness / pain / function). */
   section?: string;
+  /** This question's own answers (NDI, ODI, OKS, QuickDASH); otherwise the scale's `answer`. */
+  options?: readonly { value: number; label: string }[];
+}
+
+/** A heading shown above its questions, with the form's own prompt and end labels for 0–10 questions. */
+export interface OutcomeSection {
+  id: string;
+  title: string;
+  prompt?: string;
+  minLabel?: string;
+  maxLabel?: string;
 }
 
 export type Scoring =
-  /** Sum of the answers. With fewer than all answered but at least `minAnswered`, the mean is scaled up to the full item count. */
-  | { method: 'sum'; minAnswered?: number }
-  /** Each section as a percentage of its maximum; the total is the mean of the section percentages. */
+  /** Sum. `missing`: 'prorate' scales the mean up to all items (LEFS); 'mean' fills a gap with the mean answer (OKS). */
+  | { method: 'sum'; minAnswered: number; missing?: 'prorate' | 'mean' }
+  /** Raw sum of all items, converted through the publisher's table (KOOS-JR, HOOS-JR). All items required. */
+  | { method: 'lookup'; table: readonly number[] }
+  /** Sum as a percentage of the maximum for the questions answered (NDI, ODI). */
+  | { method: 'percentOfMax'; minAnswered: number; maxPerItem: number }
+  /** Each section as a % of its maximum, and the total pooled over all answered items (SPADI). */
   | {
-      method: 'sectionPercent';
+      method: 'pooledPercent';
+      maxPerItem: number;
       sections: readonly string[];
       minAnsweredPerSection: Readonly<Record<string, number>>;
-    };
+    }
+  /** Section sums × weight, gaps filled with the section's mean answer (PRTEE: pain × 1 + function × ½). */
+  | {
+      method: 'weightedSections';
+      sections: readonly { id: string; weight: number; minAnswered: number }[];
+    }
+  /** ((mean answer) − subtract) × multiply (QuickDASH: (mean − 1) × 25). */
+  | { method: 'meanScaled'; minAnswered: number; subtract: number; multiply: number }
+  /** Number of statements ticked; an unticked statement is "no" (RMDQ). */
+  | { method: 'countYes' };
 
 export interface OutcomeScale {
   id: string;
@@ -51,7 +76,10 @@ export interface OutcomeScale {
   copyright?: string;
   /** Item wording checked against the original publication. Unverified scales stay hidden until the owner flips the flag. */
   verified: boolean;
+  /** The form's instructions, shown at the top of the sheet. */
+  prompt?: string;
   answer?: AnswerSpec;
+  sections?: readonly OutcomeSection[];
   items?: readonly OutcomeItem[];
   scoring?: Scoring;
 }

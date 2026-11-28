@@ -633,6 +633,19 @@ caution, 0/4+ concern; dermatomes Reduced caution, Absent concern); the print co
 from focal joint mobility) and `objective.neuroScreen.umn` (Hoffmann's, Babinski, ankle clonus, R / L Negative /
 Positive; printed as a "UMN signs" row, positive in rust). No "mark the rest normal" in the neuro screen (owner).
 
+**Outcome measures (Slice Q1–Q2, 2026-11-28):** patient-reported outcome measures live in a data-driven catalog
+(`src/domain/assessment/outcomes/`) and store one entry per scale at top-level `payload.outcomes?: OutcomeEntryV14[]`
+(jsonb, no migration; `answers`, `score`, `subscores`, `entered: 'items' | 'total'`, `psfs`, `groc`, `last`, `note`;
+PSFS mean mirrors into `consultation_notes.psfs_mean` via `computeDerivedFieldsV14`). Scales whose item wording has not
+yet been verified against the original publication carry `verified: false` and stay hidden (`SHOW_UNVERIFIED_OUTCOMES =
+false`) until verified — only PSFS and GROC are visible until then. In the editor, `OutcomeMeasuresBlock` ("Function &
+outcomes") sits inside `ChiefComplaintSection` right after Pain and stays visible in the re-assessment carried summary
+view (the old `QUESTIONNAIRES_READY` stub in `ObjectiveSection` was removed): PSFS and GROC edit inline (PSFS imports
+from `limitedActivities`), questionnaire scales open the generic `QuestionnaireSheet` (supporting `choice`, `range`,
+`yesno`, grouped sections, live scoring, incomplete-answer notice, and a distraction-free **Hand to patient** mode) or
+accept a paper total via **Enter total**. `Visit Snapshot` (`AssessmentRightRail`) shows an Outcome measures card with
+the same `outcomeLine` wording and MCID tones as the folded Chief complaint sentence and print.
+
 **Settings for document identity:** Settings → General → Clinic profile has *Registration number on documents* (Each
 therapist's own / One clinic number / Both; the clinic number is required for the last two) and *Who signs invoices*
 (Clinic signatory / Partners sign their own bills). Qualification and Designation are in Team edit, My account and

@@ -96,9 +96,6 @@ function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
  * - ⭐ Pins (max 6), "Screened — no other deficits", Examination notes, and hint line.
  */
 
-/** Hidden until the questionnaires module is built (owner, 2026-11-25), so the pilot shows no dead control. */
-const QUESTIONNAIRES_READY = false;
-
 /** Hidden until P4 modules ship. */
 const UNBUILT_HINTS: ReadonlySet<string> = new Set(['sports-profile', 'hf-facial', 'hf-vest']);
 export function ObjectiveSection({
@@ -138,7 +135,6 @@ export function ObjectiveSection({
   const [openNeuroScreen, setOpenNeuroScreen] = useState(() => hasNeuroScreenData(obj.neuroScreen));
   const [openBeighton, setOpenBeighton] = useState(() => isBeightonScore(obj.beighton));
   const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
-  const [openQuestionnaire, setOpenQuestionnaire] = useState(false);
 
   // Secondary assessed regions (e.g. ['Hip'])
   const [secondaryRegions, setSecondaryRegions] = useState<RegionKey[]>(() => {
@@ -1045,14 +1041,6 @@ export function ObjectiveSection({
         </>
       )}
 
-      {QUESTIONNAIRES_READY && openQuestionnaire && (
-        <Block title="Questionnaire">
-          <p className="py-1 text-xs text-[var(--muted)]">
-            Outcome questionnaires (NDI, ODI, DASH, KOOS, LEFS…) — coming in the modules slice.
-          </p>
-        </Block>
-      )}
-
       {/* Last Block: More (exam additions strip, Screened toggle, Examination notes, clinical hint) */}
       <Block title="More" testId="objective-block-more">
         <FieldRow label="Add exam">
@@ -1129,14 +1117,6 @@ export function ObjectiveSection({
               }}
               disabled={readOnly}
             />
-            {QUESTIONNAIRES_READY && (
-              <InlinePlusToggle
-                open={openQuestionnaire}
-                label="Questionnaire"
-                onToggle={() => setOpenQuestionnaire((v) => !v)}
-                disabled={readOnly}
-              />
-            )}
           </div>
         </FieldRow>
 
