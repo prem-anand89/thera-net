@@ -367,6 +367,17 @@ in Supabase before any deployed client can write `noteMode: 'session'`, or
 the first session note a therapist writes is silently destroyed rather than
 queued with a visible error.
 
+**Clinical notes are never reverted (2026-11-29).** `consultation_notes` is
+exempt from `revertToServerTruth` on a permanent failure
+(`KEEP_LOCAL_ON_PERMANENT_FAILURE` in `src/sync/engine.ts`): a rejected note
+save — typically RLS `42501` because the note is filed under a colleague and
+`consultation_notes_update` only lets the note's own therapist or an admin
+update it — keeps the clinician's local text and its outbox entry with the
+error, and is retried every sync cycle, so it syncs once an admin fixes the
+note's therapist. (Before this, the local row was overwritten by the older
+server copy, and since an outbox entry stores no payload, the typed text was
+lost.) Every other table keeps the revert.
+
 ---
 
 #### Who a document names and who signs it (2026-11-26)

@@ -150,6 +150,9 @@ export function rowsToDelete(
     .map((t) => ({ table: t.table as SyncedTable, rowId: t.rowId }));
 }
 
+/** Tables whose local row is never reverted to server truth on a permanent push failure (clinical text). */
+const KEEP_LOCAL_ON_PERMANENT_FAILURE: ReadonlySet<SyncedTable> = new Set<SyncedTable>(['consultation_notes']);
+
 export class SyncEngine {
   private supabase = getSupabase();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -514,7 +517,15 @@ export class SyncEngine {
         // A patient-ID collision is the exception: there is no server row under
         // this id, so reverting would delete the patient locally and strand its
         // visits. Keep the patient; the error stays visible until the ID is fixed.
-        if (isPermanentFailure(error.code, error.message) && !(entry.table === 'patients' && isMrnoCollision(error))) {
+        // Clinical notes are the other exception (2026-11-29): a rejected note save (e.g. RLS 42501 — the note is
+        // filed under a colleague) would otherwise overwrite what the clinician typed with the older server copy,
+        // and the outbox keeps no payload to recover it from. Keep the local text; the failure stays visible and
+        // the note syncs once an admin fixes its ownership.
+        if (
+          isPermanentFailure(error.code, error.message) &&
+          !(entry.table === 'patients' && isMrnoCollision(error)) &&
+          !KEEP_LOCAL_ON_PERMANENT_FAILURE.has(entry.table)
+        ) {
           await this.revertToServerTruth(entry.table, entry.rowId);
         }
         continue;
