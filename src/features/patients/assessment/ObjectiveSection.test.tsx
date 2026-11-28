@@ -830,4 +830,79 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     render(<Harness initial={emptyPayloadV14()} />);
     expect(screen.queryByTestId('objective-also-assess')).toBeNull();
   });
+
+  it('renders responsive ScaleKeyButton popover with right-edge flip, inline Reflexes ?, and toned Kaltenborn 0–6 selection (Slice 5a H3–H4)', () => {
+    const init = emptyPayloadV14();
+    init.chiefComplaint.anatomicalRegion = 'Knee';
+    init.chiefComplaint.side = 'Right';
+    init.objective.jointMobility = [{ name: 'Tibiofemoral', side: 'R', value: '3' }];
+    init.objective.neuroScreen = { reflexes: [{ level: 'Patellar (L4)', r: '2+' }] };
+
+    const { container } = render(<Harness initial={init} />);
+
+    // H4: Only the selected Kaltenborn 0–6 button carries data-tone per mobilityTone
+    const jmGroup = () => container.querySelector('[aria-label="Joint mobility Tibiofemoral R"]')!;
+    const gradeBtn = (label: string) =>
+      within(jmGroup() as HTMLElement).getByRole('button', { name: label });
+
+    expect(gradeBtn('3').getAttribute('data-tone')).toBe('clear');
+    expect(gradeBtn('0').getAttribute('data-tone')).toBeNull();
+
+    const expectedTones: Array<[string, string]> = [
+      ['2', 'neutral'],
+      ['4', 'neutral'],
+      ['1', 'caution'],
+      ['5', 'caution'],
+      ['0', 'concern'],
+      ['6', 'concern'],
+    ];
+    for (const [grade, tone] of expectedTones) {
+      fireEvent.click(gradeBtn(grade));
+      expect(gradeBtn(grade).getAttribute('data-tone')).toBe(tone);
+      expect(gradeBtn('3').getAttribute('data-tone')).toBeNull();
+    }
+
+    // H3: Responsive ScaleKeyButton popover classes + right-edge alignment flip
+    const jmBlock = screen.getByTestId('objective-block-joint-mobility');
+    const jmKeyBtn = within(jmBlock).getByRole('button', { name: 'Scale key' });
+    fireEvent.click(jmKeyBtn);
+    const popLeft = within(jmBlock).getByTestId('scale-key-popover');
+    expect(popLeft.className).toContain('fixed');
+    expect(popLeft.className).toContain('inset-x-4');
+    expect(popLeft.className).toContain('bottom-20');
+    expect(popLeft.className).toContain('tab:w-80');
+    expect(popLeft.getAttribute('data-align')).toBe('left');
+    expect(popLeft.className).toContain('tab:left-0');
+    fireEvent.click(jmKeyBtn);
+
+    const origW = window.innerWidth;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 820,
+      y: 120,
+      width: 24,
+      height: 24,
+      top: 120,
+      left: 820,
+      right: 844,
+      bottom: 144,
+      toJSON: () => ({}),
+    });
+    try {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 });
+      fireEvent.click(jmKeyBtn);
+      const popRight = within(jmBlock).getByTestId('scale-key-popover');
+      expect(popRight.getAttribute('data-align')).toBe('right');
+      expect(popRight.className).toContain('tab:right-0');
+    } finally {
+      rectSpy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
+    }
+
+    // H3: Reflexes ? button sits inline beside "Reflexes" in the FieldRow label
+    const neuroBlock = screen.getByTestId('objective-block-neuro-screen');
+    const reflexKeyBtn = within(neuroBlock).getByRole('button', { name: 'Scale key' });
+    const inlineLabelWrap = reflexKeyBtn.parentElement?.parentElement;
+    expect(inlineLabelWrap?.textContent).toContain('Reflexes');
+    expect(inlineLabelWrap?.className).toContain('inline-flex');
+  });
 });

@@ -620,6 +620,14 @@ any already-populated field (e.g. Manipulation hides Duration unless already set
 parameters prompt); Exercise doses offer `EXERCISE_PRESETS` (`3×10`, `3×12`, `3×15`, `3×30s hold`) and fold Assistance
 behind `+ Assistance` (auto-open when set). Load management shows `loadFieldsFor(primaryRegion)` plus any populated field
 with region-group placeholders (`+ All load fields` still reveals every field).
+
+Header & scale polish (Slice 5a, owner 2026-11-28): the editor header alert omits Impression `Precaution`
+(`safetyAlerts(payload, { includePrecaution: false })`, keeping Precautions in Impression, Intervention's risk strip,
+Visit Snapshot, and Print) and stays on a single row (`flex-nowrap`, alert pill capped at `240 px` with full text in
+`title`, `PatientFollowUpLine` from `xl:` only, hairline divider between context and actions); `Save now` appears on
+desktop/tablet only when unsaved or on error (phone `⋯` menu keeps `Save draft`), and the desktop section strip shows
+`n/7 recorded`. `ScaleKeyButton` renders as a fixed bottom sheet on phones and a `w-80` popover on tablet+ (opening
+leftwards when in the right half of the viewport), and selected Kaltenborn `0–6` buttons follow `mobilityTone`.
 Review fixes and shared rules (2026-11-28): Also-assess chips say "past surgery" or "past injury"; exercise presets
 show on every exercise line; with no region chosen, Load management shows every field. **One colour rule for editor and
 print:** `mobilityTone` (joint mobility: 3 clear, 2/4 neutral, 1/5 caution, 0/6 concern) and `neuroTone`

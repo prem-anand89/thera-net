@@ -315,9 +315,10 @@ function AssessmentEditorInner() {
     pillWrap?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   }, [activeSection, isPhone]);
 
-  // The shared alerts rule; a positive red flag first (Claude, slice 9 review).
+  // Header alerts omit Impression Precaution (usually multi-sentence patient dos/don'ts; kept in Impression,
+  // Intervention risk strip, rail, and print) so true medical contraindications stay front and centre (H1).
   const alerts = useMemo(() => {
-    const all = safetyAlerts(editor.payload);
+    const all = safetyAlerts(editor.payload, { includePrecaution: false });
     return [...all.filter((a) => a.tone === 'concern'), ...all.filter((a) => a.tone !== 'concern')];
   }, [editor.payload]);
 
@@ -571,7 +572,7 @@ function AssessmentEditorInner() {
           data-testid="strip-position"
           className="font-num ml-2 shrink-0 text-xs tabular-nums text-[var(--muted)]"
         >
-          {ALL_SECTION_KEYS.indexOf(activeSection) + 1} of {ALL_SECTION_KEYS.length}
+          {touchedCount}/{ALL_SECTION_KEYS.length} recorded
         </span>
       )}
     </div>
@@ -628,21 +629,23 @@ function AssessmentEditorInner() {
             </Button>
           </div>
         ) : (
-          /* Tablet & desktop (>= 744 px); single compact row on short landscape (<= 500px tall) */
+          /* Tablet & desktop (>= 744 px): strictly single-row header (H2) */
           <div
-            className={`flex items-center gap-2 ${isShortLandscape ? 'flex-nowrap overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'flex-wrap gap-2.5 pb-2'
+            data-testid="desktop-header-row"
+            className={`flex flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isShortLandscape ? 'py-0.5' : 'pb-1.5'
               }`}
           >
             <Link
               to="/patients/$patientId"
               params={{ patientId }}
               search={backTo ? { from: backTo } : undefined}
-              className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)]"
             >
-              ← {editor.patient.name}
+              <span aria-hidden="true" className="text-[var(--muted)]">←</span>
+              <span className="max-w-[140px] truncate">{editor.patient.name}</span>
             </Link>
 
-            <div className="flex min-w-0 shrink-0 items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-1.5">
               <h1 className="font-display text-sm font-semibold text-[var(--ink)]">Assessment</h1>
               {editor.patient.mrno && !isShortLandscape && (
                 <span className="font-num rounded bg-[var(--paper)] px-1.5 py-0.5 text-xs text-[var(--muted)] tabular-nums">
@@ -650,7 +653,7 @@ function AssessmentEditorInner() {
                 </span>
               )}
               {editor.visitDate && !isShortLandscape && (
-                <span className="font-num hidden text-xs text-[var(--muted)] tabular-nums sm:inline">
+                <span className="font-num hidden text-xs text-[var(--muted)] tabular-nums desktop:inline">
                   · {formatDateDM(editor.visitDate)}
                 </span>
               )}
@@ -661,7 +664,7 @@ function AssessmentEditorInner() {
               )}
             </div>
 
-            <div className="hidden text-xs desktop:block">
+            <div className="hidden shrink-0 text-xs xl:block">
               <PatientFollowUpLine
                 patient={editor.patient}
                 label="Patient follow-up"
@@ -669,30 +672,30 @@ function AssessmentEditorInner() {
               />
             </div>
 
-            {/* Quiet read-only safety pill: the first alert, then +N */}
+            {/* Quiet read-only medical safety pill (no Precaution — H1); capped width with full text on title */}
             {alerts.length > 0 && (
               <span
                 data-testid="header-safety-alert"
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${alerts[0].tone === 'concern'
+                title={alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
+                className={`inline-flex max-w-[240px] shrink-0 items-center gap-1 truncate rounded-full border px-2.5 py-0.5 text-xs font-semibold ${alerts[0].tone === 'concern'
                     ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
                     : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
                   }`}
               >
-                {alerts[0].label}: {alerts[0].text}
-                {alerts.length > 1 ? ` +${alerts.length - 1}` : ''}
+                <span className="truncate">
+                  {alerts[0].label}: {alerts[0].text}
+                </span>
+                {alerts.length > 1 && <span className="shrink-0">+{alerts.length - 1}</span>}
               </span>
             )}
 
-            <div
-              className={`ml-auto flex shrink-0 items-center gap-1.5 ${isShortLandscape ? 'flex-nowrap' : 'flex-wrap gap-2'
-                }`}
-            >
+            <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-1.5 desktop:gap-2">
               <select
                 aria-label="Attending therapist"
                 disabled={editor.readOnly}
                 value={editor.therapistId}
                 onChange={(e) => editor.setTherapistId(e.target.value)}
-                className={`${assessmentSelectCls} max-w-[140px] desktop:max-w-[170px] text-xs`}
+                className={`${assessmentSelectCls} max-w-[136px] desktop:max-w-[164px] text-xs`}
               >
                 {(editor.therapists ?? []).map((t) => (
                   <option key={t.id} value={t.id}>
@@ -703,12 +706,25 @@ function AssessmentEditorInner() {
 
               {!editor.readOnly && (
                 <span
-                  className="inline-block w-[58px] text-right text-xs text-[var(--muted)]"
+                  className="inline-block min-w-[46px] text-right text-xs text-[var(--muted)]"
                   role="status"
                 >
                   {saveLabel}
                 </span>
               )}
+
+              {!editor.readOnly && (editor.saveIndicator === 'unsaved' || Boolean(editor.error)) && (
+                <Button
+                  type="button"
+                  disabled={editor.busy}
+                  onClick={() => void editor.save('draft')}
+                  className="rounded-md px-2 py-1 text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
+                >
+                  Save now
+                </Button>
+              )}
+
+              <span aria-hidden="true" className="hidden h-5 w-px bg-[var(--border)] desktop:block" />
 
               <Button
                 type="button"
@@ -733,24 +749,14 @@ function AssessmentEditorInner() {
               )}
 
               {!editor.readOnly && (
-                <>
-                  <Button
-                    type="button"
-                    disabled={editor.busy}
-                    onClick={() => void editor.save('draft')}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
-                  >
-                    Save draft
-                  </Button>
-                  <Button
-                    type="button"
-                    disabled={editor.busy}
-                    onClick={handleRequestComplete}
-                    className="rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
-                  >
-                    Complete
-                  </Button>
-                </>
+                <Button
+                  type="button"
+                  disabled={editor.busy}
+                  onClick={handleRequestComplete}
+                  className="rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
+                >
+                  Complete
+                </Button>
               )}
             </div>
           </div>

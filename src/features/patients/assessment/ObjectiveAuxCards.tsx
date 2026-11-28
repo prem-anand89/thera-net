@@ -13,7 +13,15 @@ import {
   ScaleKeyButton,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
+import { type Tone } from './assessmentColours';
 import { REFLEX_SCALE_KEY, type ScaleKeyRow } from './scaleKeys';
+
+const GRADE_ACTIVE_TONE: Record<Tone, string> = {
+  neutral: 'bg-[var(--teal-mid)] font-semibold text-white',
+  clear: 'bg-[var(--moss-light)] font-semibold text-[var(--moss-strong)]',
+  caution: 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]',
+  concern: 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]',
+};
 import {
   ALL_NEURODYNAMIC_TESTS,
   DERMATOME_POOL,
@@ -424,6 +432,7 @@ export function ObjectiveSideScaleCard({
   highlighted = false,
   scaleKey,
   legacyGradeCheck,
+  gradeTone,
 }: {
   heading: string;
   hint: string;
@@ -440,6 +449,8 @@ export function ObjectiveSideScaleCard({
   scaleKey?: { title: string; rows: readonly ScaleKeyRow[] };
   /** When true for a stored value (e.g. legacy I–IV joint mobility), show read-only "Grade X (old scale)" + "Change" without rewriting. */
   legacyGradeCheck?: (value: string | undefined) => boolean;
+  /** Optional tone rule for the selected grade button (e.g. `mobilityTone` for Kaltenborn 0–6). */
+  gradeTone?: (value: string) => Tone;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -670,22 +681,27 @@ export function ObjectiveSideScaleCard({
                           aria-label={ariaName}
                           className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
                         >
-                          {grades.map((g, idx) => (
-                            <Button
-                              key={g}
-                              type="button"
-                              disabled={readOnly}
-                              aria-pressed={cur?.value === g}
-                              onClick={() => toggleValue(entry.name, side, g)}
-                              className={`px-2 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                } ${cur?.value === g
-                                  ? 'bg-[var(--teal-mid)] font-semibold text-white'
-                                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                }`}
-                            >
-                              {g}
-                            </Button>
-                          ))}
+                          {grades.map((g, idx) => {
+                            const selected = cur?.value === g;
+                            const activeTone = selected ? (gradeTone?.(g) ?? 'neutral') : undefined;
+                            return (
+                              <Button
+                                key={g}
+                                type="button"
+                                disabled={readOnly}
+                                aria-pressed={selected}
+                                data-tone={activeTone}
+                                onClick={() => toggleValue(entry.name, side, g)}
+                                className={`px-2 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                  } ${activeTone
+                                    ? GRADE_ACTIVE_TONE[activeTone]
+                                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                  }`}
+                              >
+                                {g}
+                              </Button>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1605,11 +1621,15 @@ export function ObjectiveNeuroScreenCard({
     const unused = pool.filter((p) => !levels.includes(p));
     return (
       <FieldRow
-        label={title}
-        action={
+        label={
           group === 'reflexes' ? (
-            <ScaleKeyButton title="Deep tendon reflexes (0–4+)" rows={REFLEX_SCALE_KEY} />
-          ) : undefined
+            <span className="inline-flex items-center gap-0.5">
+              <span>{title}</span>
+              <ScaleKeyButton title="Deep tendon reflexes (0–4+)" rows={REFLEX_SCALE_KEY} />
+            </span>
+          ) : (
+            title
+          )
         }
       >
         <div className="flex flex-col gap-1.5">

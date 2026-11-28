@@ -8,6 +8,9 @@ import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 
 let mockPayload: AssessmentPayloadV14 = emptyPayloadV14();
 let mockReadOnly = false;
+let mockSaveIndicator: 'saved' | 'unsaved' | 'saving' = 'saved';
+let mockError = '';
+const mockSave = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...rest }: { children: React.ReactNode; [key: string]: unknown }) => (
@@ -36,13 +39,13 @@ vi.mock('./useAssessmentEditor', () => ({
     persistedNoteId: 'note-1',
     readOnly: mockReadOnly,
     busy: false,
-    error: '',
-    saveIndicator: 'saved',
+    error: mockError,
+    saveIndicator: mockSaveIndicator,
     payload: mockPayload,
     updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
       mockPayload = updater(mockPayload);
     },
-    save: vi.fn(),
+    save: mockSave,
   }),
 }));
 
@@ -52,6 +55,9 @@ afterEach(() => {
   cleanup();
   mockPayload = emptyPayloadV14();
   mockReadOnly = false;
+  mockSaveIndicator = 'saved';
+  mockError = '';
+  mockSave.mockReset();
   delete document.documentElement.dataset.wideMain;
 });
 
@@ -319,5 +325,50 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     // Clicking header again folds it back
     fireEvent.click(within(ccSec).getByRole('button', { name: 'Collapse Chief complaint' }));
     expect(within(ccSec).getByRole('button', { name: 'Expand Chief complaint' })).toBeTruthy();
+  });
+
+  it('omits Impression Precaution from header alerts, caps medical alerts, keeps desktop header single-row, gates Save now on unsaved/error, and shows recorded count (Slice 5a H1–H2)', () => {
+    // H1: Impression Precaution alone does not render a header safety pill
+    mockPayload = emptyPayloadV14();
+    mockPayload.chiefComplaint.anatomicalRegion = 'Elbow';
+    mockPayload.impression = { precautions: 'Avoid lifting heavy weights in pronated position' };
+    mockSaveIndicator = 'saved';
+    mockError = '';
+
+    const { unmount } = render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('header-safety-alert')).toBeNull();
+
+    // H2: Single-row desktop header, no Save draft / Save now when saved, strip shows recorded count
+    const headerRow = screen.getByTestId('desktop-header-row');
+    expect(headerRow.className).toContain('flex-nowrap');
+    expect(within(headerRow).queryByRole('button', { name: 'Save draft' })).toBeNull();
+    expect(within(headerRow).queryByRole('button', { name: 'Save now' })).toBeNull();
+    expect(screen.getByTestId('strip-position').textContent).toBe('2/7 recorded');
+    unmount();
+
+    // H1 + H2: True medical alert renders capped with full text in title; Precaution still omitted; Save now appears when unsaved
+    mockPayload = emptyPayloadV14();
+    mockPayload.history.allergies = 'Severe latex and adhesive tape reaction';
+    mockPayload.impression = { precautions: 'Keep elbow neutral' };
+    mockSaveIndicator = 'unsaved';
+
+    const { unmount: unmountUnsaved } = render(<AssessmentEditorPage />);
+    const alertPill = screen.getByTestId('header-safety-alert');
+    expect(alertPill.className).toContain('max-w-[240px]');
+    expect(alertPill.className).toContain('truncate');
+    expect(alertPill.textContent).toContain('Allergy: Severe latex and adhesive tape reaction');
+    expect(alertPill.textContent).not.toContain('Precaution');
+    expect(alertPill.getAttribute('title')).toBe('Allergy: Severe latex and adhesive tape reaction');
+
+    const saveNowBtn = screen.getByRole('button', { name: 'Save now' });
+    fireEvent.click(saveNowBtn);
+    expect(mockSave).toHaveBeenCalledWith('draft');
+    unmountUnsaved();
+
+    // H2: Save now also appears when an error is present so the user can retry
+    mockSaveIndicator = 'saved';
+    mockError = 'Network timeout';
+    render(<AssessmentEditorPage />);
+    expect(screen.getByRole('button', { name: 'Save now' })).toBeTruthy();
   });
 });

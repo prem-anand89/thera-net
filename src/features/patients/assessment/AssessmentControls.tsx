@@ -74,6 +74,7 @@ export function ScaleKeyButton({
   ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const wrapRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
@@ -99,13 +100,21 @@ export function ScaleKeyButton({
     };
   }, [open]);
 
+  function handleToggle() {
+    if (!open && wrapRef.current && typeof window !== 'undefined' && window.innerWidth > 0) {
+      const rect = wrapRef.current.getBoundingClientRect();
+      setAlignRight(rect.left > window.innerWidth / 2);
+    }
+    setOpen((v) => !v);
+  }
+
   return (
     <span ref={wrapRef} className="relative inline-flex items-center">
       <Button
         type="button"
         aria-expanded={open}
         aria-label={ariaLabel}
-        onClick={() => setOpen((v) => !v)}
+        onClick={handleToggle}
         className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:text-[var(--teal-strong)]"
       >
         <span
@@ -124,7 +133,10 @@ export function ScaleKeyButton({
           role="region"
           aria-label={title}
           data-testid="scale-key-popover"
-          className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-left shadow-md"
+          data-align={alignRight ? 'right' : 'left'}
+          className={`fixed inset-x-4 bottom-20 z-40 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-left shadow-lg tab:absolute tab:inset-auto tab:top-full tab:bottom-auto tab:z-30 tab:mt-1 tab:w-80 tab:shadow-md ${
+            alignRight ? 'tab:right-0 tab:left-auto' : 'tab:left-0 tab:right-auto'
+          }`}
         >
           <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
             {title}
@@ -135,7 +147,7 @@ export function ScaleKeyButton({
                 <dt className="font-num w-7 shrink-0 font-semibold tabular-nums text-[var(--teal-strong)]">
                   {row.label}
                 </dt>
-                <dd className="min-w-0 text-[var(--ink)]">{row.text}</dd>
+                <dd className="min-w-0 flex-1 text-[var(--ink)]">{row.text}</dd>
               </div>
             ))}
           </dl>

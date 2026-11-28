@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
-import { isLegacyMobilityGrade } from '@/domain/assessment/jointMobilityScale';
+import { isLegacyMobilityGrade, mobilityTone } from '@/domain/assessment/jointMobilityScale';
 import type {
   AssessmentPayloadV14,
   NamedFindingV14,
@@ -815,6 +815,7 @@ export function ObjectiveSection({
           highlighted={isHighlighted('objective-block-joint-mobility')}
           scaleKey={{ title: 'Kaltenborn joint mobility (0–6)', rows: KALTENBORN_SCALE_KEY }}
           legacyGradeCheck={isLegacyMobilityGrade}
+          gradeTone={mobilityTone}
         />
       )}
 
