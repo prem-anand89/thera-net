@@ -4,14 +4,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { clinicTimezone } from '@/domain/clinicRegion';
-import {
-  computeDerivedFieldsV14,
-  emptyPayloadV14,
-} from '@/domain/assessment/catalogs';
+import { computeDerivedFieldsV14, emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { carryChiefComplaint, hasCarriableComplaint } from '@/domain/assessment/carryForward';
+import { carryOutcomes } from '@/domain/assessment/outcomes';
 import type { Patient, Therapist } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
@@ -20,13 +18,7 @@ import { clinicToday } from '@/features/hep/useHepData';
 import { consultationNoteService, repos } from '@/services';
 
 export type AssessmentSectionKey =
-  | 'chiefComplaint'
-  | 'history'
-  | 'safety'
-  | 'objective'
-  | 'impression'
-  | 'intervention'
-  | 'plan';
+  'chiefComplaint' | 'history' | 'safety' | 'objective' | 'impression' | 'intervention' | 'plan';
 
 export interface UseAssessmentEditorArgs {
   patientId: string;
@@ -64,7 +56,7 @@ export interface AssessmentEditorState {
   saveIndicator: 'saved' | 'saving' | 'unsaved';
   save: (
     nextStatus: 'draft' | 'completed',
-    options?: { skipRedFlagConfirm?: boolean },
+    options?: { skipRedFlagConfirm?: boolean }
   ) => Promise<void>;
 }
 
@@ -89,13 +81,13 @@ export function useAssessmentEditor({
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
   const existingNote = useLiveQuery(
     () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
-    [noteId],
+    [noteId]
   );
 
   const linkedVisitId = existingNote?.visitId ?? visitId ?? null;
   const linkedVisit = useLiveQuery(
     () => (linkedVisitId ? repos.visits.get(linkedVisitId) : undefined),
-    [linkedVisitId],
+    [linkedVisitId]
   );
 
   const [therapistId, setTherapistId] = useState('');
@@ -122,7 +114,7 @@ export function useAssessmentEditor({
       notifiedNoteIdRef.current = id;
       onNoteIdResolved?.(id);
     },
-    [onNoteIdResolved],
+    [onNoteIdResolved]
   );
 
   useEffect(() => {
@@ -162,7 +154,7 @@ export function useAssessmentEditor({
     async function init() {
       const latestCompletedOtherThan = (
         notes: Awaited<ReturnType<typeof repos.consultationNotes.listByPatient>>,
-        currentId?: string,
+        currentId?: string
       ) =>
         [...notes]
           .filter(
@@ -170,7 +162,7 @@ export function useAssessmentEditor({
               n.id !== currentId &&
               n.status === 'completed' &&
               n.noteMode !== 'session' &&
-              n.assessmentPayload,
+              n.assessmentPayload
           )
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 
@@ -187,7 +179,9 @@ export function useAssessmentEditor({
         setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
         setTherapistId(existingNote.therapistId);
         setPersistedNoteId(existingNote.id);
-        setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
+        setPrevious(
+          latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
+        );
         const hydrated = existingNote.assessmentPayload
           ? upcastToV14(existingNote.assessmentPayload)
           : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
@@ -214,7 +208,9 @@ export function useAssessmentEditor({
         setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
         setTherapistId(openDraft.therapistId);
         setPersistedNoteId(openDraft.id);
-        setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
+        setPrevious(
+          latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
+        );
         const hydrated = openDraft.assessmentPayload
           ? upcastToV14(openDraft.assessmentPayload)
           : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
@@ -229,7 +225,7 @@ export function useAssessmentEditor({
 
       const enrollment = await consultationNoteService.getOrCreateActiveEnrollment(
         clinic.id,
-        patientId,
+        patientId
       );
       const mode = await consultationNoteService.heavyModeFor(enrollment.id);
       if (cancelled) return;
@@ -248,12 +244,12 @@ export function useAssessmentEditor({
       if (latestSigned && prevPayload) {
         const hasHistory = Boolean(
           prevPayload.history.surgeries?.length ||
-            prevPayload.history.traumas?.length ||
-            prevPayload.history.previousPainHistory?.length ||
-            prevPayload.history.medicalConditions?.length ||
-            prevPayload.history.medications?.trim() ||
-            prevPayload.history.allergies?.trim() ||
-            prevPayload.history.family?.length,
+          prevPayload.history.traumas?.length ||
+          prevPayload.history.previousPainHistory?.length ||
+          prevPayload.history.medicalConditions?.length ||
+          prevPayload.history.medications?.trim() ||
+          prevPayload.history.allergies?.trim() ||
+          prevPayload.history.family?.length
         );
         if (hasHistory) {
           fresh.history = prevPayload.history;
@@ -261,6 +257,11 @@ export function useAssessmentEditor({
             from: latestSigned.updatedAt.slice(0, 10),
             confirmed: false,
           };
+        }
+        // Re-assessment: last time's outcome measures come back empty with "last" beside them (outcome plan, 2026-11-28).
+        if (mode === 'followup') {
+          const carried = carryOutcomes(prevPayload.outcomes);
+          if (carried.length) fresh.outcomes = carried;
         }
         // Re-assessment: start from last time's complaint (pain now and course asked fresh; owner, 2026-11-27).
         if (mode === 'followup' && hasCarriableComplaint(prevPayload.chiefComplaint)) {
@@ -301,7 +302,7 @@ export function useAssessmentEditor({
             n.id !== persistedNoteId &&
             n.id !== noteId &&
             n.noteMode !== 'session' &&
-            Boolean(n.assessmentPayload),
+            Boolean(n.assessmentPayload)
         )
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((n) => upcastToV14(n.assessmentPayload!));
@@ -366,7 +367,7 @@ export function useAssessmentEditor({
             authorizedSessionCount: null,
           },
           payload,
-          nextStatus,
+          nextStatus
         );
         setPersistedNoteId(saved.id);
         hydratedNoteIdRef.current = saved.id;
@@ -402,7 +403,7 @@ export function useAssessmentEditor({
       noteMode,
       notifyNoteId,
       onSaved,
-    ],
+    ]
   );
 
   useEffect(() => {
@@ -421,7 +422,7 @@ export function useAssessmentEditor({
     (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
       setPayload((prev) => updater(prev));
     },
-    [],
+    []
   );
 
   const save = useCallback(
@@ -432,7 +433,7 @@ export function useAssessmentEditor({
         skipRedFlagConfirm: options?.skipRedFlagConfirm,
       });
     },
-    [persistDraft],
+    [persistDraft]
   );
 
   return {

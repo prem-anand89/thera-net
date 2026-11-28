@@ -1,3 +1,4 @@
+import { outcomesFoldText } from '../outcomes';
 import type { AssessmentPayloadV14, HeadFaceProblem, RegionKey } from '../payload';
 import { regionPhrase } from '../regions';
 import {
@@ -123,7 +124,10 @@ function hasInternalLead(p: AssessmentPayloadV14, organSym: boolean): boolean {
 
 function yellowSummary(p: AssessmentPayloadV14): string {
   const hits = (p.chiefComplaint.psychosocial ?? [])
-    .map((item) => item.label.trim().toLowerCase() + (item.level === 'Significant' ? ' (significant)' : ''))
+    .map(
+      (item) =>
+        item.label.trim().toLowerCase() + (item.level === 'Significant' ? ' (significant)' : '')
+    )
     .filter(Boolean);
   if (hits.length) return 'psychosocial: ' + hits.join(', ');
   return p.statements?.noPsychosocialConcerns ? 'no psychosocial concerns' : '';
@@ -148,6 +152,8 @@ export interface ChiefComplaintParts {
   secondaryFold: string;
   psychosocial: string;
   subjectiveNotesStub: string;
+  /** Recorded outcome scores, "LEFS 52/80 · PSFS 6.3/10" (fold only; print has its own row). */
+  outcomes: string;
 }
 
 export function chiefComplaintSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
@@ -166,10 +172,14 @@ export function chiefComplaintSentence(p: AssessmentPayloadV14, mode: 'fold' | '
     x.secondaryFold,
     x.psychosocial,
     x.subjectiveNotesStub,
+    x.outcomes,
   ]);
 }
 
-export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): ChiefComplaintParts {
+export function chiefComplaintParts(
+  p: AssessmentPayloadV14,
+  mode: 'fold' | 'print'
+): ChiefComplaintParts {
   const full = mode === 'print';
   const cc = p.chiefComplaint;
 
@@ -201,7 +211,10 @@ export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'pri
   const iLead = Boolean(sysL.length && hasInternalLead(p, organSym));
   const mskAlso =
     iLead && (place || symptoms.length)
-      ? 'associated ' + (place ? place + (symptoms.length ? ' ' + andList(symptoms) : ' complaint') : andList(symptoms))
+      ? 'associated ' +
+        (place
+          ? place + (symptoms.length ? ' ' + andList(symptoms) : ' complaint')
+          : andList(symptoms))
       : '';
 
   const whereTxt = (cc.internalLocation ?? []).map((x) => WHERE_PHRASE[x] ?? lowerFirst(x));
@@ -232,7 +245,13 @@ export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'pri
   const epi = cc.episodePattern ? (EPISODE_PHRASE[cc.episodePattern] ?? '') : '';
   const trend = cc.trend ? (TREND_PHRASE[cc.trend] ?? '') : '';
   const course =
-    epi && trend ? `this is ${epi} and is ${trend}` : epi ? `this is ${epi}` : trend ? `it is ${trend}` : '';
+    epi && trend
+      ? `this is ${epi} and is ${trend}`
+      : epi
+        ? `this is ${epi}`
+        : trend
+          ? `it is ${trend}`
+          : '';
 
   // Mechanism / surgery
   const moi = (cc.mechanism ?? '').trim();
@@ -299,7 +318,11 @@ export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'pri
     .filter((d): d is NonNullable<typeof d> & string => Boolean(d));
   const longest = durs
     .slice()
-    .sort((x, y) => DURATION_RANK.indexOf(y as (typeof DURATION_RANK)[number]) - DURATION_RANK.indexOf(x as (typeof DURATION_RANK)[number]))[0];
+    .sort(
+      (x, y) =>
+        DURATION_RANK.indexOf(y as (typeof DURATION_RANK)[number]) -
+        DURATION_RANK.indexOf(x as (typeof DURATION_RANK)[number])
+    )[0];
   const relV = cc.systemicRelation;
   const assoc = sysL.length
     ? `associated ${gw}: ${andList(sysL)}${whereOf}${longest ? ` for ${longest.toLowerCase()}` : ''}${
@@ -333,8 +356,14 @@ export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'pri
     course,
     headFace: hfP.length ? `head and face problem: ${andList(hfP)}` : '',
     mechanism:
-      moi || tDate ? `mechanism of injury: ${[moi, tDate ? `on ${tDate}` : ''].filter(Boolean).join(', ')}` : '',
-    surgery: sType ? `surgery: ${[sType, sDate].filter(Boolean).join(', ')}` : sDate ? `surgery date: ${sDate}` : '',
+      moi || tDate
+        ? `mechanism of injury: ${[moi, tDate ? `on ${tDate}` : ''].filter(Boolean).join(', ')}`
+        : '',
+    surgery: sType
+      ? `surgery: ${[sType, sDate].filter(Boolean).join(', ')}`
+      : sDate
+        ? `surgery date: ${sDate}`
+        : '',
     pain: painLine,
     modifiers: mods,
     limitedActivities: limited,
@@ -345,5 +374,6 @@ export function chiefComplaintParts(p: AssessmentPayloadV14, mode: 'fold' | 'pri
     secondaryFold: !full ? secondarySentence(p, 'fold') : '',
     psychosocial: yellowSummary(p),
     subjectiveNotesStub: !full && subjNotes ? 'subjective notes added' : '',
+    outcomes: !full ? outcomesFoldText(p.outcomes) : '',
   };
 }

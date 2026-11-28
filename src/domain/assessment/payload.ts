@@ -400,6 +400,8 @@ export interface AssessmentPayloadV14 {
     dominantSide?: 'L' | 'R' | 'bilateral';
     segments?: BodyChartMarkV14[];
   };
+  /** Outcome measures recorded on this note (one entry per scale). Plan: outcome-measures-plan.md. */
+  outcomes?: import('./outcomes/types').OutcomeEntryV14[];
   /** v1.3 data that has no home in 1.4 (kept, never dropped). Read-only. */
   legacy?: Record<string, unknown>;
   /** v1.3 fields kept as they are. */

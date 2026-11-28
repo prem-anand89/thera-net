@@ -5,6 +5,7 @@
  * Ported from `clinical-note.html` (`SURG_CATS`, `SYMPTOM_OPTIONS`, `movementMaps`,
  * `SURGERY_TO_TEMPLATE`, `yellowFlagLabels`, `#pp-suggest`, `#internal-dysfunctions`).
  */
+import { psfsMean } from './outcomes/score';
 import {
   PAYLOAD_VERSION_V14,
   type AssessmentPayloadV14,
@@ -47,7 +48,11 @@ export const HEAD_FACE_PROBLEMS: readonly HeadFaceProblem[] = [
 
 export const SIDE_OPTIONS: readonly Side[] = ['Left', 'Right', 'Bilateral', 'N/A'];
 
-const SPINE_REGIONS: ReadonlySet<string> = new Set(['Cervical Spine', 'Thoracic Spine', 'Lumbar Spine']);
+const SPINE_REGIONS: ReadonlySet<string> = new Set([
+  'Cervical Spine',
+  'Thoracic Spine',
+  'Lumbar Spine',
+]);
 
 /**
  * Side choices for a region: the spine adds Central (owner, 2026-11-27). A side already recorded is always
@@ -79,7 +84,9 @@ export const SINCE_BANDS: readonly OptionItem<SinceBand>[] = [
 
 export const SINCE_UNITS: readonly SinceUnit[] = ['days', 'weeks', 'months', 'years'];
 
-export const EPISODE_OPTIONS: readonly OptionItem<NonNullable<ChiefComplaintV14['episodePattern']>>[] = [
+export const EPISODE_OPTIONS: readonly OptionItem<
+  NonNullable<ChiefComplaintV14['episodePattern']>
+>[] = [
   { key: 'First', label: 'First' },
   { key: 'Recurrent', label: 'Recurrent' },
   { key: 'Chronic', label: 'Chronic' },
@@ -93,7 +100,14 @@ export const TREND_OPTIONS: readonly OptionItem<NonNullable<ChiefComplaintV14['t
 
 export const AGGRAVATING_BY_REGION: Readonly<Record<RegionKey, readonly string[]>> = {
   'Head / Face': ['Chewing', 'Talking', 'Looking up', 'Looking down', 'Screen time', 'Reading'],
-  'Cervical Spine': ['Flexion', 'Extension', 'Rotation L', 'Rotation R', 'Lateral flex', 'Overhead reach'],
+  'Cervical Spine': [
+    'Flexion',
+    'Extension',
+    'Rotation L',
+    'Rotation R',
+    'Lateral flex',
+    'Overhead reach',
+  ],
   'Thoracic Spine': ['Flexion', 'Extension', 'Rotation', 'Deep breath', 'Slouched sitting'],
   'Lumbar Spine': [
     'Flexion',
@@ -118,8 +132,25 @@ export const AGGRAVATING_BY_REGION: Readonly<Record<RegionKey, readonly string[]
   Elbow: ['Flexion', 'Extension', 'Supination', 'Pronation', 'Gripping'],
   'Wrist / Hand': ['Flexion', 'Extension', 'Gripping', 'Pinching', 'Twisting'],
   Hip: ['Flexion', 'Extension', 'Abduction', 'IR', 'ER', 'Squat', 'Sit→Stand', 'Walking', 'Stairs'],
-  Knee: ['Flexion', 'Extension', 'Squat', 'Stairs ↑', 'Stairs ↓', 'Running', 'Kneeling', 'Pivoting'],
-  'Ankle / Foot': ['Dorsiflexion', 'Plantarflexion', 'Inversion', 'Eversion', 'Walking', 'Running', 'Stairs'],
+  Knee: [
+    'Flexion',
+    'Extension',
+    'Squat',
+    'Stairs ↑',
+    'Stairs ↓',
+    'Running',
+    'Kneeling',
+    'Pivoting',
+  ],
+  'Ankle / Foot': [
+    'Dorsiflexion',
+    'Plantarflexion',
+    'Inversion',
+    'Eversion',
+    'Walking',
+    'Running',
+    'Stairs',
+  ],
 };
 
 export const EASING_OPTIONS = ['Rest', 'Ice', 'Heat', 'Movement', 'Meds'] as const;
@@ -325,7 +356,12 @@ export const SURG_CATS: readonly SurgeryCategory[] = [
     key: 'Wrist/Hand',
     label: 'Wrist / Hand',
     region: 'Wrist / Hand',
-    procs: ['Distal Radius / Hand Fracture Fixation', 'Flexor Tendon Repair', 'Carpal Tunnel Release', 'Other…'],
+    procs: [
+      'Distal Radius / Hand Fracture Fixation',
+      'Flexor Tendon Repair',
+      'Carpal Tunnel Release',
+      'Other…',
+    ],
   },
   {
     key: 'Cervical',
@@ -387,15 +423,16 @@ export const SURGERY_TO_TEMPLATE: Readonly<Record<string, TemplateIdV14>> = {
   'Achilles Tendon Repair': 'postop-achilles',
 };
 
-export const TEMPLATE_LABELS: Readonly<Record<TemplateIdV14, { name: string; region: RegionKey }>> = {
-  'postop-tkr': { name: 'Post-op TKR', region: 'Knee' },
-  'postop-acl': { name: 'Post-op ACL Reconstruction', region: 'Knee' },
-  'postop-thr': { name: 'Post-op THR', region: 'Hip' },
-  'postop-rc': { name: 'Post-op Rotator Cuff Repair', region: 'Shoulder' },
-  'postop-labral': { name: 'Post-op Bankart / SLAP Repair', region: 'Shoulder' },
-  'postop-lumbar': { name: 'Post-op Lumbar Discectomy', region: 'Lumbar Spine' },
-  'postop-achilles': { name: 'Post-op Achilles Repair', region: 'Ankle / Foot' },
-};
+export const TEMPLATE_LABELS: Readonly<Record<TemplateIdV14, { name: string; region: RegionKey }>> =
+  {
+    'postop-tkr': { name: 'Post-op TKR', region: 'Knee' },
+    'postop-acl': { name: 'Post-op ACL Reconstruction', region: 'Knee' },
+    'postop-thr': { name: 'Post-op THR', region: 'Hip' },
+    'postop-rc': { name: 'Post-op Rotator Cuff Repair', region: 'Shoulder' },
+    'postop-labral': { name: 'Post-op Bankart / SLAP Repair', region: 'Shoulder' },
+    'postop-lumbar': { name: 'Post-op Lumbar Discectomy', region: 'Lumbar Spine' },
+    'postop-achilles': { name: 'Post-op Achilles Repair', region: 'Ankle / Foot' },
+  };
 
 export function surgRegionOf(catKey: string): RegionKey | '' {
   const found = SURG_CATS.find((c) => c.key === catKey);
@@ -410,7 +447,9 @@ export function surgCategoryForRegion(region: RegionKey | ''): string {
 
 export function surgeryCategoryMatchesRegion(catKey: string, region: RegionKey | ''): boolean {
   const catReg = surgRegionOf(catKey);
-  return Boolean(catReg) && (catReg === region || (catKey === 'Spine' && region === 'Thoracic Spine'));
+  return (
+    Boolean(catReg) && (catReg === region || (catKey === 'Spine' && region === 'Thoracic Spine'))
+  );
 }
 
 export function isSurgeryAtComplaintSite(cc: ChiefComplaintV14): boolean {
@@ -440,7 +479,10 @@ export interface DerivedSince {
 }
 
 /** Derives natural-unit `sinceExact` + `since` band from an ISO YYYY-MM-DD date relative to `today`. */
-export function deriveSinceFromIsoDate(isoDate: string, today: Date = new Date()): DerivedSince | null {
+export function deriveSinceFromIsoDate(
+  isoDate: string,
+  today: Date = new Date()
+): DerivedSince | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
   if (!m) return null;
   const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
@@ -465,7 +507,8 @@ export function deriveSinceFromIsoDate(isoDate: string, today: Date = new Date()
   }
 
   const labelUnit = n === 1 ? unit.replace(/s$/, '') : unit;
-  const postOpWeek = diffDays >= 0 && diffDays < 180 ? ` · week ${Math.max(1, Math.ceil((diffDays + 1) / 7))}` : '';
+  const postOpWeek =
+    diffDays >= 0 && diffDays < 180 ? ` · week ${Math.max(1, Math.ceil((diffDays + 1) / 7))}` : '';
   return {
     since: bandFromExact(n, unit),
     sinceExact: { n, unit },
@@ -481,7 +524,10 @@ export interface PresentingSuggestion {
 
 const PP_REGION_RULES: readonly (readonly [RegionKey, RegExp])[] = [
   ['Lumbar Spine', /\b(low(er)?[ -]?back|lumbar|backache|back pain|sciatica|lbp)\b/i],
-  ['Thoracic Spine', /\b(thoracic|upper back|mid[ -]?back|between (the )?shoulder ?blades|ribs?)\b/i],
+  [
+    'Thoracic Spine',
+    /\b(thoracic|upper back|mid[ -]?back|between (the )?shoulder ?blades|ribs?)\b/i,
+  ],
   ['Cervical Spine', /\b(neck|cervical|whiplash)\b/i],
   ['Head / Face', /\b(head|headaches?|face|facial|jaw|tmj|temple|migraine)\b/i],
   ['Shoulder', /\b(shoulders?|rotator cuff|scapula|frozen shoulder)\b/i],
@@ -498,7 +544,11 @@ const PP_SIDE_RULES: readonly (readonly [Side, RegExp])[] = [
   ['Left', /\b(?:[Ll]eft|LEFT|[Ll]t|L)\b/],
 ];
 
-const PP_ONSET_RULES: readonly (readonly [NonNullable<ChiefComplaintV14['onset']>, string, RegExp])[] = [
+const PP_ONSET_RULES: readonly (readonly [
+  NonNullable<ChiefComplaintV14['onset']>,
+  string,
+  RegExp,
+])[] = [
   [
     'Post-Surgical',
     'After surgery',
@@ -599,7 +649,7 @@ export function parsePresentingProblem(text: string): PresentingSuggestion[] {
 /** Untouched v1.4 Assessment payload (every optional field absent, never pre-filled as "normal"). */
 export function emptyPayloadV14(
   enrollmentId = '',
-  noteMode: 'initial' | 'followup' = 'initial',
+  noteMode: 'initial' | 'followup' = 'initial'
 ): AssessmentPayloadV14 {
   return {
     version: PAYLOAD_VERSION_V14,
@@ -626,7 +676,10 @@ export function computeDerivedFieldsV14(payload: AssessmentPayloadV14): {
 } {
   const nrs = payload.chiefComplaint.painProfile?.nrs.current;
   const nrsScore = typeof nrs === 'number' && Number.isFinite(nrs) ? nrs : null;
-  const redFlagCount = Object.values(payload.screening.redFlags ?? {}).filter((v) => v === 'Yes').length;
+  const redFlagCount = Object.values(payload.screening.redFlags ?? {}).filter(
+    (v) => v === 'Yes'
+  ).length;
   const yellowConcernCount = (payload.chiefComplaint.psychosocial ?? []).length;
-  return { nrsScore, psfsMean: null, redFlagCount, yellowConcernCount };
+  const psfs = psfsMean(payload.outcomes?.find((o) => o.id === 'psfs'));
+  return { nrsScore, psfsMean: psfs, redFlagCount, yellowConcernCount };
 }

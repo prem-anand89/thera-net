@@ -8,6 +8,7 @@
  * A therapist's edited wording (`narrativeOverrides`) wins: the section prints that text as its lead and drops the
  * generated rows it replaces.
  */
+import { outcomeLine } from './outcomes';
 import { jointMobilityText, mobilityTone, type FindingTone } from './jointMobilityScale';
 import { neuroTone, isBeightonScore, UMN_SIGNS } from './neuroScreen';
 import { collectKeyFindings, inferRegionFromFindingName } from './keyFindings';
@@ -259,6 +260,27 @@ function chiefComplaintSection(p: AssessmentPayloadV14, ctx: PrintContext): Prin
       });
     }
   }
+  // Outcome measures: one line per scale, "LEFS 52/80 (last 38, +14 · meaningful improvement)"; no item answers.
+  const outcomeLines = (p.outcomes ?? [])
+    .map(outcomeLine)
+    .filter((l): l is NonNullable<ReturnType<typeof outcomeLine>> => l !== null);
+  if (outcomeLines.length)
+    rows.push({
+      label: 'Outcome measures',
+      lines: outcomeLines.map((l) => [
+        t(l.head, { strong: true }),
+        ...(l.tail
+          ? [
+              t(' ('),
+              l.tone === 'neutral'
+                ? t(l.tail)
+                : t(l.tail, { flag: l.tone === 'clear' ? 'clear' : 'concern', strong: true }),
+              t(')'),
+            ]
+          : []),
+        ...(l.detail ? [t(` — ${l.detail}`)] : []),
+      ]),
+    });
   if (x.limitedActivities.length) {
     rows.push({
       label: x.limitedActivities.length > 1 ? 'Most limited activities' : 'Most limited activity',
@@ -733,7 +755,10 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
   // Upper motor neurone signs (owner, 2026-11-28): "Babinski R positive; Hoffmann's negative both sides".
   const umn = ns?.umn;
   if (umn && typeof umn === 'object') {
-    const names = [...UMN_SIGNS, ...Object.keys(umn).filter((k) => !(UMN_SIGNS as readonly string[]).includes(k))];
+    const names = [
+      ...UMN_SIGNS,
+      ...Object.keys(umn).filter((k) => !(UMN_SIGNS as readonly string[]).includes(k)),
+    ];
     const items: Span[][] = [];
     for (const name of names) {
       const r = umn[name]?.R;
@@ -776,9 +801,7 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
         ? list[0].side
         : undefined;
     const hoistedSide = region ? sharedSide : undefined;
-    const head = region
-      ? `${regionLabel(region)}${hoistedSide ? ` (${hoistedSide})` : ''}: `
-      : '';
+    const head = region ? `${regionLabel(region)}${hoistedSide ? ` (${hoistedSide})` : ''}: ` : '';
     const items = list.map((s) => {
       const sideTag = s.side && !hoistedSide ? ` ${s.side}` : '';
       const res = s.result.toLowerCase();
