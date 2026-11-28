@@ -171,7 +171,8 @@ function formatSavedTime(iso: string | null | undefined, tz?: string): string | 
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
-      timeZone: tz || 'Asia/Kolkata',
+      // The clinic's zone; without one, the device's own (never a hard-coded India zone, CLAUDE.md).
+      timeZone: tz || undefined,
     }).format(d);
   } catch {
     return d.toTimeString().slice(0, 5);
