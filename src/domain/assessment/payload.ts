@@ -385,6 +385,8 @@ export interface AssessmentPayloadV14 {
     noRelevantHistory?: boolean;
     screenedNoOtherDeficits?: boolean;
     noRedFlagsReviewed?: boolean;
+    /** Safety → Precautions: "✓ No precautions" — blood thinner, implants and (when shown) pregnancy all asked and answered No in one tap. */
+    noPrecautionsReviewed?: boolean;
     noPsychosocialConcerns?: boolean;
   };
   notes?: { subjective?: string; objective?: string };
