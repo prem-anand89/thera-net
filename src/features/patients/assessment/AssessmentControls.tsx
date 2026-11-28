@@ -611,7 +611,7 @@ export function SectionShell({
           onClick={onToggleFold}
           aria-expanded={!folded}
           aria-label={folded ? `Expand ${title}` : `Collapse ${title}`}
-          className={`group flex w-full items-center gap-2.5 px-3.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--teal)] motion-reduce:transition-none tab:gap-3 tab:px-6 tab:py-3 ${folded ? 'tab:rounded-2xl' : 'tab:rounded-t-2xl'} ${headerBg}`}
+          className={`group flex min-h-11 w-full items-center gap-2.5 px-3.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--teal)] motion-reduce:transition-none tab:gap-3 tab:px-6 tab:py-2 ${folded ? 'tab:rounded-2xl' : 'tab:rounded-t-2xl'} ${headerBg}`}
         >
           <span
             className={`font-num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums tab:h-7 tab:w-7 tab:rounded-lg tab:text-[13px] ${badgeCls}`}
@@ -621,6 +621,14 @@ export function SectionShell({
           <h2 className="font-display shrink-0 text-base font-semibold leading-tight text-[var(--teal-strong)] tab:text-lg">
             {title}
           </h2>
+          {folded && !hasSummary && (
+            <span
+              data-testid={`${id}-empty`}
+              className="min-w-0 flex-1 truncate text-xs font-normal text-[var(--muted)]"
+            >
+              {emptyText}
+            </span>
+          )}
           <span
             aria-hidden="true"
             className={`ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center text-base leading-none text-[var(--muted)] transition-transform group-hover:text-[var(--teal)] motion-reduce:transition-none ${
@@ -633,34 +641,27 @@ export function SectionShell({
       </div>
 
       {folded ? (
-        <div
-          data-testid={`${id}-folded`}
-          onClick={onToggleFold}
-          className="cursor-pointer px-3.5 pb-3 pl-12 pt-2 text-sm leading-relaxed tab:px-6 tab:pb-3.5 tab:pl-16 tab:pt-2.5"
-        >
-          {hasSummary ? (
+        hasSummary ? (
+          <div
+            data-testid={`${id}-folded`}
+            onClick={onToggleFold}
+            className="cursor-pointer px-3.5 pb-2.5 pl-12 pt-1 text-sm leading-relaxed tab:px-6 tab:pb-3 tab:pl-16 tab:pt-1.5"
+          >
             <div className="space-y-1 text-[var(--ink)]">
               {summary && <p>{summary}</p>}
               {secondarySummary && <p className="text-[var(--muted)]">{secondarySummary}</p>}
             </div>
-          ) : (
-            <p className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
-              <span aria-hidden="true" className="text-[10px]">
-                ▸
-              </span>
-              <span>{emptyText}</span>
-            </p>
-          )}
-        </div>
+          </div>
+        ) : null
       ) : (
-        <div className="px-3.5 pb-5 pt-1 tab:px-6">
+        <div className="px-3.5 pb-3 pt-1 tab:px-6">
           {children}
           {nextLabel && onNext && (
-            <div className="mt-4 flex justify-end border-t border-dashed border-[var(--border)] pt-3">
+            <div className="mt-2 flex justify-end">
               <Button
                 type="button"
                 onClick={onNext}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:bg-[var(--teal-light)]/50 hover:text-[var(--teal-strong)]"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 text-xs font-semibold text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:bg-[var(--teal-light)]/50 hover:text-[var(--teal-strong)]"
               >
                 Next: {nextLabel} →
               </Button>

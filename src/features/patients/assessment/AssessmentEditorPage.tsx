@@ -1425,7 +1425,7 @@ function AssessmentEditorInner() {
 
           {/* One card per section (owner, 2026-11-27) — accordion by default, or all expanded/collapsed.
               No overflow clipping here: it would stop the open section's header from pinning. */}
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2.5">
             {/* 1. Chief complaint */}
             <SectionShell
               id="sec-chiefComplaint"
