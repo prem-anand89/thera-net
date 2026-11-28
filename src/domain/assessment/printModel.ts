@@ -22,6 +22,7 @@ import type {
   StrengthRowV14,
 } from './payload';
 import { regionLabel } from './regions';
+import { splitRegionPrefix } from './regionPrefix';
 import { safetyAlerts, type SafetyAlert } from './safetyAlerts';
 import { chiefComplaintParts } from './sentences/chiefComplaint';
 import { historyParts } from './sentences/history';
@@ -663,13 +664,13 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
       rom.filter((r) => regionOf(r, r.movement) === region),
       (r) => r.movement.trim()
     )) {
-      rows.push(...romExamRows(name, rs));
+      rows.push(...romExamRows(splitRegionPrefix(name).display, rs));
     }
     for (const [name, rs] of groupInOrder(
       str.filter((r) => regionOf(r, r.muscle) === region),
       (r) => r.muscle.trim()
     )) {
-      rows.push(...strengthExamRows(name, rs, side));
+      rows.push(...strengthExamRows(splitRegionPrefix(name).display, rs, side));
     }
     if (rows.length) groups.push({ region: region ? regionLabel(region) : 'Other', rows });
   }
@@ -806,7 +807,7 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
       const sideTag = s.side && !hoistedSide ? ` ${s.side}` : '';
       const res = s.result.toLowerCase();
       return [
-        t(`${s.test.trim()}${sideTag} `),
+        t(`${splitRegionPrefix(s.test.trim()).display}${sideTag} `),
         t(res, s.result === 'Positive' ? { flag: 'concern', strong: true } : {}),
         ...(trimmed(s.note) ? [t(` (${trimmed(s.note)})`)] : []),
       ];

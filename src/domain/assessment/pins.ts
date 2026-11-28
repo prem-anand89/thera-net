@@ -5,6 +5,7 @@
  */
 import type { AssessmentPayloadV14, NamedFindingV14, RomRowV14, StrengthRowV14 } from './payload';
 import { regionLabel } from './regions';
+import { splitRegionPrefix } from './regionPrefix';
 import { peakOf } from './symmetry';
 
 export type PinKind = 'rom' | 'mmt' | 'func';
@@ -61,7 +62,8 @@ export function pinnedMeasures(p: AssessmentPayloadV14): PinnedMeasure[] {
     const [kindRaw = '', regionSlug = '', nameSlug = ''] = id.split(':');
     const kind = (['rom', 'mmt', 'func'].includes(kindRaw) ? kindRaw : 'rom') as PinKind;
     const matches = <T extends { region?: string }>(rows: readonly T[], nameOf: (r: T) => string) => {
-      const named = rows.filter((r) => pinSlug(nameOf(r)) === nameSlug);
+      // A row taken under another region is stored as "<Region> — <Name>"; a pin names the plain name.
+      const named = rows.filter((r) => pinSlug(splitRegionPrefix(nameOf(r)).display) === nameSlug);
       const inRegion = named.filter((r) => pinSlug(r.region ?? primary) === regionSlug);
       return inRegion.length ? inRegion : named;
     };
@@ -70,12 +72,12 @@ export function pinnedMeasures(p: AssessmentPayloadV14): PinnedMeasure[] {
     let region = '';
     if (kind === 'rom') {
       const rows = matches(obj.rom ?? [], (r) => r.movement).slice().sort((a, b) => SIDE_ORDER(a) - SIDE_ORDER(b));
-      name = rows[0]?.movement.trim() ?? '';
+      name = splitRegionPrefix(rows[0]?.movement.trim() ?? '').display;
       region = rows[0]?.region ?? '';
       value = rows.map(romValue).filter(Boolean).join(' · ');
     } else if (kind === 'mmt') {
       const rows = matches(obj.strength ?? [], (r) => r.muscle).slice().sort((a, b) => SIDE_ORDER(a) - SIDE_ORDER(b));
-      name = rows[0]?.muscle.trim() ?? '';
+      name = splitRegionPrefix(rows[0]?.muscle.trim() ?? '').display;
       region = rows[0]?.region ?? '';
       value = rows.map(mmtValue).filter(Boolean).join(' · ');
     } else {

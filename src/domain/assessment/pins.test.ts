@@ -35,4 +35,20 @@ describe('pinnedMeasures', () => {
     p.pinnedFindingIds = ['rom:knee:knee-flexion'];
     expect(pinnedMeasures(p)).toEqual([{ id: 'rom:knee:knee-flexion', kind: 'rom', name: 'Knee flexion', value: '' }]);
   });
+  it('a row taken under another region is pinned by its plain name', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.objective = {
+      rom: [
+        { region: 'Knee', movement: 'Flexion', side: 'R', active: 110, unit: 'deg' },
+        { region: 'Lumbar Spine', movement: 'Lumbar Spine — Flexion', active: 40, unit: 'cm' },
+      ],
+    };
+    p.pinnedFindingIds = [makePinId('rom', 'Lumbar Spine', 'Flexion'), makePinId('rom', 'Knee', 'Flexion')];
+    const pins = pinnedMeasures(p);
+    expect(pins.map(({ name, value, region }) => `${region}: ${name}: ${value}`)).toEqual([
+      'Lumbar Spine: Flexion: 40 cm',
+      'Knee: Flexion: R 110°',
+    ]);
+  });
 });

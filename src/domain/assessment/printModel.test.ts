@@ -768,4 +768,25 @@ describe('assessmentPrintModel', () => {
       section(p, 'objective')?.rows.find((r) => r.label === 'Generalised hypermobility')
     ).toBeUndefined();
   });
+  it('rows taken under another region print their plain name under that region (the "<Region> — " prefix is not repeated)', () => {
+    const p = sample();
+    p.objective.rom = [
+      { region: 'Knee', movement: 'Flexion', side: 'R', active: 110, unit: 'deg' },
+      { region: 'Lumbar Spine', movement: 'Lumbar Spine — Flexion', active: 40, unit: 'cm' },
+    ];
+    p.objective.strength = [
+      { region: 'Hip', muscle: 'Hip — Gluteus medius', side: 'R', grade: '4' },
+    ];
+    p.objective.specialTests = [
+      { region: 'Lumbar Spine', test: 'Lumbar Spine — Slump', result: 'Positive' },
+    ];
+    const ob = section(p, 'objective');
+    const names = (ob?.examTable ?? []).flatMap((g) => g.rows.map((r) => r.test));
+    expect(names).toContain('Flexion');
+    expect(names).toContain('Gluteus medius');
+    expect(names.some((n) => n.includes(' — '))).toBe(false);
+    const groups = (ob?.examTable ?? []).map((g) => g.region.split(/[ /]/)[0]);
+    expect(groups).toEqual(['Knee', 'Lumbar', 'Hip']);
+    expect(rowText(ob, 'Special tests')).toBe('Lumbar Spine: Slump positive');
+  });
 });
