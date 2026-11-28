@@ -85,9 +85,9 @@ const HOOS_JR_INTERVAL_TABLE: readonly number[] = [
 ];
 
 /**
- * Musculoskeletal scales. DRAFT: item wording copied from the published source texts and still awaiting owner/Claude
- * verification sign-off (hence `verified: false`; hidden until flipped). PSFS and GROC carry no copyrighted item text,
- * so they are verified.
+ * Musculoskeletal scales. Item wording is copied from the published forms (compared against the extracted source texts,
+ * 2026-11-28; only obvious typos fixed) and every scale is switched on by the owner's decision. Wording and
+ * credit lines stay as on the forms. MCIDs and PRTEE's missing-answer limits still await a physio check.
  */
 export const MSK_SCALES: readonly OutcomeScale[] = [
   {
@@ -132,7 +132,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     mcid: 9,
     source:
       'Binkley JM, Stratford PW, Lott SA, Riddle DL. The Lower Extremity Functional Scale (LEFS): Scale development, measurement properties, and clinical application. Physical Therapy 1999;79:371–383',
-    verified: false,
+    verified: true,
     prompt:
       'We are interested in knowing whether you are having any difficulty at all with the activities listed below because of your lower limb problem for which you are currently seeking attention. Please provide an answer for each activity. Today, do you or would you have any difficulty at all with:',
     answer: { kind: 'choice', options: DIFFICULTY_0_4 },
@@ -174,7 +174,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     mcid: 13,
     source:
       'Roach KE, Budiman-Mak E, Songsiridej N, Lertratanakul Y. Arthritis Care Res 1991;4:143–149; Williams JW Jr, Holleman DR Jr, Simel DL. J Rheumatol 1995;22(4):727–732',
-    verified: false,
+    verified: true,
     prompt: 'Please circle the number that best describes the question being asked.',
     answer: {
       kind: 'range',
@@ -236,7 +236,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     source:
       'Lyman S, Lee YY, Franklin PD, Li W, Cross MB, Padgett DE. Knee Injury and Osteoarthritis Outcome Score for Joint Replacement (KOOS, JR.), English version 1.0. Clin Orthop Relat Res 2016;474(6):1461–1471',
     copyright: '©2016 Hospital for Special Surgery',
-    verified: false,
+    verified: true,
     prompt:
       'This survey asks for your view about your knee. This information will help us keep track of how you feel about your knee and how well you are able to do your usual activities. Answer every question by ticking the appropriate box, only one box for each question. If you are unsure about how to answer a question, please give the best answer you can.',
     answer: { kind: 'choice', options: NONE_TO_EXTREME_0_4 },
@@ -250,7 +250,8 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
       {
         id: 'pain',
         title: 'Pain',
-        prompt: 'What amount of knee pain have you experienced the last week during the following activities?',
+        prompt:
+          'What amount of knee pain have you experienced the last week during the following activities?',
       },
       {
         id: 'function',
@@ -289,7 +290,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     source:
       'Lyman S, Lee YY, Franklin PD, Li W, Mayman DJ, Padgett DE. Hip dysfunction and Osteoarthritis Outcome Score for Joint Replacement (HOOS, JR.), English version 1.0. Clin Orthop Relat Res 2016;474(6):1472–1483',
     copyright: '©2016 Hospital for Special Surgery',
-    verified: false,
+    verified: true,
     prompt:
       'This survey asks for your view about your hip. This information will help us keep track of how you feel about your hip and how well you are able to do your usual activities. Answer every question by ticking the appropriate box, only one box for each question. If you are unsure about how to answer a question, please give the best answer you can.',
     answer: { kind: 'choice', options: NONE_TO_EXTREME_0_4 },
@@ -297,7 +298,8 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
       {
         id: 'pain',
         title: 'Pain',
-        prompt: 'What amount of hip pain have you experienced the last week during the following activities?',
+        prompt:
+          'What amount of hip pain have you experienced the last week during the following activities?',
       },
       {
         id: 'function',
@@ -312,7 +314,11 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
       { id: 'q2', section: 'pain', text: 'Walking on an uneven surface' },
       { id: 'q3', section: 'function', text: 'Rising from sitting' },
       { id: 'q4', section: 'function', text: 'Bending to floor/pick up an object' },
-      { id: 'q5', section: 'function', text: 'Lying in bed (turning over, maintaining hip position)' },
+      {
+        id: 'q5',
+        section: 'function',
+        text: 'Lying in bed (turning over, maintaining hip position)',
+      },
       { id: 'q6', section: 'function', text: 'Sitting' },
     ],
   },
@@ -328,9 +334,10 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     max: 100,
     unit: '%',
     mcid: 10,
-    source: 'Fairbank JCT, Pynsent PB. The Oswestry Disability Index. Spine 2000;25(22):2940–2952 (Version 2.1A)',
+    source:
+      'Fairbank JCT, Pynsent PB. The Oswestry Disability Index. Spine 2000;25(22):2940–2952 (Version 2.1A)',
     copyright: 'ODI © Jeremy Fairbank, 1980. All Rights Reserved.',
-    verified: false,
+    verified: true,
     prompt:
       'This questionnaire is designed to give us information as to how your back (or leg) trouble affects your ability to manage in everyday life. Please answer every section. Mark one box only in each section that most closely describes you today.',
     scoring: { method: 'percentOfMax', minAnswered: 9, maxPerItem: 5 },
@@ -367,9 +374,13 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
           { value: 1, label: 'I can lift heavy weights but it gives extra pain' },
           {
             value: 2,
-            label: 'Pain prevents me from lifting heavy weights off the floor, but can when placed on a table',
+            label:
+              'Pain prevents me from lifting heavy weights off the floor, but can when placed on a table',
           },
-          { value: 3, label: 'Pain prevents me from lifting heavy weights, but can manage medium weights' },
+          {
+            value: 3,
+            label: 'Pain prevents me from lifting heavy weights, but can manage medium weights',
+          },
           { value: 4, label: 'I can lift very light weights' },
           { value: 5, label: 'I cannot lift or carry anything at all' },
         ],
@@ -474,7 +485,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     mcid: 10,
     source:
       'Vernon H, Mior S. The Neck Disability Index: A study of reliability and validity. Journal of Manipulative and Physiological Therapeutics 1991;14:409–415',
-    verified: false,
+    verified: true,
     prompt:
       'This questionnaire has been designed to give us information as to how your neck pain has affected your ability to manage in everyday life. Please answer every section and mark in each section only the one box that applies to you. We realise you may consider that two or more statements in any one section relate to you, but please just mark the box that most closely describes your problem.',
     scoring: { method: 'percentOfMax', minAnswered: 9, maxPerItem: 5 },
@@ -578,7 +589,10 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
           { value: 0, label: 'I can drive my car without any neck pain' },
           { value: 1, label: 'I can drive my car as long as I want with slight pain in my neck' },
           { value: 2, label: 'I can drive my car as long as I want with moderate pain in my neck' },
-          { value: 3, label: 'I can’t drive my car as long as I want because of moderate pain in my neck' },
+          {
+            value: 3,
+            label: 'I can’t drive my car as long as I want because of moderate pain in my neck',
+          },
           { value: 4, label: 'I can hardly drive at all because of severe pain in my neck' },
           { value: 5, label: 'I can’t drive my car at all' },
         ],
@@ -599,8 +613,14 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
         id: 's10',
         text: 'Section 10: Recreation',
         options: [
-          { value: 0, label: 'I am able to engage in all my recreation activities with no neck pain at all' },
-          { value: 1, label: 'I am able to engage in all my recreation activities, with some pain in my neck' },
+          {
+            value: 0,
+            label: 'I am able to engage in all my recreation activities with no neck pain at all',
+          },
+          {
+            value: 1,
+            label: 'I am able to engage in all my recreation activities, with some pain in my neck',
+          },
           {
             value: 2,
             label:
@@ -608,9 +628,13 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
           },
           {
             value: 3,
-            label: 'I am able to engage in a few of my usual recreation activities because of pain in my neck',
+            label:
+              'I am able to engage in a few of my usual recreation activities because of pain in my neck',
           },
-          { value: 4, label: 'I can hardly do any recreation activities because of pain in my neck' },
+          {
+            value: 4,
+            label: 'I can hardly do any recreation activities because of pain in my neck',
+          },
           { value: 5, label: 'I can’t do any recreation activities at all' },
         ],
       },
@@ -630,7 +654,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     mcid: 4,
     source:
       'Roland MO, Morris RW. A study of the natural history of back pain. Part 1: Development of a reliable and sensitive measure of disability in low back pain. Spine 1983;8:141–144',
-    verified: false,
+    verified: true,
     prompt:
       'As you read the list, think of yourself today. When you read a sentence that describes you today, put a tick against it. If the sentence does not describe you, then leave the space blank and go on to the next one. Remember, only tick the sentence if you are sure it describes you today.',
     answer: { kind: 'yesno' },
@@ -645,7 +669,10 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
       },
       { id: 'q5', text: 'Because of my back, I use a handrail to get upstairs.' },
       { id: 'q6', text: 'Because of my back, I lie down to rest more often.' },
-      { id: 'q7', text: 'Because of my back, I have to hold on to something to get out of an easy chair.' },
+      {
+        id: 'q7',
+        text: 'Because of my back, I have to hold on to something to get out of an easy chair.',
+      },
       { id: 'q8', text: 'Because of my back, I try to get other people to do things for me.' },
       { id: 'q9', text: 'I get dressed more slowly than usual because of my back.' },
       { id: 'q10', text: 'I only stand for short periods of time because of my back.' },
@@ -686,19 +713,17 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     source:
       'Beaton DE, Wright JG, Katz JN; Upper Extremity Collaborative Group. J Bone Joint Surg Am 2005;87(5):1038–1046 (British English translation: Hammond A, Prior Y, Tyson S)',
     copyright: '© Institute for Work & Health 2006. All rights reserved.',
-    verified: false,
+    verified: true,
     prompt:
       'This questionnaire asks about your symptoms as well as your ability to do certain activities. Please answer every question, based on your condition in the last week. If you did not do an activity in the last week, please give your best guess which response would be most accurate. It doesn’t matter which hand or arm you use to do the activity; please answer based on your ability regardless of how you do the task.',
     sections: [
       {
         id: 'ability',
-        title: 'Activities & daily life',
-        prompt: 'Please rate your ability to do the following activities in the last week.',
+        title: 'Please rate your ability to do the following activities in the last week.',
       },
       {
         id: 'symptoms',
-        title: 'Symptoms & sleep',
-        prompt: 'Please rate the severity of the following symptoms in the last week.',
+        title: 'Please rate the severity of the following symptoms in the last week.',
       },
     ],
     scoring: { method: 'meanScaled', minAnswered: 10, subtract: 1, multiply: 25 },
@@ -736,7 +761,12 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
         text: 'During the past week, were you limited in your work or other regular daily activities as a result of your arm, shoulder or hand problem?',
         options: QD_LIMITED_1_5,
       },
-      { id: 'q9', section: 'symptoms', text: 'Arm, shoulder or hand pain', options: QD_SEVERITY_1_5 },
+      {
+        id: 'q9',
+        section: 'symptoms',
+        text: 'Arm, shoulder or hand pain',
+        options: QD_SEVERITY_1_5,
+      },
       {
         id: 'q10',
         section: 'symptoms',
@@ -765,9 +795,9 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     mcid: 11,
     source:
       'MacDermid JC. Update: The Patient-rated Forearm Evaluation Questionnaire is now the Patient-rated Tennis Elbow Evaluation. Journal of Hand Therapy 2005;18(4):407–410',
-    verified: false,
+    verified: true,
     prompt:
-      'The questions below will help us understand the amount of difficulty you have had with your arm in the past week. You will be describing your average arm symptoms over the past week on a scale 0–10. Please provide an answer for all questions. If you did not perform an activity because of pain or because you were unable, then you should circle a "10". If you are unsure please estimate to the best of your ability. Only leave items blank if you never perform that activity.',
+      'The questions below will help us understand the amount of difficulty you have had with your arm in the past week. You will be describing your average arm symptoms over the past week on a scale 0-10. Please provide an answer for all questions. If you did not perform an activity because of pain or because you were unable, then you should circle a "10". If you are unsure please estimate to the best of your ability. Only leave items blank if you never perform that activity.',
     answer: {
       kind: 'range',
       min: 0,
@@ -780,7 +810,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
         id: 'pain',
         title: '1. Pain in your affected arm',
         prompt:
-          'Rate the average amount of pain in your arm over the past week on a scale from 0–10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain imaginable.',
+          'Rate the average amount of pain in your arm over the past week by circling the number that best describes your pain on a scale from 0-10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain imaginable.',
         minLabel: 'No Pain',
         maxLabel: 'Worst Imaginable',
       },
@@ -788,7 +818,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
         id: 'function',
         title: '2. Functional disability',
         prompt:
-          'A. Specific activities (items 1–6) and B. Usual activities — the activities you performed before you started having a problem with your arm (items 7–10). Rate the amount of difficulty you experienced over the past week on a scale of 0–10.',
+          'A. SPECIFIC ACTIVITIES: Rate the amount of difficulty you experienced performing each of the tasks listed below, over the past week, by circling the number that best describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all. B. USUAL ACTIVITIES (the last four items): Rate the amount of difficulty you experienced performing your usual activities in each of the areas listed below, over the past week, by circling the number that best describes your difficulty on a scale of 0-10. By "usual activities", we mean the activities that you performed before you started having a problem with your arm. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do any of your usual activities.',
         minLabel: 'No Difficulty',
         maxLabel: 'Unable To Do',
       },
@@ -808,7 +838,11 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
       { id: 'p5', section: 'pain', text: 'When your pain was at its worst' },
       { id: 'f1', section: 'function', text: 'Turn a doorknob or key' },
       { id: 'f2', section: 'function', text: 'Carry a grocery bag or briefcase by the handle' },
-      { id: 'f3', section: 'function', text: 'Lift a full coffee cup or glass of milk to your mouth' },
+      {
+        id: 'f3',
+        section: 'function',
+        text: 'Lift a full coffee cup or glass of milk to your mouth',
+      },
       { id: 'f4', section: 'function', text: 'Open a jar' },
       { id: 'f5', section: 'function', text: 'Pull up pants' },
       { id: 'f6', section: 'function', text: 'Wring out a washcloth or wet towel' },
@@ -832,7 +866,7 @@ export const MSK_SCALES: readonly OutcomeScale[] = [
     mcid: 5,
     source:
       'Dawson J, Fitzpatrick R, Murray D, Carr A. Questionnaire on the perceptions of patients about total knee replacement. J Bone Joint Surg Br 1998;80(1):63–69',
-    verified: false,
+    verified: true,
     prompt: 'During the past 4 weeks:',
     scoring: { method: 'sum', minAnswered: 10, missing: 'mean' },
     items: [

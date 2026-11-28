@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe('Outcome measures UI (Slice Q2)', () => {
-  it('shows PSFS first, GROC only on follow-up, and hides unverified scales unless includeUnverified is passed', () => {
+  it("shows PSFS first, then the region's scales, and GROC only on follow-up", () => {
     const initial = emptyPayloadV14();
     initial.chiefComplaint.anatomicalRegion = 'Knee';
     const { unmount } = render(<BlockHarness initial={initial} />);
@@ -59,9 +59,8 @@ describe('Outcome measures UI (Slice Q2)', () => {
     const chips = within(bar)
       .getAllByRole('button')
       .map((b) => b.textContent?.trim());
-    expect(chips).toEqual(['+ PSFS']);
+    expect(chips).toEqual(['+ PSFS', '+ LEFS', '+ KOOS-JR', '+ OKS']);
     expect(within(bar).queryByRole('button', { name: '+ GROC' })).toBeNull();
-    expect(within(bar).queryByRole('button', { name: '+ LEFS' })).toBeNull();
     unmount();
 
     const follow = emptyPayloadV14('enr-1', 'followup');
@@ -71,8 +70,8 @@ describe('Outcome measures UI (Slice Q2)', () => {
     expect(
       within(followBar)
         .getAllByRole('button')
-        .map((b) => b.textContent?.trim()),
-    ).toEqual(['+ PSFS', '+ GROC']);
+        .map((b) => b.textContent?.trim())
+    ).toEqual(['+ PSFS', '+ GROC', '+ LEFS', '+ KOOS-JR', '+ OKS']);
     unmountFollow();
 
     // With includeUnverified: true, Knee suggests PSFS, GROC (follow-up), LEFS, KOOS-JR, OKS; Other… contains SPADI
@@ -81,9 +80,11 @@ describe('Outcome measures UI (Slice Q2)', () => {
     expect(
       within(unverifiedBar)
         .getAllByRole('button')
-        .map((b) => b.textContent?.trim()),
+        .map((b) => b.textContent?.trim())
     ).toEqual(['+ PSFS', '+ GROC', '+ LEFS', '+ KOOS-JR', '+ OKS']);
-    const otherSelect = within(unverifiedBar).getByLabelText('Other outcome measure') as HTMLSelectElement;
+    const otherSelect = within(unverifiedBar).getByLabelText(
+      'Other outcome measure'
+    ) as HTMLSelectElement;
     expect(Array.from(otherSelect.options).map((o) => o.value)).toContain('spadi');
   });
 
@@ -113,8 +114,16 @@ describe('Outcome measures UI (Slice Q2)', () => {
     expect(screen.queryByRole('button', { name: 'Use most limited activities' })).toBeNull();
 
     // Rate 7 and 5 -> mean 6/10 (+2 vs last 4 -> meaningful improvement)
-    fireEvent.click(within(screen.getByRole('group', { name: 'PSFS rating 1' })).getByRole('button', { name: '7' }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'PSFS rating 2' })).getByRole('button', { name: '5' }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'PSFS rating 1' })).getByRole('button', {
+        name: '7',
+      })
+    );
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'PSFS rating 2' })).getByRole('button', {
+        name: '5',
+      })
+    );
 
     const psfsCard = screen.getByTestId('outcome-row-psfs');
     expect(psfsCard.textContent).toContain('PSFS 6/10');
@@ -128,7 +137,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
     const grocGroup = screen.getByRole('group', { name: 'Global Rating of Change' });
     fireEvent.click(within(grocGroup).getByRole('button', { name: '+4' }));
     expect(screen.getByTestId('outcome-row-groc').textContent).toContain('GROC +4');
-    const saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const saved = JSON.parse(
+      screen.getByTestId('payload-json').textContent!
+    ) as AssessmentPayloadV14;
     expect(saved.outcomes?.find((o) => o.id === 'groc')?.groc).toBe(4);
   });
 
@@ -147,7 +158,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
     fireEvent.click(within(lefsRow).getByRole('button', { name: 'Fill in' }));
     const sheet = screen.getByTestId('questionnaire-sheet');
     expect(screen.getByTestId('sheet-progress').textContent).toBe('0 / 20');
-    expect(screen.getByTestId('sheet-needs-more').textContent).toBe('Needs 16 more answers for a score');
+    expect(screen.getByTestId('sheet-needs-more').textContent).toBe(
+      'Needs 16 more answers for a score'
+    );
     expect(screen.getByTestId('sheet-source').textContent).toContain('Binkley');
 
     // Answer 15 items -> still needs 1 more answer, live score hidden, Save still allowed
@@ -157,7 +170,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
       fireEvent.click(within(itemEl).getByRole('button', { name: 'Moderate Difficulty' }));
     }
     expect(screen.getByTestId('sheet-progress').textContent).toBe('15 / 20');
-    expect(screen.getByTestId('sheet-needs-more').textContent).toBe('Needs 1 more answer for a score');
+    expect(screen.getByTestId('sheet-needs-more').textContent).toBe(
+      'Needs 1 more answer for a score'
+    );
     expect(screen.queryByTestId('sheet-live-score')).toBeNull();
 
     // Hand-to-patient hides progress & live score & clinician buttons; Done returns to clinician view
@@ -178,12 +193,16 @@ describe('Outcome measures UI (Slice Q2)', () => {
     // Save writes answers, score, entered: 'items'
     fireEvent.click(screen.getByTestId('sheet-save-btn'));
     expect(screen.queryByTestId('questionnaire-sheet')).toBeNull();
-    const saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const saved = JSON.parse(
+      screen.getByTestId('payload-json').textContent!
+    ) as AssessmentPayloadV14;
     const entry = saved.outcomes?.find((o) => o.id === 'lefs');
     expect(entry?.entered).toBe('items');
     expect(Object.keys(entry?.answers ?? {})).toHaveLength(16);
     expect(typeof entry?.score).toBe('number');
-    expect(within(screen.getByTestId('outcome-row-lefs')).getByRole('button', { name: 'Edit' })).toBeTruthy();
+    expect(
+      within(screen.getByTestId('outcome-row-lefs')).getByRole('button', { name: 'Edit' })
+    ).toBeTruthy();
   });
 
   it('renders SPADI grouped sections (pain & disability) and supports range/yesno clearing on second tap', () => {
@@ -192,7 +211,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
 
     const { unmount } = render(<BlockHarness initial={p} includeUnverified />);
     fireEvent.click(screen.getByRole('button', { name: '+ SPADI' }));
-    fireEvent.click(within(screen.getByTestId('outcome-row-spadi')).getByRole('button', { name: 'Fill in' }));
+    fireEvent.click(
+      within(screen.getByTestId('outcome-row-spadi')).getByRole('button', { name: 'Fill in' })
+    );
 
     const painSec = screen.getByTestId('sheet-section-pain');
     const disSec = screen.getByTestId('sheet-section-disability');
@@ -231,15 +252,10 @@ describe('Outcome measures UI (Slice Q2)', () => {
       ],
     };
     const onSave = vi.fn();
-    render(
-      <QuestionnaireSheet
-        open
-        scale={mockYesNo}
-        onSave={onSave}
-        onClose={vi.fn()}
-      />,
+    render(<QuestionnaireSheet open scale={mockYesNo} onSave={onSave} onClose={vi.fn()} />);
+    fireEvent.click(
+      within(screen.getByTestId('sheet-item-y1')).getByRole('button', { name: 'Yes' })
     );
-    fireEvent.click(within(screen.getByTestId('sheet-item-y1')).getByRole('button', { name: 'Yes' }));
     expect(screen.getByTestId('sheet-source').textContent).toContain('© Test');
     fireEvent.click(screen.getByTestId('sheet-save-btn'));
     expect(onSave).toHaveBeenCalledWith({
@@ -278,7 +294,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
     expect(tail.getAttribute('data-tone')).toBe('clear');
 
     let saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(saved.outcomes).toEqual([{ id: 'lefs', last: { score: 38 }, score: 52, entered: 'total' }]);
+    expect(saved.outcomes).toEqual([
+      { id: 'lefs', last: { score: 38 }, score: 52, entered: 'total' },
+    ]);
 
     // Remove + Undo restores the entry
     fireEvent.click(screen.getByRole('button', { name: 'Remove LEFS' }));
@@ -289,7 +307,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByTestId('outcome-row-lefs')).toBeTruthy();
     saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(saved.outcomes).toEqual([{ id: 'lefs', last: { score: 38 }, score: 52, entered: 'total' }]);
+    expect(saved.outcomes).toEqual([
+      { id: 'lefs', last: { score: 38 }, score: 52, entered: 'total' },
+    ]);
   });
 
   it('shows Function & outcomes in ChiefComplaint carried view, renders Visit Snapshot outcomes card, and removes Objective Questionnaire stub', () => {
@@ -298,7 +318,9 @@ describe('Outcome measures UI (Slice Q2)', () => {
     carried.chiefComplaint.anatomicalRegion = 'Knee';
     carried.chiefComplaint.primaryComplaint = ['Pain'];
     carried.chiefComplaintCarried = { from: '2026-11-10', confirmed: false };
-    carried.outcomes = [{ id: 'psfs', psfs: [{ activity: 'Stairs', score: 7, last: 4 }], last: { score: 4 } }];
+    carried.outcomes = [
+      { id: 'psfs', psfs: [{ activity: 'Stairs', score: 7, last: 4 }], last: { score: 4 } },
+    ];
 
     const { unmount } = render(<ChiefHarness initial={carried} />);
     expect(screen.getByTestId('cc-carried-summary')).toBeTruthy();
@@ -320,7 +342,7 @@ describe('Outcome measures UI (Slice Q2)', () => {
         onSetMark={vi.fn()}
         onRemoveMark={vi.fn()}
         onJump={onJump}
-      />,
+      />
     );
     fireEvent.click(screen.getAllByRole('button', { name: 'Visit Snapshot' })[0]);
     const card = screen.getAllByTestId('snapshot-outcomes')[0];
@@ -334,7 +356,7 @@ describe('Outcome measures UI (Slice Q2)', () => {
     render(
       <AssessmentUndoProvider>
         <ObjectiveSection payload={emptyPayloadV14()} onChange={vi.fn()} readOnly={false} />
-      </AssessmentUndoProvider>,
+      </AssessmentUndoProvider>
     );
     expect(screen.queryByRole('button', { name: /Questionnaire/ })).toBeNull();
   });

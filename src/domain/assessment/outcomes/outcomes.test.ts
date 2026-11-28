@@ -204,8 +204,10 @@ describe('scoring', () => {
     });
     // Below pain minAnswered (3 of 5) -> invalid
     expect(
-      scoreQuestionnaire(prtee, { ...all(['p1', 'p2', 'p3'], 4), ...all(['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'], 6) })
-        .complete
+      scoreQuestionnaire(prtee, {
+        ...all(['p1', 'p2', 'p3'], 4),
+        ...all(['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8'], 6),
+      }).complete
     ).toBe(false);
   });
 
@@ -282,11 +284,17 @@ describe('measureChange', () => {
 });
 
 describe('suggestions and carry-forward', () => {
-  it('unverified scales stay hidden by default; PSFS first, GROC on follow-up', () => {
+  it("all scales are on; PSFS first, then the region's scales, GROC on follow-up", () => {
     const p = emptyPayloadV14();
     p.chiefComplaint.anatomicalRegion = 'Knee';
-    expect(suggestedScales(p).map((s) => s.id)).toEqual(['psfs']);
-    expect(suggestedScales(p, { followUp: true }).map((s) => s.id)).toEqual(['psfs', 'groc']);
+    expect(suggestedScales(p).map((s) => s.id)).toEqual(['psfs', 'lefs', 'koos-jr', 'oks']);
+    expect(suggestedScales(p, { followUp: true }).map((s) => s.id)).toEqual([
+      'psfs',
+      'groc',
+      'lefs',
+      'koos-jr',
+      'oks',
+    ]);
     expect(suggestedScales(p, { includeUnverified: true }).map((s) => s.id)).toEqual([
       'psfs',
       'lefs',

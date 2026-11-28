@@ -636,9 +636,11 @@ Positive; printed as a "UMN signs" row, positive in rust). No "mark the rest nor
 **Outcome measures (Slice Q1–Q2, 2026-11-28):** patient-reported outcome measures live in a data-driven catalog
 (`src/domain/assessment/outcomes/`) and store one entry per scale at top-level `payload.outcomes?: OutcomeEntryV14[]`
 (jsonb, no migration; `answers`, `score`, `subscores`, `entered: 'items' | 'total'`, `psfs`, `groc`, `last`, `note`;
-PSFS mean mirrors into `consultation_notes.psfs_mean` via `computeDerivedFieldsV14`). Scales whose item wording has not
-yet been verified against the original publication carry `verified: false` and stay hidden (`SHOW_UNVERIFIED_OUTCOMES =
-false`) until verified — only PSFS and GROC are visible until then. In the editor, `OutcomeMeasuresBlock` ("Function &
+PSFS mean mirrors into `consultation_notes.psfs_mean` via `computeDerivedFieldsV14`). All twelve scales (PSFS, GROC, LEFS,
+SPADI, KOOS-JR, HOOS-JR, ODI, NDI, RMDQ, QuickDASH, PRTEE, OKS) are on (owner, 2026-11-28; wording copied from the
+published forms and compared with their source texts; a scale can be hidden again with `verified: false`, which
+`SHOW_UNVERIFIED_OUTCOMES = false` enforces). Meaningful-change thresholds (MCIDs) and PRTEE's missing-answer limits
+await a physio check. In the editor, `OutcomeMeasuresBlock` ("Function &
 outcomes") sits inside `ChiefComplaintSection` right after Pain and stays visible in the re-assessment carried summary
 view (the old `QUESTIONNAIRES_READY` stub in `ObjectiveSection` was removed): PSFS and GROC edit inline (PSFS imports
 from `limitedActivities`), questionnaire scales open the generic `QuestionnaireSheet` (supporting `choice`, `range`,
