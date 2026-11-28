@@ -17,7 +17,10 @@ import {
   Block,
   ChipButton,
   FieldRow,
+  REVEAL_HIGHLIGHT_CLS,
+  REVEAL_SCROLL_MT,
   ScaleKeyButton,
+  useRevealFocus,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import { type Tone } from './assessmentColours';
@@ -80,6 +83,7 @@ export function ObjectiveSpecialTestsCard({
   heading?: string;
 }) {
   const notifyRemove = useUndoRemove();
+  const { reveal, isHighlighted } = useRevealFocus();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -138,11 +142,71 @@ export function ObjectiveSpecialTestsCard({
 
   function addTest(name: string, custom = false) {
     if (!custom && entries.some((e) => e.test === name)) return;
-    const entryRegion = isRegionKey(region) ? region : undefined;
-    setEntries((prev) => [
-      ...prev,
-      { id: `st-${nextIdRef.current++}`, test: name, custom, entryRegion },
-    ]);
+    const inferred = !custom && !namePrefix ? inferRegionFromFindingName(name) : undefined;
+    const entryRegion = inferred ?? (isRegionKey(region) ? region : undefined);
+    const id = `st-${nextIdRef.current++}`;
+    setEntries((prev) => [...prev, { id, test: name, custom, entryRegion }]);
+    if (custom) reveal(`special-test-row-${id}`, { focusFirst: true });
+  }
+
+  function moveLegacyUnsidedToSide(entry: SpecialEntry, side: 'R' | 'L') {
+    const key = fullTestName(entry.test);
+    if (!key) return;
+    const unsidedIdx = rows.findIndex((r) => r.test === key && !r.side);
+    if (unsidedIdx < 0) return;
+    const unsidedRow = rows[unsidedIdx];
+    const targetIdx = rows.findIndex((r) => r.test === key && r.side === side);
+    const prevTargetRow = targetIdx >= 0 ? rows[targetIdx] : undefined;
+    const rowRegion =
+      entry.entryRegion ?? unsidedRow.region ?? (isRegionKey(region) ? region : undefined);
+    const movedRow: SpecialTestRow = {
+      test: key,
+      result: unsidedRow.result,
+      side,
+      ...(rowRegion ? { region: rowRegion } : {}),
+      ...(unsidedRow.note ? { note: unsidedRow.note } : {}),
+    };
+    const withoutUnsided = rows.filter((r) => !(r.test === key && !r.side));
+    const existingSideIdx = withoutUnsided.findIndex((r) => r.test === key && r.side === side);
+    const nextRows =
+      existingSideIdx >= 0
+        ? withoutUnsided.map((r, i) => (i === existingSideIdx ? movedRow : r))
+        : [...withoutUnsided, movedRow];
+    onChangeRows(nextRows);
+    notifyRemove(
+      `${entry.test.trim() || 'special test'} (${unsidedRow.result} → ${side})`,
+      () => {
+        let restored = [...rowsRef.current];
+        if (prevTargetRow) {
+          const curIdx = restored.findIndex((r) => r.test === key && r.side === side);
+          if (curIdx >= 0) restored[curIdx] = prevTargetRow;
+          else restored.splice(Math.min(targetIdx, restored.length), 0, prevTargetRow);
+        } else {
+          restored = restored.filter((r) => !(r.test === key && r.side === side));
+        }
+        if (!restored.some((r) => r.test === key && !r.side)) {
+          restored.splice(Math.min(unsidedIdx, restored.length), 0, unsidedRow);
+        }
+        onChangeRows(restored);
+      },
+      'Moved'
+    );
+  }
+
+  function removeLegacyUnsided(entry: SpecialEntry) {
+    const key = fullTestName(entry.test);
+    if (!key) return;
+    const unsidedIdx = rows.findIndex((r) => r.test === key && !r.side);
+    if (unsidedIdx < 0) return;
+    const unsidedRow = rows[unsidedIdx];
+    onChangeRows(rows.filter((r) => !(r.test === key && !r.side)));
+    notifyRemove(`unassigned ${entry.test.trim() || 'special test'}`, () => {
+      const restored = [...rowsRef.current];
+      if (!restored.some((r) => r.test === key && !r.side)) {
+        restored.splice(Math.min(unsidedIdx, restored.length), 0, unsidedRow);
+      }
+      onChangeRows(restored);
+    });
   }
 
   function setSideResult(
@@ -292,11 +356,9 @@ export function ObjectiveSpecialTestsCard({
           const label = entry.test || 'Special test';
           const effectiveEntryRegion = entry.entryRegion ?? region;
           const baseSides = sidesForRegion(effectiveEntryRegion);
-          const hasLegacyUnsided =
-            baseSides[0] !== 'Value' && Boolean(findSideRow(entry.test, 'Value'));
-          const entrySides: readonly ('R' | 'L' | 'Value')[] = hasLegacyUnsided
-            ? [...baseSides, 'Value']
-            : baseSides;
+          const legacyUnsidedRow =
+            baseSides[0] !== 'Value' ? findSideRow(entry.test, 'Value') : undefined;
+          const entrySides: readonly ('R' | 'L' | 'Value')[] = baseSides;
 
           const removeBtn = (
             <Button
@@ -348,7 +410,13 @@ export function ObjectiveSpecialTestsCard({
           );
 
           return (
-            <FieldRow key={entry.id} label={rowLabel} trailing={removeBtn}>
+            <FieldRow
+              key={entry.id}
+              label={rowLabel}
+              trailing={removeBtn}
+              testId={`special-test-row-${entry.id}`}
+              highlighted={isHighlighted(`special-test-row-${entry.id}`)}
+            >
               <div className="flex flex-wrap items-center gap-2.5">
                 {entrySides.map((side) => {
                   const row = findSideRow(entry.test, side);
@@ -404,6 +472,51 @@ export function ObjectiveSpecialTestsCard({
                     </div>
                   );
                 })}
+                {legacyUnsidedRow && (
+                  <span
+                    data-testid={`unassigned-special-test-${entry.test}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--amber)]/45 bg-[var(--amber-light)]/60 px-2.5 py-0.5 text-xs font-medium text-[var(--amber-strong)]"
+                  >
+                    <span>Unassigned: {legacyUnsidedRow.result}</span>
+                    {!readOnly && (
+                      <>
+                        <span aria-hidden="true" className="opacity-60">
+                          ·
+                        </span>
+                        <Button
+                          type="button"
+                          aria-label={`Move ${label} to R`}
+                          onClick={() => moveLegacyUnsidedToSide(entry, 'R')}
+                          className="rounded px-1 font-semibold hover:bg-[var(--amber)]/20"
+                        >
+                          R
+                        </Button>
+                        <span aria-hidden="true" className="opacity-60">
+                          ·
+                        </span>
+                        <Button
+                          type="button"
+                          aria-label={`Move ${label} to L`}
+                          onClick={() => moveLegacyUnsidedToSide(entry, 'L')}
+                          className="rounded px-1 font-semibold hover:bg-[var(--amber)]/20"
+                        >
+                          L
+                        </Button>
+                        <span aria-hidden="true" className="opacity-60">
+                          ·
+                        </span>
+                        <Button
+                          type="button"
+                          aria-label={`Delete unassigned ${label}`}
+                          onClick={() => removeLegacyUnsided(entry)}
+                          className="rounded px-1 font-semibold hover:bg-[var(--rust-light)] hover:text-[var(--rust)]"
+                        >
+                          ×
+                        </Button>
+                      </>
+                    )}
+                  </span>
+                )}
               </div>
             </FieldRow>
           );
@@ -460,6 +573,7 @@ export function ObjectiveSideScaleCard({
   gradeTone?: (value: string) => Tone;
 }) {
   const notifyRemove = useUndoRemove();
+  const { reveal, isHighlighted } = useRevealFocus();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -500,10 +614,9 @@ export function ObjectiveSideScaleCard({
 
   function addItem(name: string, custom = false) {
     if (!custom && entries.some((e) => e.name === name)) return;
-    setEntries((prev) => [
-      ...prev,
-      { id: `ns-${nextIdRef.current++}`, name, sides: sidesForRegion(region), custom },
-    ]);
+    const id = `ns-${nextIdRef.current++}`;
+    setEntries((prev) => [...prev, { id, name, sides: sidesForRegion(region), custom }]);
+    if (custom) reveal(`side-scale-row-${id}`, { focusFirst: true });
   }
 
   function toggleValue(name: string, side: 'R' | 'L' | 'Value', val: string) {
@@ -635,7 +748,13 @@ export function ObjectiveSideScaleCard({
           );
 
           return (
-            <FieldRow key={entry.id} label={rowLabel} trailing={removeBtn}>
+            <FieldRow
+              key={entry.id}
+              label={rowLabel}
+              trailing={removeBtn}
+              testId={`side-scale-row-${entry.id}`}
+              highlighted={isHighlighted(`side-scale-row-${entry.id}`)}
+            >
               <div className="flex flex-wrap items-center gap-2.5">
                 {entry.sides.map((side) => {
                   const cur = rows.find(
@@ -760,6 +879,7 @@ export function ObjectiveFuncScreenCard({
   highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
+  const { reveal, isHighlighted } = useRevealFocus();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -783,7 +903,9 @@ export function ObjectiveFuncScreenCard({
 
   function addItem(name: string, custom = false) {
     if (!custom && entries.some((e) => e.name === name)) return;
-    setEntries((prev) => [...prev, { id: `fn-${nextIdRef.current++}`, name, custom }]);
+    const id = `fn-${nextIdRef.current++}`;
+    setEntries((prev) => [...prev, { id, name, custom }]);
+    if (custom) reveal(`func-screen-row-${id}`, { focusFirst: true });
   }
 
   function cleanRow(row: NamedFindingV14): NamedFindingV14 | null {
@@ -1041,7 +1163,13 @@ export function ObjectiveFuncScreenCard({
           );
 
           return (
-            <FieldRow key={entry.id} label={rowLabel} trailing={actionButtons}>
+            <FieldRow
+              key={entry.id}
+              label={rowLabel}
+              trailing={actionButtons}
+              testId={`func-screen-row-${entry.id}`}
+              highlighted={isHighlighted(`func-screen-row-${entry.id}`)}
+            >
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <div
@@ -1497,6 +1625,7 @@ export function ObjectiveNeuroScreenCard({
   highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
+  const { reveal, isHighlighted } = useRevealFocus();
   const neuroScreenRef = useRef(neuroScreen);
   neuroScreenRef.current = neuroScreen;
   const dermMap = asLevelMap(neuroScreen?.dermatomes);
@@ -1832,7 +1961,10 @@ export function ObjectiveNeuroScreenCard({
               <Button
                 type="button"
                 disabled={readOnly}
-                onClick={() => applyPreset('umn')}
+                onClick={() => {
+                  applyPreset('umn');
+                  reveal('neuro-umn-group');
+                }}
                 className="rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
               >
                 + UMN signs
@@ -1871,7 +2003,11 @@ export function ObjectiveNeuroScreenCard({
 
         {visibleUmnRows.length > 0 && (
           <FieldRow label="UMN signs">
-            <div data-testid="neuro-umn-group" className="flex flex-col gap-1.5">
+            <div
+              data-testid="neuro-umn-group"
+              data-highlighted={isHighlighted('neuro-umn-group') ? 'true' : undefined}
+              className={`${REVEAL_SCROLL_MT} flex flex-col gap-1.5 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('neuro-umn-group') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+            >
               {unusedUmnSigns.length > 0 && (
                 <div>
                   <select

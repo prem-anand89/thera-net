@@ -711,63 +711,74 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
   it('supports independent R and L special test results on limb regions and one strip on spine (C2), compact NDT labels (C3), and reveal scroll + counts (C4)', () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        cb(0);
+        return 0;
+      });
 
-    const elbow = emptyPayloadV14();
-    elbow.chiefComplaint.anatomicalRegion = 'Elbow';
-    elbow.chiefComplaint.side = 'Right';
+    try {
+      const elbow = emptyPayloadV14();
+      elbow.chiefComplaint.anatomicalRegion = 'Elbow';
+      elbow.chiefComplaint.side = 'Right';
 
-    const { container, unmount } = render(<Harness initial={elbow} />);
+      const { container, unmount } = render(<Harness initial={elbow} />);
 
-    // C2: Limb region gets independent R and L result strips (no "Both" button)
-    clickTextBtn(container, "+ Cozen's");
-    expect(screen.queryByRole('button', { name: 'Both' })).toBeNull();
-    clickGroupBtn(container, "Cozen's R result", 'Positive');
-    clickGroupBtn(container, "Cozen's L result", 'Negative');
+      // C2: Limb region gets independent R and L result strips (no "Both" button)
+      clickTextBtn(container, "+ Cozen's");
+      expect(screen.queryByRole('button', { name: 'Both' })).toBeNull();
+      clickGroupBtn(container, "Cozen's R result", 'Positive');
+      clickGroupBtn(container, "Cozen's L result", 'Negative');
 
-    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.objective.specialTests).toEqual([
-      { test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' },
-      { test: "Cozen's", side: 'L', result: 'Negative', region: 'Elbow' },
-    ]);
+      let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+      expect(p.objective.specialTests).toEqual([
+        { test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' },
+        { test: "Cozen's", side: 'L', result: 'Negative', region: 'Elbow' },
+      ]);
 
-    // Tapping the same L result again clears only L, leaving R intact
-    clickGroupBtn(container, "Cozen's L result", 'Negative');
-    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.objective.specialTests).toEqual([
-      { test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' },
-    ]);
+      // Tapping the same L result again clears only L, leaving R intact
+      clickGroupBtn(container, "Cozen's L result", 'Negative');
+      p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+      expect(p.objective.specialTests).toEqual([
+        { test: "Cozen's", side: 'R', result: 'Positive', region: 'Elbow' },
+      ]);
 
-    // C4: Tapping "+ Joint mobility" scrolls the newly opened block into view, highlights it, and shows item count
-    scrollSpy.mockClear();
-    clickTextBtn(container, '+ Joint mobility');
-    const jmBlock = screen.getByTestId('objective-block-joint-mobility');
-    expect(scrollSpy).toHaveBeenCalled();
-    expect(jmBlock.getAttribute('data-highlighted')).toBe('true');
-    clickTextBtn(container, '+ Radiohumeral');
-    clickGroupBtn(container, 'Joint mobility Radiohumeral R', '2');
-    expect(screen.getByRole('button', { name: /− Joint mobility · 1/ })).toBeTruthy();
+      // C4: Tapping "+ Joint mobility" scrolls the newly opened block into view, highlights it, and shows item count
+      scrollSpy.mockClear();
+      clickTextBtn(container, '+ Joint mobility');
+      const jmBlock = screen.getByTestId('objective-block-joint-mobility');
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(jmBlock.getAttribute('data-highlighted')).toBe('true');
+      clickTextBtn(container, '+ Radiohumeral');
+      clickGroupBtn(container, 'Joint mobility Radiohumeral R', '2');
+      expect(screen.getByRole('button', { name: /− Joint mobility · 1/ })).toBeTruthy();
 
-    // C3: Neurodynamics symptom reproduction options have compact self-explanatory labels with unchanged stored values
-    clickTextBtn(container, '+ Neurodynamics');
-    clickTextBtn(container, '+ Add neurodynamic test');
-    const reproSelect = screen.getByLabelText('Neurodynamic test 1 symptom reproduction') as HTMLSelectElement;
-    const optMap = Object.fromEntries(Array.from(reproSelect.options).map((o) => [o.value, o.textContent]));
-    expect(optMap.Concordant).toBe("Concordant (patient's pain)");
-    expect(optMap.Discordant).toBe('Discordant (other stretch)');
-    expect(optMap.None).toBe('None');
-    unmount();
+      // C3: Neurodynamics symptom reproduction options have compact self-explanatory labels with unchanged stored values
+      clickTextBtn(container, '+ Neurodynamics');
+      clickTextBtn(container, '+ Add neurodynamic test');
+      const reproSelect = screen.getByLabelText('Neurodynamic test 1 symptom reproduction') as HTMLSelectElement;
+      const optMap = Object.fromEntries(Array.from(reproSelect.options).map((o) => [o.value, o.textContent]));
+      expect(optMap.Concordant).toBe("Concordant (patient's pain)");
+      expect(optMap.Discordant).toBe('Discordant (other stretch)');
+      expect(optMap.None).toBe('None');
+      unmount();
 
-    // C2: Spine region keeps a single unsided strip
-    const lumbar = emptyPayloadV14();
-    lumbar.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
-    const { container: lumbarContainer } = render(<Harness initial={lumbar} />);
-    clickTextBtn(lumbarContainer, '+ SLR');
-    expect(lumbarContainer.querySelector('[aria-label="SLR R result"]')).toBeNull();
-    clickGroupBtn(lumbarContainer, 'SLR result', 'Positive');
-    const pLumbar = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(pLumbar.objective.specialTests).toEqual([
-      { test: 'SLR', result: 'Positive', region: 'Lumbar Spine' },
-    ]);
+      // C2: Spine region keeps a single unsided strip
+      const lumbar = emptyPayloadV14();
+      lumbar.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+      const { container: lumbarContainer } = render(<Harness initial={lumbar} />);
+      clickTextBtn(lumbarContainer, '+ SLR');
+      expect(lumbarContainer.querySelector('[aria-label="SLR R result"]')).toBeNull();
+      clickGroupBtn(lumbarContainer, 'SLR result', 'Positive');
+      const pLumbar = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+      expect(pLumbar.objective.specialTests).toEqual([
+        { test: 'SLR', result: 'Positive', region: 'Lumbar Spine' },
+      ]);
+    } finally {
+      rafSpy.mockRestore();
+    }
   });
 
   it('shows Kaltenborn 0–6 with ScaleKeyButton, preserves legacy I–IV grades behind Change without rewriting (C5), and renders ordered Also-assess chips hidden when empty (C6)', () => {
@@ -1010,5 +1021,100 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const kneeNeuro = screen.getByTestId('objective-block-neuro-screen');
     expect(within(kneeNeuro).getByRole('button', { name: '+ UMN signs' })).toBeTruthy();
     expect(screen.getByTestId('neuro-umn-group').textContent).toContain("Hoffmann's");
+  });
+
+  it('infers bilateral region when adding Hawkins-Kennedy under Head / Face and migrates legacy unsided rows via an undoable Unassigned chip (P1.1)', () => {
+    // (a) Primary region Head / Face (midline): adding Hawkins-Kennedy via + Other gives R and L controls only and stores region: Shoulder
+    const headInitial = emptyPayloadV14();
+    headInitial.chiefComplaint.anatomicalRegion = 'Head / Face';
+    const { container: c1, unmount: unmount1 } = render(
+      <AssessmentUndoProvider>
+        <Harness initial={headInitial} />
+      </AssessmentUndoProvider>,
+    );
+    const stBlock1 = screen.getByTestId('objective-block-special-tests');
+    fireEvent.click(within(stBlock1).getByRole('button', { name: '+ Other' }));
+    const customInput = within(stBlock1).getByLabelText('Custom special test name');
+    fireEvent.change(customInput, { target: { value: 'Hawkins-Kennedy' } });
+
+    expect(c1.querySelector('[role="group"][aria-label="Hawkins-Kennedy R result"]')).toBeTruthy();
+    expect(c1.querySelector('[role="group"][aria-label="Hawkins-Kennedy L result"]')).toBeTruthy();
+    expect(c1.querySelector('[role="group"][aria-label="Hawkins-Kennedy result"]')).toBeNull();
+
+    clickGroupBtn(c1, 'Hawkins-Kennedy R result', 'Positive');
+    const p1 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p1.objective.specialTests).toEqual([
+      { test: 'Hawkins-Kennedy', side: 'R', result: 'Positive', region: 'Shoulder' },
+    ]);
+    unmount1();
+
+    // (b) Loaded note with a legacy unsided Hawkins-Kennedy row shows the Unassigned chip and no third segmented control
+    const legacy = emptyPayloadV14();
+    legacy.chiefComplaint.anatomicalRegion = 'Head / Face';
+    legacy.objective.specialTests = [{ test: 'Hawkins-Kennedy', result: 'Positive' }];
+    const { container: c2 } = render(
+      <AssessmentUndoProvider>
+        <Harness initial={legacy} />
+      </AssessmentUndoProvider>,
+    );
+    expect(c2.querySelector('[role="group"][aria-label="Hawkins-Kennedy R result"]')).toBeTruthy();
+    expect(c2.querySelector('[role="group"][aria-label="Hawkins-Kennedy L result"]')).toBeTruthy();
+    expect(c2.querySelector('[role="group"][aria-label="Hawkins-Kennedy result"]')).toBeNull();
+
+    const chip = screen.getByTestId('unassigned-special-test-Hawkins-Kennedy');
+    expect(chip.textContent).toContain('Unassigned: Positive');
+
+    // (c) Tapping R moves the result to R and removes the unsided row
+    fireEvent.click(within(chip).getByRole('button', { name: 'Move Hawkins-Kennedy to R' }));
+    expect(screen.queryByTestId('unassigned-special-test-Hawkins-Kennedy')).toBeNull();
+    let p2 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p2.objective.specialTests).toEqual([
+      { test: 'Hawkins-Kennedy', side: 'R', result: 'Positive', region: 'Shoulder' },
+    ]);
+
+    // (d) Undo restores the legacy unsided row
+    const toast = screen.getByTestId('undo-toast');
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    expect(screen.getByTestId('unassigned-special-test-Hawkins-Kennedy')).toBeTruthy();
+    p2 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p2.objective.specialTests).toEqual([{ test: 'Hawkins-Kennedy', result: 'Positive' }]);
+  });
+
+  it('scrolls Objective + Other finding rows and + UMN signs into view with center alignment and focuses custom inputs (P1.4)', () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        cb(0);
+        return 0;
+      });
+
+    try {
+      const cervical = emptyPayloadV14();
+      cervical.chiefComplaint.anatomicalRegion = 'Cervical Spine';
+      render(<Harness initial={cervical} />);
+
+      // + Other special test row scrolls and focuses the custom test name input
+      const stBlock = screen.getByTestId('objective-block-special-tests');
+      fireEvent.click(within(stBlock).getByRole('button', { name: '+ Other' }));
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(document.activeElement).toBe(within(stBlock).getByLabelText('Custom special test name'));
+
+      // + Neuro screen -> + UMN signs scrolls the UMN group into view
+      scrollSpy.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: '+ Neuro screen' }));
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      scrollSpy.mockClear();
+      const neuroBlock = screen.getByTestId('objective-block-neuro-screen');
+      fireEvent.click(within(neuroBlock).getByRole('button', { name: '+ UMN signs' }));
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(screen.getByTestId('neuro-umn-group').getAttribute('data-highlighted')).toBe('true');
+    } finally {
+      rafSpy.mockRestore();
+    }
   });
 });

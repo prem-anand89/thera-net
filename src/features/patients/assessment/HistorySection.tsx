@@ -563,6 +563,8 @@ export function HistorySection({
   }, [surgeries, traumas, pains, sortTick]);
 
   function addTimelineRow(kind: TimelineKind) {
+    const nextIdx =
+      kind === 'surgery' ? surgeries.length : kind === 'trauma' ? traumas.length : pains.length;
     updateHistory((cur) => {
       if (kind === 'surgery') {
         return { ...cur, surgeries: [...(cur.surgeries ?? []), {}] };
@@ -572,6 +574,7 @@ export function HistorySection({
       }
       return { ...cur, previousPainHistory: [...(cur.previousPainHistory ?? []), {}] };
     });
+    reveal(`history-timeline-row-${kind}-${nextIdx}`, { focusFirst: true });
   }
 
   function patchTimelineRow(kind: TimelineKind, index: number, patch: Record<string, unknown>) {
@@ -859,10 +862,15 @@ export function HistorySection({
                 const dateOpen = openDateKey === key && !readOnly;
                 const dateAriaLabel = `${meta.label} ${row.index + 1} date`;
                 return (
-                  <div key={key} className="py-2 first:pt-1 last:pb-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    key={key}
+                    data-testid={`history-timeline-row-${key}`}
+                    data-highlighted={isHighlighted(`history-timeline-row-${key}`) ? 'true' : undefined}
+                    className={`${REVEAL_SCROLL_MT} py-2 transition-colors duration-700 first:pt-1 last:pb-0.5 motion-reduce:transition-none ${isHighlighted(`history-timeline-row-${key}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
+                  >
+                    <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem] tab:items-center">
                       <span
-                        className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide ${meta.badgeCls}`}
+                        className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide tab:col-start-1 tab:row-start-1 ${meta.badgeCls}`}
                       >
                         {meta.label}
                       </span>
@@ -880,7 +888,7 @@ export function HistorySection({
                             setOpenDateKey(key);
                           }
                         }}
-                        className={`order-2 font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                        className={`order-2 font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 tab:col-start-2 tab:row-start-1 tab:w-full tab:min-w-0 ${
                           dateOpen
                             ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                             : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
@@ -890,7 +898,7 @@ export function HistorySection({
                       </Button>
 
                       {dateOpen && (
-                        <div className="order-4 basis-full tab:order-10">
+                        <div className="order-4 basis-full tab:order-10 tab:col-span-full">
                           <PartialDateLine
                             value={row.date}
                             today={todayIso}
@@ -913,7 +921,7 @@ export function HistorySection({
                             region: e.target.value || undefined,
                           })
                         }
-                        className={`${assessmentSelectCls} order-5 text-xs tab:order-3`}
+                        className={`${assessmentSelectCls} order-5 text-xs tab:order-3 tab:col-start-3 tab:row-start-1 tab:w-full`}
                       >
                         <option value="">Region…</option>
                         {HIST_REGIONS.map((r) => (
@@ -932,7 +940,7 @@ export function HistorySection({
                             side: e.target.value || undefined,
                           })
                         }
-                        className={`${assessmentSelectCls} order-6 text-xs tab:order-4`}
+                        className={`${assessmentSelectCls} order-6 text-xs tab:order-4 tab:col-start-4 tab:row-start-1 tab:w-full`}
                       >
                         <option value="">Side…</option>
                         {SIDE_CHOICES.map((s) => (
@@ -953,7 +961,7 @@ export function HistorySection({
                           })
                         }
                         placeholder={meta.detailPlaceholder}
-                        className={`${assessmentInputCls} order-7 w-full basis-full min-w-0 text-xs tab:order-5 tab:w-auto tab:flex-1 tab:basis-0 tab:min-w-[160px]`}
+                        className={`${assessmentInputCls} order-7 w-full basis-full min-w-0 text-xs tab:order-5 tab:col-start-5 tab:row-start-1 tab:w-full`}
                       />
 
                       {row.kind === 'pain' ? (
@@ -966,7 +974,7 @@ export function HistorySection({
                               status: e.target.value || undefined,
                             })
                           }
-                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6`}
+                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6 tab:col-start-6 tab:row-start-1 tab:w-full`}
                         >
                           <option value="">Status…</option>
                           {PAIN_STATUS_CHOICES.map((st) => (
@@ -985,7 +993,7 @@ export function HistorySection({
                               recovery: e.target.value || undefined,
                             })
                           }
-                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6`}
+                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6 tab:col-start-6 tab:row-start-1 tab:w-full`}
                         >
                           <option value="">Recovery…</option>
                           {RECOVERY_CHOICES.map((rec) => (
@@ -997,7 +1005,7 @@ export function HistorySection({
                       )}
 
                       {row.kind === 'surgery' && (
-                        <span className="order-9 tab:order-7">
+                        <span className="order-9 tab:order-9 tab:col-start-5 tab:row-start-2 tab:pl-1">
                           <ChipButton
                             selected={Boolean(row.adherentScar)}
                             disabled={readOnly}
@@ -1017,7 +1025,7 @@ export function HistorySection({
                           type="button"
                           aria-label={`Remove ${meta.label.toLowerCase()} ${row.index + 1}`}
                           onClick={() => removeTimelineRow(row.kind, row.index)}
-                          className="order-3 ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:order-8"
+                          className="order-3 ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:order-8 tab:col-start-7 tab:row-start-1 tab:ml-0"
                         >
                           ✕
                         </Button>

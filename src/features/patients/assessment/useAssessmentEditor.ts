@@ -3,6 +3,7 @@ import { useBlocker } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
+import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { computeDerivedFieldsV14, emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -54,10 +55,13 @@ export interface AssessmentEditorState {
   error: string | null;
   setError: (e: string | null) => void;
   saveIndicator: 'saved' | 'saving' | 'unsaved';
+  isDirty: boolean;
+  isEmpty: boolean;
+  bypassNextBlock: () => void;
   save: (
     nextStatus: 'draft' | 'completed',
-    options?: { skipRedFlagConfirm?: boolean }
-  ) => Promise<void>;
+    options?: { skipRedFlagConfirm?: boolean; stay?: boolean }
+  ) => Promise<boolean>;
 }
 
 /**
@@ -75,6 +79,7 @@ export function useAssessmentEditor({
 }: UseAssessmentEditorArgs): AssessmentEditorState {
   const clinic = useClinic();
   const { canViewClinicalNotes, canPrintNotes } = usePermissions();
+  const { myTherapistId } = useWorkspaceScope();
   const confirmingRedFlagsRef = useRef(false);
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
@@ -127,22 +132,40 @@ export function useAssessmentEditor({
       if (linkedVisit) setTherapistId(linkedVisit.therapistId);
       return;
     }
-    if (therapists && therapists.length > 0) setTherapistId(therapists[0].id);
-  }, [therapists, therapistId, linkedVisitId, linkedVisit]);
+    if (therapists && therapists.length > 0) {
+      const mine = myTherapistId && therapists.some((t) => t.id === myTherapistId) ? myTherapistId : null;
+      setTherapistId(mine ?? therapists[0].id);
+    }
+  }, [therapists, therapistId, linkedVisitId, linkedVisit, myTherapistId]);
 
   const savedSnapshotRef = useRef<string>(JSON.stringify(emptyPayloadV14()));
   const isDirtyRef = useRef(false);
+  const skipNextBlockRef = useRef(false);
   useUnsavedWorkProbe(() => isDirtyRef.current);
 
+  const payloadJson = JSON.stringify(payload);
+  const isDirty = ready && status !== 'completed' && payloadJson !== savedSnapshotRef.current;
+  const isEmpty =
+    !persistedNoteId &&
+    payloadJson === JSON.stringify(emptyPayloadV14(enrollmentId ?? '', noteMode));
+
   useEffect(() => {
-    isDirtyRef.current = JSON.stringify(payload) !== savedSnapshotRef.current;
-    if (ready && status !== 'completed' && isDirtyRef.current) {
+    isDirtyRef.current = isDirty;
+    if (isDirty) {
       setSaveIndicator((prev) => (prev === 'saving' ? prev : 'unsaved'));
     }
-  }, [payload, ready, status]);
+  }, [isDirty]);
+
+  const bypassNextBlock = useCallback(() => {
+    skipNextBlockRef.current = true;
+  }, []);
 
   useBlocker({
     shouldBlockFn: () => {
+      if (skipNextBlockRef.current) {
+        skipNextBlockRef.current = false;
+        return false;
+      }
       if (!isDirtyRef.current) return false;
       return !confirm('You have unsaved changes on this assessment. Leave without saving?');
     },
@@ -324,8 +347,9 @@ export function useAssessmentEditor({
       nextStatus: 'draft' | 'completed';
       explicit: boolean;
       skipRedFlagConfirm?: boolean;
+      stay?: boolean;
     }) => {
-      const { nextStatus, explicit, skipRedFlagConfirm } = options;
+      const { nextStatus, explicit, skipRedFlagConfirm, stay } = options;
       if (!enrollmentId || !therapistId) return false;
 
       if (explicit && nextStatus === 'completed') {
@@ -377,7 +401,7 @@ export function useAssessmentEditor({
         setLastSavedAt(saved.updatedAt || new Date().toISOString());
         setSaveIndicator('saved');
         notifyNoteId(saved.id);
-        if (explicit) onSaved();
+        if (explicit && !stay) onSaved();
         return true;
       } catch (e) {
         if (explicit) setError(toFriendlyMessage(e));
@@ -426,13 +450,16 @@ export function useAssessmentEditor({
   );
 
   const save = useCallback(
-    async (nextStatus: 'draft' | 'completed', options?: { skipRedFlagConfirm?: boolean }) => {
-      await persistDraft({
+    async (
+      nextStatus: 'draft' | 'completed',
+      options?: { skipRedFlagConfirm?: boolean; stay?: boolean }
+    ): Promise<boolean> =>
+      persistDraft({
         nextStatus,
         explicit: true,
         skipRedFlagConfirm: options?.skipRedFlagConfirm,
-      });
-    },
+        stay: options?.stay,
+      }),
     [persistDraft]
   );
 
@@ -461,6 +488,9 @@ export function useAssessmentEditor({
     error,
     setError,
     saveIndicator,
+    isDirty,
+    isEmpty,
+    bypassNextBlock,
     save,
   };
 }

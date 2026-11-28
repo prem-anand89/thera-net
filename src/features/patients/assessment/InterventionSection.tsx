@@ -61,6 +61,7 @@ import {
   revealChipSmCls,
   ScaleKeyButton,
   SegmentedChoice,
+  useRevealFocus,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { MAITLAND_SCALE_KEY } from './scaleKeys';
@@ -615,6 +616,7 @@ export function InterventionSection({
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
   const [showAllLoadFields, setShowAllLoadFields] = useState(false);
   const [showNotes, setShowNotes] = useState(() => Boolean(tx.notes?.trim()));
+  const { reveal, isHighlighted } = useRevealFocus();
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const prevHasTreatmentsRef = useRef(hasTreatments);
 
@@ -2256,6 +2258,8 @@ export function InterventionSection({
             <FieldRow
               label="Treatment notes"
               htmlFor="tx-notes"
+              testId="tx-notes-panel"
+              highlighted={isHighlighted('tx-notes-panel')}
               action={
                 !readOnly ? (
                   <InlinePlusToggle
@@ -2284,7 +2288,10 @@ export function InterventionSection({
                 open={false}
                 label="Notes"
                 count={tx.notes?.trim() ? 1 : 0}
-                onToggle={() => setShowNotes(true)}
+                onToggle={() => {
+                  setShowNotes(true);
+                  reveal('tx-notes-panel', { focusFirst: true });
+                }}
               />
             </FieldRow>
           )}

@@ -449,7 +449,10 @@ export function NotePrintPage() {
   const clinic = useClinic();
   const { canPrintNotes, entitlementsLoading } = usePermissions();
   const { noteId } = useParams({ strict: false }) as { noteId: string };
-  const { from: backTo } = useSearch({ strict: false }) as { from?: PatientProfileBackTarget };
+  const { from: backTo, returnToNote } = useSearch({ strict: false }) as {
+    from?: PatientProfileBackTarget;
+    returnToNote?: '1';
+  };
   const note = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
   const patient = useLiveQuery(
     () => (note ? repos.patients.get(note.patientId) : undefined),
@@ -550,14 +553,35 @@ export function NotePrintPage() {
       <div
         className={`no-print mx-auto flex ${isV14 ? 'max-w-[210mm]' : 'max-w-3xl'} flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}
       >
-        <Link
-          to="/patients/$patientId"
-          params={{ patientId: patient.id }}
-          search={backTo ? { from: backTo } : undefined}
-          className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
-        >
-          ← Back
-        </Link>
+        {returnToNote === '1' || note.status === 'draft' ? (
+          <>
+            <Link
+              to="/patients/$patientId/notes/$noteId"
+              params={{ patientId: patient.id, noteId: note.id }}
+              search={backTo ? { from: backTo } : undefined}
+              className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
+            >
+              ← Back to assessment
+            </Link>
+            <Link
+              to="/patients/$patientId"
+              params={{ patientId: patient.id }}
+              search={backTo ? { from: backTo } : undefined}
+              className="px-2 py-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] hover:underline"
+            >
+              Patient profile
+            </Link>
+          </>
+        ) : (
+          <Link
+            to="/patients/$patientId"
+            params={{ patientId: patient.id }}
+            search={backTo ? { from: backTo } : undefined}
+            className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
+          >
+            ← Back
+          </Link>
+        )}
         <div className="ml-auto flex items-center gap-2">
           {!isV14 && (
             <select

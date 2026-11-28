@@ -323,10 +323,17 @@ const noteEditorRoute = createRoute({
   component: NoteEditorDispatch,
 });
 
+const validateNotePrintSearch = (
+  search: Record<string, unknown>
+): { from?: PatientProfileBackTarget; returnToNote?: '1' } => ({
+  ...validateFromSearch(search),
+  ...(search.returnToNote === '1' ? { returnToNote: '1' as const } : {}),
+});
+
 const notePrintRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/patients/$patientId/notes/$noteId/print',
-  validateSearch: validateFromSearch,
+  validateSearch: validateNotePrintSearch,
   component: NotePrintPage,
 });
 

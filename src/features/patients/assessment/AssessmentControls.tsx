@@ -9,42 +9,78 @@ export const REVEAL_SCROLL_MT =
 /** Subtle 800 ms highlight applied when a "+" reveal opens a block off-screen (skipped under reduced-motion). */
 export const REVEAL_HIGHLIGHT_CLS = 'bg-[var(--teal-mist)]/55';
 
+const FIRST_FIELD_SELECTOR =
+  'input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+const FIRST_BUTTON_SELECTOR = 'button:not(:disabled)';
+
 /**
- * Scrolls a newly revealed block into view after React commits it and flashes a brief soft-teal highlight
- * (respecting `prefers-reduced-motion`: instant scroll, no flash).
+ * Scrolls a newly revealed block into view after layout settles (`requestAnimationFrame`),
+ * only when it sits outside the visible area between the sticky header and the bottom bar,
+ * and flashes a brief 800 ms soft-teal highlight (respecting `prefers-reduced-motion`).
+ * Pass `{ focusFirst: true }` for "+ add row" triggers to focus the first interactive control.
  */
 export function useRevealFocus() {
-  const pendingIdRef = useRef<string | null>(null);
+  const pendingRef = useRef<{ id: string; focusFirst: boolean } | null>(null);
   const timerRef = useRef<number | null>(null);
   const [tick, setTick] = useState(0);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
-  const reveal = useCallback((testId: string) => {
-    pendingIdRef.current = testId;
+  const reveal = useCallback((testId: string, options?: { focusFirst?: boolean }) => {
+    pendingRef.current = { id: testId, focusFirst: Boolean(options?.focusFirst) };
     setTick((n) => n + 1);
   }, []);
 
   useEffect(() => {
-    const id = pendingIdRef.current;
-    if (!id) return;
-    pendingIdRef.current = null;
-    const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-    if (!el) return;
-    const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    const pending = pendingRef.current;
+    if (!pending) return;
+    pendingRef.current = null;
+
+    const run = () => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${pending.id}"]`);
+      if (!el) return;
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const vh = typeof window !== 'undefined' ? window.innerHeight || 0 : 0;
+      const headerRect = document.querySelector<HTMLElement>('header')?.getBoundingClientRect();
+      const topBound = headerRect && headerRect.bottom > 0 ? headerRect.bottom : 140;
+      const bottomBarRect = document
+        .querySelector<HTMLElement>('[data-testid="phone-bottom-bar"]')
+        ?.getBoundingClientRect();
+      const bottomBound =
+        bottomBarRect && bottomBarRect.top > 0 ? bottomBarRect.top : Math.max(vh - 16, topBound);
+
+      const rect = el.getBoundingClientRect();
+      const isOutside = rect.height === 0 || rect.top < topBound || rect.bottom > bottomBound;
+
+      if (isOutside && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      }
+      if (!reduced) {
+        setHighlightedId(pending.id);
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => {
+          setHighlightedId((cur) => (cur === pending.id ? null : cur));
+          timerRef.current = null;
+        }, 800);
+      }
+      if (pending.focusFirst) {
+        const first =
+          el.querySelector<HTMLElement>(FIRST_FIELD_SELECTOR) ??
+          el.querySelector<HTMLElement>(FIRST_BUTTON_SELECTOR);
+        if (first && typeof first.focus === 'function') {
+          first.focus({ preventScroll: true });
+        }
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      const rafId = window.requestAnimationFrame(run);
+      return () => window.cancelAnimationFrame(rafId);
     }
-    if (!reduced) {
-      setHighlightedId(id);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => {
-        setHighlightedId((cur) => (cur === id ? null : cur));
-        timerRef.current = null;
-      }, 800);
-    }
+    run();
   }, [tick]);
 
   useEffect(
@@ -251,6 +287,7 @@ export function FieldRow({
   trailing,
   children,
   testId,
+  highlighted = false,
 }: {
   label: ReactNode;
   htmlFor?: string;
@@ -259,17 +296,22 @@ export function FieldRow({
   trailing?: ReactNode;
   children: ReactNode;
   testId?: string;
+  highlighted?: boolean;
 }) {
   const text = (
     <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
       {label}
     </span>
   );
+  const revealCls = testId
+    ? `${REVEAL_SCROLL_MT} transition-colors duration-700 motion-reduce:transition-none ${highlighted ? REVEAL_HIGHLIGHT_CLS : ''}`
+    : '';
   if (trailing) {
     return (
       <div
         data-testid={testId}
-        className="!mt-0 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 border-t border-[var(--border)]/55 py-2 first:border-t-0 first:pt-0.5 tab:grid-cols-[120px_minmax(0,1fr)_auto] tab:gap-3"
+        data-highlighted={highlighted ? 'true' : undefined}
+        className={`!mt-0 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 border-t border-[var(--border)]/55 py-2 first:border-t-0 first:pt-0.5 tab:grid-cols-[120px_minmax(0,1fr)_auto] tab:gap-3 ${revealCls}`}
       >
         <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1">
           {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
@@ -287,7 +329,8 @@ export function FieldRow({
   return (
     <div
       data-testid={testId}
-      className="!mt-0 grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2 first:border-t-0 first:pt-0.5 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3"
+      data-highlighted={highlighted ? 'true' : undefined}
+      className={`!mt-0 grid grid-cols-1 gap-1.5 border-t border-[var(--border)]/55 py-2 first:border-t-0 first:pt-0.5 tab:grid-cols-[120px_minmax(0,1fr)] tab:gap-3 ${revealCls}`}
     >
       <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:justify-start tab:pt-1">
         {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}

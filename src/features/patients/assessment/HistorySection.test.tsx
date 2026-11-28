@@ -331,8 +331,7 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
 
     const detailInput = screen.getByLabelText('Pain 1 detail');
     expect(detailInput.className).toContain('basis-full');
-    expect(detailInput.className).toContain('tab:basis-0');
-    expect(detailInput.className).toContain('tab:flex-1');
+    expect(detailInput.className).toContain('tab:col-start-5');
     expect(detailInput.className.split(/\s+/)).not.toContain('flex-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Pain 1 date' }));
@@ -351,38 +350,118 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
   it('uses a reverse-chronological Year dropdown with Earlier… fallback, places the open Date panel right under the Date button on phones (C1), and scrolls newly opened panels into view (C4)', () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        cb(0);
+        return 0;
+      });
 
+    try {
+      render(<Harness today="2026-11-27" />);
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(screen.getByTestId('history-panel-timeline').getAttribute('data-highlighted')).toBe('true');
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
+
+      const panel = screen.getByTestId('partial-date-panel');
+      // Date panel wrapper sits directly after Date button & ✕ on phones (order-4 basis-full tab:order-10)
+      expect(panel.parentElement?.className).toContain('order-4');
+      expect(panel.parentElement?.className).toContain('basis-full');
+      expect(panel.parentElement?.className).toContain('tab:order-10');
+
+      // Year is a reverse-chronological <select> from currentYear down to currentYear - 90 + Earlier…
+      const yearSelect = within(panel).getByLabelText('Injury 1 date year') as HTMLSelectElement;
+      expect(yearSelect.tagName).toBe('SELECT');
+      const optVals = Array.from(yearSelect.options).map((o) => o.value);
+      expect(optVals[0]).toBe('');
+      expect(optVals[1]).toBe('2026');
+      expect(optVals[2]).toBe('2025');
+      expect(optVals[optVals.length - 2]).toBe('1936');
+      expect(optVals[optVals.length - 1]).toBe('earlier');
+
+      // Selecting "Earlier…" allows entering an older year like 1925
+      fireEvent.change(yearSelect, { target: { value: 'earlier' } });
+      const yearInput = within(panel).getByLabelText('Injury 1 date year') as HTMLInputElement;
+      expect(yearInput.tagName).toBe('INPUT');
+      fireEvent.change(yearInput, { target: { value: '1925' } });
+      const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+      expect(p.history.traumas?.[0]?.date).toBe('1925');
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
+
+  it('aligns surgery and injury Recovery/Status in the same fixed grid column and places Adherent scar on a sub-line under Detail (P1.3)', () => {
     render(<Harness today="2026-11-27" />);
 
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    expect(scrollSpy).toHaveBeenCalled();
-    expect(screen.getByTestId('history-panel-timeline').getAttribute('data-highlighted')).toBe('true');
-
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
 
-    const panel = screen.getByTestId('partial-date-panel');
-    // Date panel wrapper sits directly after Date button & ✕ on phones (order-4 basis-full tab:order-10)
-    expect(panel.parentElement?.className).toContain('order-4');
-    expect(panel.parentElement?.className).toContain('basis-full');
-    expect(panel.parentElement?.className).toContain('tab:order-10');
+    const surgeryRow = screen.getByTestId('history-timeline-row-surgery-0');
+    const injuryRow = screen.getByTestId('history-timeline-row-trauma-0');
 
-    // Year is a reverse-chronological <select> from currentYear down to currentYear - 90 + Earlier…
-    const yearSelect = within(panel).getByLabelText('Injury 1 date year') as HTMLSelectElement;
-    expect(yearSelect.tagName).toBe('SELECT');
-    const optVals = Array.from(yearSelect.options).map((o) => o.value);
-    expect(optVals[0]).toBe('');
-    expect(optVals[1]).toBe('2026');
-    expect(optVals[2]).toBe('2025');
-    expect(optVals[optVals.length - 2]).toBe('1936');
-    expect(optVals[optVals.length - 1]).toBe('earlier');
+    const surgeryGrid = surgeryRow.firstElementChild!;
+    const injuryGrid = injuryRow.firstElementChild!;
+    expect(surgeryGrid.className).toContain('tab:grid');
+    expect(surgeryGrid.className).toContain('tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem]');
+    expect(injuryGrid.className).toContain('tab:grid');
+    expect(injuryGrid.className).toContain('tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem]');
 
-    // Selecting "Earlier…" allows entering an older year like 1925
-    fireEvent.change(yearSelect, { target: { value: 'earlier' } });
-    const yearInput = within(panel).getByLabelText('Injury 1 date year') as HTMLInputElement;
-    expect(yearInput.tagName).toBe('INPUT');
-    fireEvent.change(yearInput, { target: { value: '1925' } });
+    const surgeryRecovery = screen.getByLabelText('Surgery 1 recovery');
+    const injuryRecovery = screen.getByLabelText('Injury 1 recovery');
+    expect(surgeryRecovery.className).toContain('tab:col-start-6');
+    expect(injuryRecovery.className).toContain('tab:col-start-6');
+
+    const scarBtn = screen.getByRole('button', { name: 'Adherent scar' });
+    expect(scarBtn.parentElement?.className).toContain('tab:col-start-5');
+    expect(scarBtn.parentElement?.className).toContain('tab:row-start-2');
+
+    fireEvent.click(scarBtn);
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.history.traumas?.[0]?.date).toBe('1925');
+    expect(p.history.surgeries?.[0]?.adherentScar).toBe(true);
+  });
+
+  it('scrolls newly added History timeline rows into view, focuses the first control, and skips scrolling already-visible panels (P1.4)', () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        cb(0);
+        return 0;
+      });
+
+    try {
+      render(<Harness today="2026-11-27" />);
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+      scrollSpy.mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      const newRow = screen.getByTestId('history-timeline-row-surgery-0');
+      expect(newRow.contains(document.activeElement)).toBe(true);
+
+      // Already-visible panel (rect fully between sticky header and viewport bottom) is not scrolled
+      scrollSpy.mockClear();
+      const origRect = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = () =>
+        ({ top: 200, bottom: 320, left: 0, right: 400, width: 400, height: 120, x: 0, y: 200, toJSON: () => {} }) as DOMRect;
+      try {
+        fireEvent.click(screen.getByRole('button', { name: '+ Conditions' }));
+        expect(scrollSpy).not.toHaveBeenCalled();
+      } finally {
+        HTMLElement.prototype.getBoundingClientRect = origRect;
+      }
+    } finally {
+      rafSpy.mockRestore();
+    }
   });
 });

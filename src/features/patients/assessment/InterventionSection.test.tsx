@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -965,5 +965,32 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     elbowWithWb.treatment.loadManagement = { weightBearing: 'WBAT' };
     render(<Harness initial={elbowWithWb} />);
     expect(screen.getByRole('group', { name: 'Weight-bearing status' })).toBeTruthy();
+  });
+
+  it('scrolls and focuses the Treatment notes box when revealed via + Notes (P1.4)', () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    const rafSpy = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((cb) => {
+        cb(0);
+        return 0;
+      });
+
+    try {
+      const initial = emptyPayloadV14();
+      initial.treatment.interventionDosage = [
+        { category: 'Manual therapy', type: 'Joint mobilization' },
+      ];
+      render(<Harness initial={initial} />);
+
+      fireEvent.click(screen.getByRole('button', { name: /^\+ Notes$/ }));
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+      expect(screen.getByTestId('tx-notes-panel').getAttribute('data-highlighted')).toBe('true');
+      expect(document.activeElement).toBe(screen.getByLabelText('Treatment notes'));
+    } finally {
+      rafSpy.mockRestore();
+    }
   });
 });

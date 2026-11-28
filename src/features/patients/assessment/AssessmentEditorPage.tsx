@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
 import { ErrorNote } from '@/components/ui';
@@ -575,6 +575,40 @@ function AssessmentEditorInner() {
     setOpenSections(new Set());
   }
 
+  async function handlePrint() {
+    if (!editor.persistedNoteId) return;
+    if (!editor.readOnly && editor.isDirty) {
+      const ok = await editor.save('draft', { stay: true });
+      if (!ok) return;
+    }
+    setOverflowMenuOpen(false);
+    void navigate({
+      to: '/patients/$patientId/notes/$noteId/print',
+      params: { patientId, noteId: editor.persistedNoteId },
+      search: {
+        ...(backTo ? { from: backTo } : {}),
+        returnToNote: '1',
+      },
+    });
+  }
+
+  async function handleExit() {
+    if (!editor.readOnly && editor.isDirty && !editor.isEmpty) {
+      const ok = await editor.save('draft', { stay: true });
+      if (!ok) {
+        if (!confirm('You have unsaved changes on this assessment. Leave without saving?')) {
+          return;
+        }
+        editor.bypassNextBlock();
+      }
+    }
+    void navigate({
+      to: '/patients/$patientId',
+      params: { patientId },
+      search: backTo ? { from: backTo } : undefined,
+    });
+  }
+
   function jumpTo(key: AssessmentSectionKey) {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
@@ -960,15 +994,15 @@ function AssessmentEditorInner() {
         {isPhone ? (
           /* Phone (< 744 px): back · name + ⚠ badge over "34 F · Initial · MSK ▾" · ⋯ menu */
           <div data-testid="phone-header-row" className="flex items-center gap-2 pb-1">
-            <Link
-              to="/patients/$patientId"
-              params={{ patientId }}
-              search={backTo ? { from: backTo } : undefined}
+            <Button
+              type="button"
+              disabled={editor.busy}
+              onClick={() => void handleExit()}
               aria-label={`Back to ${editor.patient.name}`}
-              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
             >
               ←
-            </Link>
+            </Button>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -1007,15 +1041,15 @@ function AssessmentEditorInner() {
             data-testid="tablet-header-row"
             className={`flex flex-nowrap items-center gap-2 ${isShortLandscape ? 'py-0.5' : 'pb-1.5'}`}
           >
-            <Link
-              to="/patients/$patientId"
-              params={{ patientId }}
-              search={backTo ? { from: backTo } : undefined}
+            <Button
+              type="button"
+              disabled={editor.busy}
+              onClick={() => void handleExit()}
               aria-label={`Back to ${editor.patient.name}`}
-              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
             >
               ←
-            </Link>
+            </Button>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -1095,15 +1129,15 @@ function AssessmentEditorInner() {
             data-testid="desktop-header-row"
             className={`flex flex-nowrap items-center gap-2 ${isShortLandscape ? 'py-0.5' : 'pb-1.5'}`}
           >
-            <Link
-              to="/patients/$patientId"
-              params={{ patientId }}
-              search={backTo ? { from: backTo } : undefined}
+            <Button
+              type="button"
+              disabled={editor.busy}
+              onClick={() => void handleExit()}
               aria-label={`Back to ${editor.patient.name}`}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
             >
               ←
-            </Link>
+            </Button>
 
             <div className="flex min-w-0 shrink items-baseline gap-1.5">
               <h1 className="font-display max-w-[170px] truncate text-sm font-semibold text-[var(--ink)]">
@@ -1200,14 +1234,14 @@ function AssessmentEditorInner() {
               </Button>
 
               {editor.persistedNoteId && editor.canPrintNotes && (
-                <Link
-                  to="/patients/$patientId/notes/$noteId/print"
-                  params={{ patientId, noteId: editor.persistedNoteId }}
-                  search={backTo ? { from: backTo } : undefined}
-                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
+                <Button
+                  type="button"
+                  disabled={editor.busy}
+                  onClick={() => void handlePrint()}
+                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)] disabled:opacity-50"
                 >
                   Print
-                </Link>
+                </Button>
               )}
 
               {!editor.readOnly && (
@@ -1337,16 +1371,15 @@ function AssessmentEditorInner() {
               )}
 
               {editor.persistedNoteId && editor.canPrintNotes ? (
-                <Link
-                  to="/patients/$patientId/notes/$noteId/print"
-                  params={{ patientId, noteId: editor.persistedNoteId }}
-                  search={backTo ? { from: backTo } : undefined}
+                <Button
+                  type="button"
                   role="menuitem"
-                  onClick={() => setOverflowMenuOpen(false)}
-                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+                  disabled={editor.busy}
+                  onClick={() => void handlePrint()}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-50"
                 >
                   Print
-                </Link>
+                </Button>
               ) : (
                 <Button
                   type="button"
