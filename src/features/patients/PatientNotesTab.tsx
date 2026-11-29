@@ -83,7 +83,7 @@ export function PatientNotesTab({
             search={{ visitIds: [...needsNoteVisitIds], from: effectiveBack }}
             className={`${btnPrimary} inline-flex items-center justify-center`}
           >
-            Write {due} session note{due === 1 ? '' : 's'}
+            {due === 1 ? 'Add the missing note' : `Add ${due} missing notes`}
           </Link>
         )}
         {noteButton}

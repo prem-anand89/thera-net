@@ -53,7 +53,7 @@ export function NeedsAttentionCard({
         {notesDue > 0 && (
           <li className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[var(--ink)]">
-              {notesDue} session{notesDue === 1 ? '' : 's'} need{notesDue === 1 ? 's' : ''} a note
+              {notesDue} {notesDue === 1 ? 'visit has' : 'visits have'} no note
             </span>
             <Link
               to="/patients/$patientId/notes/session-batch"
@@ -61,7 +61,7 @@ export function NeedsAttentionCard({
               search={{ visitIds: [...needsNoteVisitIds], from: backTo }}
               className={btnPrimary}
             >
-              Write session notes
+              {notesDue === 1 ? 'Add the missing note' : 'Add the missing notes'}
             </Link>
           </li>
         )}

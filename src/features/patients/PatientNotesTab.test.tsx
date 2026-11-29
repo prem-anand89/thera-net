@@ -84,9 +84,9 @@ describe('PatientNotesTab', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 
-  it('"Write N session notes" opens the batch page with the same visit ids, and is absent at zero', () => {
+  it('"Add N missing notes" opens the batch page with the same visit ids, and is absent at zero', () => {
     const { rerender } = render(<PatientNotesTab {...base} />);
-    const link = screen.getByRole('link', { name: 'Write 2 session notes' });
+    const link = screen.getByRole('link', { name: 'Add 2 missing notes' });
     expect(link).toHaveAttribute('href', '/patients/$patientId/notes/session-batch');
     expect(JSON.parse(link.getAttribute('data-search') ?? '{}')).toEqual({ visitIds: ['v1', 'v2'], from: '/patients' });
     rerender(<PatientNotesTab {...base} needsNoteVisitIds={[]} />);

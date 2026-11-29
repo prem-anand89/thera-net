@@ -299,7 +299,7 @@ not one gating the other.
 
 **Standalone entry point + batch editing (Phase 3).** Patient Profile's
 **Needs attention** card (top of the rail; above the tabs on phones) shows
-how many visits still need a note and a **"Write session notes"** button
+how many visits have no note and an **"Add the missing notes"** button
 that opens all of them back-to-back (the "View session log" / "Insurer
 packet" links moved to the foot of the rail's Clinical notes card, same gates) — `SessionNoteBatchPage.tsx`
 (`/patients/$patientId/notes/session-batch`, `visitIds` search param).
@@ -1072,7 +1072,7 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   place, therapist and "View in schedule →") and **Package {left} of {total} left** per open package (both omitted
   when absent), an outstanding pill, and role-ordered actions: **Call** (`tel:`), **WhatsApp**, and **Edit** as 44 px icon buttons (`aria-label` + `title`); for clinical roles (`canViewClinicalNotes`), **Book**, `⋯` (**Record advance** when balance is 0 for collect-payment roles), the note button from `headerNoteAction` (`Continue draft`, `Re-assessment`, amber `Start re-assessment` only when `reassessDue`, or `New assessment`), and solid **New visit**; for front desk, `⋯`, outlined **New visit**, and solid **Book appointment** (no note button). The rail's **Payments** card also offers a quiet **`+ Advance`** link beside `N bills · View` for collect-payment roles, and its **Clinical notes** card no longer repeats the `Continue draft` / `New assessment` button. **Shared patient form** (`PatientFormFields.tsx`, reused by `AddPatientSheet.tsx` and `EditPatientModal.tsx` on `SheetDialog`): Name \*, Phone, Age + Sex chips (`M`/`F`/`Other`), Current condition, Referral source (+ detail), and More details (Email, Alternate phone, Address for home-care clinics, Patient ID with `"Set automatically. Change only to override."`); `EditPatientModal` adds unsaved-changes confirmation, Current condition editing, Enter-to-submit, and a non-blocking phone look-alike warning. On **New Visit**, changing the visit condition away from an existing patient's `primaryCondition` shows a quiet `"Update <name>'s condition to \"<condition>\"? Yes, update"` prompt that updates the patient only when clicked. Below the header, clinical roles (`canViewClinicalNotes`) see a compact **Clinical picture** card (`PatientClinicalPicture.tsx`, built from `clinicalPicture(notes, today)` — hidden when there is no completed assessment and never shown to front desk): line 1 shows `impression · region`, phase pill, `assessed <date> · <therapist>`, a `Details ▾` toggle (closed by default, remembered per user in `localStorage` with last session one-liner, irritability/prognosis, pinned measures with `was <previousValue>` only when changed, up to 3 active goals + `+N more`, and next review), and `Open →`; line 2 shows conditional chips in order — amber `Re-assessment due`, rust precaution chip, `Pain a → b` neutral sparkline (2+ points), `Last <date> · <Response> · Plan: <Plan>`, and a tappable `Home program` adherence chip (switching to the Home program tab). The `PatientViewTabs` sit directly
   under the header. From `desktop:` a 20rem **rail** (`PatientSideRail.tsx`) sits beside the tab content: **Needs
-  attention** (`NeedsAttentionCard`; only when it has something: "{n} sessions need a note" → Write session notes for
+  attention** (`NeedsAttentionCard`; only when it has something: "{n} visits have no note" → Add the missing notes for
   clinical-notes roles, "Pain reported on the home program" → Review, which opens the Home program tab), the **Stay**
   card (`PatientAdmissionBar`, restyled; replaces the old full-width ward stay bar), then one panel with Payments,
   Care plan and Clinical notes (the Clinical notes card shows from `desktop:` up only, has no note button, lists the 3
@@ -1083,7 +1083,7 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
 - **Notes tab** (`PatientNotesTab.tsx`; `PatientViewTabs` order Visits | Notes | Invoices | Home program; clinical roles
   only, never front desk; held in page state, not the `?view=` URL param): every note newest first — Date · type pill
   (Assessment / Session note) · `noteSummary` (else "No summary") · Therapist · status pill (Draft / Completed /
-  Archived), each row opening the note; All / Assessments / Session notes filter chips with counts; **Write N session
+  Archived), each row opening the note; All / Assessments / Session notes filter chips with counts; **Add N missing
   notes** (only when N > 0; opens `/patients/$patientId/notes/session-batch` with the same `needsNoteVisitIds` Needs
   attention uses) beside the header's note action repeated; View session log / Insurer packet links under the rail's
   gates. The tab carries an amber dot (`title="Draft in progress"`) only when `hasOpenDraft(notes)`.

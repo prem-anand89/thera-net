@@ -355,12 +355,12 @@ describe('Needs attention', () => {
     expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
   });
 
-  it('lists sessions needing a note with the Write session notes link', () => {
+  it('lists visits with no note with the Add the missing notes link', () => {
     liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-08' }), visit('v2', { clinicalStatus: 'pending' })];
     render(<PatientProfilePage />);
     const card = within(screen.getByRole('region', { name: 'Needs attention' }));
-    expect(card.getByText('2 sessions need a note')).toBeInTheDocument();
-    const link = card.getByRole('link', { name: 'Write session notes' });
+    expect(card.getByText('2 visits have no note')).toBeInTheDocument();
+    const link = card.getByRole('link', { name: 'Add the missing notes' });
     expect(link).toHaveAttribute('href', '/patients/$patientId/notes/session-batch');
     expect(JSON.parse(link.getAttribute('data-search')!)).toMatchObject({ visitIds: ['v1', 'v2'] });
   });
@@ -370,7 +370,7 @@ describe('Needs attention', () => {
     liveVisits = [visit('v1', { clinicalStatus: 'pending' })];
     render(<PatientProfilePage />);
     expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Write session notes' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add the missing notes' })).toBeNull();
   });
 
   it('pain to review opens the Home program tab', () => {
@@ -469,7 +469,7 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
     const tab = within(screen.getByRole('region', { name: 'Notes' }));
     expect(tab.getByText('line n1')).toBeInTheDocument();
-    const batch = tab.getByRole('link', { name: 'Write 2 session notes' });
+    const batch = tab.getByRole('link', { name: 'Add 2 missing notes' });
     expect(JSON.parse(batch.getAttribute('data-search') ?? '{}').visitIds).toEqual(['v2', 'v1']);
   });
 
