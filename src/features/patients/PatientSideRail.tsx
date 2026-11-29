@@ -3,13 +3,13 @@ import type { PatientProfileBackTarget } from '@/app/router';
 import { Pill, btnPrimary, btnSecondary } from '@/components/ui';
 import { formatDateDMY, formatDateDM } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
+import { noteSummary } from '@/domain/noteEntry';
 import type { ConsultationNote, ConsultationNoteStatus, Patient } from '@/domain/types';
 import type { OpenPackageRow } from '@/services/dashboardService';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 
-/** How many notes the side panel lists before collapsing the rest into a
- *  "+N older" line — the full history stays reachable by opening any note. */
-const NOTE_LIST_LIMIT = 6;
+/** How many notes the side panel lists; "All notes (N)" opens the Notes tab for the rest. */
+const NOTE_LIST_LIMIT = 3;
 
 const NOTE_STATUS_PILL: Record<ConsultationNoteStatus, { tone: 'green' | 'amber' | 'slate'; label: string }> = {
   draft: { tone: 'amber', label: 'Draft' },
@@ -89,6 +89,7 @@ export function PatientSideRail({
   packages,
   treatmentCountsByPackage,
   clinicalNotes,
+  onOpenNotesTab,
 }: {
   patient: Patient;
   backTo?: PatientProfileBackTarget;
@@ -110,6 +111,8 @@ export function PatientSideRail({
     sessionLogEnrollmentId: string | null;
     effectiveBack: PatientProfileBackTarget;
   } | null;
+  /** Switches the profile to the Notes tab ("All notes (N) →"). */
+  onOpenNotesTab?: () => void;
 }) {
   return (
     <div className="space-y-4">
@@ -168,6 +171,7 @@ export function PatientSideRail({
             backTo={backTo}
             sessionLogEnrollmentId={clinicalNotes.sessionLogEnrollmentId}
             effectiveBack={clinicalNotes.effectiveBack}
+            onOpenNotesTab={onOpenNotesTab}
           />
         )}
       </div>
@@ -190,19 +194,21 @@ function ConsultationNotePanel({
   backTo,
   sessionLogEnrollmentId,
   effectiveBack,
+  onOpenNotesTab,
 }: {
   patientId: string;
   notes: ConsultationNote[];
   backTo?: PatientProfileBackTarget;
   sessionLogEnrollmentId: string | null;
   effectiveBack: PatientProfileBackTarget;
+  onOpenNotesTab?: () => void;
 }) {
-  const visible = notes.slice(0, NOTE_LIST_LIMIT);
-  const hiddenCount = notes.length - visible.length;
+  const visible = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, NOTE_LIST_LIMIT);
   const backSearch = backTo ? { from: backTo } : undefined;
 
   return (
-    <SideCard title="Clinical notes">
+    // Desktop only: on phones the Notes tab is the way in, so the rail card would just repeat it.
+    <SideCard title="Clinical notes" className="hidden desktop:block">
       {notes.length === 0 ? (
         <p className="text-sm text-[var(--muted)]">No notes yet.</p>
       ) : (
@@ -214,21 +220,24 @@ function ConsultationNotePanel({
                 to="/patients/$patientId/notes/$noteId"
                 params={{ patientId, noteId: n.id }}
                 search={backSearch}
-                className="flex items-center justify-between gap-2 hover:underline"
+                className="block hover:underline"
               >
-                <span className="min-w-0">
-                  <span className="font-num text-[var(--ink)]">{formatDateDM(n.updatedAt.slice(0, 10))}</span>
-                  <span className="ml-1.5 text-[var(--muted)]">
-                    {n.noteMode === 'session' ? 'Session' : n.noteMode === 'followup' ? 'Follow-up' : 'Initial'}
+                <span className="flex items-center justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="font-num text-[var(--ink)]">{formatDateDM(n.updatedAt.slice(0, 10))}</span>
+                    <span className="ml-1.5 text-[var(--muted)]">{n.noteMode === 'session' ? 'Session note' : 'Assessment'}</span>
                   </span>
+                  <Pill tone={NOTE_STATUS_PILL[n.status].tone}>{NOTE_STATUS_PILL[n.status].label}</Pill>
                 </span>
-                <Pill tone={NOTE_STATUS_PILL[n.status].tone}>{NOTE_STATUS_PILL[n.status].label}</Pill>
+                {noteSummary(n) && <span className="mt-0.5 block truncate text-[var(--muted)]">{noteSummary(n)}</span>}
               </Link>
             </li>
           ))}
-          {hiddenCount > 0 && (
-            <li className="pt-1.5 text-[var(--muted)]">
-              +{hiddenCount} older note{hiddenCount === 1 ? '' : 's'}
+          {onOpenNotesTab && (
+            <li className="pt-1.5">
+              <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={onOpenNotesTab}>
+                All notes ({notes.length}) →
+              </button>
             </li>
           )}
         </ul>
@@ -259,9 +268,9 @@ function ConsultationNotePanel({
 
 /** One section of the rail panel — border/background live on the shared wrapper, this supplies the header + padding
  *  so Payments / Care plan / Clinical notes read as one connected panel with divider lines. */
-function SideCard({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+function SideCard({ title, action, className = '', children }: { title: string; action?: React.ReactNode; className?: string; children: React.ReactNode }) {
   return (
-    <section aria-label={title} className="p-4">
+    <section aria-label={title} className={`p-4 ${className}`.trim()}>
       <div className="mb-2.5 flex items-center justify-between">
         <h3 className="font-display text-sm font-semibold text-[var(--ink)]">{title}</h3>
         {action}

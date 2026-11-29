@@ -1075,11 +1075,23 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   attention** (`NeedsAttentionCard`; only when it has something: "{n} sessions need a note" → Write session notes for
   clinical-notes roles, "Pain reported on the home program" → Review, which opens the Home program tab), the **Stay**
   card (`PatientAdmissionBar`, restyled; replaces the old full-width ward stay bar), then one panel with Payments,
-  Care plan and Clinical notes. Below `desktop:` everything stacks: Needs attention first (above the tabs), the tab
+  Care plan and Clinical notes (the Clinical notes card shows from `desktop:` up only, has no note button, lists the 3
+  latest notes each with its `noteSummary` line, then `All notes (N) →` which opens the Notes tab, plus Session log /
+  Insurer packet). Below `desktop:` everything stacks: Needs attention first (above the tabs), the tab
   content, then the rest of the rail — one grid with Needs attention as its own item, so nothing renders twice.
   Layout only: every action keeps its handler and role gate (`PatientProfileLayout.test.tsx`)
+- **Notes tab** (`PatientNotesTab.tsx`; `PatientViewTabs` order Visits | Notes | Invoices | Home program; clinical roles
+  only, never front desk; held in page state, not the `?view=` URL param): every note newest first — Date · type pill
+  (Assessment / Session note) · `noteSummary` (else "No summary") · Therapist · status pill (Draft / Completed /
+  Archived), each row opening the note; All / Assessments / Session notes filter chips with counts; **Write N session
+  notes** (only when N > 0; opens `/patients/$patientId/notes/session-batch` with the same `needsNoteVisitIds` Needs
+  attention uses) beside the header's note action repeated; View session log / Insurer packet links under the rail's
+  gates. The tab carries an amber dot (`title="Draft in progress"`) only when `hasOpenDraft(notes)`.
 - **Visit history** — responsive table (tab-and-up widths) / card list
-  (phone) shared with Ledger and Workspace, with a "hide ₹0 visits"
+  (phone) shared with Ledger and Workspace, whose Status stays the payment status
+  (Package / Collect / Paid / Assisted) and Note column keeps `+ Note` / Draft / Completed; on documented visits clinical
+  roles also see a quiet one-line `✎ noteSummary` under the services (`VisitCardData.notePreview`; the visit's own note only; no
+  standalone "+ Session note" button above the list), with a "hide ₹0 visits"
   filter for package sessions billed as part of the package's own invoice,
   and bulk visit selection for issuing one invoice across several visits.
   Above the list, "All unbilled", "This month" and "Last month" tick the visits for you (`unbilledInRange`; only what

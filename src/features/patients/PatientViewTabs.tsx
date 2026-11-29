@@ -1,7 +1,7 @@
-export type PatientView = 'visits' | 'invoices' | 'home-program';
+export type PatientView = 'visits' | 'notes' | 'invoices' | 'home-program';
 
 /**
- * The Visits | Invoices | Home program switch on a patient's profile. Invoices shows only where the plan and role allow
+ * The Visits | Notes | Invoices | Home program switch on a patient's profile. Invoices shows only where the plan and role allow
  * bills; Home program only for clinical staff (HEP), with a red dot while a pain report is waiting. Arrow keys move
  * between the tabs that are showing.
  */
@@ -10,6 +10,8 @@ export function PatientViewTabs({
   visitCount,
   invoiceCount,
   showInvoices = true,
+  showNotes = false,
+  notesDot = false,
   showHomeProgram = false,
   homeProgramDot = false,
   onChange,
@@ -18,11 +20,16 @@ export function PatientViewTabs({
   visitCount: number;
   invoiceCount: number;
   showInvoices?: boolean;
+  /** Clinical roles only. */
+  showNotes?: boolean;
+  /** Amber dot: an open draft exists. */
+  notesDot?: boolean;
   showHomeProgram?: boolean;
   homeProgramDot?: boolean;
   onChange: (next: PatientView) => void;
 }) {
   const tabs: [PatientView, string][] = [['visits', `Visits (${visitCount})`]];
+  if (showNotes) tabs.push(['notes', 'Notes']);
   if (showInvoices) tabs.push(['invoices', `Invoices (${invoiceCount})`]);
   if (showHomeProgram) tabs.push(['home-program', 'Home program']);
   const keys = tabs.map(([k]) => k);
@@ -54,6 +61,9 @@ export function PatientViewTabs({
           }}
         >
           {label}
+          {key === 'notes' && notesDot && (
+            <span title="Draft in progress" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--amber)] align-middle" />
+          )}
           {key === 'home-program' && homeProgramDot && <span aria-hidden="true" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--rust)] align-middle" />}
         </button>
       ))}

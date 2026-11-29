@@ -340,7 +340,7 @@ describe('Patient profile tabs', () => {
     liveStays = [stay()];
     render(<PatientProfilePage />);
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Visits (1)', 'Invoices (0)', 'Home program']);
+    expect(tabs).toEqual(['Visits (1)', 'Notes', 'Invoices (0)', 'Home program']);
     const tablist = screen.getByRole('tablist');
     expect(header().compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tablist.compareDocumentPosition(stayCard()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -434,5 +434,70 @@ describe('Rail keeps the session-log links', () => {
     render(<PatientProfilePage />);
     expect(screen.queryByRole('link', { name: 'View session log' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Insurer packet' })).toBeNull();
+  });
+});
+
+describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
+  const nt = (id: string, over: Record<string, unknown> = {}) => ({
+    id, patientId: 'p1', therapistId: 'th-1', visitId: null, noteMode: 'session', status: 'completed', enrollmentId: 'e1',
+    updatedAt: '2026-11-09T10:00:00Z', assessmentPayload: { subjective: { painNrs: null, oneLiner: `line ${id}` } }, ...over,
+  });
+
+  it('has no Notes tab for front desk (no clinical notes access)', () => {
+    perms.canViewClinicalNotes = false;
+    liveNotes = [nt('n1')];
+    render(<PatientProfilePage />);
+    expect(screen.queryByRole('tab', { name: 'Notes' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Clinical notes' })).toBeNull();
+  });
+
+  it('shows the Notes tab for clinical roles, with the amber dot only while a draft is open', () => {
+    liveNotes = [nt('n1')];
+    const { unmount } = render(<PatientProfilePage />);
+    expect(screen.getByRole('tab', { name: 'Notes' })).toBeInTheDocument();
+    expect(screen.queryByTitle('Draft in progress')).toBeNull();
+    unmount();
+    liveNotes = [nt('n1'), nt('d1', { status: 'draft' })];
+    render(<PatientProfilePage />);
+    expect(screen.getByTitle('Draft in progress')).toBeInTheDocument();
+  });
+
+  it('opens the Notes tab with all notes and the batch link carrying the visits that need a note', () => {
+    liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-08' }), visit('v2', { clinicalStatus: 'pending', visitDate: '2026-11-07' })];
+    liveNotes = [nt('n1')];
+    render(<PatientProfilePage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+    const tab = within(screen.getByRole('region', { name: 'Notes' }));
+    expect(tab.getByText('line n1')).toBeInTheDocument();
+    const batch = tab.getByRole('link', { name: 'Write 2 session notes' });
+    expect(JSON.parse(batch.getAttribute('data-search') ?? '{}').visitIds).toEqual(['v2', 'v1']);
+  });
+
+  it('rail Clinical notes card is desktop-only, has no note button, lists 3 latest with summaries and All notes (N)', () => {
+    liveNotes = ['n1', 'n2', 'n3', 'n4'].map((id, i) => nt(id, { updatedAt: `2026-11-0${i + 1}T10:00:00Z` }));
+    render(<PatientProfilePage />);
+    const card = screen.getByRole('region', { name: 'Clinical notes' });
+    expect(card.className).toContain('hidden');
+    expect(card.className).toContain('desktop:block');
+    const c = within(card);
+    expect(c.getByText('line n4')).toBeInTheDocument();
+    expect(c.getByText('line n2')).toBeInTheDocument();
+    expect(c.queryByText('line n1')).toBeNull();
+    expect(c.queryByRole('link', { name: /New assessment|Continue draft|^\+/ })).toBeNull();
+    fireEvent.click(c.getByRole('button', { name: 'All notes (4) →' }));
+    expect(screen.getByRole('region', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  it('visit rows keep payment status and show the ✎ preview only for clinical roles', () => {
+    liveVisits = [visit('v1', { clinicalStatus: 'documented' })];
+    liveNotes = [nt('n1', { visitId: 'v1' })];
+    const { unmount } = render(<PatientProfilePage />);
+    expect(screen.getAllByText('✎ line n1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Collect/).length).toBeGreaterThan(0);
+    unmount();
+    perms.canViewClinicalNotes = false;
+    render(<PatientProfilePage />);
+    expect(screen.queryByText(/✎/)).toBeNull();
+    expect(screen.getAllByText(/Collect/).length).toBeGreaterThan(0);
   });
 });

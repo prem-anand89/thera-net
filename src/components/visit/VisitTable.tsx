@@ -290,6 +290,11 @@ export function VisitTable({
                               {row.placeLabel && <span className="shrink-0"><VisitPlacePill label={row.placeLabel} /></span>}
                             </div>
                           )}
+                          {row.notePreview && (
+                            <div className="mt-1 max-w-[16rem] truncate text-xs text-[var(--muted)]" title={row.notePreview}>
+                              ✎ {row.notePreview}
+                            </div>
+                          )}
                           {row.sessionIndex && row.packageTotal && (
                             <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--muted)]">
                               <PackageThread

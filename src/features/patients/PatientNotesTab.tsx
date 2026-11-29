@@ -1,0 +1,174 @@
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { PatientProfileBackTarget } from '@/app/router';
+import { Pill, btnPrimary, btnSecondary } from '@/components/ui';
+import { formatDateDM } from '@/domain/fiscalYear';
+import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
+import type { ConsultationNote, ConsultationNoteStatus } from '@/domain/types';
+
+const STATUS_PILL: Record<ConsultationNoteStatus, { tone: 'green' | 'amber' | 'slate'; label: string }> = {
+  draft: { tone: 'amber', label: 'Draft' },
+  completed: { tone: 'green', label: 'Completed' },
+  archived: { tone: 'slate', label: 'Archived' },
+};
+
+type NoteFilter = 'all' | 'assessment' | 'session';
+
+const isSession = (n: ConsultationNote) => n.noteMode === 'session';
+
+/**
+ * The patient profile's Notes tab (clinical roles only): every note newest first with its one-line summary, filter
+ * chips with counts, "Write N session notes" (the batch page, same visits Needs attention uses), the header's note
+ * action repeated, and the session log / insurer packet links.
+ */
+export function PatientNotesTab({
+  patientId,
+  notes,
+  therapistName,
+  needsNoteVisitIds,
+  canWriteNotes,
+  noteAction,
+  backTo,
+  effectiveBack,
+  sessionLogEnrollmentId,
+}: {
+  patientId: string;
+  notes: readonly ConsultationNote[];
+  therapistName: (id: string) => string;
+  /** Visits still flagged for a note, oldest first. */
+  needsNoteVisitIds: readonly string[];
+  /** Clinical-notes access and at least one visit (same gate as Needs attention). */
+  canWriteNotes: boolean;
+  noteAction: HeaderNoteAction | null;
+  backTo?: PatientProfileBackTarget;
+  effectiveBack: PatientProfileBackTarget;
+  /** Enrollment for "View session log" / "Insurer packet", or null to hide those links. */
+  sessionLogEnrollmentId: string | null;
+}) {
+  const [filter, setFilter] = useState<NoteFilter>('all');
+  const backSearch = backTo ? { from: backTo } : undefined;
+  const sorted = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const counts: Record<NoteFilter, number> = {
+    all: sorted.length,
+    assessment: sorted.filter((n) => !isSession(n)).length,
+    session: sorted.filter(isSession).length,
+  };
+  const shown = sorted.filter((n) => filter === 'all' || (filter === 'session' ? isSession(n) : !isSession(n)));
+  const due = canWriteNotes ? needsNoteVisitIds.length : 0;
+
+  const noteButton = (() => {
+    if (!noteAction) return null;
+    const cls = `${btnSecondary} inline-flex items-center justify-center border-[var(--teal)] text-[var(--teal-strong)]`;
+    if (noteAction.kind === 'continue') {
+      return (
+        <Link to="/patients/$patientId/notes/$noteId" params={{ patientId, noteId: noteAction.noteId }} search={backSearch} className={cls}>
+          Continue draft
+        </Link>
+      );
+    }
+    return (
+      <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={backSearch} className={cls}>
+        {noteAction.kind === 'reassess' ? (noteAction.due ? 'Start re-assessment' : 'Re-assessment') : 'New assessment'}
+      </Link>
+    );
+  })();
+
+  return (
+    <section aria-label="Notes" className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {due > 0 && (
+          <Link
+            to="/patients/$patientId/notes/session-batch"
+            params={{ patientId }}
+            search={{ visitIds: [...needsNoteVisitIds], from: effectiveBack }}
+            className={`${btnPrimary} inline-flex items-center justify-center`}
+          >
+            Write {due} session note{due === 1 ? '' : 's'}
+          </Link>
+        )}
+        {noteButton}
+        {sessionLogEnrollmentId && (
+          <span className="ml-auto flex flex-wrap gap-3">
+            <Link
+              to="/patients/$patientId/session-log/$enrollmentId"
+              params={{ patientId, enrollmentId: sessionLogEnrollmentId }}
+              search={{ from: effectiveBack }}
+              className="text-xs font-medium text-[var(--teal)] hover:underline"
+            >
+              View session log
+            </Link>
+            <Link
+              to="/patients/$patientId/insurer-packet/$enrollmentId"
+              params={{ patientId, enrollmentId: sessionLogEnrollmentId }}
+              search={{ from: effectiveBack }}
+              className="text-xs font-medium text-[var(--teal)] hover:underline"
+            >
+              Insurer packet
+            </Link>
+          </span>
+        )}
+      </div>
+
+      <div role="group" aria-label="Filter notes" className="flex flex-wrap gap-1.5 text-xs">
+        {(
+          [
+            ['all', 'All'],
+            ['assessment', 'Assessments'],
+            ['session', 'Session notes'],
+          ] as [NoteFilter, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={filter === key}
+            className={`min-h-9 rounded-full border px-3 font-medium ${
+              filter === key
+                ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal)]'
+                : 'border-[var(--border)] text-[var(--muted)] hover:bg-[var(--paper)]'
+            }`}
+            onClick={() => setFilter(key)}
+          >
+            {label} ({counts[key]})
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--muted)]">
+          No notes yet.
+        </p>
+      ) : (
+        <ul className="divide-y divide-[var(--border)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
+          {shown.map((n) => {
+            const summary = noteSummary(n);
+            return (
+              <li key={n.id}>
+                <Link
+                  to="/patients/$patientId/notes/$noteId"
+                  params={{ patientId, noteId: n.id }}
+                  search={backSearch}
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--paper)] tab:grid-cols-[4.5rem_7rem_minmax(0,1fr)_9rem_6rem]"
+                >
+                  <span className="font-num text-[var(--ink)]">{formatDateDM(n.updatedAt.slice(0, 10))}</span>
+                  <span className="justify-self-start">
+                    <Pill tone={isSession(n) ? 'slate' : 'teal'}>{isSession(n) ? 'Session note' : 'Assessment'}</Pill>
+                  </span>
+                  <span
+                    className={`col-span-3 min-w-0 truncate tab:col-span-1 ${summary ? 'text-[var(--ink)]' : 'text-[var(--muted)]'}`}
+                    title={summary || undefined}
+                  >
+                    {summary || 'No summary'}
+                  </span>
+                  <span className="truncate text-xs text-[var(--muted)]">{therapistName(n.therapistId)}</span>
+                  <span className="justify-self-end tab:justify-self-start">
+                    <Pill tone={STATUS_PILL[n.status].tone}>{STATUS_PILL[n.status].label}</Pill>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

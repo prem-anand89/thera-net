@@ -13,6 +13,7 @@ import {
 import { useClinic } from '@/app/clinicContext';
 import { PatientInvoicesList } from './PatientInvoicesList';
 import { PatientViewTabs, type PatientView } from './PatientViewTabs';
+import { PatientNotesTab } from './PatientNotesTab';
 import { HomeProgramTab } from '@/features/hep/HomeProgramTab';
 import { useHomeProgramDot } from '@/features/hep/useHomeProgramDot';
 import { invoicesForPatient } from '@/domain/patientInvoices';
@@ -43,7 +44,7 @@ import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { headerNoteAction } from '@/domain/noteEntry';
+import { hasOpenDraft, headerNoteAction, noteSummary } from '@/domain/noteEntry';
 import { computeVisitPaymentState, isCollected } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -187,7 +188,9 @@ export function PatientProfilePage() {
   // In IP, if the hospital partner bills, the clinic does not bill stays or show invoice tabs.
   const ipCanBill = department !== 'ward' || canBillInpatientStay(clinic);
   const showInvoicesTab = invoicingOnPlan && invoiceRoleOk && ipCanBill;
-  const activeView: PatientView = canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
+  // The Notes tab is local state, not a `?view=` value (the route only knows invoices / home-program).
+  const [notesTabOpen, setNotesTabOpen] = useState(false);
+  const activeView: PatientView = canViewClinicalNotes && notesTabOpen ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
   const homeProgramDot = useHomeProgramDot(patientId, canUseExercises);
   const supersededInvoiceIds = useMemo(
     () => new Set((invoices ?? []).map((i) => i.supersedesInvoiceId).filter((id): id is string => Boolean(id))),
@@ -216,7 +219,9 @@ export function PatientProfilePage() {
     }
     return { recordedByInvoiceId: recorded, visitIdByInvoiceId: visitIds };
   }, [deptVisits, directPaymentByVisitId]);
-  const setView = (next: PatientView) =>
+  const setView = (next: PatientView) => {
+    setNotesTabOpen(next === 'notes');
+    if (next === 'notes') return;
     void navigate({
       to: '/patients/$patientId',
       params: { patientId },
@@ -226,6 +231,7 @@ export function PatientProfilePage() {
       },
       replace: true,
     });
+  };
 
   const nameOfTherapist = useCallback((id: string) => therapistName.get(id) ?? 'Therapist', [therapistName]);
   // Visits a colleague billed where the signed-in therapist delivered a service: shown to them as
@@ -396,6 +402,8 @@ export function PatientProfilePage() {
       visitRows.map((v) => {
         const needsNote = v.clinicalStatus === 'pending';
         const linkedNote = noteForVisit(notes ?? [], v.id, patientId, needsNote);
+        // The visit's own note only (noteForVisit may fall back to the patient's open draft, which isn't this visit's).
+        const ownNote = (notes ?? []).find((n) => n.visitId === v.id);
         return {
           visitId: v.id,
           visitDate: v.visitDate,
@@ -439,6 +447,7 @@ export function PatientProfilePage() {
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
+          notePreview: canViewClinicalNotes && ownNote ? noteSummary(ownNote) || null : null,
           packageInvoicePending:
             v.actualBillPaise === 0 &&
             !!v.sessionIndex &&
@@ -728,18 +737,34 @@ export function PatientProfilePage() {
               onOpenHomeProgram={canUseExercises ? () => setView('home-program') : undefined}
             />
           )}
-          {(showInvoicesTab || canUseExercises) && (
+          {(showInvoicesTab || canUseExercises || canViewClinicalNotes) && (
             <PatientViewTabs
               active={activeView}
               visitCount={visitRows.length}
               invoiceCount={activeInvoiceCount}
               showInvoices={showInvoicesTab}
+              showNotes={canViewClinicalNotes}
+              notesDot={hasOpenDraft(notes ?? [])}
               showHomeProgram={canUseExercises}
               homeProgramDot={homeProgramDot}
               onChange={setView}
             />
           )}
-          {activeView === 'home-program' ? (
+          {activeView === 'notes' ? (
+            <PatientNotesTab
+              patientId={patientId}
+              notes={notes ?? []}
+              therapistName={nameOfTherapist}
+              needsNoteVisitIds={needsNoteVisitIds}
+              canWriteNotes={canViewClinicalNotes && visitRows.length > 0}
+              noteAction={noteAction}
+              backTo={backTo}
+              effectiveBack={effectiveBack}
+              sessionLogEnrollmentId={
+                visitRows.length > 0 && hasSessionNotes && canPrintNotes ? sessionNotesEnrollmentId : null
+              }
+            />
+          ) : activeView === 'home-program' ? (
             <HomeProgramTab patientId={patientId} />
           ) : activeView === 'invoices' ? (
             <section className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
@@ -885,6 +910,7 @@ export function PatientProfilePage() {
             }
             packages={patientPackages}
             treatmentCountsByPackage={treatmentCountsByPackage}
+            onOpenNotesTab={() => setView('notes')}
             clinicalNotes={
               canViewClinicalNotes
                 ? {

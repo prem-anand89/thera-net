@@ -61,6 +61,7 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
     data.condition ||
     data.treatmentNotes ||
     data.treatmentNames.length > 0 ||
+    data.notePreview ||
     data.placeLabel ||
     hasSession;
   if (!hasDetails) return null;
@@ -115,6 +116,11 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
             <VisitPlacePill label={data.placeLabel} />
           </CardDetailRow>
         )
+      )}
+      {data.notePreview && (
+        <p className="truncate text-xs text-[var(--muted)]" title={data.notePreview}>
+          ✎ {data.notePreview}
+        </p>
       )}
       {data.details?.shares && (
         <CardDetailRow label="Share">

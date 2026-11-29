@@ -97,6 +97,9 @@ export interface VisitCardData {
    *  treating every existing note the same way. Unset/null when there's
    *  no note at all for this visit yet. */
   noteStatus?: ConsultationNoteStatus | null;
+  /** One-line `noteSummary` of that note, shown quietly under the services on Patient Profile visit history
+   *  (clinical roles only; unset elsewhere and when the note says nothing). */
+  notePreview?: string | null;
   /**
    * True for a ₹0 package-continuation visit whose OWN `invoiceId` is
    * null but a sibling session in the same package group already has
