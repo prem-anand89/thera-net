@@ -1,0 +1,243 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ConsultationNote, Patient, Therapist, Visit } from '@/domain/types';
+import type { OutboxEntry } from '@/lib/db';
+
+let mockIsAdmin = true;
+let mockMyTherapistId: string | undefined;
+let mockIsUnlinkedTherapist = false;
+let mockTherapists: Therapist[] = [];
+let mockVisit: Visit | undefined;
+let mockExistingNote: ConsultationNote | undefined;
+let mockOpenDraft: ConsultationNote | undefined;
+let mockOutboxEntries: OutboxEntry[] = [];
+const saveSessionNoteMock = vi.fn();
+
+vi.mock('@tanstack/react-router', () => ({
+  useBlocker: () => undefined,
+}));
+
+vi.mock('@/app/clinicContext', () => ({
+  useClinic: () => ({ id: 'c1', name: 'Test Clinic', timezone: 'Asia/Kolkata' }),
+}));
+
+vi.mock('@/app/usePermissions', () => ({
+  usePermissions: () => ({ canViewClinicalNotes: true }),
+}));
+
+vi.mock('@/app/useWorkspaceScope', () => ({
+  useWorkspaceScope: () => ({
+    isAdmin: mockIsAdmin,
+    myTherapistId: mockMyTherapistId,
+    isUnlinkedTherapist: mockIsUnlinkedTherapist,
+  }),
+}));
+
+vi.mock('@/lib/unsavedWork', () => ({
+  useUnsavedWorkProbe: () => undefined,
+}));
+
+vi.mock('@/lib/db', () => ({
+  db: {
+    outbox: {
+      filter: (fn: (e: OutboxEntry) => boolean) => ({
+        first: async () => mockOutboxEntries.find(fn),
+        toArray: async () => mockOutboxEntries.filter(fn),
+      }),
+    },
+  },
+}));
+
+vi.mock('dexie-react-hooks', async () => {
+  const React = await import('react');
+  return {
+    useLiveQuery: <T,>(querier: () => Promise<T> | T, deps: unknown[]) => {
+      const [val, setVal] = React.useState<T | undefined>(undefined);
+      React.useEffect(() => {
+        let active = true;
+        void Promise.resolve(querier()).then((res) => {
+          if (active) setVal(res);
+        });
+        return () => {
+          active = false;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, deps);
+      return val;
+    },
+  };
+});
+
+vi.mock('@/services', () => ({
+  repos: {
+    patients: {
+      get: async () =>
+        ({ id: 'p1', clinicId: 'c1', name: 'Test Patient', mrno: '001' }) as unknown as Patient,
+    },
+    therapists: {
+      list: async () => mockTherapists,
+    },
+    consultationNotes: {
+      get: async () => mockExistingNote,
+      getOpenDraft: async () => mockOpenDraft,
+    },
+    visits: {
+      get: async () => mockVisit,
+    },
+  },
+  consultationNoteService: {
+    getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
+    saveSessionNote: (...args: unknown[]) => saveSessionNoteMock(...args),
+  },
+}));
+
+import { useSessionNoteEditor } from './useSessionNoteEditor';
+
+function Harness({ visitId = null, noteId }: { visitId?: string | null; noteId?: string }) {
+  const editor = useSessionNoteEditor({
+    patientId: 'p1',
+    visitId,
+    noteId,
+    onSaved: () => {},
+  });
+  return (
+    <div>
+      <div data-testid="ready">{String(editor.ready)}</div>
+      <div data-testid="therapist-id">{editor.therapistId}</div>
+      <div data-testid="read-only">{String(editor.readOnly)}</div>
+      <div data-testid="read-only-banner">{editor.readOnlyBanner ?? ''}</div>
+      <div data-testid="can-change-therapist">{String(editor.canChangeTherapist)}</div>
+      <div data-testid="can-start-own">{String(editor.canStartOwnDraft)}</div>
+      <div data-testid="save-indicator">{editor.saveIndicator}</div>
+      <div data-testid="sync-error">{editor.syncError ?? ''}</div>
+      <select
+        aria-label="Attending therapist"
+        disabled={!editor.canChangeTherapist}
+        value={editor.therapistId}
+        onChange={(e) => editor.setTherapistId(e.target.value)}
+      >
+        {(editor.therapists ?? []).map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      {editor.canStartOwnDraft && (
+        <button type="button" onClick={() => void editor.startOwnDraft()}>
+          Start my own session note
+        </button>
+      )}
+    </div>
+  );
+}
+
+const twoTherapists: Therapist[] = [
+  { id: 'th-1', clinicId: 'c1', name: 'Dr First', active: true } as Therapist,
+  { id: 'th-2', clinicId: 'c1', name: 'Dr Second', active: true } as Therapist,
+];
+
+describe('useSessionNoteEditor authorship & self-lockout protection', () => {
+  beforeEach(() => {
+    mockIsAdmin = true;
+    mockTherapists = twoTherapists;
+    mockMyTherapistId = undefined;
+    mockIsUnlinkedTherapist = false;
+    mockVisit = undefined;
+    mockExistingNote = undefined;
+    mockOpenDraft = undefined;
+    mockOutboxEntries = [];
+    saveSessionNoteMock.mockReset();
+    saveSessionNoteMock.mockResolvedValue({ id: 'sn-1' });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+  });
+
+  it('non-admin new session note uses myTherapistId even when linked visit belongs to a colleague', async () => {
+    mockIsAdmin = false;
+    mockMyTherapistId = 'th-2';
+    mockVisit = { id: 'v1', therapistId: 'th-1' } as Visit;
+    render(<Harness visitId="v1" />);
+
+    expect(await screen.findByText('th-2')).toBeInTheDocument();
+    expect(screen.getByTestId('can-change-therapist').textContent).toBe('false');
+    expect(screen.getByLabelText('Attending therapist')).toBeDisabled();
+  });
+
+  it('non-admin landing on a colleague open session draft sees read-only banner + "Start my own session note" (A1)', async () => {
+    mockIsAdmin = false;
+    mockMyTherapistId = 'th-2';
+    mockOpenDraft = {
+      id: 'sn-colleague',
+      clinicId: 'c1',
+      patientId: 'p1',
+      therapistId: 'th-1',
+      enrollmentId: 'enr-1',
+      noteMode: 'session',
+      status: 'draft',
+      updatedAt: '2026-11-29T09:00:00Z',
+    } as ConsultationNote;
+
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+
+    expect(screen.getByTestId('read-only').textContent).toBe('true');
+    expect(screen.getByTestId('read-only-banner').textContent).toBe(
+      'Written by Dr First — only they or an admin can edit'
+    );
+    expect(screen.getByTestId('can-start-own').textContent).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start my own session note' }));
+    await waitFor(() => expect(screen.getByTestId('therapist-id').textContent).toBe('th-2'));
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(screen.getByTestId('read-only').textContent).toBe('false');
+  });
+
+  it('admin changing therapist dropdown autosaves and failed outbox entry sets saveIndicator="failed"', async () => {
+    vi.useFakeTimers();
+    mockIsAdmin = true;
+    mockMyTherapistId = 'th-1';
+    mockExistingNote = {
+      id: 'sn-1',
+      clinicId: 'c1',
+      patientId: 'p1',
+      therapistId: 'th-1',
+      enrollmentId: 'enr-1',
+      noteMode: 'session',
+      status: 'draft',
+      updatedAt: '2026-11-29T09:00:00Z',
+    } as ConsultationNote;
+    mockOutboxEntries = [
+      {
+        seq: 10,
+        table: 'consultation_notes',
+        rowId: 'sn-1',
+        op: 'upsert',
+        ts: 1,
+        error: 'permission denied',
+        errorCode: '42501',
+      } as OutboxEntry,
+    ];
+
+    render(<Harness noteId="sn-1" />);
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+
+    expect(screen.getByTestId('save-indicator').textContent).toBe('failed');
+    expect(screen.getByTestId('sync-error').textContent).toBe(
+      'This note belongs to Dr First. Only they or an admin can save changes.'
+    );
+
+    fireEvent.change(screen.getByLabelText('Attending therapist'), { target: { value: 'th-2' } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2600);
+    });
+    expect(saveSessionNoteMock).toHaveBeenCalledTimes(1);
+    expect(saveSessionNoteMock.mock.calls[0][0]).toMatchObject({ therapistId: 'th-2' });
+  });
+});

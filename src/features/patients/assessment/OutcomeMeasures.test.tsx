@@ -133,7 +133,7 @@ describe('Outcome measures UI (Slice Q2)', () => {
     expect(tail.getAttribute('data-tone')).toBe('clear');
 
     // Add GROC and rate +4
-    fireEvent.click(screen.getByRole('button', { name: '+ GROC' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add GROC —/i }));
     const grocGroup = screen.getByRole('group', { name: 'Global Rating of Change' });
     fireEvent.click(within(grocGroup).getByRole('button', { name: '+4' }));
     expect(screen.getByTestId('outcome-row-groc').textContent).toContain('GROC +4');
@@ -150,7 +150,7 @@ describe('Outcome measures UI (Slice Q2)', () => {
     render(<BlockHarness initial={p} includeUnverified />);
 
     // Add LEFS -> shows Not scored
-    fireEvent.click(screen.getByRole('button', { name: '+ LEFS' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add LEFS —/i }));
     const lefsRow = screen.getByTestId('outcome-row-lefs');
     expect(lefsRow.textContent).toContain('Not scored');
 
@@ -210,7 +210,7 @@ describe('Outcome measures UI (Slice Q2)', () => {
     p.chiefComplaint.anatomicalRegion = 'Shoulder';
 
     const { unmount } = render(<BlockHarness initial={p} includeUnverified />);
-    fireEvent.click(screen.getByRole('button', { name: '+ SPADI' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add SPADI —/i }));
     fireEvent.click(
       within(screen.getByTestId('outcome-row-spadi')).getByRole('button', { name: 'Fill in' })
     );
@@ -359,5 +359,71 @@ describe('Outcome measures UI (Slice Q2)', () => {
       </AssessmentUndoProvider>
     );
     expect(screen.queryByRole('button', { name: /Questionnaire/ })).toBeNull();
+  });
+
+  it('wraps suggested bar in "Add measure" FieldRow, constrains Other select width, exposes chip title/aria-label, auto-seeds PSFS on brand-new add (not carried), and scrolls added row into view (Batch 2.6)', () => {
+    // 1. FieldRow label "Add measure", Other select width classes, chip title + aria-label
+    const p1 = emptyPayloadV14();
+    p1.chiefComplaint.anatomicalRegion = 'Knee';
+    p1.chiefComplaint.limitedActivities = ['Climbing stairs', 'Deep squatting', 'climbing stairs'];
+    const { unmount } = render(<BlockHarness initial={p1} includeUnverified />);
+
+    const block = screen.getByTestId('cc-block-outcomes');
+    expect(within(block).getByText('Add measure')).toBeTruthy();
+    const otherSelect = within(block).getByLabelText('Other outcome measure');
+    expect(otherSelect.className).toContain('w-auto');
+    expect(otherSelect.className).toContain('max-w-[9.5rem]');
+
+    const psfsChip = within(block).getByRole('button', {
+      name: /Add PSFS — Patient-Specific Functional Scale/i,
+    });
+    expect(psfsChip.getAttribute('title')).toContain('Patient-Specific Functional Scale');
+
+    // Mock rAF + scrollIntoView to verify reveal on add
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    };
+    const scrollMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollMock;
+
+    try {
+      // 2. Brand-new + PSFS auto-seeds from limitedActivities (case-insensitive dedup)
+      fireEvent.click(psfsChip);
+      expect((screen.getByLabelText('PSFS activity 1') as HTMLInputElement).value).toBe(
+        'Climbing stairs'
+      );
+      expect((screen.getByLabelText('PSFS activity 2') as HTMLInputElement).value).toBe(
+        'Deep squatting'
+      );
+      expect(screen.queryByLabelText('PSFS activity 3')).toBeNull();
+      expect(scrollMock).toHaveBeenCalled();
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
+    unmount();
+
+    // 3. No limited activities -> single blank PSFS row
+    const p2 = emptyPayloadV14();
+    p2.chiefComplaint.anatomicalRegion = 'Knee';
+    const { unmount: unmount2 } = render(<BlockHarness initial={p2} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: /Add PSFS — Patient-Specific Functional Scale/i })
+    );
+    expect((screen.getByLabelText('PSFS activity 1') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByLabelText('PSFS activity 2')).toBeNull();
+    unmount2();
+
+    // 4. Re-assessment with carried PSFS rows does not reseed or overwrite
+    const p3 = emptyPayloadV14('enr-1', 'followup');
+    p3.chiefComplaint.anatomicalRegion = 'Knee';
+    p3.chiefComplaint.limitedActivities = ['Running', 'Kneeling'];
+    p3.outcomes = [
+      { id: 'psfs', psfs: [{ activity: 'Stairs', last: 5 }], last: { score: 5 } },
+    ];
+    render(<BlockHarness initial={p3} />);
+    expect((screen.getByLabelText('PSFS activity 1') as HTMLInputElement).value).toBe('Stairs');
+    expect(screen.queryByLabelText('PSFS activity 2')).toBeNull();
   });
 });

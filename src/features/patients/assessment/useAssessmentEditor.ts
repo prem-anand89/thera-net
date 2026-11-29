@@ -12,6 +12,8 @@ import { upcastToV14 } from '@/domain/assessment/upcast';
 import { carryChiefComplaint, hasCarriableComplaint } from '@/domain/assessment/carryForward';
 import { carryOutcomes } from '@/domain/assessment/outcomes';
 import type { Patient, Therapist } from '@/domain/types';
+import { syncFailureHeadline } from '@/domain/syncCopy';
+import { db } from '@/lib/db';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
@@ -46,6 +48,11 @@ export interface AssessmentEditorState {
   updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   status: 'draft' | 'completed';
   readOnly: boolean;
+  readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null;
+  readOnlyBanner: string | null;
+  canChangeTherapist: boolean;
+  canStartOwnDraft: boolean;
+  startOwnDraft: () => Promise<void>;
   persistedNoteId: string | undefined;
   visitDate: string | null;
   today: string;
@@ -54,7 +61,8 @@ export interface AssessmentEditorState {
   busy: boolean;
   error: string | null;
   setError: (e: string | null) => void;
-  saveIndicator: 'saved' | 'saving' | 'unsaved';
+  saveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed';
+  syncError: string | null;
   isDirty: boolean;
   isEmpty: boolean;
   bypassNextBlock: () => void;
@@ -79,7 +87,7 @@ export function useAssessmentEditor({
 }: UseAssessmentEditorArgs): AssessmentEditorState {
   const clinic = useClinic();
   const { canViewClinicalNotes, canPrintNotes } = usePermissions();
-  const { myTherapistId } = useWorkspaceScope();
+  const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
   const confirmingRedFlagsRef = useRef(false);
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
@@ -95,7 +103,7 @@ export function useAssessmentEditor({
     [linkedVisitId]
   );
 
-  const [therapistId, setTherapistId] = useState('');
+  const [therapistId, setTherapistIdState] = useState('');
   const [noteMode, setNoteMode] = useState<'initial' | 'followup'>('initial');
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
@@ -112,6 +120,36 @@ export function useAssessmentEditor({
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedNoteIdRef = useRef<string | null>(null);
   const notifiedNoteIdRef = useRef<string | null>(noteId ?? null);
+  const startedOwnRef = useRef(false);
+  const userEditedTherapistRef = useRef(false);
+  const latestPayloadRef = useRef(payload);
+  latestPayloadRef.current = payload;
+  const latestTherapistIdRef = useRef(therapistId);
+  latestTherapistIdRef.current = therapistId;
+
+  const setTherapistId = useCallback(
+    (id: string) => {
+      if (!isAdmin) return;
+      userEditedTherapistRef.current = true;
+      setTherapistIdState(id);
+    },
+    [isAdmin]
+  );
+
+  const failedOutbox = useLiveQuery(
+    async () =>
+      persistedNoteId
+        ? db.outbox
+            .filter(
+              (e) =>
+                e.table === 'consultation_notes' &&
+                e.rowId === persistedNoteId &&
+                Boolean(e.error)
+            )
+            .first()
+        : undefined,
+    [persistedNoteId]
+  );
 
   const notifyNoteId = useCallback(
     (id: string) => {
@@ -126,28 +164,95 @@ export function useAssessmentEditor({
     if (noteId) setPersistedNoteId(noteId);
   }, [noteId]);
 
-  useEffect(() => {
-    if (therapistId) return;
-    if (linkedVisitId) {
-      if (linkedVisit) setTherapistId(linkedVisit.therapistId);
-      return;
-    }
-    if (therapists && therapists.length > 0) {
-      const mine = myTherapistId && therapists.some((t) => t.id === myTherapistId) ? myTherapistId : null;
-      setTherapistId(mine ?? therapists[0].id);
-    }
-  }, [therapists, therapistId, linkedVisitId, linkedVisit, myTherapistId]);
-
-  const savedSnapshotRef = useRef<string>(JSON.stringify(emptyPayloadV14()));
+  const savedSnapshotRef = useRef<string>(
+    JSON.stringify({ payload: emptyPayloadV14(), therapistId: '' })
+  );
   const isDirtyRef = useRef(false);
   const skipNextBlockRef = useRef(false);
   useUnsavedWorkProbe(() => isDirtyRef.current);
 
+  useEffect(() => {
+    if (therapistId || persistedNoteId || existingNote) return;
+    if (!isAdmin) {
+      if (myTherapistId) {
+        setTherapistIdState(myTherapistId);
+        if (!userEditedTherapistRef.current) {
+          savedSnapshotRef.current = JSON.stringify({
+            payload: latestPayloadRef.current,
+            therapistId: myTherapistId,
+          });
+        }
+      }
+      return;
+    }
+    if (linkedVisitId) {
+      if (linkedVisit) {
+        setTherapistIdState(linkedVisit.therapistId);
+        if (!userEditedTherapistRef.current) {
+          savedSnapshotRef.current = JSON.stringify({
+            payload: latestPayloadRef.current,
+            therapistId: linkedVisit.therapistId,
+          });
+        }
+      }
+      return;
+    }
+    if (therapists && therapists.length > 0) {
+      const mine =
+        myTherapistId && therapists.some((t) => t.id === myTherapistId) ? myTherapistId : null;
+      const chosen = mine ?? therapists[0].id;
+      setTherapistIdState(chosen);
+      if (!userEditedTherapistRef.current) {
+        savedSnapshotRef.current = JSON.stringify({
+          payload: latestPayloadRef.current,
+          therapistId: chosen,
+        });
+      }
+    }
+  }, [therapists, therapistId, persistedNoteId, existingNote, linkedVisitId, linkedVisit, myTherapistId, isAdmin]);
+
+  const ownerName =
+    therapists?.find((t) => t.id === therapistId)?.name ?? 'another therapist';
+
+  const readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null =
+    status === 'completed'
+      ? 'completed'
+      : !isAdmin && isUnlinkedTherapist
+        ? 'unlinked'
+        : !isAdmin &&
+            Boolean(persistedNoteId) &&
+            Boolean(therapistId) &&
+            therapistId !== myTherapistId
+          ? 'colleague'
+          : null;
+
+  const readOnly = readOnlyReason !== null;
+  const readOnlyBanner =
+    readOnlyReason === 'colleague' && myTherapistId !== undefined
+      ? `Written by ${ownerName} — only they or an admin can edit`
+      : readOnlyReason === 'unlinked'
+        ? "Your login isn't linked to a therapist profile — ask an admin to link it"
+        : null;
+  const canChangeTherapist = isAdmin && !readOnly;
+  const canStartOwnDraft = !noteId && readOnlyReason === 'colleague' && Boolean(myTherapistId);
+
   const payloadJson = JSON.stringify(payload);
-  const isDirty = ready && status !== 'completed' && payloadJson !== savedSnapshotRef.current;
+  const currentSnapshot = JSON.stringify({ payload, therapistId });
+  const isDirty = ready && !readOnly && currentSnapshot !== savedSnapshotRef.current;
   const isEmpty =
     !persistedNoteId &&
     payloadJson === JSON.stringify(emptyPayloadV14(enrollmentId ?? '', noteMode));
+
+  const syncError: string | null = failedOutbox?.error
+    ? failedOutbox.errorCode === '42501' || /42501|row-level security/i.test(failedOutbox.error)
+      ? `This note belongs to ${ownerName}. Only they or an admin can save changes.`
+      : toFriendlyMessage({ message: failedOutbox.error, code: failedOutbox.errorCode }) ||
+        syncFailureHeadline(['consultation_notes'])
+    : null;
+
+  const effectiveSaveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed' = failedOutbox?.error
+    ? 'failed'
+    : saveIndicator;
 
   useEffect(() => {
     isDirtyRef.current = isDirty;
@@ -200,7 +305,7 @@ export function useAssessmentEditor({
         const mode = existingNote.noteMode === 'followup' ? 'followup' : 'initial';
         setNoteMode(mode);
         setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
-        setTherapistId(existingNote.therapistId);
+        setTherapistIdState(existingNote.therapistId);
         setPersistedNoteId(existingNote.id);
         setPrevious(
           latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
@@ -209,17 +314,22 @@ export function useAssessmentEditor({
           ? upcastToV14(existingNote.assessmentPayload)
           : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
         setPayload(hydrated);
-        savedSnapshotRef.current = JSON.stringify(hydrated);
+        savedSnapshotRef.current = JSON.stringify({
+          payload: hydrated,
+          therapistId: existingNote.therapistId,
+        });
         setLastSavedAt(existingNote.updatedAt ?? null);
         setSaveIndicator('saved');
         setReady(true);
         return;
       }
 
-      const openDraft = await repos.consultationNotes.getOpenDraft(clinic.id, patientId, [
-        'initial',
-        'followup',
-      ]);
+      const openDraft = startedOwnRef.current
+        ? undefined
+        : await repos.consultationNotes.getOpenDraft(clinic.id, patientId, [
+            'initial',
+            'followup',
+          ]);
       if (openDraft) {
         const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
         if (cancelled) return;
@@ -229,7 +339,7 @@ export function useAssessmentEditor({
         const mode = openDraft.noteMode === 'followup' ? 'followup' : 'initial';
         setNoteMode(mode);
         setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
-        setTherapistId(openDraft.therapistId);
+        setTherapistIdState(openDraft.therapistId);
         setPersistedNoteId(openDraft.id);
         setPrevious(
           latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
@@ -238,11 +348,18 @@ export function useAssessmentEditor({
           ? upcastToV14(openDraft.assessmentPayload)
           : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
         setPayload(hydrated);
-        savedSnapshotRef.current = JSON.stringify(hydrated);
+        savedSnapshotRef.current = JSON.stringify({
+          payload: hydrated,
+          therapistId: openDraft.therapistId,
+        });
         setLastSavedAt(openDraft.updatedAt ?? null);
         setSaveIndicator('saved');
         setReady(true);
-        notifyNoteId(openDraft.id);
+        // Only promote URL to /notes/$noteId when the user can edit this draft (so a non-admin
+        // landing on a colleague's draft stays on /notes/new and can click "Start my own assessment").
+        if (isAdmin || openDraft.therapistId === myTherapistId) {
+          notifyNoteId(openDraft.id);
+        }
         return;
       }
 
@@ -298,7 +415,10 @@ export function useAssessmentEditor({
       if (cancelled) return;
       setPrevious(prevPayload);
       setPayload(fresh);
-      savedSnapshotRef.current = JSON.stringify(fresh);
+      savedSnapshotRef.current = JSON.stringify({
+        payload: fresh,
+        therapistId: !isAdmin ? (myTherapistId ?? '') : latestTherapistIdRef.current,
+      });
       setLastSavedAt(null);
       setSaveIndicator('saved');
       setReady(true);
@@ -307,7 +427,70 @@ export function useAssessmentEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, notifyNoteId]);
+  }, [noteId, existingNote, clinic.id, patientId, notifyNoteId, isAdmin, myTherapistId]);
+
+  const startOwnDraft = useCallback(async () => {
+    if (!myTherapistId) return;
+    startedOwnRef.current = true;
+    hydratedNoteIdRef.current = null;
+    notifiedNoteIdRef.current = null;
+    userEditedTherapistRef.current = false;
+    setReady(false);
+    setError(null);
+    setPersistedNoteId(undefined);
+    setStatus('draft');
+    setTherapistIdState(myTherapistId);
+
+    const enrollment = await consultationNoteService.getOrCreateActiveEnrollment(
+      clinic.id,
+      patientId
+    );
+    const mode = await consultationNoteService.heavyModeFor(enrollment.id);
+    const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+    const latestSigned = [...priorAll]
+      .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+
+    const fresh = emptyPayloadV14(enrollment.id, mode);
+    const prevPayload = latestSigned?.assessmentPayload
+      ? upcastToV14(latestSigned.assessmentPayload)
+      : null;
+    if (latestSigned && prevPayload) {
+      const hasHistory = Boolean(
+        prevPayload.history.surgeries?.length ||
+        prevPayload.history.traumas?.length ||
+        prevPayload.history.previousPainHistory?.length ||
+        prevPayload.history.medicalConditions?.length ||
+        prevPayload.history.medications?.trim() ||
+        prevPayload.history.allergies?.trim() ||
+        prevPayload.history.family?.length
+      );
+      if (hasHistory) {
+        fresh.history = prevPayload.history;
+        fresh.historyCarried = { from: latestSigned.updatedAt.slice(0, 10), confirmed: false };
+      }
+      if (mode === 'followup') {
+        const carried = carryOutcomes(prevPayload.outcomes);
+        if (carried.length) fresh.outcomes = carried;
+      }
+      if (mode === 'followup' && hasCarriableComplaint(prevPayload.chiefComplaint)) {
+        fresh.chiefComplaint = carryChiefComplaint(prevPayload.chiefComplaint);
+        fresh.chiefComplaintCarried = {
+          from: latestSigned.updatedAt.slice(0, 10),
+          confirmed: false,
+        };
+      }
+    }
+    setEnrollmentId(enrollment.id);
+    setNoteMode(mode);
+    setPrevious(prevPayload);
+    setPayload(fresh);
+    savedSnapshotRef.current = JSON.stringify({ payload: fresh, therapistId: myTherapistId });
+    isDirtyRef.current = false;
+    setLastSavedAt(null);
+    setSaveIndicator('saved');
+    setReady(true);
+  }, [clinic.id, patientId, myTherapistId]);
 
   useEffect(() => {
     if (!therapistId) {
@@ -350,7 +533,7 @@ export function useAssessmentEditor({
       stay?: boolean;
     }) => {
       const { nextStatus, explicit, skipRedFlagConfirm, stay } = options;
-      if (!enrollmentId || !therapistId) return false;
+      if (readOnly || !enrollmentId || !therapistId) return false;
 
       if (explicit && nextStatus === 'completed') {
         const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion);
@@ -395,7 +578,7 @@ export function useAssessmentEditor({
         );
         setPersistedNoteId(saved.id);
         hydratedNoteIdRef.current = saved.id;
-        savedSnapshotRef.current = JSON.stringify(payload);
+        savedSnapshotRef.current = JSON.stringify({ payload, therapistId });
         isDirtyRef.current = false;
         setStatus(nextStatus);
         setLastSavedAt(saved.updatedAt || new Date().toISOString());
@@ -412,6 +595,7 @@ export function useAssessmentEditor({
       }
     },
     [
+      readOnly,
       enrollmentId,
       therapistId,
       payload,
@@ -431,7 +615,7 @@ export function useAssessmentEditor({
   );
 
   useEffect(() => {
-    if (!ready || status === 'completed' || !enrollmentId || !therapistId) return;
+    if (!ready || readOnly || !enrollmentId || !therapistId) return;
     if (!isDirtyRef.current) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -440,7 +624,7 @@ export function useAssessmentEditor({
     return () => {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     };
-  }, [payload, ready, status, enrollmentId, therapistId, persistDraft]);
+  }, [payload, ready, readOnly, enrollmentId, therapistId, persistDraft]);
 
   const updatePayload = useCallback(
     (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
@@ -478,7 +662,12 @@ export function useAssessmentEditor({
     setPayload,
     updatePayload,
     status,
-    readOnly: status === 'completed',
+    readOnly,
+    readOnlyReason,
+    readOnlyBanner,
+    canChangeTherapist,
+    canStartOwnDraft,
+    startOwnDraft,
     persistedNoteId,
     visitDate: linkedVisit?.visitDate ?? null,
     today: clinicToday(clinic ?? {}),
@@ -487,7 +676,8 @@ export function useAssessmentEditor({
     busy,
     error,
     setError,
-    saveIndicator,
+    saveIndicator: effectiveSaveIndicator,
+    syncError,
     isDirty,
     isEmpty,
     bypassNextBlock,

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -247,7 +247,7 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     expect(gpBtn.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('combines Red-flag gate + pills in one flow without a separate Flags row and renders Precautions as a responsive 2/3-col grid (Slice 3 D1)', () => {
+  it('combines Red-flag gate + pills in one flow without a separate Flags row and wraps Precautions inside a "Medical" FieldRow (Batch 2.6)', () => {
     const initial = emptyPayloadV14();
     initial.chiefComplaint.anatomicalRegion = 'Knee';
     const { unmount } = render(<Harness initial={initial} patientSex="F" />);
@@ -258,15 +258,106 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     const redFlagGroup = screen.getByRole('group', { name: 'Red flags' });
     expect(gateBar.parentElement).toBe(redFlagGroup.parentElement);
 
-    // Precautions grid uses tab:grid-cols-3 when Pregnancy is shown (F)
+    // Precautions sit inside a "Medical" FieldRow with flex-wrap
+    const precBlock = screen.getByTestId('safety-block-precautions');
+    expect(within(precBlock).getByText('Medical')).toBeTruthy();
     const precRowF = screen.getByTestId('safety-precautions-row');
-    expect(precRowF.className).toContain('tab:grid-cols-3');
+    expect(precRowF.className).toContain('tab:flex-wrap');
+    expect(within(precRowF).getByRole('group', { name: 'Pregnancy status' })).toBeTruthy();
     unmount();
 
-    // Precautions grid uses tab:grid-cols-2 when Pregnancy is hidden (M)
+    // Pregnancy hidden for male patients
     render(<Harness initial={initial} patientSex="M" />);
     const precRowM = screen.getByTestId('safety-precautions-row');
-    expect(precRowM.className).toContain('tab:grid-cols-2');
-    expect(precRowM.className).not.toContain('tab:grid-cols-3');
+    expect(within(precRowM).queryByRole('group', { name: 'Pregnancy status' })).toBeNull();
+  });
+
+  it('implements precautions one-tap gate, neutral-teal untouched gate styling, and first-Yes disposition reveal (Batch 2.6)', () => {
+    // 1. Untouched gates use neutral teal tint (not moss); active uses moss
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint.anatomicalRegion = 'Knee';
+    const { unmount } = render(<Harness initial={initial} patientSex="F" />);
+
+    const rfGate = screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' });
+    const precGate = screen.getByRole('button', { name: '✓ None apply — asked' });
+    expect(rfGate.className).toContain('--teal');
+    expect(rfGate.className).not.toContain('--moss');
+    expect(precGate.className).toContain('--teal');
+    expect(precGate.className).not.toContain('--moss');
+
+    // Pre-answer Implants = No, then click precautions gate
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Implants or pacemaker' })).getByRole('button', {
+        name: 'No',
+      })
+    );
+    fireEvent.click(precGate);
+    expect(precGate.getAttribute('aria-pressed')).toBe('true');
+    expect(precGate.className).toContain('--moss');
+
+    let saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(saved.statements?.noPrecautionsReviewed).toBe(true);
+    expect(saved.screening.bloodThinner).toEqual({ yes: false });
+    expect(saved.screening.implants).toEqual({ yes: false });
+    expect(saved.screening.pregnancy).toBe('No');
+
+    // Un-toggling clears marker and resets all items currently No (including Implants answered before gate)
+    fireEvent.click(precGate);
+    expect(precGate.getAttribute('aria-pressed')).toBe('false');
+    saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(saved.statements?.noPrecautionsReviewed).toBeUndefined();
+    expect(saved.screening.bloodThinner).toBeUndefined();
+    expect(saved.screening.implants).toBeUndefined();
+    expect(saved.screening.pregnancy).toBeUndefined();
+
+    // Setting Blood thinner = Yes disables the gate and clears marker
+    fireEvent.click(precGate);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'On blood thinner' })).getByRole('button', {
+        name: 'Yes',
+      })
+    );
+    expect((precGate as HTMLButtonElement).disabled).toBe(true);
+    saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(saved.statements?.noPrecautionsReviewed).toBeUndefined();
+    unmount();
+
+    // 2. Male patient -> pregnancy omitted and not set by gate
+    const malePayload = emptyPayloadV14();
+    malePayload.chiefComplaint.anatomicalRegion = 'Knee';
+    const { unmount: unmountMale } = render(<Harness initial={malePayload} patientSex="M" />);
+    fireEvent.click(screen.getByRole('button', { name: '✓ None apply — asked' }));
+    saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(saved.screening.bloodThinner).toEqual({ yes: false });
+    expect(saved.screening.implants).toEqual({ yes: false });
+    expect(saved.screening.pregnancy).toBeUndefined();
+    expect(saved.statements?.noPrecautionsReviewed).toBe(true);
+    unmountMale();
+
+    // 3. Disposition reveal fires once on first Yes and not on second Yes
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    };
+    const scrollMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollMock;
+
+    try {
+      const rfPayload = emptyPayloadV14();
+      rfPayload.chiefComplaint.anatomicalRegion = 'Knee';
+      render(<Harness initial={rfPayload} patientSex="F" />);
+      const rfGroup = screen.getByRole('group', { name: 'Red flags' });
+      const rfButtons = within(rfGroup).getAllByRole('button');
+
+      fireEvent.click(rfButtons[0]);
+      expect(screen.getByTestId('safety-disposition')).toBeTruthy();
+      expect(scrollMock).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(rfButtons[1]);
+      expect(scrollMock).toHaveBeenCalledTimes(1);
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
   });
 });

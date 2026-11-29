@@ -4,6 +4,9 @@ import { useBlocker } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
+import { useWorkspaceScope } from '@/app/useWorkspaceScope';
+import { syncFailureHeadline } from '@/domain/syncCopy';
+import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
 import {
@@ -46,12 +49,18 @@ export interface SessionNoteEditor {
   update: <K extends keyof SessionNotePayload>(key: K, value: SessionNotePayload[K]) => void;
   status: 'draft' | 'completed';
   readOnly: boolean;
+  readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null;
+  readOnlyBanner: string | null;
+  canChangeTherapist: boolean;
+  canStartOwnDraft: boolean;
+  startOwnDraft: () => Promise<void>;
   /** The date of the visit this note documents, for starting a home program on that day. */
   visitDate: string | null;
   busy: boolean;
   error: string | null;
   setError: (e: string | null) => void;
-  saveIndicator: 'saved' | 'saving' | 'unsaved';
+  saveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed';
+  syncError: string | null;
   save: (nextStatus: 'draft' | 'completed') => Promise<void>;
 }
 
@@ -72,6 +81,7 @@ export function useSessionNoteEditor({
 }: UseSessionNoteEditorArgs): SessionNoteEditor {
   const clinic = useClinic();
   const { canViewClinicalNotes } = usePermissions();
+  const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
@@ -86,7 +96,7 @@ export function useSessionNoteEditor({
     [linkedVisitId]
   );
 
-  const [therapistId, setTherapistId] = useState('');
+  const [therapistId, setTherapistIdState] = useState('');
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [payload, setPayload] = useState<SessionNotePayload>(emptySessionPayload(''));
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
@@ -97,6 +107,36 @@ export function useSessionNoteEditor({
   const [saveIndicator, setSaveIndicator] = useState<'saved' | 'saving' | 'unsaved'>('saved');
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autosavingRef = useRef(false);
+  const startedOwnRef = useRef(false);
+  const userEditedTherapistRef = useRef(false);
+  const latestPayloadRef = useRef(payload);
+  latestPayloadRef.current = payload;
+  const latestTherapistIdRef = useRef(therapistId);
+  latestTherapistIdRef.current = therapistId;
+
+  const setTherapistId = useCallback(
+    (id: string) => {
+      if (!isAdmin) return;
+      userEditedTherapistRef.current = true;
+      setTherapistIdState(id);
+    },
+    [isAdmin]
+  );
+
+  const failedOutbox = useLiveQuery(
+    async () =>
+      persistedNoteId
+        ? db.outbox
+            .filter(
+              (e) =>
+                e.table === 'consultation_notes' &&
+                e.rowId === persistedNoteId &&
+                Boolean(e.error)
+            )
+            .first()
+        : undefined,
+    [persistedNoteId]
+  );
 
   // Same "don't clobber an in-progress edit" guard NoteEditorPage uses:
   // once this exact note has been hydrated once, a later live-query
@@ -116,21 +156,93 @@ export function useSessionNoteEditor({
     [onNoteIdResolved]
   );
 
-  useEffect(() => {
-    if (therapistId) return;
-    if (linkedVisit) setTherapistId(linkedVisit.therapistId);
-    else if (therapists && therapists.length > 0) setTherapistId(therapists[0].id);
-  }, [therapistId, linkedVisit, therapists]);
-
-  const savedSnapshotRef = useRef<string>(JSON.stringify(emptySessionPayload('')));
+  const savedSnapshotRef = useRef<string>(
+    JSON.stringify({ payload: emptySessionPayload(''), therapistId: '' })
+  );
   const isDirtyRef = useRef(false);
   useUnsavedWorkProbe(() => isDirtyRef.current);
+
   useEffect(() => {
-    isDirtyRef.current = JSON.stringify(payload) !== savedSnapshotRef.current;
-    if (ready && status !== 'completed' && isDirtyRef.current) {
+    if (therapistId || persistedNoteId || existingNote) return;
+    if (!isAdmin) {
+      if (myTherapistId) {
+        setTherapistIdState(myTherapistId);
+        if (!userEditedTherapistRef.current) {
+          savedSnapshotRef.current = JSON.stringify({
+            payload: latestPayloadRef.current,
+            therapistId: myTherapistId,
+          });
+        }
+      }
+      return;
+    }
+    if (linkedVisit) {
+      setTherapistIdState(linkedVisit.therapistId);
+      if (!userEditedTherapistRef.current) {
+        savedSnapshotRef.current = JSON.stringify({
+          payload: latestPayloadRef.current,
+          therapistId: linkedVisit.therapistId,
+        });
+      }
+    } else if (!linkedVisitId && therapists && therapists.length > 0) {
+      const mine =
+        myTherapistId && therapists.some((t) => t.id === myTherapistId) ? myTherapistId : null;
+      const chosen = mine ?? therapists[0].id;
+      setTherapistIdState(chosen);
+      if (!userEditedTherapistRef.current) {
+        savedSnapshotRef.current = JSON.stringify({
+          payload: latestPayloadRef.current,
+          therapistId: chosen,
+        });
+      }
+    }
+  }, [therapistId, persistedNoteId, existingNote, linkedVisit, linkedVisitId, therapists, isAdmin, myTherapistId]);
+
+  const ownerName =
+    therapists?.find((t) => t.id === therapistId)?.name ?? 'another therapist';
+
+  const readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null =
+    status === 'completed'
+      ? 'completed'
+      : !isAdmin && isUnlinkedTherapist
+        ? 'unlinked'
+        : !isAdmin &&
+            Boolean(persistedNoteId) &&
+            Boolean(therapistId) &&
+            therapistId !== myTherapistId
+          ? 'colleague'
+          : null;
+
+  const readOnly = readOnlyReason !== null;
+  const readOnlyBanner =
+    readOnlyReason === 'colleague' && myTherapistId !== undefined
+      ? `Written by ${ownerName} — only they or an admin can edit`
+      : readOnlyReason === 'unlinked'
+        ? "Your login isn't linked to a therapist profile — ask an admin to link it"
+        : null;
+  const canChangeTherapist = isAdmin && !readOnly;
+  const canStartOwnDraft = !noteId && readOnlyReason === 'colleague' && Boolean(myTherapistId);
+
+  const syncError: string | null = failedOutbox?.error
+    ? failedOutbox.errorCode === '42501' || /42501|row-level security/i.test(failedOutbox.error)
+      ? `This note belongs to ${ownerName}. Only they or an admin can save changes.`
+      : toFriendlyMessage({ message: failedOutbox.error, code: failedOutbox.errorCode }) ||
+        syncFailureHeadline(['consultation_notes'])
+    : null;
+
+  const effectiveSaveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed' = failedOutbox?.error
+    ? 'failed'
+    : saveIndicator;
+
+  const currentSnapshot = JSON.stringify({ payload, therapistId });
+  const isDirty = ready && !readOnly && currentSnapshot !== savedSnapshotRef.current;
+
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+    if (isDirty) {
       setSaveIndicator((prev) => (prev === 'saving' ? prev : 'unsaved'));
     }
-  }, [payload, ready, status]);
+  }, [isDirty]);
 
   useBlocker({
     shouldBlockFn: () => {
@@ -149,38 +261,48 @@ export function useSessionNoteEditor({
         hydratedNoteIdRef.current = noteId;
         setEnrollmentId(existingNote.enrollmentId);
         setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
-        setTherapistId(existingNote.therapistId);
+        setTherapistIdState(existingNote.therapistId);
         setPersistedNoteId(existingNote.id);
-        if (existingNote.assessmentPayload) {
-          const hydrated = upcastSessionPayload(existingNote.assessmentPayload);
-          setPayload(hydrated);
-          savedSnapshotRef.current = JSON.stringify(hydrated);
-        }
+        const hydrated = existingNote.assessmentPayload
+          ? upcastSessionPayload(existingNote.assessmentPayload)
+          : emptySessionPayload(existingNote.enrollmentId ?? '');
+        setPayload(hydrated);
+        savedSnapshotRef.current = JSON.stringify({
+          payload: hydrated,
+          therapistId: existingNote.therapistId,
+        });
         setSaveIndicator('saved');
         setReady(true);
         return;
       }
-      const openDraft = await repos.consultationNotes.getOpenDraft(
-        clinic.id,
-        patientId,
-        ['session'],
-        visitId ?? null
-      );
+      const openDraft = startedOwnRef.current
+        ? undefined
+        : await repos.consultationNotes.getOpenDraft(
+            clinic.id,
+            patientId,
+            ['session'],
+            visitId ?? null
+          );
       if (openDraft) {
         if (cancelled) return;
         hydratedNoteIdRef.current = openDraft.id;
         setEnrollmentId(openDraft.enrollmentId);
         setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
-        setTherapistId(openDraft.therapistId);
+        setTherapistIdState(openDraft.therapistId);
         setPersistedNoteId(openDraft.id);
-        if (openDraft.assessmentPayload) {
-          const hydrated = upcastSessionPayload(openDraft.assessmentPayload);
-          setPayload(hydrated);
-          savedSnapshotRef.current = JSON.stringify(hydrated);
-        }
+        const hydrated = openDraft.assessmentPayload
+          ? upcastSessionPayload(openDraft.assessmentPayload)
+          : emptySessionPayload(openDraft.enrollmentId ?? '');
+        setPayload(hydrated);
+        savedSnapshotRef.current = JSON.stringify({
+          payload: hydrated,
+          therapistId: openDraft.therapistId,
+        });
         setSaveIndicator('saved');
         setReady(true);
-        notifyNoteId(openDraft.id);
+        if (isAdmin || openDraft.therapistId === myTherapistId) {
+          notifyNoteId(openDraft.id);
+        }
         return;
       }
       const enrollment = await consultationNoteService.getOrCreateActiveEnrollment(
@@ -191,19 +313,47 @@ export function useSessionNoteEditor({
       setEnrollmentId(enrollment.id);
       const fresh = emptySessionPayload(enrollment.id);
       setPayload(fresh);
-      savedSnapshotRef.current = JSON.stringify(fresh);
+      savedSnapshotRef.current = JSON.stringify({
+        payload: fresh,
+        therapistId: !isAdmin ? (myTherapistId ?? '') : latestTherapistIdRef.current,
+      });
       setReady(true);
     }
     void init();
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId]);
+  }, [noteId, existingNote, clinic.id, patientId, visitId, notifyNoteId, isAdmin, myTherapistId]);
+
+  const startOwnDraft = useCallback(async () => {
+    if (!myTherapistId) return;
+    startedOwnRef.current = true;
+    hydratedNoteIdRef.current = null;
+    notifiedNoteIdRef.current = null;
+    userEditedTherapistRef.current = false;
+    setReady(false);
+    setError(null);
+    setPersistedNoteId(undefined);
+    setStatus('draft');
+    setTherapistIdState(myTherapistId);
+
+    const enrollment = await consultationNoteService.getOrCreateActiveEnrollment(
+      clinic.id,
+      patientId
+    );
+    setEnrollmentId(enrollment.id);
+    const fresh = emptySessionPayload(enrollment.id);
+    setPayload(fresh);
+    savedSnapshotRef.current = JSON.stringify({ payload: fresh, therapistId: myTherapistId });
+    isDirtyRef.current = false;
+    setSaveIndicator('saved');
+    setReady(true);
+  }, [clinic.id, patientId, myTherapistId]);
 
   const persistDraft = useCallback(
     async (options: { nextStatus: 'draft' | 'completed'; explicit: boolean }) => {
       const { nextStatus, explicit } = options;
-      if (!enrollmentId || !therapistId) return false;
+      if (readOnly || !enrollmentId || !therapistId) return false;
       if (explicit) {
         setBusy(true);
       } else {
@@ -227,7 +377,7 @@ export function useSessionNoteEditor({
         );
         setPersistedNoteId(saved.id);
         hydratedNoteIdRef.current = saved.id;
-        savedSnapshotRef.current = JSON.stringify(payload);
+        savedSnapshotRef.current = JSON.stringify({ payload, therapistId });
         isDirtyRef.current = false;
         setSaveIndicator('saved');
         notifyNoteId(saved.id);
@@ -251,6 +401,7 @@ export function useSessionNoteEditor({
       }
     },
     [
+      readOnly,
       enrollmentId,
       therapistId,
       payload,
@@ -266,7 +417,7 @@ export function useSessionNoteEditor({
   );
 
   useEffect(() => {
-    if (!ready || status === 'completed' || !enrollmentId || !therapistId) return;
+    if (!ready || readOnly || !enrollmentId || !therapistId) return;
     if (!isDirtyRef.current) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
@@ -275,7 +426,7 @@ export function useSessionNoteEditor({
     return () => {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     };
-  }, [payload, ready, status, enrollmentId, therapistId, persistDraft]);
+  }, [payload, ready, readOnly, enrollmentId, therapistId, persistDraft]);
 
   const save = useCallback(
     async (nextStatus: 'draft' | 'completed') => {
@@ -298,13 +449,19 @@ export function useSessionNoteEditor({
     payload,
     update,
     status,
-    readOnly: status === 'completed',
+    readOnly,
+    readOnlyReason,
+    readOnlyBanner,
+    canChangeTherapist,
+    canStartOwnDraft,
+    startOwnDraft,
     /** The date of the visit this note documents (for starting a home program on that day). */
     visitDate: linkedVisit?.visitDate ?? null,
     busy,
     error,
     setError,
-    saveIndicator,
+    saveIndicator: effectiveSaveIndicator,
+    syncError,
     save,
   };
 }

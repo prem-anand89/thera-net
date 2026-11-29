@@ -9,8 +9,13 @@ import {
   ChipButton,
   FieldRow,
   SegmentedChoice,
+  useRevealFocus,
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
+
+/** Untouched gate pill tint — neutral teal (moss is reserved for confirmed "clear" state). */
+const GATE_IDLE_CLS =
+  'border-[var(--teal)]/40 bg-[var(--teal-mist)] text-[var(--teal-strong)] hover:border-[var(--teal)] hover:bg-[var(--teal-light)]';
 
 type DispositionAction = NonNullable<NonNullable<ScreeningV14['disposition']>['action']>;
 
@@ -52,6 +57,7 @@ export function SafetySection({
 }) {
   const s = payload.screening;
   const rfMap = s.redFlags;
+  const { reveal } = useRevealFocus();
   // When "No red flags — reviewed with patient" is active, pills fold to one line until reopened
   const [reopenedPills, setReopenedPills] = useState(false);
 
@@ -152,6 +158,7 @@ export function SafetySection({
       (cur) => ({ ...cur, redFlags: nextFlags }),
       { noRedFlagsReviewed: undefined },
     );
+    if (!hasYes) reveal('safety-disposition');
   }
 
   function handleMarkRestNo() {
@@ -181,6 +188,38 @@ export function SafetySection({
 
   const btVal = s.bloodThinner === undefined ? undefined : s.bloodThinner.yes ? 'yes' : 'no';
   const impVal = s.implants === undefined ? undefined : s.implants.yes ? 'yes' : 'no';
+  const precautionsHasYes = Boolean(
+    s.bloodThinner?.yes || s.implants?.yes || (showPregnancy && s.pregnancy === 'Yes'),
+  );
+  const precautionsAllNo =
+    btVal === 'no' && impVal === 'no' && (!showPregnancy || s.pregnancy === 'No');
+  const precautionsGateOn =
+    !precautionsHasYes && precautionsAllNo && Boolean(payload.statements?.noPrecautionsReviewed);
+
+  function handlePrecautionsGateToggle() {
+    if (readOnly || precautionsHasYes) return;
+    if (precautionsGateOn) {
+      updateScreening(
+        (cur) => ({
+          ...cur,
+          bloodThinner: cur.bloodThinner?.yes === false ? undefined : cur.bloodThinner,
+          implants: cur.implants?.yes === false ? undefined : cur.implants,
+          ...(showPregnancy && cur.pregnancy === 'No' ? { pregnancy: undefined } : {}),
+        }),
+        { noPrecautionsReviewed: undefined },
+      );
+      return;
+    }
+    updateScreening(
+      (cur) => ({
+        ...cur,
+        bloodThinner: cur.bloodThinner === undefined ? { yes: false } : cur.bloodThinner,
+        implants: cur.implants === undefined ? { yes: false } : cur.implants,
+        ...(showPregnancy ? { pregnancy: cur.pregnancy === undefined ? 'No' : cur.pregnancy } : {}),
+      }),
+      { noPrecautionsReviewed: true },
+    );
+  }
 
   return (
     <div>
@@ -210,10 +249,9 @@ export function SafetySection({
                 aria-pressed={gateOn}
                 data-tone={gateOn ? 'clear' : undefined}
                 onClick={handleGateToggle}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
-                  'clear',
-                  gateOn,
-                )}`}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  gateOn ? toneClasses('clear', true) : GATE_IDLE_CLS
+                }`}
               >
                 ✓ No red flags — reviewed with patient
               </Button>
@@ -262,6 +300,7 @@ export function SafetySection({
         {hasYes && (
           <>
             <FieldRow
+              testId="safety-disposition"
               label={
                 <span className="font-semibold text-[var(--rust)]">⚠ Safety disposition</span>
               }
@@ -333,123 +372,153 @@ export function SafetySection({
         )}
       </Block>
 
-      {/* Medical precautions: compact inline rows on phones; 2- or 3-col grid from tablet up */}
+      {/* Medical precautions: one-tap gate + wrapped precaution controls inside FieldRow */}
       <Block title="Precautions" testId="safety-block-precautions">
-        <div
-          data-testid="safety-precautions-row"
-          className={`!mt-0 grid grid-cols-1 divide-y divide-[var(--border)]/55 tab:divide-y-0 tab:gap-x-5 tab:gap-y-2.5 ${showPregnancy ? 'tab:grid-cols-3' : 'tab:grid-cols-2'}`}
-        >
-          <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
-            <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
-              <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
-                Blood thinner
-              </span>
-              <SegmentedChoice
-                ariaLabel="On blood thinner"
-                disabled={readOnly}
-                value={btVal}
-                options={YES_NO_OPTIONS}
-                onChange={(val) =>
-                  updateScreening((cur) => ({
-                    ...cur,
-                    bloodThinner:
-                      val === undefined
-                        ? undefined
-                        : {
-                          yes: val === 'yes',
-                          ...(val === 'yes' && cur.bloodThinner?.details
-                            ? { details: cur.bloodThinner.details }
-                            : {}),
-                        },
-                  }))
-                }
-              />
+        <FieldRow label="Medical">
+          <div className="flex flex-col gap-2.5">
+            <div>
+              <Button
+                type="button"
+                disabled={readOnly || precautionsHasYes}
+                aria-pressed={precautionsGateOn}
+                data-tone={precautionsGateOn ? 'clear' : undefined}
+                onClick={handlePrecautionsGateToggle}
+                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  precautionsGateOn ? toneClasses('clear', true) : GATE_IDLE_CLS
+                }`}
+              >
+                ✓ None apply — asked
+              </Button>
             </div>
-            {s.bloodThinner?.yes && (
-              <input
-                type="text"
-                aria-label="Blood thinner details"
-                disabled={readOnly}
-                value={s.bloodThinner.details ?? ''}
-                onChange={(e) =>
-                  updateScreening((cur) => ({
-                    ...cur,
-                    bloodThinner: {
-                      yes: true,
-                      details: e.target.value || undefined,
-                    },
-                  }))
-                }
-                placeholder="Which medication?"
-                className={`${assessmentInputCls} !py-1 !text-xs`}
-              />
-            )}
-          </div>
 
-          <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
-            <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
-              <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
-                Implants / pacemaker
-              </span>
-              <SegmentedChoice
-                ariaLabel="Implants or pacemaker"
-                disabled={readOnly}
-                value={impVal}
-                options={YES_NO_OPTIONS}
-                onChange={(val) =>
-                  updateScreening((cur) => ({
-                    ...cur,
-                    implants:
-                      val === undefined
-                        ? undefined
-                        : {
-                          yes: val === 'yes',
-                          ...(val === 'yes' && cur.implants?.details
-                            ? { details: cur.implants.details }
-                            : {}),
+            <div
+              data-testid="safety-precautions-row"
+              className="flex flex-col divide-y divide-[var(--border)]/55 tab:flex-row tab:flex-wrap tab:items-start tab:gap-x-8 tab:gap-y-2.5 tab:divide-y-0"
+            >
+              <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
+                <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
+                  <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+                    Blood thinner
+                  </span>
+                  <SegmentedChoice
+                    ariaLabel="On blood thinner"
+                    disabled={readOnly}
+                    value={btVal}
+                    options={YES_NO_OPTIONS}
+                    onChange={(val) =>
+                      updateScreening(
+                        (cur) => ({
+                          ...cur,
+                          bloodThinner:
+                            val === undefined
+                              ? undefined
+                              : {
+                                  yes: val === 'yes',
+                                  ...(val === 'yes' && cur.bloodThinner?.details
+                                    ? { details: cur.bloodThinner.details }
+                                    : {}),
+                                },
+                        }),
+                        { noPrecautionsReviewed: undefined },
+                      )
+                    }
+                  />
+                </div>
+                {s.bloodThinner?.yes && (
+                  <input
+                    type="text"
+                    aria-label="Blood thinner details"
+                    disabled={readOnly}
+                    value={s.bloodThinner.details ?? ''}
+                    onChange={(e) =>
+                      updateScreening((cur) => ({
+                        ...cur,
+                        bloodThinner: {
+                          yes: true,
+                          details: e.target.value || undefined,
                         },
-                  }))
-                }
-              />
-            </div>
-            {s.implants?.yes && (
-              <input
-                type="text"
-                aria-label="Implant or pacemaker details"
-                disabled={readOnly}
-                value={s.implants.details ?? ''}
-                onChange={(e) =>
-                  updateScreening((cur) => ({
-                    ...cur,
-                    implants: {
-                      yes: true,
-                      details: e.target.value || undefined,
-                    },
-                  }))
-                }
-                placeholder="Type / details"
-                className={`${assessmentInputCls} !py-1 !text-xs`}
-              />
-            )}
-          </div>
-
-          {showPregnancy && (
-            <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
-              <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
-                <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
-                  Pregnancy
-                </span>
-                <SegmentedChoice
-                  ariaLabel="Pregnancy status"
-                  disabled={readOnly}
-                  value={s.pregnancy}
-                  options={PREGNANCY_OPTIONS}
-                  onChange={(pregnancy) => updateScreening((cur) => ({ ...cur, pregnancy }))}
-                />
+                      }))
+                    }
+                    placeholder="Which medication?"
+                    className={`${assessmentInputCls} min-w-[12rem] !py-1 !text-xs`}
+                  />
+                )}
               </div>
+
+              <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
+                <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
+                  <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+                    Implants / pacemaker
+                  </span>
+                  <SegmentedChoice
+                    ariaLabel="Implants or pacemaker"
+                    disabled={readOnly}
+                    value={impVal}
+                    options={YES_NO_OPTIONS}
+                    onChange={(val) =>
+                      updateScreening(
+                        (cur) => ({
+                          ...cur,
+                          implants:
+                            val === undefined
+                              ? undefined
+                              : {
+                                  yes: val === 'yes',
+                                  ...(val === 'yes' && cur.implants?.details
+                                    ? { details: cur.implants.details }
+                                    : {}),
+                                },
+                        }),
+                        { noPrecautionsReviewed: undefined },
+                      )
+                    }
+                  />
+                </div>
+                {s.implants?.yes && (
+                  <input
+                    type="text"
+                    aria-label="Implant or pacemaker details"
+                    disabled={readOnly}
+                    value={s.implants.details ?? ''}
+                    onChange={(e) =>
+                      updateScreening((cur) => ({
+                        ...cur,
+                        implants: {
+                          yes: true,
+                          details: e.target.value || undefined,
+                        },
+                      }))
+                    }
+                    placeholder="Type / details"
+                    className={`${assessmentInputCls} min-w-[12rem] !py-1 !text-xs`}
+                  />
+                )}
+              </div>
+
+              {showPregnancy && (
+                <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
+                  <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
+                    <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+                      Pregnancy
+                    </span>
+                    <SegmentedChoice
+                      ariaLabel="Pregnancy status"
+                      disabled={readOnly}
+                      value={s.pregnancy}
+                      options={PREGNANCY_OPTIONS}
+                      onChange={(pregnancy) =>
+                        updateScreening(
+                          (cur) => ({ ...cur, pregnancy }),
+                          { noPrecautionsReviewed: undefined },
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        </FieldRow>
       </Block>
     </div>
   );

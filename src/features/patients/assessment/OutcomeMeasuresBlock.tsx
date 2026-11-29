@@ -14,8 +14,12 @@ import {
   assessmentInputCls,
   assessmentSelectCls,
   Block,
+  FieldRow,
   noSpinnerCls,
+  REVEAL_HIGHLIGHT_CLS,
+  REVEAL_SCROLL_MT,
   revealChipSmCls,
+  useRevealFocus,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import { QuestionnaireSheet } from './QuestionnaireSheet';
@@ -59,6 +63,7 @@ export function OutcomeMeasuresBlock({
   includeUnverified,
 }: OutcomeMeasuresBlockProps) {
   const notifyRemove = useUndoRemove();
+  const { reveal, isHighlighted } = useRevealFocus();
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null);
   const [totalOpenIds, setTotalOpenIds] = useState<Set<string>>(() => new Set());
   const [totalDrafts, setTotalDrafts] = useState<Record<string, string>>({});
@@ -96,9 +101,23 @@ export function OutcomeMeasuresBlock({
   function addScale(scale: OutcomeScale) {
     if (readOnly) return;
     if (outcomes.some((e) => e.id === scale.id)) return;
-    const initial: OutcomeEntryV14 =
-      scale.kind === 'psfs' ? { id: scale.id, psfs: [{ activity: '' }] } : { id: scale.id };
+    let initial: OutcomeEntryV14;
+    if (scale.kind === 'psfs') {
+      const seen = new Set<string>();
+      const seeded: { activity: string }[] = [];
+      for (const act of limitedActivities) {
+        const key = act.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        seeded.push({ activity: act });
+        if (seeded.length >= PSFS_MAX_ROWS) break;
+      }
+      initial = { id: scale.id, psfs: seeded.length ? seeded : [{ activity: '' }] };
+    } else {
+      initial = { id: scale.id };
+    }
     updateOutcomes((prev) => [...prev, initial]);
+    reveal(`outcome-row-${scale.id}`, { focusFirst: true });
   }
 
   function removeEntry(scaleId: string, label: string) {
@@ -229,7 +248,7 @@ export function OutcomeMeasuresBlock({
                   <div
                     key={scale.id}
                     data-testid="outcome-row-psfs"
-                    className="space-y-2.5 py-3 first:pt-0 last:pb-0"
+                    className={`space-y-2.5 py-3 first:pt-0 last:pb-0 ${REVEAL_SCROLL_MT} ${isHighlighted('outcome-row-psfs') ? REVEAL_HIGHLIGHT_CLS : ''}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -377,7 +396,7 @@ export function OutcomeMeasuresBlock({
                   <div
                     key={scale.id}
                     data-testid="outcome-row-groc"
-                    className="space-y-2 py-3 first:pt-0 last:pb-0"
+                    className={`space-y-2 py-3 first:pt-0 last:pb-0 ${REVEAL_SCROLL_MT} ${isHighlighted('outcome-row-groc') ? REVEAL_HIGHLIGHT_CLS : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -450,7 +469,7 @@ export function OutcomeMeasuresBlock({
                 <div
                   key={scale.id}
                   data-testid={`outcome-row-${scale.id}`}
-                  className="space-y-2 py-2.5 first:pt-0 last:pb-0"
+                  className={`space-y-2 py-2.5 first:pt-0 last:pb-0 ${REVEAL_SCROLL_MT} ${isHighlighted(`outcome-row-${scale.id}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -561,40 +580,43 @@ export function OutcomeMeasuresBlock({
 
         {/* Suggested chips + Other… select */}
         {!readOnly && (suggested.length > 0 || others.length > 0) && (
-          <div
-            data-testid="outcomes-suggested-bar"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            <span className="text-xs font-semibold text-[var(--muted)]">Suggested:</span>
-            {suggested.map((s) => (
-              <Button
-                key={s.id}
-                type="button"
-                onClick={() => addScale(s)}
-                className={revealChipSmCls}
-              >
-                + {s.short}
-              </Button>
-            ))}
-            {others.length > 0 && (
-              <select
-                aria-label="Other outcome measure"
-                value=""
-                onChange={(e) => {
-                  const chosen = others.find((s) => s.id === e.target.value);
-                  if (chosen) addScale(chosen);
-                }}
-                className={`${assessmentSelectCls} !py-0.5 !text-xs`}
-              >
-                <option value="">Other…</option>
-                {others.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.short} — {s.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+          <FieldRow label="Add measure">
+            <div
+              data-testid="outcomes-suggested-bar"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {suggested.map((s) => (
+                <Button
+                  key={s.id}
+                  type="button"
+                  title={s.name}
+                  aria-label={`Add ${s.short} — ${s.name}`}
+                  onClick={() => addScale(s)}
+                  className={revealChipSmCls}
+                >
+                  + {s.short}
+                </Button>
+              ))}
+              {others.length > 0 && (
+                <select
+                  aria-label="Other outcome measure"
+                  value=""
+                  onChange={(e) => {
+                    const chosen = others.find((s) => s.id === e.target.value);
+                    if (chosen) addScale(chosen);
+                  }}
+                  className={`${assessmentSelectCls} w-auto max-w-[9.5rem] !py-1 !text-xs`}
+                >
+                  <option value="">Other…</option>
+                  {others.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.short} — {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </FieldRow>
         )}
       </Block>
 

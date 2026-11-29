@@ -66,7 +66,22 @@ export function SessionNoteEditorBody({
     );
   }
 
-  const { readOnly, busy, error, setError, saveIndicator, save, update, setTherapistId } = editor;
+  const {
+    readOnly,
+    readOnlyReason,
+    readOnlyBanner,
+    canChangeTherapist,
+    canStartOwnDraft,
+    startOwnDraft,
+    busy,
+    error,
+    setError,
+    saveIndicator,
+    syncError,
+    save,
+    update,
+    setTherapistId,
+  } = editor;
 
   return (
     <div className="screen-body">
@@ -81,9 +96,38 @@ export function SessionNoteEditorBody({
           </button>
         </div>
       )}
-      {readOnly && (
+      {saveIndicator === 'failed' && (
+        <div
+          role="alert"
+          data-testid="session-sync-failed-banner"
+          className="frozen-note"
+          style={{ background: 'var(--rust-light)', color: 'var(--rust)' }}
+        >
+          <strong>Not synced — your changes are only on this device.</strong>
+          {syncError ? ` ${syncError}` : ''}
+        </div>
+      )}
+      {readOnlyReason === 'completed' && (
         <div className="frozen-note">
           ⚠ This note is completed and read-only. Corrections need a new dated addendum note.
+        </div>
+      )}
+      {readOnlyBanner && (
+        <div
+          role="status"
+          data-testid="session-readonly-banner"
+          className="frozen-note flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>{readOnlyBanner}</span>
+          {canStartOwnDraft && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => void startOwnDraft()}
+            >
+              Start my own session note
+            </button>
+          )}
         </div>
       )}
 
@@ -91,9 +135,10 @@ export function SessionNoteEditorBody({
         <div className="setup-section-body">
           <p className="section-label">Attending therapist</p>
           <select
+            aria-label="Attending therapist"
             className="field-input"
             value={therapistId}
-            disabled={readOnly}
+            disabled={!canChangeTherapist}
             onChange={(e) => setTherapistId(e.target.value)}
           >
             {(therapists ?? []).map((t) => (
@@ -184,15 +229,23 @@ export function SessionNoteEditorBody({
       {!readOnly && (
         <div className="modal-actions sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-[2] flex-wrap items-center justify-start bg-[var(--paper)] pt-3 sm:bottom-0">
           <span
+            data-testid="session-save-status"
+            title={syncError ?? undefined}
             className={`mr-auto text-xs ${
-              saveIndicator === 'unsaved' ? 'font-medium text-[var(--amber-strong)]' : 'text-[var(--muted)]'
+              saveIndicator === 'failed'
+                ? 'font-semibold text-[var(--rust)]'
+                : saveIndicator === 'unsaved'
+                  ? 'font-medium text-[var(--amber-strong)]'
+                  : 'text-[var(--muted)]'
             }`}
           >
-            {saveIndicator === 'saving'
-              ? 'Saving…'
-              : saveIndicator === 'unsaved'
-                ? 'Unsaved changes'
-                : 'Saved'}
+            {saveIndicator === 'failed'
+              ? 'Not synced'
+              : saveIndicator === 'saving'
+                ? 'Saving…'
+                : saveIndicator === 'unsaved'
+                  ? 'Unsaved changes'
+                  : 'Saved'}
           </span>
           {extraActions}
           <button

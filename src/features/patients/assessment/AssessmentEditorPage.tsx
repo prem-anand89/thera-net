@@ -671,15 +671,25 @@ function AssessmentEditorInner() {
     : 'border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal-strong)] hover:bg-[var(--teal-mist)]';
 
   const savedTime = formatSavedTime(editor.lastSavedAt, editor.clinicTimezone);
-  const saveStatusEl = editor.readOnly ? (
-    <span
-      role="status"
-      data-testid="save-status"
-      className="shrink-0 text-xs font-medium text-[var(--muted)]"
-    >
-      Read-only
-    </span>
-  ) : editor.error ? (
+  const saveStatusEl =
+    editor.saveIndicator === 'failed' ? (
+      <span
+        role="status"
+        data-testid="save-status"
+        title={editor.syncError ?? undefined}
+        className="shrink-0 text-xs font-semibold text-[var(--rust)]"
+      >
+        Not synced
+      </span>
+    ) : editor.readOnly ? (
+      <span
+        role="status"
+        data-testid="save-status"
+        className="shrink-0 text-xs font-medium text-[var(--muted)]"
+      >
+        Read-only
+      </span>
+    ) : editor.error ? (
     <span role="status" data-testid="save-status" className="inline-flex shrink-0 items-center">
       <Button
         type="button"
@@ -1182,7 +1192,7 @@ function AssessmentEditorInner() {
             <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-2">
               <select
                 aria-label="Attending therapist"
-                disabled={editor.readOnly}
+                disabled={!editor.canChangeTherapist}
                 value={editor.therapistId}
                 onChange={(e) => editor.setTherapistId(e.target.value)}
                 className={`${assessmentSelectCls} max-w-[144px] xl:max-w-[164px] text-xs`}
@@ -1327,7 +1337,7 @@ function AssessmentEditorInner() {
                 <select
                   id="overflow-therapist-select"
                   aria-label="Attending therapist"
-                  disabled={editor.readOnly}
+                  disabled={!editor.canChangeTherapist}
                   value={editor.therapistId}
                   onChange={(e) => editor.setTherapistId(e.target.value)}
                   className={`${assessmentSelectCls} min-h-11 w-full text-sm`}
@@ -1411,6 +1421,36 @@ function AssessmentEditorInner() {
       {editor.error && (
         <div className="mt-3">
           <ErrorNote message={editor.error} />
+        </div>
+      )}
+
+      {editor.saveIndicator === 'failed' && (
+        <div
+          role="alert"
+          data-testid="assessment-sync-failed-banner"
+          className="mt-3 rounded-xl border border-[var(--rust)] bg-[var(--rust-light)] px-3.5 py-2.5 text-xs text-[var(--rust)]"
+        >
+          <span className="font-semibold">Not synced — your changes are only on this device.</span>
+          {editor.syncError && <span className="ml-1">{editor.syncError}</span>}
+        </div>
+      )}
+
+      {editor.readOnlyBanner && (
+        <div
+          role="status"
+          data-testid="assessment-readonly-banner"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs text-[var(--ink)]"
+        >
+          <span>{editor.readOnlyBanner}</span>
+          {editor.canStartOwnDraft && (
+            <Button
+              type="button"
+              onClick={() => void editor.startOwnDraft()}
+              className="rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)]"
+            >
+              Start my own assessment
+            </Button>
+          )}
         </div>
       )}
 

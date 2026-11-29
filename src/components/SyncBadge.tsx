@@ -33,6 +33,8 @@ export function SyncStatusBanners() {
   const status = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const failed = useLiveQuery(() => db.outbox.filter((e) => !!e.error).toArray(), []) ?? [];
   const headline = failed.length > 0 ? syncFailureHeadline(failed.map((e) => e.table)) : null;
+  const allFailedPermanent =
+    failed.length > 0 && failed.every((e) => isPermanentFailure(e.errorCode ?? null, e.error ?? ''));
 
   if (status.online && !headline) return null;
 
@@ -46,13 +48,15 @@ export function SyncStatusBanners() {
       {headline && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-[var(--rust)]">{headline}</p>
-          <button
-            type="button"
-            className="min-h-11 text-sm font-medium text-[var(--teal)] hover:underline"
-            onClick={() => syncEngine.schedule(0)}
-          >
-            Try again
-          </button>
+          {!allFailedPermanent && (
+            <button
+              type="button"
+              className="min-h-11 text-sm font-medium text-[var(--teal)] hover:underline"
+              onClick={() => syncEngine.schedule(0)}
+            >
+              Try again
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -64,7 +68,11 @@ export function SyncBadge() {
   const pending = status.pending ?? 0;
   const [open, setOpen] = useState(false);
   const [discarding, setDiscarding] = useState<OutboxEntry | null>(null);
+  const [expandedSeqs, setExpandedSeqs] = useState<Set<number>>(() => new Set());
   const failed = useLiveQuery(() => db.outbox.filter((e) => !!e.error).toArray(), []) ?? [];
+  const allFailedPermanent =
+    failed.length > 0 && failed.every((e) => isPermanentFailure(e.errorCode ?? null, e.error ?? ''));
+  const showTryAgain = !(allFailedPermanent && !status.error);
   const now = useMinuteClock();
   const neverSynced =
     status.online &&
@@ -152,13 +160,15 @@ export function SyncBadge() {
           <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+3.75rem)] z-30 max-h-[70vh] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
             <div className="flex items-center justify-between">
               <span className="font-medium text-[var(--ink)]">Sync</span>
-              <button
-                type="button"
-                className="text-xs text-[var(--teal)] hover:underline"
-                onClick={() => syncEngine.schedule(0)}
-              >
-                Try again
-              </button>
+              {showTryAgain && (
+                <button
+                  type="button"
+                  className="text-xs text-[var(--teal)] hover:underline"
+                  onClick={() => syncEngine.schedule(0)}
+                >
+                  Try again
+                </button>
+              )}
             </div>
 
             <p className="mt-1 text-xs text-[var(--muted)]">{lastSynced}</p>
@@ -179,6 +189,8 @@ export function SyncBadge() {
               <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
                 {failed.map((e) => {
                   const permanent = isPermanentFailure(e.errorCode ?? null, e.error ?? '');
+                  const seqKey = e.seq ?? 0;
+                  const isExpanded = expandedSeqs.has(seqKey);
                   return (
                     <li
                       key={e.seq}
@@ -194,13 +206,51 @@ export function SyncBadge() {
                           code: e.errorCode,
                         })}
                       </div>
-                      <button
-                        type="button"
-                        className="mt-2 min-h-11 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-                        onClick={() => setDiscarding(e)}
-                      >
-                        Discard this change
-                      </button>
+                      {permanent ? (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              className="text-xs font-medium text-[var(--teal-strong)] hover:underline"
+                              onClick={() =>
+                                setExpandedSeqs((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(seqKey)) next.delete(seqKey);
+                                  else next.add(seqKey);
+                                  return next;
+                                })
+                              }
+                            >
+                              {isExpanded ? 'Hide details' : 'See details'}
+                            </button>
+                            <button
+                              type="button"
+                              className="min-h-8 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]"
+                              onClick={() => setDiscarding(e)}
+                            >
+                              Dismiss notice
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[var(--muted)]">
+                            Clears this notice without changing your saved data.
+                          </p>
+                          {isExpanded && (
+                            <p className="rounded bg-[var(--surface)] px-2 py-1 font-mono text-[11px] text-[var(--ink)]">
+                              {e.errorCode ? `${e.errorCode}: ` : ''}
+                              {e.error ?? 'Unknown error'}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="mt-2 min-h-11 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                          onClick={() => setDiscarding(e)}
+                        >
+                          Discard this change
+                        </button>
+                      )}
                     </li>
                   );
                 })}
