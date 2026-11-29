@@ -48,7 +48,8 @@ import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader'
 import { visitPermissions } from './visitPermissions';
 import { splitDisplay, useVisitDetails, type VisitDetails } from './visitDetails';
 import { useAssistedVisits } from './assistedVisits';
-import { AssistedVisitList } from './AssistedVisitList';
+import type { AssistedVisitDisplay } from './AssistedVisitList';
+import { therapistColor } from '@/components/schedule/scheduleColors';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
@@ -373,6 +374,7 @@ export function LedgerPage() {
   const [onlyCollectedNoReceipt, setOnlyCollectedNoReceipt] = useState(prefs.onlyCollectedNoReceipt ?? false);
   const [onlyNotCollected, setOnlyNotCollected] = useState(dueLanding || (prefs.onlyNotCollected ?? false));
   const [onlyNotDocumented, setOnlyNotDocumented] = useState(prefs.onlyNotDocumented ?? false);
+  const [showAssisted, setShowAssisted] = useState(prefs.showAssisted ?? true);
   // Phones fold therapist + the three "only" checkboxes behind a Filters
   // button (with a count of what's on); from sm: they're always shown.
   const [filtersOpen, setFiltersOpen] = useState(
@@ -451,6 +453,26 @@ export function LedgerPage() {
   );
   const patientById = useMemo(() => new Map((patients ?? []).map((p) => [p.id, p])), [patients]);
   const assistedPatientName = useCallback((id: UUID) => patientById.get(id)?.name ?? 'Patient', [patientById]);
+  const assistantRingColor = useMemo(() => {
+    const t = (therapists ?? []).find((x) => x.id === assistantId);
+    return therapistColor(assistantId ?? '', t?.color);
+  }, [therapists, assistantId]);
+  const displayedAssistedRows: AssistedVisitDisplay[] = useMemo(() => {
+    if (!showAssisted || onlyCollectedNoReceipt || onlyNotCollected || onlyNotDocumented) return [];
+    return assistedVisits.map((visit) => ({
+      visit,
+      patientName: assistedPatientName(visit.patientId),
+      ringColor: assistantRingColor,
+    }));
+  }, [
+    showAssisted,
+    onlyCollectedNoReceipt,
+    onlyNotCollected,
+    onlyNotDocumented,
+    assistedVisits,
+    assistedPatientName,
+    assistantRingColor,
+  ]);
   const visitById = useMemo(() => new Map((visits ?? []).map((v) => [v.id, v])), [visits]);
   const { prefs: visitColumnPrefs, setPref: setVisitColumnPref } = useVisitColumnPrefs();
   const failedVisitSyncs = useLiveQuery(
@@ -692,8 +714,9 @@ export function LedgerPage() {
       onlyCollectedNoReceipt,
       onlyNotCollected,
       onlyNotDocumented,
+      showAssisted,
     });
-  }, [clinic.id, dueLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented]);
+  }, [clinic.id, dueLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented, showAssisted]);
 
   // A remembered therapist who has since been removed would silently hide every visit.
   useEffect(() => {
@@ -1127,23 +1150,33 @@ export function LedgerPage() {
           </SectionCard>
         )}
 
-      {recordsView === 'visits' && assistedVisits.length > 0 && !onlyCollectedNoReceipt && !onlyNotCollected && !onlyNotDocumented && (
-        <SectionCard title={`Assisted visits · ${assistedVisits.length}`}>
-          <AssistedVisitList
-            rows={assistedVisits}
-            patientName={assistedPatientName}
-            assistantName={therapistName.get(assistantId ?? '') ?? 'Therapist'}
-            viewerIsAssistant={Boolean(assistantId) && assistantId === myTherapistId}
-          />
-        </SectionCard>
+      {recordsView === 'visits' && assistedVisits.length > 0 && (
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showAssisted}
+            onClick={() => setShowAssisted((v) => !v)}
+            className="inline-flex min-h-9 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+          >
+            <span>Show assisted</span>
+            <span
+              aria-hidden="true"
+              className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${showAssisted ? 'bg-[var(--teal)] justify-end' : 'bg-[var(--border)] justify-start'}`}
+            >
+              <span className="h-3 w-3 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
+        </div>
       )}
 
-      {recordsView === 'visits' && visits && visits.length > 0 && (
+      {recordsView === 'visits' && ((visits && visits.length > 0) || displayedAssistedRows.length > 0) && (
         <div className="space-y-4">
-          {visibleRows.length > 0 ? (
+          {visibleRows.length > 0 || displayedAssistedRows.length > 0 ? (
             <>
               <ResponsiveVisitList
                 rows={visitsPager.visible}
+                assistedRows={displayedAssistedRows}
                 showDate={true}
                 showPatient={true}
                 groupByDate={true}
@@ -1335,6 +1368,11 @@ export function LedgerPage() {
                     )}
                   </div>
                 </div>
+                {displayedAssistedRows.length > 0 && (
+                  <p className="mt-1 border-t border-[var(--border)]/60 pt-1 text-[11px] text-[var(--muted)]">
+                    Totals: your own visits only · assisted rows not counted
+                  </p>
+                )}
               </div>
             </>
           ) : (
@@ -1347,7 +1385,7 @@ export function LedgerPage() {
         </div>
       )}
 
-      {recordsView === 'visits' && visits?.length === 0 && (
+      {recordsView === 'visits' && visits?.length === 0 && displayedAssistedRows.length === 0 && (
         <EmptyState
           title={datePreset === 'all' ? 'No visits logged yet' : 'No visits in this date range'}
           hint={datePreset === 'all' ? 'Log the first one with New visit.' : 'Widen the range, or log a visit.'}

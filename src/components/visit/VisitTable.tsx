@@ -17,6 +17,10 @@ import { VisitServicesList, VisitPlacePill, hasServiceDetails } from './VisitSer
 import { PaymentStatusDisplay } from './VisitPaymentDisplay';
 import { NoteCell } from './VisitNotesFeedback';
 import { RowActionsMenu } from './VisitRowActions';
+import {
+  AssistedVisitTableRow,
+  type AssistedVisitDisplay,
+} from '@/features/visits/AssistedVisitList';
 
 /** Every visit-table `<td>` shares the row's `--td-bg` (set on `<tr>`)
  *  so sticky cells stripe and hover the same as the rest of the row. */
@@ -89,6 +93,8 @@ export function VisitTable({
   selection,
   backTo,
   showColumnPicker = true,
+  assistedRows = [],
+  assistedPlacement = 'chronological',
 }: {
   rows: VisitCardData[];
   showDate: boolean;
@@ -109,10 +115,42 @@ export function VisitTable({
   selection?: VisitSelectionProps;
   backTo?: PatientProfileBackTarget;
   showColumnPicker?: boolean;
+  assistedRows?: AssistedVisitDisplay[];
+  assistedPlacement?: 'chronological' | 'after';
 }) {
   // The Actions column holds the note link and the feedback links. When nobody on screen may use either (front desk with
   // patient messages off), an empty column would only take width, so it is left out.
   const showActionsColumn = rows.some((r) => r.canViewNotes || r.canAskForFeedback);
+
+  type TableEntry =
+    | { kind: 'visit'; row: VisitCardData; date: string; order: number }
+    | { kind: 'assisted'; item: AssistedVisitDisplay; date: string; order: number };
+
+  const mergedEntries: TableEntry[] =
+    assistedRows.length === 0
+      ? rows.map((row, i) => ({ kind: 'visit', row, date: row.visitDate, order: i }))
+      : assistedPlacement === 'after'
+        ? [
+            ...rows.map((row, i) => ({ kind: 'visit' as const, row, date: row.visitDate, order: i })),
+            ...assistedRows.map((item, i) => ({
+              kind: 'assisted' as const,
+              item,
+              date: item.visit.visitDate,
+              order: rows.length + i,
+            })),
+          ]
+        : [
+            ...rows.map((row, i) => ({ kind: 'visit' as const, row, date: row.visitDate, order: i })),
+            ...assistedRows.map((item, i) => ({
+              kind: 'assisted' as const,
+              item,
+              date: item.visit.visitDate,
+              order: rows.length + i,
+            })),
+          ].sort((a, b) => {
+            const cmp = b.date.localeCompare(a.date);
+            return cmp !== 0 ? cmp : a.order - b.order;
+          });
   return (
     <div>
       {showColumnPicker && (
@@ -165,7 +203,25 @@ export function VisitTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
-            {rows.map((row, i) => (
+            {mergedEntries.map((entry, i) => {
+              if (entry.kind === 'assisted') {
+                return (
+                  <AssistedVisitTableRow
+                    key={`assisted-${entry.item.visit.visitId}`}
+                    visit={entry.item.visit}
+                    patientName={entry.item.patientName}
+                    ringColor={entry.item.ringColor}
+                    showDate={showDate}
+                    showPatient={showPatient}
+                    columnPrefs={columnPrefs}
+                    hasSelection={Boolean(selection)}
+                    showActionsColumn={showActionsColumn}
+                    backTo={backTo}
+                  />
+                );
+              }
+              const row = entry.row;
+              return (
               <tr
                 key={row.visitId}
                 className="group align-top bg-[var(--td-bg)] hover:bg-[var(--teal-light)]"
@@ -327,8 +383,9 @@ export function VisitTable({
                   />
                 </td>
               </tr>
-            ))}
-            {rows.length === 0 && (
+              );
+            })}
+            {mergedEntries.length === 0 && (
               <tr>
                 <td
                   colSpan={

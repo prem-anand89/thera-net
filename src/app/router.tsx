@@ -142,14 +142,30 @@ const ledgerRoute = createRoute({
   path: '/ledger',
   validateSearch: (
     search: Record<string, unknown>
-  ): { patientId?: string; tab?: (typeof LEDGER_TABS)[number]; filter?: 'not_collected' } => ({
-    ...(typeof search.patientId === 'string' ? { patientId: search.patientId } : {}),
-    // Landing straight on the unpaid visits (Workspace's Dues tile).
-    ...(search.filter === 'not_collected' ? { filter: 'not_collected' as const } : {}),
-    ...(LEDGER_TABS.includes(search.tab as (typeof LEDGER_TABS)[number])
-      ? { tab: search.tab as (typeof LEDGER_TABS)[number] }
-      : {}),
-  }),
+  ): {
+    patientId?: string;
+    tab?: (typeof LEDGER_TABS)[number];
+    filter?: 'not_collected';
+    year?: number;
+    month?: number;
+    therapist?: string;
+    bill?: 1;
+  } => {
+    const year = Number(search.year);
+    const month = Number(search.month);
+    return {
+      ...(typeof search.patientId === 'string' ? { patientId: search.patientId } : {}),
+      // Landing straight on the unpaid visits (Workspace's Dues tile).
+      ...(search.filter === 'not_collected' ? { filter: 'not_collected' as const } : {}),
+      ...(LEDGER_TABS.includes(search.tab as (typeof LEDGER_TABS)[number])
+        ? { tab: search.tab as (typeof LEDGER_TABS)[number] }
+        : {}),
+      ...(Number.isInteger(year) && year >= 2000 && year <= 2100 ? { year } : {}),
+      ...(Number.isInteger(month) && month >= 1 && month <= 12 ? { month } : {}),
+      ...(typeof search.therapist === 'string' && search.therapist ? { therapist: search.therapist } : {}),
+      ...(search.bill === 1 || search.bill === '1' || search.bill === true ? { bill: 1 as const } : {}),
+    };
+  },
   component: LedgerPage,
 });
 
@@ -532,6 +548,21 @@ const insightsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/insights',
   validateSearch: validateInsightsSearch,
+  beforeLoad: ({ search }) => {
+    if (search.tab === 'audit') {
+      throw redirect({
+        to: '/ledger',
+        search: {
+          tab: 'credits',
+          ...(typeof search.year === 'number' ? { year: search.year } : {}),
+          ...(typeof search.month === 'number' ? { month: search.month } : {}),
+          ...(typeof search.therapist === 'string' && search.therapist ? { therapist: search.therapist } : {}),
+          bill: 1,
+        },
+        replace: true,
+      });
+    }
+  },
   component: ReportsPage,
 });
 

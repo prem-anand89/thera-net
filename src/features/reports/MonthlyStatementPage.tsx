@@ -282,11 +282,11 @@ export function MonthlyStatementPage() {
         <p className="text-xs text-[var(--muted)]">
           Wondering where a Shared or Net figure came from?{' '}
           <Link
-            to="/insights"
-            search={{ tab: 'audit', year: selected.year, month: selected.month }}
+            to="/ledger"
+            search={{ tab: 'credits', year: selected.year, month: selected.month, bill: 1 }}
             className="font-medium text-[var(--teal)] hover:underline"
           >
-            See the attribution audit
+            See Credits
           </Link>{' '}
           for this month's per-visit detail.
         </p>

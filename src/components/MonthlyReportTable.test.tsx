@@ -6,7 +6,11 @@ import { MonthlyReportTable } from './MonthlyReportTable';
 import type { MonthlyReport, TherapistMonthRow } from '@/services/reportService';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+  Link: ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
+    <a aria-label={rest['aria-label'] as string | undefined} title={rest.title as string | undefined}>
+      {children}
+    </a>
+  ),
 }));
 
 afterEach(cleanup);
@@ -57,7 +61,7 @@ describe('MonthlyReportTable assisted column', () => {
     const cells = within(ravi).getAllByRole('cell').map((c) => c.textContent);
     // Billed-under-my-name columns stay at zero for the assistant; Visits stays 0; Assisted is 1.
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
-    const col = (name: string) => heads.findIndex((h) => h.startsWith(name));
+    const col = (name: string) => heads.findIndex((h) => h.includes(name));
     expect(cells[col('Bill Amount')]).toBe('₹0');
     expect(cells[col('Visits')]).toBe('0');
     expect(cells[col('Assisted')]).toBe('1');
@@ -73,5 +77,25 @@ describe('MonthlyReportTable assisted column', () => {
     render(<MonthlyReportTable report={report([row({})])} />);
     expect(screen.queryByText('Assisted')).toBeNull();
     expect(screen.queryByText(/counts each visit once/)).toBeNull();
+  });
+
+  it('places the negative-net ? link to the left of the amount so the figure stays flush right', () => {
+    const negative = row({ therapistId: 't3', therapistName: 'Dr Aishwarya', netPostTaxPaise: -171400 });
+    render(
+      <MonthlyReportTable
+        report={report([negative])}
+        partnerSplit={false}
+        showShared
+        auditLinkMonth={{ year: 2026, month: 11 }}
+      />
+    );
+    const tr = screen.getByText('Dr Aishwarya').closest('tr') as HTMLElement;
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
+    const netCell = within(tr).getAllByRole('cell')[heads.findIndex((h) => h.includes('Net'))]!;
+    const link = within(netCell).getByLabelText('Why is net negative? See attribution audit');
+    expect(link).toHaveTextContent('?');
+    // Marker is first child; amount text is last child so figures align flush right.
+    expect(netCell.firstElementChild).toBe(link);
+    expect(netCell.lastElementChild?.textContent).toBe('-₹1,714');
   });
 });

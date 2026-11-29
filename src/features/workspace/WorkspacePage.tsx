@@ -63,7 +63,7 @@ import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader'
 import { visitPermissions } from '@/features/visits/visitPermissions';
 import { splitDisplay, useVisitDetails, type VisitDetails } from '@/features/visits/visitDetails';
 import { useAssistedVisits } from '@/features/visits/assistedVisits';
-import { AssistedVisitList } from '@/features/visits/AssistedVisitList';
+import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
 import { resolveWorkspaceView, type WorkspaceViewChoice } from './workspaceView';
 import { WorkspaceViewToggle } from './WorkspaceViewToggle';
 import { TodayVisitsTotals } from './TodayVisitsExtras';
@@ -650,6 +650,23 @@ export function WorkspacePage() {
   );
   const patientNameById = useMemo(() => new Map((allPatients ?? []).map((p) => [p.id, p.name])), [allPatients]);
   const patientNameOf = useCallback((id: string) => patientNameById.get(id) ?? 'Patient', [patientNameById]);
+  const [showAllAssisted, setShowAllAssisted] = useState(false);
+  const myAssistedRingColor = useMemo(() => {
+    const me = scope.myTherapistId ? therapistRoster.get(scope.myTherapistId) : undefined;
+    return therapistColor(scope.myTherapistId ?? '', me?.color);
+  }, [scope.myTherapistId, therapistRoster]);
+  const assistedTodayDisplay: AssistedVisitDisplay[] = useMemo(
+    () =>
+      assistedToday.map((visit) => ({
+        visit,
+        patientName: patientNameOf(visit.patientId),
+        ringColor: myAssistedRingColor,
+      })),
+    [assistedToday, patientNameOf, myAssistedRingColor]
+  );
+  const visibleAssistedToday = showAllAssisted
+    ? assistedTodayDisplay
+    : assistedTodayDisplay.slice(0, 5);
   const treatments = useLiveQuery(() => repos.treatmentCatalog.list(clinic.id, true), [clinic.id]);
   const treatmentName = useMemo(
     () => new Map((treatments ?? []).map((t) => [t.id, t.name])),
@@ -1395,7 +1412,7 @@ export function WorkspacePage() {
       >
         {!today ? (
           <LoadingRows label="Loading today's visits" />
-        ) : visitsInView.length === 0 ? (
+        ) : visitsInView.length === 0 && assistedTodayDisplay.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
             No visits logged today — log one with &ldquo;+ New visit&rdquo;.
           </p>
@@ -1403,6 +1420,9 @@ export function WorkspacePage() {
           <>
             <ResponsiveVisitList
               rows={todayList.visible}
+              assistedRows={visibleAssistedToday}
+              assistedPlacement="after"
+              assistedCreditRight
               showDate={false}
               showPatient={true}
               showColumnPicker={false}
@@ -1452,6 +1472,19 @@ export function WorkspacePage() {
               backTo="/workspace"
             />
             <ShowMoreFooter list={todayList} noun="visits" />
+            {assistedTodayDisplay.length > 5 && (
+              <div className="mt-2 flex justify-center">
+                <button
+                  type="button"
+                  className="text-xs font-medium text-[var(--teal)] hover:underline"
+                  onClick={() => setShowAllAssisted((v) => !v)}
+                >
+                  {showAllAssisted
+                    ? 'Show fewer assisted'
+                    : `Show ${assistedTodayDisplay.length - 5} more assisted`}
+                </button>
+              </div>
+            )}
             <TodayVisitsTotals
               totals={visitTotals}
               label={
@@ -1471,26 +1504,6 @@ export function WorkspacePage() {
           </>
         )}
       </SectionCard>
-
-
-      {assistedToday.length > 0 && (
-        <SectionCard
-          title="Assisted today"
-          badge={
-            <span className="font-num rounded-full bg-[var(--paper)] px-2 py-0.5 text-xs font-semibold text-[var(--ink)]">
-              {assistedToday.length}
-            </span>
-          }
-        >
-          <AssistedVisitList
-            rows={assistedToday}
-            patientName={patientNameOf}
-            showDate={false}
-            assistantName={nameOfTherapist(scope.myTherapistId ?? '')}
-            viewerIsAssistant
-          />
-        </SectionCard>
-      )}
 
       {department !== 'ward' && (
         <SectionCard

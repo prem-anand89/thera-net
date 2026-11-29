@@ -71,9 +71,16 @@ describe('TherapistComparisonTable ranking', () => {
     row({ therapistName: 'Kiran', visitCount: 40, patientsTreated: 40, netPostTaxPaise: 3000 }),
   ];
 
-  it('marks the leader of each column and explains the minimum', () => {
+  it('marks the leader of each column to the left of the value and explains the minimum', () => {
     render(<TherapistComparisonTable rows={two} showPostTax={false} ownLabel="BM" />);
-    expect(screen.getAllByText('Top').length).toBeGreaterThan(0);
+    const topBadges = screen.getAllByText('Top');
+    expect(topBadges.length).toBeGreaterThan(0);
+    // In every cell carrying a Top badge, the badge comes before the numeric value (last child).
+    for (const badge of topBadges) {
+      const cell = badge.closest('td') as HTMLElement;
+      expect(cell.firstElementChild).toBe(badge);
+      expect(cell.lastElementChild).not.toBe(badge);
+    }
     expect(screen.getByText(/at least 20 patients treated/)).toBeInTheDocument();
   });
 

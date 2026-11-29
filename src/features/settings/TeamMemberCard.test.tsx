@@ -209,7 +209,8 @@ describe('TeamMemberCard — unlinked state while the member list loads', () => 
   it('shows both once the member list has loaded and found no login for them', () => {
     render1(linked, true);
     expect(screen.getByText('No login')).toBeInTheDocument();
-    expect(screen.getByText('Delete record')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Dr Linked' }));
+    expect(screen.getByRole('menuitem', { name: /Delete record/ })).toBeInTheDocument();
   });
 
   it('still shows them for a roster row with no login at all, even before the list loads', () => {

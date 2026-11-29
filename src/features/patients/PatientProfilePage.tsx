@@ -19,7 +19,8 @@ import { invoicesForPatient } from '@/domain/patientInvoices';
 import { remindToPay } from '@/features/invoices/remindToPay';
 import { useVisitDetails } from '@/features/visits/visitDetails';
 import { useAssistedVisits } from '@/features/visits/assistedVisits';
-import { AssistedVisitList } from '@/features/visits/AssistedVisitList';
+import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
+import { therapistColor } from '@/components/schedule/scheduleColors';
 import { usePermissions } from '@/app/usePermissions';
 import { PatientHeaderCard } from './PatientHeaderCard';
 import { NeedsAttentionCard, PatientSideRail } from './PatientSideRail';
@@ -226,6 +227,19 @@ export function PatientProfilePage() {
     clinicBillingConfig(clinic).therapistSplit
   );
   const assistedIds = useMemo(() => new Set(assistedVisits.map((a) => a.visitId)), [assistedVisits]);
+  const myTherapistColor = useMemo(() => {
+    const me = (therapists ?? []).find((t) => t.id === myTherapistId);
+    return therapistColor(myTherapistId ?? '', me?.color);
+  }, [therapists, myTherapistId]);
+  const assistedDisplayRows: AssistedVisitDisplay[] = useMemo(
+    () =>
+      assistedVisits.map((visit) => ({
+        visit,
+        patientName: patient?.name ?? 'Patient',
+        ringColor: myTherapistColor,
+      })),
+    [assistedVisits, patient?.name, myTherapistColor]
+  );
   const visitRows = useMemo(
     () =>
       [...(visits ?? [])]
@@ -730,17 +744,7 @@ export function PatientProfilePage() {
                     )}
                   </div>
                 )}
-                {assistedVisits.length > 0 && (
-                  <div className="border-b border-[var(--border)] px-5 pb-2">
-                    <AssistedVisitList
-                      rows={assistedVisits}
-                      patientName={() => patient?.name ?? 'Patient'}
-                      assistantName={nameOfTherapist(myTherapistId ?? '')}
-                      viewerIsAssistant
-                    />
-                  </div>
-                )}
-                {visitRows.length === 0 && assistedVisits.length > 0 ? null : visitRows.length === 0 ? (
+                {visitRows.length === 0 && assistedDisplayRows.length === 0 ? (
                   <div className="p-8 text-center">
                     <p className="text-sm text-[var(--muted)]">No visits recorded yet.</p>
                     <div className="mt-3">
@@ -749,7 +753,7 @@ export function PatientProfilePage() {
                       </Link>
                     </div>
                   </div>
-                ) : visibleVisitCardRows.length === 0 ? (
+                ) : visibleVisitCardRows.length === 0 && assistedDisplayRows.length === 0 ? (
                   <p className="p-4 text-sm text-[var(--muted)]">
                     All visits are {currencySymbol()}0 (package sessions) — uncheck "Hide {currencySymbol()}0 visits" to see them.
                   </p>
@@ -757,6 +761,7 @@ export function PatientProfilePage() {
                   <div className="p-5">
                     <ResponsiveVisitList
                       rows={visibleVisitCardRows}
+                      assistedRows={assistedDisplayRows}
                       showDate={true}
                       showPatient={false}
                       onInvoice={() => { }}

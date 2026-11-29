@@ -61,8 +61,8 @@ export function MonthlyReportTable({
           {r.sharedPaise !== 0 ? (
             auditLinkMonth && !isTotal ? (
               <Link
-                to="/insights"
-                search={{ tab: 'audit', year: auditLinkMonth.year, month: auditLinkMonth.month, therapist: r.therapistId }}
+                to="/ledger"
+                search={{ tab: 'credits', year: auditLinkMonth.year, month: auditLinkMonth.month, therapist: r.therapistId, bill: 1 }}
                 className="hover:underline"
                 title="See the visits behind this"
               >
@@ -77,16 +77,18 @@ export function MonthlyReportTable({
         </td>
       )}
       <td className={`${tdNum} font-semibold bg-[var(--teal-light)]/10 text-[var(--ink)]`}>
-        {formatAmount(r.netPostTaxPaise)}
         {auditLinkMonth && r.netPostTaxPaise < 0 && (
           <Link
-            to="/insights"
-            search={{ tab: 'audit', year: auditLinkMonth.year, month: auditLinkMonth.month, therapist: r.therapistId }}
-            className="ml-1.5 text-xs font-normal text-[var(--teal)] hover:underline"
+            to="/ledger"
+            search={{ tab: 'credits', year: auditLinkMonth.year, month: auditLinkMonth.month, therapist: r.therapistId, bill: 1 }}
+            aria-label="Why is net negative? See attribution audit"
+            title="See attribution audit"
+            className="mr-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] align-middle text-[11px] font-semibold text-[var(--teal)] hover:border-[var(--teal)] hover:bg-[var(--teal-light)]/30"
           >
-            Why?
+            ?
           </Link>
         )}
+        <span>{formatAmount(r.netPostTaxPaise)}</span>
       </td>
       <td className={tdNum}>{r.visitCount}</td>
       {showAssisted && <td className={tdNum}>{isTotal ? '—' : r.assistedVisitCount}</td>}
@@ -109,50 +111,50 @@ export function MonthlyReportTable({
           <th className={thNum}>Bill Amount</th>
           {partnerSplit && (
             <th className={thNum}>
-              {own} Share
               {showShared && <InfoTip text={`The clinic's own cut of the bill, before tax (${own} split % from Setup).`} />}
+              <span className={showShared ? 'ml-1' : undefined}>{own} Share</span>
             </th>
           )}
           {partnerSplit && (
             <th className={thNum}>
-              TDS Deducted
               {showShared && <InfoTip text="Tax Deducted at Source — withheld before payout, per the clinic's TDS basis." />}
+              <span className={showShared ? 'ml-1' : undefined}>TDS Deducted</span>
             </th>
           )}
           {partnerSplit && showPostTax && (
             <th className={thNum}>
-              Post Tax {own}
               {showShared && <InfoTip text={`${own} Share after TDS — what the clinic actually keeps from this bill.`} />}
+              <span className={showShared ? 'ml-1' : undefined}>Post Tax {own}</span>
             </th>
           )}
           {partnerSplit && (
             <th className={thNum}>
-              {partner} Share
               {showShared && (
                 <InfoTip
                   text={`${partner}'s share of the bill — the remainder after ${own}'s split %, before either side's tax. See TDS Deducted separately for what's withheld from ${own}'s cut.`}
                 />
               )}
+              <span className={showShared ? 'ml-1' : undefined}>{partner} Share</span>
             </th>
           )}
           {showShared && (
             <th className={thNum}>
-              Shared
               <InfoTip text="Money moved between therapists on split visits — negative for who gave it up, positive for who received it. Always nets to zero. Shown here as a share of the gross bill; the amount actually reflected in Net is the same % applied to the post-tax figure, so the two won't match exactly when tax applies." />
+              <span className="ml-1">Shared</span>
             </th>
           )}
           <th className={`${thNum} bg-[var(--teal-light)]/10 text-[var(--teal-strong)] font-bold`}>
-            Net
             <InfoTip text={`Post Tax ${own}, adjusted for same-visit splits and for a multi-session package's total spread evenly across the therapists who ran its sessions — the real figure for "how much did this therapist generate," not just whoever it was billed under.`} />
+            <span className="ml-1">Net</span>
           </th>
           <th className={thNum}>
-            Visits
             {showShared && <InfoTip text="Visits billed under this therapist's name. The bill, share, TDS and partner columns use the same visits." />}
+            <span className={showShared ? 'ml-1' : undefined}>Visits</span>
           </th>
           {showAssisted && (
             <th className={thNum}>
-              Assisted
               {showShared && <InfoTip text="Visits billed under a colleague where this therapist delivered a service. They are not in the Visits count; the revenue share from them is in Shared and Net." />}
+              <span className={showShared ? 'ml-1' : undefined}>Assisted</span>
             </th>
           )}
           <th className={thNum}>Patients</th>

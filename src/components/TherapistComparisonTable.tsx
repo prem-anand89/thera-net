@@ -96,7 +96,7 @@ export function TherapistComparisonTable({
   const anyLeader = Object.values(leaders).some((set) => set.size > 0);
   const lead = (metric: RankMetric, name: string) =>
     leaders[metric].has(name) ? (
-      <span className="ml-1 rounded bg-[var(--teal-light)] px-1 text-[9px] font-semibold uppercase text-[var(--teal-strong)]">
+      <span className="mr-1.5 rounded bg-[var(--teal-light)] px-1 text-[9px] font-semibold uppercase text-[var(--teal-strong)]">
         Top
       </span>
     ) : null;
@@ -140,13 +140,13 @@ export function TherapistComparisonTable({
                 </td>
                 <td className={tdN}>{formatAmount(row.billPaise)}</td>
                 {showPostTax && <td className={tdN}>{formatAmount(row.postTaxPaise)}</td>}
-                <td className={tdN}>{formatAmount(row.netPostTaxPaise)}{lead('net', row.therapistName)}</td>
-                <td className={tdN}>{row.patientsTreated}{lead('visits', row.therapistName)}</td>
+                <td className={tdN}>{lead('net', row.therapistName)}<span>{formatAmount(row.netPostTaxPaise)}</span></td>
+                <td className={tdN}>{lead('visits', row.therapistName)}<span>{row.patientsTreated}</span></td>
                 {showAssisted && <td className={tdN}>{row.assistedVisitCount ?? 0}</td>}
                 <td className={tdN}>{row.newPackages}</td>
                 <td className={tdN}>
-                  {row.retentionPct != null ? `${row.retentionPct}%` : '—'}
                   {lead('retention', row.therapistName)}
+                  <span>{row.retentionPct != null ? `${row.retentionPct}%` : '—'}</span>
                 </td>
                 {showUtilisation && (
                   <td
@@ -154,6 +154,7 @@ export function TherapistComparisonTable({
                     title={row.utilisationClinicHours ? 'Based on clinic hours — no personal hours set' : undefined}
                   >
                     <div className="flex items-center justify-end gap-2.5">
+                      {lead('utilisation', row.therapistName)}
                       {row.utilisation != null ? (
                         <>
                           <div
@@ -182,7 +183,6 @@ export function TherapistComparisonTable({
                       ) : (
                         <span className="text-[var(--muted)] font-num text-xs">—</span>
                       )}
-                      {lead('utilisation', row.therapistName)}
                     </div>
                   </td>
                 )}
