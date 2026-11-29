@@ -3,7 +3,8 @@ import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import type { MmtGrade, RegionKey, Side, StrengthRowV14 } from '@/domain/assessment/payload';
-import { REGION_OPTIONS } from '@/domain/assessment/regions';
+import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
+import { REGION_OPTIONS, regionLabel } from '@/domain/assessment/regions';
 import { peakOf, strengthLsi, trialMean } from '@/domain/assessment/symmetry';
 import {
   assessmentInputCls,
@@ -26,6 +27,8 @@ interface StrengthEntry {
   /** True for Grip strength: always dynamometer-only in kg, no make/break. */
   fixedHhd?: boolean;
   entryRegion?: RegionKey;
+  /** Non-primary region prefix owned by this entry (set when created under a secondary activeRegion or loaded with a prefix). */
+  prefixRegion?: RegionKey;
   regionManual?: boolean;
 }
 
@@ -94,6 +97,9 @@ function formatPreviousStrength(row: StrengthRowV14 | undefined): string | null 
  */
 export function ObjectiveStrengthCard({
   region,
+  primaryRegion,
+  activeRegion,
+  secondaryRegions,
   complaintSide,
   rows,
   previousStrength,
@@ -101,11 +107,13 @@ export function ObjectiveStrengthCard({
   pinnedIds,
   onTogglePin,
   readOnly,
-  namePrefix = '',
   heading = 'Strength / MMT',
-  allowPin = true,
 }: {
   region: string;
+  primaryRegion?: RegionKey | '';
+  activeRegion?: RegionKey | '';
+  /** Secondary regions currently examined; when provided, removing one prunes its entries from local state. */
+  secondaryRegions?: readonly RegionKey[];
   complaintSide?: Side;
   rows: readonly StrengthRowV14[];
   /** Read-only strength rows from the latest earlier completed assessment. */
@@ -114,14 +122,22 @@ export function ObjectiveStrengthCard({
   pinnedIds?: readonly string[];
   onTogglePin?: (pinId: string, hasName: boolean) => void;
   readOnly: boolean;
-  namePrefix?: string;
   heading?: string;
-  allowPin?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+
+  const resolvedPrimary: RegionKey | '' =
+    primaryRegion !== undefined ? primaryRegion : isRegionKey(region) ? region : '';
+  const resolvedActive: RegionKey | '' =
+    activeRegion !== undefined && activeRegion !== ''
+      ? activeRegion
+      : isRegionKey(region)
+        ? region
+        : resolvedPrimary;
+  const suggestionRegion: string = resolvedActive || region;
 
   // Measure strip defaults
   const [stripMmt, setStripMmt] = useState(true);
@@ -141,22 +157,22 @@ export function ObjectiveStrengthCard({
   const [entries, setEntries] = useState<StrengthEntry[]>(() => {
     const seen = new Map<string, { sides: ('R' | 'L' | 'Value')[]; region?: RegionKey }>();
     for (const r of rows) {
-      if (namePrefix && !r.muscle.startsWith(namePrefix)) continue;
-      if (!namePrefix && r.muscle.includes(' — ')) continue;
-      const display = namePrefix ? r.muscle.slice(namePrefix.length) : r.muscle;
-      const cur = seen.get(display) ?? { sides: [] };
+      const stored = r.muscle;
+      if (!stored) continue;
+      const cur = seen.get(stored) ?? { sides: [] };
       if (r.side && !cur.sides.includes(r.side)) cur.sides.push(r.side);
       if (!cur.region) {
-        cur.region = r.region ?? inferRegionFromFindingName(r.muscle);
+        cur.region =
+          splitRegionPrefix(stored).region ?? r.region ?? inferRegionFromFindingName(stored);
       }
-      seen.set(display, cur);
+      seen.set(stored, cur);
     }
     return [...seen.entries()].map(([name, info]) => ({
       id: `mmt-${nextIdRef.current++}`,
       name,
       sides: info.sides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
-      fixedHhd: /grip/i.test(name),
-      entryRegion: info.region ?? (isRegionKey(region) ? region : undefined),
+      fixedHhd: /grip/i.test(splitRegionPrefix(name).display),
+      entryRegion: info.region ?? (resolvedPrimary || undefined),
     }));
   });
 
@@ -165,36 +181,47 @@ export function ObjectiveStrengthCard({
       const existing = new Set(prev.map((e) => e.name));
       const additions: StrengthEntry[] = [];
       for (const r of rows) {
-        if (namePrefix && !r.muscle.startsWith(namePrefix)) continue;
-        if (!namePrefix && r.muscle.includes(' — ')) continue;
-        const display = namePrefix ? r.muscle.slice(namePrefix.length) : r.muscle;
-        if (!display || existing.has(display)) continue;
-        existing.add(display);
-        const sameRows = rows.filter((x) => x.muscle === r.muscle);
+        const stored = r.muscle;
+        if (!stored || existing.has(stored)) continue;
+        existing.add(stored);
+        const sameRows = rows.filter((x) => x.muscle === stored);
         const sameSides = sameRows.map((x) => x.side ?? 'R');
         const rowRegion =
+          splitRegionPrefix(stored).region ??
           sameRows.find((x) => x.region)?.region ??
-          inferRegionFromFindingName(r.muscle) ??
-          (isRegionKey(region) ? region : undefined);
+          inferRegionFromFindingName(stored) ??
+          (resolvedPrimary || undefined);
         additions.push({
           id: `mmt-${nextIdRef.current++}`,
-          name: display,
+          name: stored,
           sides: sameSides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
-          fixedHhd: /grip/i.test(display),
+          fixedHhd: /grip/i.test(splitRegionPrefix(stored).display),
           entryRegion: rowRegion,
         });
       }
       return additions.length ? [...prev, ...additions] : prev;
     });
-  }, [rows, namePrefix, region]);
+  }, [rows, resolvedPrimary]);
 
-  function fullMuscleName(displayName: string): string {
-    const trimmed = displayName.trim();
-    return namePrefix && trimmed ? `${namePrefix}${trimmed}` : trimmed;
+  // Prune entries belonging to a secondary region that was removed
+  useEffect(() => {
+    if (!secondaryRegions) return;
+    setEntries((prev) => {
+      const next = prev.filter((e) => {
+        const prefixReg = splitRegionPrefix(e.name).region;
+        if (!prefixReg) return true;
+        return prefixReg === resolvedPrimary || secondaryRegions.includes(prefixReg);
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [secondaryRegions, resolvedPrimary]);
+
+  function storedMuscleName(storedName: string): string {
+    return storedName.trim();
   }
 
-  function rowsForEntry(displayName: string): StrengthRowV14[] {
-    const muscle = fullMuscleName(displayName);
+  function rowsForEntry(storedName: string): StrengthRowV14[] {
+    const muscle = storedMuscleName(storedName);
     if (!muscle) return [];
     return rows.filter((r) => r.muscle === muscle);
   }
@@ -234,7 +261,7 @@ export function ObjectiveStrengthCard({
     const nonOverriddenMuscles = new Set(
       entries
         .filter((e) => !e.fixedHhd && !rowConfigs[e.id]?.overridden)
-        .map((e) => fullMuscleName(e.name))
+        .map((e) => storedMuscleName(e.name))
     );
     if (nonOverriddenMuscles.size > 0 && rows.length > 0) {
       onChangeRows(
@@ -263,7 +290,7 @@ export function ObjectiveStrengthCard({
     const nonOverridden = new Set(
       entries
         .filter((e) => !e.fixedHhd && !rowConfigs[e.id]?.overridden)
-        .map((e) => fullMuscleName(e.name))
+        .map((e) => storedMuscleName(e.name))
     );
     if (nonOverridden.size > 0 && rows.length > 0) {
       onChangeRows(
@@ -277,7 +304,7 @@ export function ObjectiveStrengthCard({
     const nonOverridden = new Set(
       entries
         .filter((e) => !e.fixedHhd && !rowConfigs[e.id]?.overridden)
-        .map((e) => fullMuscleName(e.name))
+        .map((e) => storedMuscleName(e.name))
     );
     if (nonOverridden.size > 0 && rows.length > 0) {
       onChangeRows(
@@ -292,17 +319,17 @@ export function ObjectiveStrengthCard({
     }
   }
 
-  function findSideRow(displayName: string, side: 'R' | 'L' | 'Value'): StrengthRowV14 | undefined {
-    const muscle = fullMuscleName(displayName);
+  function findSideRow(storedName: string, side: 'R' | 'L' | 'Value'): StrengthRowV14 | undefined {
+    const muscle = storedMuscleName(storedName);
     return rows.find((r) => r.muscle === muscle && (r.side ?? 'Value') === side);
   }
 
   function findPreviousSideRow(
-    displayName: string,
+    storedName: string,
     side: 'R' | 'L' | 'Value'
   ): StrengthRowV14 | undefined {
     if (!previousStrength?.length) return undefined;
-    const muscle = fullMuscleName(displayName).toLowerCase();
+    const muscle = storedMuscleName(storedName).toLowerCase();
     if (!muscle) return undefined;
     return previousStrength.find(
       (r) => r.muscle.trim().toLowerCase() === muscle && (r.side ?? 'Value') === side
@@ -314,7 +341,7 @@ export function ObjectiveStrengthCard({
     side: 'R' | 'L' | 'Value',
     updater: (cur: StrengthRowV14) => StrengthRowV14
   ) {
-    const muscle = fullMuscleName(entry.name);
+    const muscle = storedMuscleName(entry.name);
     if (!muscle) return;
     const cfg = getRowConfig(entry);
     const siblings = rowsForEntry(entry.name);
@@ -326,7 +353,8 @@ export function ObjectiveStrengthCard({
         (cfg.showHhd ? stripMethod : undefined));
     const sharedPosition = meta?.position ?? siblings.find((r) => r.position)?.position;
 
-    const rowRegion = entry.entryRegion ?? (isRegionKey(region) ? region : undefined);
+    const rowRegion =
+      splitRegionPrefix(muscle).region ?? entry.entryRegion ?? (resolvedPrimary || undefined);
     const base: StrengthRowV14 = findSideRow(entry.name, side) ?? {
       muscle,
       side,
@@ -381,7 +409,7 @@ export function ObjectiveStrengthCard({
         },
       }));
     }
-    const muscle = fullMuscleName(entry.name);
+    const muscle = storedMuscleName(entry.name);
     if (!muscle) return;
     onChangeRows(
       rows.map((r) => {
@@ -396,13 +424,26 @@ export function ObjectiveStrengthCard({
   }
 
   function addMuscle(name: string, custom = false) {
-    if (!custom && entries.some((e) => e.name === name)) return;
+    const stored = custom ? '' : storedRowName(name, resolvedActive, resolvedPrimary);
+    if (!custom && entries.some((e) => e.name === stored)) return;
     const isGrip = /grip/i.test(name);
     const id = `mmt-${nextIdRef.current++}`;
-    const entryRegion = isRegionKey(region) ? region : undefined;
+    const entryRegion = resolvedActive || (isRegionKey(region) ? region : undefined);
+    const prefixRegion =
+      resolvedActive && resolvedPrimary && resolvedActive !== resolvedPrimary
+        ? resolvedActive
+        : undefined;
     setEntries((prev) => [
       ...prev,
-      { id, name, sides: sidesForRegion(region), custom, fixedHhd: isGrip, entryRegion },
+      {
+        id,
+        name: stored,
+        sides: sidesForRegion(suggestionRegion),
+        custom,
+        fixedHhd: isGrip,
+        entryRegion,
+        prefixRegion,
+      },
     ]);
     if (isGrip) {
       setRowConfigs((prev) => ({
@@ -420,7 +461,8 @@ export function ObjectiveStrengthCard({
   function removeEntry(entry: StrengthEntry) {
     const entryIdx = entries.findIndex((e) => e.id === entry.id);
     if (entryIdx < 0) return;
-    const muscle = fullMuscleName(entry.name);
+    const muscle = storedMuscleName(entry.name);
+    const display = splitRegionPrefix(entry.name).display;
     const removedRowsWithIdx = muscle
       ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.muscle === muscle)
       : [];
@@ -428,7 +470,7 @@ export function ObjectiveStrengthCard({
     if (muscle) {
       onChangeRows(rows.filter((r) => r.muscle !== muscle));
     }
-    notifyRemove(entry.name.trim() || 'strength row', () => {
+    notifyRemove(display.trim() || 'strength row', () => {
       setEntries((prev) => {
         if (prev.some((e) => e.id === entry.id || (entry.name && e.name === entry.name))) {
           return prev;
@@ -450,15 +492,20 @@ export function ObjectiveStrengthCard({
     });
   }
 
-  function renameCustomEntry(entry: StrengthEntry, nextName: string) {
-    const oldMuscle = fullMuscleName(entry.name);
-    const newMuscle = fullMuscleName(nextName);
-    const isGrip = /grip/i.test(nextName);
+  function renameCustomEntry(entry: StrengthEntry, nextDisplay: string) {
+    const oldMuscle = storedMuscleName(entry.name);
+    const entryPrefixReg = entry.prefixRegion ?? splitRegionPrefix(entry.name).region;
+    const isGrip = /grip/i.test(nextDisplay);
     const inferred =
-      !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+      !entryPrefixReg && !entry.regionManual ? inferRegionFromFindingName(nextDisplay) : undefined;
     const nextRegion = entry.regionManual
       ? entry.entryRegion
-      : (inferred ?? (isRegionKey(region) ? region : undefined));
+      : (inferred ?? entryPrefixReg ?? (resolvedActive || undefined));
+    const nextStoredRaw =
+      nextDisplay && entryPrefixReg && !splitRegionPrefix(nextDisplay).region
+        ? `${regionPrefix(entryPrefixReg)}${nextDisplay}`
+        : nextDisplay;
+    const newMuscle = storedRowName(nextDisplay, entryPrefixReg, resolvedPrimary);
     const hasSavedRows = Boolean(oldMuscle && rows.some((r) => r.muscle === oldMuscle));
     const nextSides =
       !hasSavedRows &&
@@ -470,7 +517,7 @@ export function ObjectiveStrengthCard({
     setEntries((prev) =>
       prev.map((e) =>
         e.id === entry.id
-          ? { ...e, name: nextName, fixedHhd: isGrip, entryRegion: nextRegion, sides: nextSides }
+          ? { ...e, name: nextStoredRaw, fixedHhd: isGrip, entryRegion: nextRegion, sides: nextSides }
           : e
       )
     );
@@ -490,7 +537,7 @@ export function ObjectiveStrengthCard({
   }
 
   function changeCustomRegion(entry: StrengthEntry, nextRegion: RegionKey | undefined) {
-    const muscle = fullMuscleName(entry.name);
+    const muscle = storedMuscleName(entry.name);
     const hasSavedRows = Boolean(muscle && rows.some((r) => r.muscle === muscle));
     const nextSides =
       !hasSavedRows &&
@@ -502,7 +549,12 @@ export function ObjectiveStrengthCard({
     setEntries((prev) =>
       prev.map((e) =>
         e.id === entry.id
-          ? { ...e, entryRegion: nextRegion, regionManual: true, sides: nextSides }
+          ? {
+              ...e,
+              entryRegion: nextRegion,
+              regionManual: true,
+              sides: nextSides,
+            }
           : e
       )
     );
@@ -567,11 +619,11 @@ export function ObjectiveStrengthCard({
     });
   }
 
-  const suggestions = region ? (MMT_BY_REGION[region] ?? []) : [];
+  const suggestions = suggestionRegion ? (MMT_BY_REGION[suggestionRegion] ?? []) : [];
   const activeEntryNames = new Set(entries.map((e) => e.name));
 
   return (
-    <Block title={heading} testId={namePrefix ? undefined : 'objective-block-strength'}>
+    <Block title={heading} testId="objective-block-strength">
       <p className="pb-1 text-[11px] text-[var(--muted)]">standard 0–5 grading or dynamometer</p>
 
       <div onKeyDown={handleNumberEnterNav}>
@@ -579,7 +631,8 @@ export function ObjectiveStrengthCard({
         <FieldRow label="Add a muscle">
           <div className="flex flex-wrap items-center gap-1.5">
             {suggestions.map((name) => {
-              const added = activeEntryNames.has(name);
+              const stored = storedRowName(name, resolvedActive, resolvedPrimary);
+              const added = activeEntryNames.has(stored);
               return (
                 <ChipButton
                   key={name}
@@ -735,7 +788,13 @@ export function ObjectiveStrengthCard({
             }
           }
 
-          const pinId = makePinId('mmt', region, entry.name);
+          const { display, region: prefixRegion } = splitRegionPrefix(entry.name);
+          const effectiveEntryRegion =
+            prefixRegion ?? entry.entryRegion ?? (resolvedPrimary || undefined);
+          const showRegionPill = Boolean(
+            effectiveEntryRegion && resolvedPrimary && effectiveEntryRegion !== resolvedPrimary
+          );
+          const pinId = makePinId('mmt', effectiveEntryRegion ?? region, display);
           const isPinned = Boolean(pinnedIds?.includes(pinId));
 
           const actionButtons = (
@@ -744,7 +803,7 @@ export function ObjectiveStrengthCard({
                 type="button"
                 disabled={readOnly}
                 aria-expanded={isDetailOpen}
-                aria-label={`More options for ${entry.name || 'muscle'}`}
+                aria-label={`More options for ${display || 'muscle'}`}
                 title="Trials, make / break, position, measures"
                 onClick={() => setDetailOpen((prev) => ({ ...prev, [entry.id]: !isDetailOpen }))}
                 className={`inline-flex h-6 items-center justify-center rounded border px-1.5 text-xs font-bold leading-none transition-colors disabled:opacity-40 ${isDetailOpen
@@ -755,14 +814,14 @@ export function ObjectiveStrengthCard({
                 ⋯
               </Button>
 
-              {allowPin && onTogglePin && (
+              {onTogglePin && (
                 <Button
                   type="button"
                   disabled={readOnly}
-                  aria-label={`Pin ${entry.name || 'muscle'} for follow-up`}
+                  aria-label={`Pin ${display || 'muscle'} for follow-up`}
                   aria-pressed={isPinned}
                   title="Pin to re-measure at every visit"
-                  onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
+                  onClick={() => onTogglePin(pinId, Boolean(display.trim()))}
                   className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${isPinned
                       ? 'text-[var(--amber-strong)]'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
@@ -775,7 +834,7 @@ export function ObjectiveStrengthCard({
               <Button
                 type="button"
                 disabled={readOnly}
-                aria-label={`Remove ${entry.name || 'muscle'}`}
+                aria-label={`Remove ${display || 'muscle'}`}
                 onClick={() => removeEntry(entry)}
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
               >
@@ -791,34 +850,42 @@ export function ObjectiveStrengthCard({
                 disabled={readOnly}
                 aria-label="Custom muscle group name"
                 placeholder="Muscle group…"
-                value={entry.name}
+                value={display}
                 onChange={(e) => renameCustomEntry(entry, e.target.value)}
                 className={`${assessmentInputCls} !py-1 !text-xs`}
               />
-              {!namePrefix && (
-                <select
-                  disabled={readOnly}
-                  aria-label="Custom muscle region"
-                  value={entry.entryRegion ?? ''}
-                  onChange={(e) =>
-                    changeCustomRegion(
-                      entry,
-                      isRegionKey(e.target.value) ? e.target.value : undefined
-                    )
-                  }
-                  className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
-                >
-                  <option value="">Region…</option>
-                  {REGION_OPTIONS.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <select
+                disabled={readOnly}
+                aria-label="Custom muscle region"
+                value={effectiveEntryRegion ?? ''}
+                onChange={(e) =>
+                  changeCustomRegion(
+                    entry,
+                    isRegionKey(e.target.value) ? e.target.value : undefined
+                  )
+                }
+                className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+              >
+                <option value="">Region…</option>
+                {REGION_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           ) : (
-            <span className="block truncate font-semibold text-[var(--ink)]">{entry.name}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="truncate font-semibold text-[var(--ink)]">{display}</span>
+              {showRegionPill && effectiveEntryRegion && (
+                <span
+                  data-testid="row-region-pill"
+                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--muted)]"
+                >
+                  {regionLabel(effectiveEntryRegion)}
+                </span>
+              )}
+            </div>
           );
 
           return (
@@ -847,8 +914,8 @@ export function ObjectiveStrengthCard({
                       const affected = isAffectedSide(complaintSide, side);
                       const sideLabel =
                         side === 'Value'
-                          ? entry.name || 'Strength'
-                          : `${entry.name || 'Strength'} ${side}`;
+                          ? display || 'Strength'
+                          : `${display || 'Strength'} ${side}`;
                       const sideKey = `${entry.id}:${side}`;
                       const hasTrials = Boolean(sideRow?.trials && sideRow.trials.length > 0);
                       const derivedPeak = peakOf(sideRow?.trials, sideRow?.peak);

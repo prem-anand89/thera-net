@@ -10,7 +10,8 @@ import {
   type UmnSigns,
 } from '@/domain/assessment/neuroScreen';
 import type { NamedFindingV14, ObjectiveV14, RegionKey, Side } from '@/domain/assessment/payload';
-import { REGION_OPTIONS } from '@/domain/assessment/regions';
+import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
+import { REGION_OPTIONS, regionLabel } from '@/domain/assessment/regions';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -62,24 +63,30 @@ interface SpecialEntry {
   test: string;
   custom?: boolean;
   entryRegion?: RegionKey;
+  /** Non-primary region prefix owned by this entry (set when created under a secondary activeRegion or loaded with a prefix). */
+  prefixRegion?: RegionKey;
   regionManual?: boolean;
 }
 
 export function ObjectiveSpecialTestsCard({
   region,
+  primaryRegion,
+  activeRegion,
+  secondaryRegions,
   complaintSide,
   rows,
   onChangeRows,
   readOnly,
-  namePrefix = '',
   heading = 'Special tests',
 }: {
   region: string;
+  primaryRegion?: RegionKey | '';
+  activeRegion?: RegionKey | '';
+  secondaryRegions?: readonly RegionKey[];
   complaintSide?: Side;
   rows: readonly SpecialTestRow[];
   onChangeRows: (next: SpecialTestRow[]) => void;
   readOnly: boolean;
-  namePrefix?: string;
   heading?: string;
 }) {
   const notifyRemove = useUndoRemove();
@@ -87,21 +94,32 @@ export function ObjectiveSpecialTestsCard({
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+
+  const resolvedPrimary: RegionKey | '' =
+    primaryRegion !== undefined ? primaryRegion : isRegionKey(region) ? region : '';
+  const resolvedActive: RegionKey | '' =
+    activeRegion !== undefined && activeRegion !== ''
+      ? activeRegion
+      : isRegionKey(region)
+        ? region
+        : resolvedPrimary;
+  const suggestionRegion: string = resolvedActive || region;
+
   const [entries, setEntries] = useState<SpecialEntry[]>(() => {
     const seen = new Set<string>();
     const list: SpecialEntry[] = [];
     for (const r of rows) {
-      if (namePrefix ? !r.test.startsWith(namePrefix) : r.test.includes(' — ')) continue;
-      const display = namePrefix ? r.test.slice(namePrefix.length) : r.test;
-      if (!display || seen.has(display)) continue;
-      seen.add(display);
+      const stored = r.test;
+      if (!stored || seen.has(stored)) continue;
+      seen.add(stored);
       list.push({
         id: `st-${nextIdRef.current++}`,
-        test: display,
+        test: stored,
         entryRegion:
+          splitRegionPrefix(stored).region ??
           r.region ??
-          inferRegionFromFindingName(r.test) ??
-          (isRegionKey(region) ? region : undefined),
+          inferRegionFromFindingName(stored) ??
+          (resolvedPrimary || undefined),
       });
     }
     return list;
@@ -112,45 +130,60 @@ export function ObjectiveSpecialTestsCard({
       const existing = new Set(prev.map((e) => e.test));
       const additions: SpecialEntry[] = [];
       for (const r of rows) {
-        if (namePrefix && !r.test.startsWith(namePrefix)) continue;
-        if (!namePrefix && r.test.includes(' — ')) continue;
-        const display = namePrefix ? r.test.slice(namePrefix.length) : r.test;
-        if (!display || existing.has(display)) continue;
-        existing.add(display);
+        const stored = r.test;
+        if (!stored || existing.has(stored)) continue;
+        existing.add(stored);
         additions.push({
           id: `st-${nextIdRef.current++}`,
-          test: display,
+          test: stored,
           entryRegion:
+            splitRegionPrefix(stored).region ??
             r.region ??
-            inferRegionFromFindingName(r.test) ??
-            (isRegionKey(region) ? region : undefined),
+            inferRegionFromFindingName(stored) ??
+            (resolvedPrimary || undefined),
         });
       }
       return additions.length ? [...prev, ...additions] : prev;
     });
-  }, [rows, namePrefix, region]);
+  }, [rows, resolvedPrimary]);
 
-  function fullTestName(display: string): string {
-    const t = display.trim();
-    return namePrefix && t ? `${namePrefix}${t}` : t;
+  useEffect(() => {
+    if (!secondaryRegions) return;
+    setEntries((prev) => {
+      const next = prev.filter((e) => {
+        const prefixReg = splitRegionPrefix(e.test).region;
+        if (!prefixReg) return true;
+        return prefixReg === resolvedPrimary || secondaryRegions.includes(prefixReg);
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [secondaryRegions, resolvedPrimary]);
+
+  function storedTestName(storedName: string): string {
+    return storedName.trim();
   }
 
-  function findSideRow(display: string, side: 'R' | 'L' | 'Value'): SpecialTestRow | undefined {
-    const key = fullTestName(display);
+  function findSideRow(storedName: string, side: 'R' | 'L' | 'Value'): SpecialTestRow | undefined {
+    const key = storedTestName(storedName);
     return rows.find((r) => r.test === key && (side === 'Value' ? !r.side : r.side === side));
   }
 
   function addTest(name: string, custom = false) {
-    if (!custom && entries.some((e) => e.test === name)) return;
-    const inferred = !custom && !namePrefix ? inferRegionFromFindingName(name) : undefined;
-    const entryRegion = inferred ?? (isRegionKey(region) ? region : undefined);
+    const stored = custom ? '' : storedRowName(name, resolvedActive, resolvedPrimary);
+    if (!custom && entries.some((e) => e.test === stored)) return;
+    const prefixRegion =
+      resolvedActive && resolvedPrimary && resolvedActive !== resolvedPrimary
+        ? resolvedActive
+        : undefined;
+    const inferred = !custom && !prefixRegion ? inferRegionFromFindingName(name) : undefined;
+    const entryRegion = inferred ?? (resolvedActive || (isRegionKey(region) ? region : undefined));
     const id = `st-${nextIdRef.current++}`;
-    setEntries((prev) => [...prev, { id, test: name, custom, entryRegion }]);
+    setEntries((prev) => [...prev, { id, test: stored, custom, entryRegion, prefixRegion }]);
     if (custom) reveal(`special-test-row-${id}`, { focusFirst: true });
   }
 
   function moveLegacyUnsidedToSide(entry: SpecialEntry, side: 'R' | 'L') {
-    const key = fullTestName(entry.test);
+    const key = storedTestName(entry.test);
     if (!key) return;
     const unsidedIdx = rows.findIndex((r) => r.test === key && !r.side);
     if (unsidedIdx < 0) return;
@@ -158,7 +191,10 @@ export function ObjectiveSpecialTestsCard({
     const targetIdx = rows.findIndex((r) => r.test === key && r.side === side);
     const prevTargetRow = targetIdx >= 0 ? rows[targetIdx] : undefined;
     const rowRegion =
-      entry.entryRegion ?? unsidedRow.region ?? (isRegionKey(region) ? region : undefined);
+      splitRegionPrefix(key).region ??
+      entry.entryRegion ??
+      unsidedRow.region ??
+      (resolvedPrimary || undefined);
     const movedRow: SpecialTestRow = {
       test: key,
       result: unsidedRow.result,
@@ -173,8 +209,9 @@ export function ObjectiveSpecialTestsCard({
         ? withoutUnsided.map((r, i) => (i === existingSideIdx ? movedRow : r))
         : [...withoutUnsided, movedRow];
     onChangeRows(nextRows);
+    const display = splitRegionPrefix(entry.test).display;
     notifyRemove(
-      `${entry.test.trim() || 'special test'} (${unsidedRow.result} → ${side})`,
+      `${display.trim() || 'special test'} (${unsidedRow.result} → ${side})`,
       () => {
         let restored = [...rowsRef.current];
         if (prevTargetRow) {
@@ -194,13 +231,14 @@ export function ObjectiveSpecialTestsCard({
   }
 
   function removeLegacyUnsided(entry: SpecialEntry) {
-    const key = fullTestName(entry.test);
+    const key = storedTestName(entry.test);
     if (!key) return;
     const unsidedIdx = rows.findIndex((r) => r.test === key && !r.side);
     if (unsidedIdx < 0) return;
     const unsidedRow = rows[unsidedIdx];
+    const display = splitRegionPrefix(entry.test).display;
     onChangeRows(rows.filter((r) => !(r.test === key && !r.side)));
-    notifyRemove(`unassigned ${entry.test.trim() || 'special test'}`, () => {
+    notifyRemove(`unassigned ${display.trim() || 'special test'}`, () => {
       const restored = [...rowsRef.current];
       if (!restored.some((r) => r.test === key && !r.side)) {
         restored.splice(Math.min(unsidedIdx, restored.length), 0, unsidedRow);
@@ -214,7 +252,7 @@ export function ObjectiveSpecialTestsCard({
     side: 'R' | 'L' | 'Value',
     result: SpecialTestRow['result']
   ) {
-    const key = fullTestName(entry.test);
+    const key = storedTestName(entry.test);
     if (!key) return;
     const matches = (r: SpecialTestRow) =>
       r.test === key && (side === 'Value' ? !r.side : r.side === side);
@@ -224,7 +262,10 @@ export function ObjectiveSpecialTestsCard({
       return;
     }
     const rowRegion =
-      entry.entryRegion ?? existing?.region ?? (isRegionKey(region) ? region : undefined);
+      splitRegionPrefix(key).region ??
+      entry.entryRegion ??
+      existing?.region ??
+      (resolvedPrimary || undefined);
     const nextRow: SpecialTestRow = {
       test: key,
       result,
@@ -242,16 +283,25 @@ export function ObjectiveSpecialTestsCard({
     }
   }
 
-  function renameEntry(entry: SpecialEntry, nextName: string) {
-    const oldKey = fullTestName(entry.test);
-    const newKey = fullTestName(nextName);
+  function renameEntry(entry: SpecialEntry, nextDisplay: string) {
+    const oldKey = storedTestName(entry.test);
+    const entryPrefixReg = entry.prefixRegion ?? splitRegionPrefix(entry.test).region;
     const inferred =
-      !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+      !entryPrefixReg && !entry.regionManual
+        ? inferRegionFromFindingName(nextDisplay)
+        : undefined;
     const nextRegion = entry.regionManual
       ? entry.entryRegion
-      : (inferred ?? (isRegionKey(region) ? region : undefined));
+      : (inferred ?? entryPrefixReg ?? (resolvedActive || undefined));
+    const nextStoredRaw =
+      nextDisplay && entryPrefixReg && !splitRegionPrefix(nextDisplay).region
+        ? `${regionPrefix(entryPrefixReg)}${nextDisplay}`
+        : nextDisplay;
+    const newKey = storedRowName(nextDisplay, entryPrefixReg, resolvedPrimary);
     setEntries((prev) =>
-      prev.map((e) => (e.id === entry.id ? { ...e, test: nextName, entryRegion: nextRegion } : e))
+      prev.map((e) =>
+        e.id === entry.id ? { ...e, test: nextStoredRaw, entryRegion: nextRegion } : e
+      )
     );
     if (oldKey && (oldKey !== newKey || nextRegion !== entry.entryRegion)) {
       onChangeRows(
@@ -269,10 +319,12 @@ export function ObjectiveSpecialTestsCard({
   }
 
   function changeCustomRegion(entry: SpecialEntry, nextRegion: RegionKey | undefined) {
-    const key = fullTestName(entry.test);
+    const key = storedTestName(entry.test);
     setEntries((prev) =>
       prev.map((e) =>
-        e.id === entry.id ? { ...e, entryRegion: nextRegion, regionManual: true } : e
+        e.id === entry.id
+          ? { ...e, entryRegion: nextRegion, regionManual: true }
+          : e
       )
     );
     if (key) {
@@ -291,13 +343,14 @@ export function ObjectiveSpecialTestsCard({
   function removeEntry(entry: SpecialEntry) {
     const entryIdx = entries.findIndex((e) => e.id === entry.id);
     if (entryIdx < 0) return;
-    const key = fullTestName(entry.test);
+    const key = storedTestName(entry.test);
+    const display = splitRegionPrefix(entry.test).display;
     const removedRowsWithIdx = key
       ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.test === key)
       : [];
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
     if (key) onChangeRows(rows.filter((r) => r.test !== key));
-    notifyRemove(entry.test.trim() || 'special test', () => {
+    notifyRemove(display.trim() || 'special test', () => {
       setEntries((prev) => {
         if (prev.some((e) => e.id === entry.id || (entry.test && e.test === entry.test))) {
           return prev;
@@ -318,18 +371,19 @@ export function ObjectiveSpecialTestsCard({
     });
   }
 
-  const suggestions = region ? (SPECIAL_TESTS_BY_REGION[region] ?? []) : [];
+  const suggestions = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
   const activeNames = new Set(entries.map((e) => e.test));
 
   return (
-    <Block title={heading} testId={namePrefix ? undefined : 'objective-block-special-tests'}>
+    <Block title={heading} testId="objective-block-special-tests">
       <p className="pb-1 text-[11px] text-[var(--muted)]">provocative / diagnostic</p>
 
       <div>
         <FieldRow label="Add a test">
           <div className="flex flex-wrap items-center gap-1.5">
             {suggestions.map((name) => {
-              const added = activeNames.has(name);
+              const stored = storedRowName(name, resolvedActive, resolvedPrimary);
+              const added = activeNames.has(stored);
               return (
                 <ChipButton
                   key={name}
@@ -353,9 +407,14 @@ export function ObjectiveSpecialTestsCard({
         </FieldRow>
 
         {entries.map((entry) => {
-          const label = entry.test || 'Special test';
-          const effectiveEntryRegion = entry.entryRegion ?? region;
-          const baseSides = sidesForRegion(effectiveEntryRegion);
+          const { display, region: prefixRegion } = splitRegionPrefix(entry.test);
+          const label = display || 'Special test';
+          const effectiveEntryRegion =
+            prefixRegion ?? entry.entryRegion ?? (resolvedPrimary || undefined);
+          const showRegionPill = Boolean(
+            effectiveEntryRegion && resolvedPrimary && effectiveEntryRegion !== resolvedPrimary
+          );
+          const baseSides = sidesForRegion(effectiveEntryRegion ?? region);
           const legacyUnsidedRow =
             baseSides[0] !== 'Value' ? findSideRow(entry.test, 'Value') : undefined;
           const entrySides: readonly ('R' | 'L' | 'Value')[] = baseSides;
@@ -379,34 +438,42 @@ export function ObjectiveSpecialTestsCard({
                 disabled={readOnly}
                 aria-label="Custom special test name"
                 placeholder="Test name…"
-                value={entry.test}
+                value={display}
                 onChange={(e) => renameEntry(entry, e.target.value)}
                 className={`${assessmentInputCls} !py-1 !text-xs`}
               />
-              {!namePrefix && (
-                <select
-                  disabled={readOnly}
-                  aria-label="Custom special test region"
-                  value={entry.entryRegion ?? ''}
-                  onChange={(e) =>
-                    changeCustomRegion(
-                      entry,
-                      isRegionKey(e.target.value) ? e.target.value : undefined
-                    )
-                  }
-                  className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
-                >
-                  <option value="">Region…</option>
-                  {REGION_OPTIONS.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <select
+                disabled={readOnly}
+                aria-label="Custom special test region"
+                value={effectiveEntryRegion ?? ''}
+                onChange={(e) =>
+                  changeCustomRegion(
+                    entry,
+                    isRegionKey(e.target.value) ? e.target.value : undefined
+                  )
+                }
+                className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+              >
+                <option value="">Region…</option>
+                {REGION_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           ) : (
-            <span className="font-semibold text-[var(--ink)]">{entry.test}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-[var(--ink)]">{display}</span>
+              {showRegionPill && effectiveEntryRegion && (
+                <span
+                  data-testid="row-region-pill"
+                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--muted)]"
+                >
+                  {regionLabel(effectiveEntryRegion)}
+                </span>
+              )}
+            </div>
           );
 
           return (

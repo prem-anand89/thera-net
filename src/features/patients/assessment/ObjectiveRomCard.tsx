@@ -3,7 +3,8 @@ import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import type { RegionKey, RomRowV14, Side } from '@/domain/assessment/payload';
-import { REGION_OPTIONS } from '@/domain/assessment/regions';
+import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
+import { REGION_OPTIONS, regionLabel } from '@/domain/assessment/regions';
 import { romDifference } from '@/domain/assessment/symmetry';
 import {
   assessmentInputCls,
@@ -28,6 +29,8 @@ interface RomEntry {
   sides: readonly ('R' | 'L' | 'Value')[];
   custom?: boolean;
   entryRegion?: RegionKey;
+  /** Non-primary region prefix owned by this entry (set when created under a secondary activeRegion or loaded with a prefix). */
+  prefixRegion?: RegionKey;
   regionManual?: boolean;
 }
 
@@ -142,6 +145,9 @@ function DegreeBox({
  */
 export function ObjectiveRomCard({
   region,
+  primaryRegion,
+  activeRegion,
+  secondaryRegions,
   complaintSide,
   rows,
   previousRom,
@@ -149,11 +155,14 @@ export function ObjectiveRomCard({
   pinnedIds,
   onTogglePin,
   readOnly,
-  namePrefix = '',
   heading = 'Range of motion',
-  allowPin = true,
+  highlighted,
 }: {
   region: string;
+  primaryRegion?: RegionKey | '';
+  activeRegion?: RegionKey | '';
+  /** Secondary regions currently examined; when provided, removing one prunes its entries from local state. */
+  secondaryRegions?: readonly RegionKey[];
   complaintSide?: Side;
   rows: readonly RomRowV14[];
   /** Read-only ROM rows from the latest earlier completed assessment. */
@@ -162,33 +171,42 @@ export function ObjectiveRomCard({
   pinnedIds?: readonly string[];
   onTogglePin?: (pinId: string, hasName: boolean) => void;
   readOnly: boolean;
-  /** Optional prefix when rendered inside "+ Another region" (e.g. "Hip — "). */
-  namePrefix?: string;
   heading?: string;
-  allowPin?: boolean;
+  highlighted?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+
+  const resolvedPrimary: RegionKey | '' =
+    primaryRegion !== undefined ? primaryRegion : isRegionKey(region) ? region : '';
+  const resolvedActive: RegionKey | '' =
+    activeRegion !== undefined && activeRegion !== ''
+      ? activeRegion
+      : isRegionKey(region)
+        ? region
+        : resolvedPrimary;
+  const suggestionRegion: string = resolvedActive || region;
+
   const [entries, setEntries] = useState<RomEntry[]>(() => {
     const seen = new Map<string, { sides: ('R' | 'L' | 'Value')[]; region?: RegionKey }>();
     for (const r of rows) {
-      if (namePrefix && !r.movement.startsWith(namePrefix)) continue;
-      if (!namePrefix && r.movement.includes(' — ')) continue;
-      const display = namePrefix ? r.movement.slice(namePrefix.length) : r.movement;
-      const cur = seen.get(display) ?? { sides: [] };
+      const stored = r.movement;
+      if (!stored) continue;
+      const cur = seen.get(stored) ?? { sides: [] };
       if (r.side && !cur.sides.includes(r.side)) cur.sides.push(r.side);
       if (!cur.region) {
-        cur.region = r.region ?? inferRegionFromFindingName(r.movement);
+        cur.region =
+          splitRegionPrefix(stored).region ?? r.region ?? inferRegionFromFindingName(stored);
       }
-      seen.set(display, cur);
+      seen.set(stored, cur);
     }
     return [...seen.entries()].map(([name, info]) => ({
       id: `rom-${nextIdRef.current++}`,
       name,
       sides: info.sides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
-      entryRegion: info.region ?? (isRegionKey(region) ? region : undefined),
+      entryRegion: info.region ?? (resolvedPrimary || undefined),
     }));
   });
 
@@ -198,49 +216,60 @@ export function ObjectiveRomCard({
       const existing = new Set(prev.map((e) => e.name));
       const additions: RomEntry[] = [];
       for (const r of rows) {
-        if (namePrefix && !r.movement.startsWith(namePrefix)) continue;
-        if (!namePrefix && r.movement.includes(' — ')) continue;
-        const display = namePrefix ? r.movement.slice(namePrefix.length) : r.movement;
-        if (!display || existing.has(display)) continue;
-        existing.add(display);
-        const sameRows = rows.filter((x) => x.movement === r.movement);
+        const stored = r.movement;
+        if (!stored || existing.has(stored)) continue;
+        existing.add(stored);
+        const sameRows = rows.filter((x) => x.movement === stored);
         const sameNameSides = sameRows.map((x) => x.side ?? 'R');
         const rowRegion =
+          splitRegionPrefix(stored).region ??
           sameRows.find((x) => x.region)?.region ??
-          inferRegionFromFindingName(r.movement) ??
-          (isRegionKey(region) ? region : undefined);
+          inferRegionFromFindingName(stored) ??
+          (resolvedPrimary || undefined);
         additions.push({
           id: `rom-${nextIdRef.current++}`,
-          name: display,
+          name: stored,
           sides: sameNameSides.includes('Value') ? (['Value'] as const) : (['R', 'L'] as const),
           entryRegion: rowRegion,
         });
       }
       return additions.length ? [...prev, ...additions] : prev;
     });
-  }, [rows, namePrefix, region]);
+  }, [rows, resolvedPrimary]);
+
+  // Prune entries belonging to a secondary region that was removed
+  useEffect(() => {
+    if (!secondaryRegions) return;
+    setEntries((prev) => {
+      const next = prev.filter((e) => {
+        const prefixReg = splitRegionPrefix(e.name).region;
+        if (!prefixReg) return true;
+        return prefixReg === resolvedPrimary || secondaryRegions.includes(prefixReg);
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [secondaryRegions, resolvedPrimary]);
 
   const [passiveOpen, setPassiveOpen] = useState<Record<string, boolean>>({});
 
-  const suggestions = region ? (ROM_BY_REGION[region] ?? []) : [];
+  const suggestions = suggestionRegion ? (ROM_BY_REGION[suggestionRegion] ?? []) : [];
   const activeEntryNames = new Set(entries.map((e) => e.name));
 
-  function fullMovementName(displayName: string): string {
-    const trimmed = displayName.trim();
-    return namePrefix && trimmed ? `${namePrefix}${trimmed}` : trimmed;
+  function storedMovementName(storedName: string): string {
+    return storedName.trim();
   }
 
-  function findSideRow(displayName: string, side: 'R' | 'L' | 'Value'): RomRowV14 | undefined {
-    const target = fullMovementName(displayName);
+  function findSideRow(storedName: string, side: 'R' | 'L' | 'Value'): RomRowV14 | undefined {
+    const target = storedMovementName(storedName);
     return rows.find((r) => r.movement === target && (r.side ?? 'Value') === side);
   }
 
   function findPreviousSideRow(
-    displayName: string,
+    storedName: string,
     side: 'R' | 'L' | 'Value'
   ): RomRowV14 | undefined {
     if (!previousRom?.length) return undefined;
-    const target = fullMovementName(displayName).toLowerCase();
+    const target = storedMovementName(storedName).toLowerCase();
     if (!target) return undefined;
     return previousRom.find(
       (r) => r.movement.trim().toLowerCase() === target && (r.side ?? 'Value') === side
@@ -252,9 +281,10 @@ export function ObjectiveRomCard({
     side: 'R' | 'L' | 'Value',
     updater: (cur: RomRowV14) => RomRowV14
   ) {
-    const movement = fullMovementName(entry.name);
+    const movement = storedMovementName(entry.name);
     if (!movement) return;
-    const rowRegion = entry.entryRegion ?? (isRegionKey(region) ? region : undefined);
+    const rowRegion =
+      splitRegionPrefix(movement).region ?? entry.entryRegion ?? (resolvedPrimary || undefined);
     const base: RomRowV14 = findSideRow(entry.name, side) ?? {
       movement,
       side,
@@ -290,19 +320,25 @@ export function ObjectiveRomCard({
   }
 
   function addMovement(name: string, custom = false) {
-    if (!custom && activeEntryNames.has(name)) return;
-    const sides = sidesForRegion(region);
-    const entryRegion = isRegionKey(region) ? region : undefined;
+    const stored = custom ? '' : storedRowName(name, resolvedActive, resolvedPrimary);
+    if (!custom && activeEntryNames.has(stored)) return;
+    const sides = sidesForRegion(suggestionRegion);
+    const entryRegion = resolvedActive || (isRegionKey(region) ? region : undefined);
+    const prefixRegion =
+      resolvedActive && resolvedPrimary && resolvedActive !== resolvedPrimary
+        ? resolvedActive
+        : undefined;
     setEntries((prev) => [
       ...prev,
-      { id: `rom-${nextIdRef.current++}`, name, sides, custom, entryRegion },
+      { id: `rom-${nextIdRef.current++}`, name: stored, sides, custom, entryRegion, prefixRegion },
     ]);
   }
 
   function removeEntry(entry: RomEntry) {
     const entryIdx = entries.findIndex((e) => e.id === entry.id);
     if (entryIdx < 0) return;
-    const movement = fullMovementName(entry.name);
+    const movement = storedMovementName(entry.name);
+    const display = splitRegionPrefix(entry.name).display;
     const removedRowsWithIdx = movement
       ? rows.map((row, idx) => ({ row, idx })).filter((item) => item.row.movement === movement)
       : [];
@@ -310,7 +346,7 @@ export function ObjectiveRomCard({
     if (movement) {
       onChangeRows(rows.filter((r) => r.movement !== movement));
     }
-    notifyRemove(entry.name.trim() || 'ROM movement', () => {
+    notifyRemove(display.trim() || 'ROM movement', () => {
       setEntries((prev) => {
         if (prev.some((e) => e.id === entry.id || (entry.name && e.name === entry.name))) {
           return prev;
@@ -332,14 +368,19 @@ export function ObjectiveRomCard({
     });
   }
 
-  function renameCustomEntry(entry: RomEntry, nextName: string) {
-    const oldMovement = fullMovementName(entry.name);
-    const newMovement = fullMovementName(nextName);
+  function renameCustomEntry(entry: RomEntry, nextDisplay: string) {
+    const oldMovement = storedMovementName(entry.name);
+    const entryPrefixReg = entry.prefixRegion ?? splitRegionPrefix(entry.name).region;
     const inferred =
-      !namePrefix && !entry.regionManual ? inferRegionFromFindingName(nextName) : undefined;
+      !entryPrefixReg && !entry.regionManual ? inferRegionFromFindingName(nextDisplay) : undefined;
     const nextRegion = entry.regionManual
       ? entry.entryRegion
-      : (inferred ?? (isRegionKey(region) ? region : undefined));
+      : (inferred ?? entryPrefixReg ?? (resolvedActive || undefined));
+    const nextStoredRaw =
+      nextDisplay && entryPrefixReg && !splitRegionPrefix(nextDisplay).region
+        ? `${regionPrefix(entryPrefixReg)}${nextDisplay}`
+        : nextDisplay;
+    const newMovement = storedRowName(nextDisplay, entryPrefixReg, resolvedPrimary);
     const hasSavedRows = Boolean(oldMovement && rows.some((r) => r.movement === oldMovement));
     const nextSides =
       !hasSavedRows &&
@@ -350,7 +391,9 @@ export function ObjectiveRomCard({
         : entry.sides;
     setEntries((prev) =>
       prev.map((e) =>
-        e.id === entry.id ? { ...e, name: nextName, entryRegion: nextRegion, sides: nextSides } : e
+        e.id === entry.id
+          ? { ...e, name: nextStoredRaw, entryRegion: nextRegion, sides: nextSides }
+          : e
       )
     );
     if (oldMovement && (oldMovement !== newMovement || nextRegion !== entry.entryRegion)) {
@@ -369,7 +412,7 @@ export function ObjectiveRomCard({
   }
 
   function changeCustomRegion(entry: RomEntry, nextRegion: RegionKey | undefined) {
-    const movement = fullMovementName(entry.name);
+    const movement = storedMovementName(entry.name);
     const hasSavedRows = Boolean(movement && rows.some((r) => r.movement === movement));
     const nextSides =
       !hasSavedRows &&
@@ -381,7 +424,12 @@ export function ObjectiveRomCard({
     setEntries((prev) =>
       prev.map((e) =>
         e.id === entry.id
-          ? { ...e, entryRegion: nextRegion, regionManual: true, sides: nextSides }
+          ? {
+              ...e,
+              entryRegion: nextRegion,
+              regionManual: true,
+              sides: nextSides,
+            }
           : e
       )
     );
@@ -398,12 +446,12 @@ export function ObjectiveRomCard({
     }
   }
 
-  const hintText = region
-    ? `suggested for ${region}${sidesForRegion(region)[0] !== 'Value' ? ' · R/L for comparison' : ''}`
+  const hintText = suggestionRegion
+    ? `suggested for ${regionLabel(suggestionRegion)}${sidesForRegion(suggestionRegion)[0] !== 'Value' ? ' · R/L for comparison' : ''}`
     : 'select a region in Chief complaint to suggest movements';
 
   return (
-    <Block title={heading} testId={namePrefix ? undefined : 'objective-block-rom'}>
+    <Block title={heading} testId="objective-block-rom" highlighted={highlighted}>
       <p className="pb-1 text-[11px] text-[var(--muted)]">{hintText}</p>
 
       <div onKeyDown={handleNumberEnterNav}>
@@ -411,7 +459,8 @@ export function ObjectiveRomCard({
         <FieldRow label="Add a movement">
           <div className="flex flex-wrap items-center gap-1.5">
             {suggestions.map((name) => {
-              const added = activeEntryNames.has(name);
+              const stored = storedRowName(name, resolvedActive, resolvedPrimary);
+              const added = activeEntryNames.has(stored);
               return (
                 <ChipButton
                   key={name}
@@ -436,22 +485,28 @@ export function ObjectiveRomCard({
 
         {/* Movement measurement rows */}
         {entries.map((entry) => {
-          const movement = fullMovementName(entry.name);
+          const movement = storedMovementName(entry.name);
+          const { display, region: prefixRegion } = splitRegionPrefix(entry.name);
+          const effectiveEntryRegion =
+            prefixRegion ?? entry.entryRegion ?? (resolvedPrimary || undefined);
+          const showRegionPill = Boolean(
+            effectiveEntryRegion && resolvedPrimary && effectiveEntryRegion !== resolvedPrimary
+          );
           const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
           const diff = entry.sides.length === 2 ? romDifference(movementRows) : null;
-          const pinId = makePinId('rom', region, entry.name);
+          const pinId = makePinId('rom', effectiveEntryRegion ?? region, display);
           const isPinned = Boolean(pinnedIds?.includes(pinId));
 
           const actionButtons = (
             <div className="flex shrink-0 items-center gap-1">
-              {allowPin && onTogglePin && (
+              {onTogglePin && (
                 <Button
                   type="button"
                   disabled={readOnly}
-                  aria-label={`Pin ${entry.name || 'movement'} for follow-up`}
+                  aria-label={`Pin ${display || 'movement'} for follow-up`}
                   aria-pressed={isPinned}
                   title="Pin to re-measure at every visit"
-                  onClick={() => onTogglePin(pinId, Boolean(entry.name.trim()))}
+                  onClick={() => onTogglePin(pinId, Boolean(display.trim()))}
                   className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
                     isPinned
                       ? 'text-[var(--amber-strong)]'
@@ -465,7 +520,7 @@ export function ObjectiveRomCard({
               <Button
                 type="button"
                 disabled={readOnly}
-                aria-label={`Remove ${entry.name || 'movement'}`}
+                aria-label={`Remove ${display || 'movement'}`}
                 onClick={() => removeEntry(entry)}
                 className="inline-flex h-6 w-6 items-center justify-center rounded text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
               >
@@ -481,34 +536,42 @@ export function ObjectiveRomCard({
                 disabled={readOnly}
                 aria-label="Custom movement name"
                 placeholder="Movement name…"
-                value={entry.name}
+                value={display}
                 onChange={(e) => renameCustomEntry(entry, e.target.value)}
                 className={`${assessmentInputCls} !py-1 !text-xs`}
               />
-              {!namePrefix && (
-                <select
-                  disabled={readOnly}
-                  aria-label="Custom movement region"
-                  value={entry.entryRegion ?? ''}
-                  onChange={(e) =>
-                    changeCustomRegion(
-                      entry,
-                      isRegionKey(e.target.value) ? e.target.value : undefined
-                    )
-                  }
-                  className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
-                >
-                  <option value="">Region…</option>
-                  {REGION_OPTIONS.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <select
+                disabled={readOnly}
+                aria-label="Custom movement region"
+                value={effectiveEntryRegion ?? ''}
+                onChange={(e) =>
+                  changeCustomRegion(
+                    entry,
+                    isRegionKey(e.target.value) ? e.target.value : undefined
+                  )
+                }
+                className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+              >
+                <option value="">Region…</option>
+                {REGION_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
           ) : (
-            <span className="block truncate font-semibold text-[var(--ink)]">{entry.name}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="truncate font-semibold text-[var(--ink)]">{display}</span>
+              {showRegionPill && effectiveEntryRegion && (
+                <span
+                  data-testid="row-region-pill"
+                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--muted)]"
+                >
+                  {regionLabel(effectiveEntryRegion)}
+                </span>
+              )}
+            </div>
           );
 
           return (
@@ -540,7 +603,7 @@ export function ObjectiveRomCard({
                       const isPassiveOpen = Boolean(passiveOpen[sideKey] || hasPassiveData);
                       const affected = isAffectedSide(complaintSide, side);
                       const sideLabel =
-                        side === 'Value' ? entry.name || 'ROM' : `${entry.name || 'ROM'} ${side}`;
+                        side === 'Value' ? display || 'ROM' : `${display || 'ROM'} ${side}`;
 
                       return (
                         <div

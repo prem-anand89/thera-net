@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
 import { isLegacyMobilityGrade, mobilityTone } from '@/domain/assessment/jointMobilityScale';
@@ -12,6 +12,7 @@ import type {
   StrengthRowV14,
 } from '@/domain/assessment/payload';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
+import { regionPrefix, splitRegionPrefix } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
 import { findingsSummary } from '@/domain/assessment/sentences/objective';
 import { andList, lowerFirst } from '@/domain/assessment/sentences/secondary';
@@ -137,19 +138,26 @@ export function ObjectiveSection({
   const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
 
   // Secondary assessed regions (e.g. ['Hip'])
+  const effectiveRegionKey: RegionKey | '' = isRegionKey(effectiveRegion) ? effectiveRegion : '';
   const [secondaryRegions, setSecondaryRegions] = useState<RegionKey[]>(() => {
     const found = new Set<RegionKey>();
     const extract = (label: string) => {
-      const idx = label.indexOf(' — ');
-      if (idx <= 0) return;
-      const prefix = label.slice(0, idx) as RegionKey;
-      if (SECONDARY_REGION_OPTIONS.includes(prefix)) found.add(prefix);
+      const { region } = splitRegionPrefix(label);
+      if (region && SECONDARY_REGION_OPTIONS.includes(region)) found.add(region);
     };
     obj.rom?.forEach((r) => extract(r.movement));
     obj.strength?.forEach((r) => extract(r.muscle));
     obj.specialTests?.forEach((r) => extract(r.test));
     return [...found];
   });
+  const [activeRegion, setActiveRegion] = useState<RegionKey | ''>(effectiveRegionKey);
+  useEffect(() => {
+    setActiveRegion(effectiveRegionKey);
+  }, [effectiveRegionKey]);
+  const resolvedActiveRegion: RegionKey | '' =
+    activeRegion && (activeRegion === effectiveRegionKey || secondaryRegions.includes(activeRegion))
+      ? activeRegion
+      : effectiveRegionKey;
 
   const [dismissedHints, setDismissedHints] = useState<Set<string>>(() => new Set());
   const visibleHints = useMemo(
@@ -352,13 +360,14 @@ export function ObjectiveSection({
 
   /* ---- Secondary region helpers ---- */
   function addSecondaryRegion(reg: RegionKey) {
-    if (reg === primaryRegion || secondaryRegions.includes(reg)) return;
+    if (reg === effectiveRegionKey || secondaryRegions.includes(reg)) return;
     setSecondaryRegions((prev) => [...prev, reg]);
   }
 
   function removeSecondaryRegion(reg: RegionKey) {
-    const prefix = `${reg} — `;
+    const prefix = regionPrefix(reg);
     setSecondaryRegions((prev) => prev.filter((r) => r !== reg));
+    setActiveRegion((cur) => (cur === reg ? effectiveRegionKey : cur));
     patchObjective((cur) => ({
       ...cur,
       rom: cur.rom?.filter((r) => !r.movement.startsWith(prefix)),
@@ -730,9 +739,43 @@ export function ObjectiveSection({
         </FieldRow>
       </Block>
 
+      {/* Which region new rows go to: sits right above the cards it controls (only when another region is examined). */}
+      {secondaryRegions.length > 0 && (
+        <div
+          role="group"
+          aria-label="Entering findings for"
+          data-testid="objective-entering-region"
+          className="flex flex-wrap items-center gap-1.5 pb-1"
+        >
+          <span className="text-xs font-semibold text-[var(--muted)]">Entering findings for:</span>
+          {effectiveRegionKey && (
+            <ChipButton
+              selected={resolvedActiveRegion === effectiveRegionKey}
+              disabled={readOnly}
+              onClick={() => setActiveRegion(effectiveRegionKey)}
+            >
+              {regionLabel(effectiveRegionKey)}
+            </ChipButton>
+          )}
+          {secondaryRegions.map((secReg) => (
+            <ChipButton
+              key={secReg}
+              selected={resolvedActiveRegion === secReg}
+              disabled={readOnly}
+              onClick={() => setActiveRegion(secReg)}
+            >
+              {regionLabel(secReg)}
+            </ChipButton>
+          ))}
+        </div>
+      )}
+
       {/* Block 2: Range of motion */}
       <ObjectiveRomCard
         region={effectiveRegion}
+        primaryRegion={effectiveRegionKey}
+        activeRegion={resolvedActiveRegion}
+        secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
         rows={obj.rom ?? []}
         previousRom={previous?.objective.rom}
@@ -740,11 +783,15 @@ export function ObjectiveSection({
         pinnedIds={pinnedIds}
         onTogglePin={handleTogglePin}
         readOnly={readOnly}
+        highlighted={isHighlighted('objective-block-rom')}
       />
 
       {/* Block 3: Strength / MMT */}
       <ObjectiveStrengthCard
         region={effectiveRegion}
+        primaryRegion={effectiveRegionKey}
+        activeRegion={resolvedActiveRegion}
+        secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
         rows={obj.strength ?? []}
         previousStrength={previous?.objective.strength}
@@ -759,6 +806,9 @@ export function ObjectiveSection({
       {/* Block 4: Special tests */}
       <ObjectiveSpecialTestsCard
         region={effectiveRegion}
+        primaryRegion={effectiveRegionKey}
+        activeRegion={resolvedActiveRegion}
+        secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
         rows={obj.specialTests ?? []}
         onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
@@ -787,7 +837,8 @@ export function ObjectiveSection({
                 type="button"
                 onClick={() => {
                   addSecondaryRegion(chip.region);
-                  reveal('objective-block-another-region');
+                  setActiveRegion(chip.region);
+                  reveal('objective-block-rom');
                 }}
                 className={revealChipSmCls}
               >
@@ -942,103 +993,67 @@ export function ObjectiveSection({
       )}
 
       {(openAnotherRegion || secondaryRegions.length > 0) && (
-        <>
-          <Block
-            title="Another region"
-            testId="objective-block-another-region"
-            highlighted={isHighlighted('objective-block-another-region')}
-          >
-            <p className="pb-1 text-[11px] text-[var(--muted)]">
-              ROM, Strength &amp; Special tests for a secondary / compensatory check
-            </p>
-            <div>
-              <FieldRow label="Add a region">
+        <Block
+          title="Examined regions"
+          testId="objective-block-another-region"
+          highlighted={isHighlighted('objective-block-another-region')}
+        >
+          <p className="pb-1 text-[11px] text-[var(--muted)]">
+            ROM, Strength &amp; Special tests share one card each — pick the region above them
+          </p>
+          <div>
+            <FieldRow label="Regions">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {effectiveRegionKey && (
+                  <span className="inline-flex min-h-7 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]">
+                    {regionLabel(effectiveRegionKey)} · main
+                  </span>
+                )}
+                {secondaryRegions.map((secReg) => (
+                  <span
+                    key={secReg}
+                    className="inline-flex min-h-7 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]"
+                  >
+                    <span>{regionLabel(secReg)}</span>
+                    <Button
+                      type="button"
+                      disabled={readOnly}
+                      aria-label={`Remove ${regionLabel(secReg)}`}
+                      onClick={() => removeSecondaryRegion(secReg)}
+                      className="rounded px-0.5 text-xs leading-none text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+                    >
+                      ×
+                    </Button>
+                  </span>
+                ))}
                 <select
                   aria-label="Add another region"
                   disabled={readOnly}
                   value=""
                   onChange={(e) => {
-                    if (isRegionKey(e.target.value)) addSecondaryRegion(e.target.value);
+                    if (isRegionKey(e.target.value)) {
+                      const reg = e.target.value;
+                      addSecondaryRegion(reg);
+                      setActiveRegion(reg);
+                      reveal('objective-block-rom');
+                    }
                   }}
                   className={`${assessmentSelectCls} !py-1 !text-xs`}
                 >
-                  <option value="">Choose a region…</option>
+                  <option value="">Add a region…</option>
                   {SECONDARY_REGION_OPTIONS.filter(
-                    (r) => r !== primaryRegion && !secondaryRegions.includes(r)
+                    (r) => r !== effectiveRegionKey && !secondaryRegions.includes(r)
                   ).map((r) => (
                     <option key={r} value={r}>
                       {regionLabel(r)}
                     </option>
                   ))}
                 </select>
-              </FieldRow>
+              </div>
+            </FieldRow>
 
-              {secondaryRegions.length > 0 && (
-                <FieldRow label="Secondary regions">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {secondaryRegions.map((secReg) => (
-                      <span
-                        key={secReg}
-                        className="inline-flex items-center gap-2 text-xs text-[var(--ink)]"
-                      >
-                        <span className="font-semibold">
-                          {regionLabel(secReg)} (secondary check)
-                        </span>
-                        <Button
-                          type="button"
-                          disabled={readOnly}
-                          onClick={() => removeSecondaryRegion(secReg)}
-                          className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-                        >
-                          Remove region
-                        </Button>
-                      </span>
-                    ))}
-                  </div>
-                </FieldRow>
-              )}
-            </div>
-          </Block>
-
-          {secondaryRegions.map((secReg) => {
-            const prefix = `${secReg} — `;
-            return (
-              <Fragment key={secReg}>
-                <ObjectiveRomCard
-                  region={secReg}
-                  complaintSide={complaintSide}
-                  rows={obj.rom ?? []}
-                  previousRom={previous?.objective.rom}
-                  onChangeRows={(next) => patchObjective((cur) => ({ ...cur, rom: next }))}
-                  readOnly={readOnly}
-                  namePrefix={prefix}
-                  heading={`${regionLabel(secReg)} — Range of motion`}
-                  allowPin={false}
-                />
-                <ObjectiveStrengthCard
-                  region={secReg}
-                  complaintSide={complaintSide}
-                  rows={obj.strength ?? []}
-                  previousStrength={previous?.objective.strength}
-                  onChangeRows={(next) => patchObjective((cur) => ({ ...cur, strength: next }))}
-                  readOnly={readOnly}
-                  namePrefix={prefix}
-                  heading={`${regionLabel(secReg)} — Strength / MMT`}
-                  allowPin={false}
-                />
-                <ObjectiveSpecialTestsCard
-                  region={secReg}
-                  complaintSide={complaintSide}
-                  rows={obj.specialTests ?? []}
-                  onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
-                  readOnly={readOnly}
-                  namePrefix={prefix}
-                  heading={`${regionLabel(secReg)} — Special tests`}
-                />
-              </Fragment>
-            );
-          })}
-        </>
+          </div>
+        </Block>
       )}
 
       {/* Last Block: More (exam additions strip, Screened toggle, Examination notes, clinical hint) */}
