@@ -99,6 +99,7 @@ export function PatientSideRail({
     outstanding: number;
     billCount: number;
     onViewBills: () => void;
+    onRecordAdvance?: () => void;
   } | null;
   packages: readonly OpenPackageRow[];
   treatmentCountsByPackage: ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -277,6 +278,7 @@ function PaymentsSummarySection({
   outstanding,
   billCount,
   onViewBills,
+  onRecordAdvance,
 }: {
   billed: number;
   collected: number;
@@ -284,6 +286,8 @@ function PaymentsSummarySection({
   /** Bills on the patient; 0 hides the link (the viewer cannot see bills, or there are none). */
   billCount: number;
   onViewBills: () => void;
+  /** Collect-payment roles only: opens the record-advance flow. */
+  onRecordAdvance?: () => void;
 }) {
   return (
     <SideCard title="Payments">
@@ -307,10 +311,19 @@ function PaymentsSummarySection({
           </div>
         </div>
       </div>
-      {billCount > 0 && (
-        <button type="button" className="mt-3 text-xs font-medium text-[var(--teal)] hover:underline" onClick={onViewBills}>
-          {billCount} {billCount === 1 ? 'bill' : 'bills'} · View
-        </button>
+      {(billCount > 0 || onRecordAdvance) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {billCount > 0 && (
+            <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onViewBills}>
+              {billCount} {billCount === 1 ? 'bill' : 'bills'} · View
+            </button>
+          )}
+          {onRecordAdvance && (
+            <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onRecordAdvance}>
+              + Advance
+            </button>
+          )}
+        </div>
       )}
     </SideCard>
   );

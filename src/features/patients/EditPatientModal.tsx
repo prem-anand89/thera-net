@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Patient, ReferringSourceItem } from '@/domain/types';
 import { REFERRING_SOURCE_LABELS } from '@/domain/types';
 import { useClinic } from '@/app/clinicContext';
-import { PhoneField } from '@/components/PhoneField';
 import { homeCareOn } from '@/domain/careLocations';
+import { findSimilarPatients } from '@/domain/similarPatients';
+import { btnPrimary, btnSecondary, SheetDialog } from '@/components/ui';
+import { askConfirm } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
+import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { patientService, repos } from '@/services';
+import { PatientFormFields, type PatientFormValue } from './PatientFormFields';
 
 interface EditPatientModalProps {
   patient: Patient;
@@ -15,76 +19,94 @@ interface EditPatientModalProps {
   onSave?: () => void;
 }
 
-// Stable reference so useLiveQuery's transient `undefined` while loading
-// doesn't produce a fresh [] on every render and thrash the useEffect below.
 const NO_REFERRING_SOURCES: ReferringSourceItem[] = [];
+
+function snapshotFor(patient: Patient, referringSources: readonly ReferringSourceItem[]): PatientFormValue {
+  const matchedLegacyId =
+    patient.referringSourceId ??
+    (patient.referringSource
+      ? referringSources.find((s) => s.name === REFERRING_SOURCE_LABELS[patient.referringSource!])?.id
+      : undefined) ??
+    '';
+  return {
+    name: patient.name,
+    mrno: patient.mrno,
+    age: patient.age != null ? String(patient.age) : '',
+    sex: patient.sex ?? '',
+    phone: patient.phone ?? '',
+    email: patient.email ?? '',
+    altPhone: patient.altPhone ?? '',
+    address: patient.address ?? '',
+    primaryCondition: patient.primaryCondition ?? '',
+    referringSourceId: matchedLegacyId,
+    referringSourceDetail: patient.referringSourceDetail ?? '',
+  };
+}
 
 export function EditPatientModal({ patient, open, onClose, onSave }: EditPatientModalProps) {
   const clinic = useClinic();
   const referringSources =
     useLiveQuery(() => repos.referringSourceCatalog.list(clinic.id), [clinic.id]) ??
     NO_REFERRING_SOURCES;
+  const allPatients = useLiveQuery(() => (open ? repos.patients.list(clinic.id) : []), [clinic.id, open]);
 
-  const [formData, setFormData] = useState({
-    name: patient.name,
-    mrno: patient.mrno,
-    age: patient.age ?? '',
-    sex: patient.sex ?? '',
-    phone: patient.phone ?? '',
-    email: patient.email ?? '',
-    altPhone: patient.altPhone ?? '',
-    address: patient.address ?? '',
-    referringSourceId: patient.referringSourceId ?? '',
-    referringSourceDetail: patient.referringSourceDetail ?? '',
-  });
+  const [initial, setInitial] = useState<PatientFormValue>(() => snapshotFor(patient, referringSources));
+  const [formData, setFormData] = useState<PatientFormValue>(() => snapshotFor(patient, referringSources));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // Guards against `patient`/`referringSources` re-firing mid-edit (any
-  // write to either Dexie table, including an unrelated background sync)
-  // and silently clobbering whatever the user is currently typing — same
-  // fix as EditVisitModal's `loaded` flag. Reset on close (rather than
-  // hydrating once forever) because some callers keep this component
-  // mounted across open/close cycles for the same patient (toggling `open`
-  // instead of mounting fresh each time) — without the reset, reopening
-  // after a cancel would keep showing a stale first-open snapshot instead
-  // of picking up real edits made elsewhere in between.
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setLoaded(false);
+      setError(null);
       return;
     }
     if (loaded) return;
-    // A patient saved before this catalog existed only has the legacy
-    // referringSource enum — best-effort match it to a seeded catalog entry
-    // of the same name so it still shows selected, rather than the picker
-    // reading as blank for every patient created before this change.
-    const matchedLegacyId =
-      patient.referringSourceId ??
-      (patient.referringSource
-        ? referringSources.find((s) => s.name === REFERRING_SOURCE_LABELS[patient.referringSource!])
-            ?.id
-        : undefined) ??
-      '';
-    setFormData({
-      name: patient.name,
-      mrno: patient.mrno,
-      age: patient.age ?? '',
-      sex: patient.sex ?? '',
-      phone: patient.phone ?? '',
-      email: patient.email ?? '',
-      altPhone: patient.altPhone ?? '',
-      address: patient.address ?? '',
-      referringSourceId: matchedLegacyId,
-      referringSourceDetail: patient.referringSourceDetail ?? '',
-    });
+    const snap = snapshotFor(patient, referringSources);
+    setInitial(snap);
+    setFormData(snap);
     setLoaded(true);
   }, [patient, referringSources, open, loaded]);
 
+  const dirty = useMemo(
+    () =>
+      open &&
+      (Object.keys(initial) as (keyof PatientFormValue)[]).some((k) => formData[k] !== initial[k]),
+    [open, formData, initial]
+  );
+  useUnsavedWorkProbe(() => dirty);
+
+  // Phone-only look-alike warning (excluding this patient): warns, never blocks saving.
+  const phoneMatches = useMemo(() => {
+    if (!open || !formData.phone.trim()) return [];
+    const others = (allPatients ?? []).filter((p) => p.id !== patient.id);
+    return findSimilarPatients(others, '', formData.phone);
+  }, [open, allPatients, patient.id, formData.phone]);
+
+  async function requestClose() {
+    if (saving) return;
+    if (dirty) {
+      const discard = await askConfirm({
+        title: 'Discard these changes?',
+        message: "You've made changes that haven't been saved.",
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+        destructive: true,
+      });
+      if (!discard) return;
+    }
+    onClose();
+  }
+
   async function handleSave() {
-    setSaving(true);
+    if (saving) return;
     setError(null);
+    if (!formData.name.trim()) {
+      setError("Enter the patient's name.");
+      return;
+    }
+    setSaving(true);
     try {
       await patientService.update(patient.id, {
         name: formData.name,
@@ -95,6 +117,7 @@ export function EditPatientModal({ patient, open, onClose, onSave }: EditPatient
         email: formData.email || null,
         altPhone: formData.altPhone || null,
         ...(homeCareOn(clinic) ? { address: formData.address || null } : {}),
+        primaryCondition: formData.primaryCondition.trim() || null,
         referringSourceId: formData.referringSourceId || null,
         referringSourceDetail: formData.referringSourceDetail || null,
       });
@@ -109,198 +132,49 @@ export function EditPatientModal({ patient, open, onClose, onSave }: EditPatient
 
   if (!open) return null;
 
-  const detailLabel =
-    referringSources.find((s) => s.id === formData.referringSourceId)?.detailLabel ?? null;
+  const footer = (
+    <>
+      <button type="button" className={btnSecondary} disabled={saving} onClick={() => void requestClose()}>
+        Cancel
+      </button>
+      <button type="button" className={btnPrimary} disabled={saving} onClick={() => void handleSave()}>
+        {saving ? 'Saving…' : 'Save changes'}
+      </button>
+    </>
+  );
 
   return (
-    <div
-      className="fixed inset-0 z-30 flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
+    <SheetDialog
+      open
+      title="Edit patient"
+      onClose={() => void requestClose()}
+      footer={footer}
+      error={error}
+      busy={saving}
     >
-      <div
-        className="modal-shell w-full max-w-sm max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-header">
-          <h2>Edit patient</h2>
-          <button type="button" className="modal-close" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
-        {error && (
-          <div className="mx-4 mt-4 rounded bg-[var(--rust-light)] p-2 text-sm text-[var(--rust)]">
-            {error}
-          </div>
-        )}
-
-        <div className="modal-body">
-          <div className="field-block">
-            <label className="field-label">Name *</label>
-            <input
-              type="text"
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="field-input"
-              disabled={saving}
-            />
-          </div>
-
-          <div className="field-block">
-            <label className="field-label">Phone</label>
-            <PhoneField
-              value={formData.phone}
-              onChange={(phone) => setFormData({ ...formData, phone })}
-              disabled={saving}
-              ariaLabel="Phone"
-            />
-          </div>
-
-          {/* Single column, not sm:grid-cols-2 — this dialog is capped at
-              max-w-sm (384px) regardless of viewport, and sm: is a
-              viewport breakpoint, not a container one, so any window
-              ≥640px wide (a tablet, a landscape phone, even a modest
-              desktop) would force two input columns into that fixed
-              384px shell. Same fix already applied to NewVisitPage's
-              own patient-creation form for the identical reason. */}
-          <div className="grid grid-cols-1 gap-3">
-            <div className="field-block">
-              <label className="field-label">Age</label>
-              <input
-                type="number"
-                min="0"
-                max="150"
-                value={formData.age}
-                onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                className="field-input"
-                placeholder="e.g., 45"
-                disabled={saving}
-              />
-            </div>
-
-            <div className="field-block">
-              <label className="field-label">Sex</label>
-              <select
-                value={formData.sex}
-                onChange={(e) => setFormData({ ...formData, sex: e.target.value })}
-                className="field-input"
-                disabled={saving}
-              >
-                <option value="">—</option>
-                <option value="M">M</option>
-                <option value="F">F</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="field-block">
-            <label className="field-label">Referral source</label>
-            <select
-              value={formData.referringSourceId}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  referringSourceId: e.target.value,
-                  referringSourceDetail: '',
-                })
-              }
-              className="field-input"
-              disabled={saving}
-              aria-label="Referral source"
+      <PatientFormFields
+        value={formData}
+        onChange={setFormData}
+        disabled={saving}
+        clinic={clinic}
+        referringSources={referringSources}
+        mode="edit"
+        onEnterSubmit={() => void handleSave()}
+        afterPhone={
+          phoneMatches.length > 0 ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-[var(--amber)] bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber-strong)]"
             >
-              <option value="">—</option>
-              {referringSources.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {detailLabel && (
-            <div className="field-block">
-              <label className="field-label">{detailLabel}</label>
-              <input
-                type="text"
-                value={formData.referringSourceDetail}
-                onChange={(e) =>
-                  setFormData({ ...formData, referringSourceDetail: e.target.value })
-                }
-                className="field-input"
-                disabled={saving}
-              />
+              This phone number also matches{' '}
+              <strong className="font-semibold">
+                {phoneMatches.map((m) => `${m.patient.name} (ID ${m.patient.mrno})`).join(', ')}
+              </strong>
+              . You can still save if this is intentional.
             </div>
-          )}
-
-          <details className="field-block rounded-lg border border-[var(--border)] px-3 py-2" open={Boolean(patient.email || patient.altPhone || (homeCareOn(clinic) && patient.address))}>
-            <summary className="cursor-pointer text-sm font-medium text-[var(--ink)]">
-              More details <span className="font-normal text-[var(--muted)]">(optional)</span>
-            </summary>
-            <div className="mt-3 grid grid-cols-1 gap-3">
-              <div className="field-block">
-                <label className="field-label">Email</label>
-                <input
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="field-input"
-                  disabled={saving}
-                  aria-label="Email"
-                />
-              </div>
-              <div className="field-block">
-                <label className="field-label">Alternate phone</label>
-                <PhoneField
-                  value={formData.altPhone}
-                  onChange={(altPhone) => setFormData({ ...formData, altPhone })}
-                  disabled={saving}
-                  ariaLabel="Alternate phone"
-                />
-              </div>
-              {homeCareOn(clinic) && (
-                <div className="field-block">
-                  <label className="field-label" htmlFor="edit-patient-address">Address (optional)</label>
-                  <textarea
-                    id="edit-patient-address"
-                    rows={2}
-                    value={formData.address}
-                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                    className="field-input"
-                    disabled={saving}
-                    placeholder="For home visits"
-                  />
-                </div>
-              )}
-              <div className="field-block">
-                <label className="field-label">Patient ID</label>
-                <input
-                  type="text"
-                  value={formData.mrno}
-                  onChange={(e) => setFormData({ ...formData, mrno: e.target.value })}
-                  className="field-input"
-                  disabled={saving}
-                  aria-label="Patient ID"
-                />
-              </div>
-            </div>
-          </details>
-        </div>
-
-        <div className="modal-actions">
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => void handleSave()}
-            disabled={saving}
-          >
-            {saving ? 'Saving...' : 'Save'}
-          </button>
-        </div>
-      </div>
-    </div>
+          ) : null
+        }
+      />
+    </SheetDialog>
   );
 }

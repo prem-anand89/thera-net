@@ -131,6 +131,7 @@ const lastVisit: Visit = {
 } as unknown as Visit;
 
 const createVisitMock = vi.fn().mockResolvedValue({ id: 'v-new', billPaise: 100000 });
+const updatePatientMock = vi.fn().mockResolvedValue({});
 
 vi.mock('@/services', () => ({
   repos: {
@@ -169,6 +170,9 @@ vi.mock('@/services', () => ({
   },
   visitService: {
     create: (...args: unknown[]) => createVisitMock(...args),
+  },
+  patientService: {
+    update: (...args: unknown[]) => updatePatientMock(...args),
   },
   directPaymentService: { save: vi.fn(), logPayment: vi.fn().mockResolvedValue({}) },
   dashboardService: {
@@ -217,6 +221,7 @@ import { NewVisitPage } from './NewVisitPage';
 beforeEach(() => {
   searchParams = {};
   createVisitMock.mockClear();
+  updatePatientMock.mockClear();
 });
 
 afterEach(() => {
@@ -307,5 +312,30 @@ describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', 
     expect(payload.lines[0]!.serviceCatalogId).toBe('s1');
     expect(payload.lines[0]!.assistingTherapistId).toBeNull();
     expect(payload.lines[0]!.sessionShare).toEqual({ therapistId: 't2', pct: 30 });
+  });
+
+  it('offers to update the patient condition when visit condition differs, and updates only on click', async () => {
+    render(<NewVisitPage />);
+    // No prompt before a patient is selected.
+    expect(screen.queryByTestId('update-patient-condition-prompt')).toBeNull();
+
+    await selectPatient();
+    // Condition starts as "Knee pain" (matches patient.primaryCondition) → no prompt.
+    expect(screen.queryByTestId('update-patient-condition-prompt')).toBeNull();
+
+    // Open "+ Other" condition input and type a different condition.
+    fireEvent.click(screen.getByRole('button', { name: '+ Other' }));
+    const condInput = screen.getByPlaceholderText('Condition for this visit…');
+    fireEvent.change(condInput, { target: { value: 'Shoulder pain' } });
+
+    const prompt = screen.getByTestId('update-patient-condition-prompt');
+    expect(prompt).toHaveTextContent('Update Anita\'s condition to “Shoulder pain”?');
+    expect(updatePatientMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, update' }));
+    await waitFor(() =>
+      expect(updatePatientMock).toHaveBeenCalledWith('p1', { primaryCondition: 'Shoulder pain' })
+    );
+    expect(await screen.findByTestId('patient-condition-updated')).toHaveTextContent("Patient's condition updated");
   });
 });

@@ -13,6 +13,7 @@ import {
   bookingService,
   consultationNoteService,
   advanceService,
+  patientService,
 } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useSession } from '@/app/useSession';
@@ -300,6 +301,24 @@ export function NewVisitPage() {
   // tap. After that, picking a service never changes it.
   const locationDecidedRef = useRef(false);
   const [customConditionOpen, setCustomConditionOpen] = useState(false);
+  const [conditionUpdateBusy, setConditionUpdateBusy] = useState(false);
+  const [conditionUpdatedTo, setConditionUpdatedTo] = useState<string | null>(null);
+  useEffect(() => {
+    setConditionUpdatedTo(null);
+  }, [patient?.id]);
+
+  async function handleUpdatePatientCondition() {
+    if (!patient?.id || !condition.trim() || conditionUpdateBusy) return;
+    const next = condition.trim();
+    setConditionUpdateBusy(true);
+    try {
+      await patientService.update(patient.id, { primaryCondition: next });
+      setPatient((prev) => (prev && prev.id === patient.id ? { ...prev, primaryCondition: next } : prev));
+      setConditionUpdatedTo(next);
+    } finally {
+      setConditionUpdateBusy(false);
+    }
+  }
   // The services performed, in order; the first is the visit's main service. One empty row to start.
   const [rows, setRows] = useState<DraftLine[]>(() => [emptyDraftLine()]);
   // Messages from the last Save attempt, by row index (the package rule is checked live by ServiceRows).
@@ -311,6 +330,19 @@ export function NewVisitPage() {
   const [adjustmentValue, setAdjustmentValue] = useState('');
   const [adjustmentReason, setAdjustmentReason] = useState('');
   const [condition, setCondition] = useState('');
+  const trimmedCondition = condition.trim();
+  const patientCurrentCondition = (patient?.primaryCondition ?? '').trim();
+  const conditionDiffers = Boolean(
+    patient?.id &&
+      trimmedCondition &&
+      trimmedCondition.toLowerCase() !== patientCurrentCondition.toLowerCase()
+  );
+  const conditionJustUpdated = Boolean(
+    conditionUpdatedTo &&
+      trimmedCondition &&
+      trimmedCondition.toLowerCase() === conditionUpdatedTo.toLowerCase()
+  );
+  const patientFirstName = (patient?.name ?? '').trim().split(/\s+/)[0] || 'Patient';
   const [notes, setNotes] = useState('');
   const [treatmentIds, setTreatmentIds] = useState<string[]>([]);
   // Front desk usually doesn't know condition/treatments at log time —
@@ -1968,6 +2000,28 @@ export function NewVisitPage() {
                 onChange={(e) => setCondition(e.target.value)}
               />
             )}
+            {conditionJustUpdated ? (
+              <p className="mt-1.5 text-xs text-[var(--muted)]" data-testid="patient-condition-updated">
+                Patient&apos;s condition updated
+              </p>
+            ) : conditionDiffers ? (
+              <p
+                className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"
+                data-testid="update-patient-condition-prompt"
+              >
+                <span>
+                  Update {patientFirstName}&apos;s condition to &ldquo;{trimmedCondition}&rdquo;?
+                </span>
+                <button
+                  type="button"
+                  disabled={conditionUpdateBusy}
+                  className="font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                  onClick={() => void handleUpdatePatientCondition()}
+                >
+                  {conditionUpdateBusy ? 'Updating…' : 'Yes, update'}
+                </button>
+              </p>
+            ) : null}
           </div>
         )}
       </div>

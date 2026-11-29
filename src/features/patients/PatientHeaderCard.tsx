@@ -9,7 +9,8 @@ import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { formatAmount } from '@/domain/money';
 import { formatAppointmentWhen } from '@/domain/appointmentWhen';
 import { placeLabelFor } from '@/domain/careLocations';
-import { clinicTimezone } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicTimezone } from '@/domain/clinicRegion';
+import { splitPhone } from '@/domain/countryCodes';
 import type { HeaderNoteAction } from '@/domain/noteEntry';
 import type { Appointment, Patient } from '@/domain/types';
 import type { OpenPackageRow } from '@/services/dashboardService';
@@ -33,9 +34,32 @@ function IconPencil({ className = 'h-4 w-4' }: { className?: string }) {
  * - Clinical: Call/WhatsApp/Edit icons · Book · ⋯ · note action · New visit (solid)
  * - Front desk: Call/WhatsApp/Edit icons · ⋯ · New visit (outlined) · Book appointment (solid)
  */
+function formatSex(sex: Patient['sex']): string | null {
+  if (!sex) return null;
+  if (sex === 'M') return 'Male';
+  if (sex === 'F') return 'Female';
+  return sex;
+}
+
+function formatReferralText(
+  referralSource?: string | null,
+  referralDetail?: string | null,
+  legacyReferral?: string | null
+): string | null {
+  const src = referralSource?.trim() || null;
+  const det = referralDetail?.trim() || null;
+  if (det && src) return `Referred by ${det} (${src})`;
+  if (src) return `Referred by ${src}`;
+  if (det) return `Referred by ${det}`;
+  if (legacyReferral?.trim()) return `Referred by ${legacyReferral.trim()}`;
+  return null;
+}
+
 export function PatientHeaderCard({
   patient,
   referral,
+  referralSource,
+  referralDetail,
   outstandingPaise,
   advanceBalancePaise,
   nextAppointment,
@@ -52,7 +76,9 @@ export function PatientHeaderCard({
   onRecordAdvance,
 }: {
   patient: Patient;
-  referral: string | null;
+  referral?: string | null;
+  referralSource?: string | null;
+  referralDetail?: string | null;
   outstandingPaise: number;
   advanceBalancePaise: number;
   nextAppointment: Appointment | undefined;
@@ -100,7 +126,14 @@ export function PatientHeaderCard({
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('');
-  const ageSex = [patient.age != null ? `${patient.age} yrs` : null, patient.sex].filter(Boolean).join(' · ');
+  const sexLabel = formatSex(patient.sex);
+  const formattedPhone = (() => {
+    if (!patient.phone?.trim()) return null;
+    const { code, national } = splitPhone(patient.phone, clinicCountryCode(clinic));
+    if (!national) return null;
+    return code ? `${code} ${national}` : national;
+  })();
+  const referralText = formatReferralText(referralSource, referralDetail, referral);
   const place = nextAppointment ? placeLabelFor(clinic, nextAppointment) : null;
   const backSearch = backTo ? { from: backTo } : undefined;
 
@@ -225,20 +258,11 @@ export function PatientHeaderCard({
           {initials || '?'}
         </div>
         <div className="min-w-[12rem] flex-1">
+          {/* Line 1: name + status pills + Advance pill */}
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-xl font-semibold text-[var(--ink)]">{patient.name}</h1>
             {admittedLabel && <Pill tone="teal">{admittedLabel}</Pill>}
             {painReported && <Pill tone="rust">Pain reported</Pill>}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--muted)]">
-            <span>
-              <span className="text-[var(--muted)]/70">Patient ID</span> <span className="font-num">{patient.mrno}</span>
-            </span>
-            {ageSex && <span className="font-num">{ageSex}</span>}
-            {patient.phone && <span className="font-num text-[var(--ink)]">{patient.phone}</span>}
-            {patient.primaryCondition && <span className="text-[var(--teal)]">{patient.primaryCondition}</span>}
-            {referral && <span>Ref: {referral}</span>}
-            {patient.mrnoSource === 'auto' && <Pill tone="slate">walk-in</Pill>}
             {advanceBalancePaise > 0 && (
               canRecordAdvance ? (
                 <button
@@ -256,8 +280,52 @@ export function PatientHeaderCard({
               )
             )}
           </div>
+
+          {/* Line 2 (who): age · sex · phone · ID + walk-in */}
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-who">
+            {patient.age != null && (
+              <>
+                <span className="font-num">{patient.age} yrs</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            {sexLabel && (
+              <>
+                <span>{sexLabel}</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            {formattedPhone && patient.phone && (
+              <>
+                <a href={`tel:${patient.phone}`} className="font-num text-[var(--ink)] hover:underline">
+                  {formattedPhone}
+                </a>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
+            <span aria-label={`Patient ID ${patient.mrno}`} title={`Patient ID ${patient.mrno}`}>
+              <span className="text-[var(--muted)]/70">ID</span> <span className="font-num">{patient.mrno}</span>
+            </span>
+            {patient.mrnoSource === 'auto' && <Pill tone="slate">walk-in</Pill>}
+          </div>
+
+          {/* Line 3 (care): current condition · referral */}
+          {(patient.primaryCondition || referralText) && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-care">
+              {patient.primaryCondition && (
+                <span className="font-medium text-[var(--teal)]">{patient.primaryCondition}</span>
+              )}
+              {patient.primaryCondition && referralText && <span aria-hidden="true">·</span>}
+              {referralText && <span>{referralText}</span>}
+            </div>
+          )}
+
           <PatientAddressLine clinic={clinic} address={patient.address} />
-          <PatientFollowUpLine patient={patient} />
+          <PatientFollowUpLine
+            patient={patient}
+            label={patient.followUpOn ? 'Follow-up' : ''}
+            emptyText="No follow-up planned ·"
+          />
           {(nextAppointment || packages.length > 0) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
               {nextAppointment && (

@@ -681,6 +681,8 @@ export function PatientProfilePage() {
       <PatientHeaderCard
         patient={patient}
         referral={referral}
+        referralSource={matchedReferralName}
+        referralDetail={patient.referringSourceDetail}
         outstandingPaise={billingSummary.outstandingBalance}
         advanceBalancePaise={advanceBalancePaise}
         nextAppointment={upcomingAppointments[0]}
@@ -877,6 +879,7 @@ export function PatientProfilePage() {
                     outstanding: billingSummary.outstandingBalance,
                     billCount: showInvoicesTab ? activeInvoiceCount : 0,
                     onViewBills: () => setView('invoices'),
+                    onRecordAdvance: canCollectPayment ? () => setRecordingAdvance(true) : undefined,
                   }
                 : null
             }

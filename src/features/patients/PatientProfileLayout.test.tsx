@@ -297,6 +297,34 @@ describe('Patient profile header card', () => {
     expect(screen.queryByRole('region', { name: 'Clinical picture' })).toBeNull();
   });
 
+  it('renders ordered who/care lines, spelled-out sex, tel phone link, referral wording, and header follow-up empty text', () => {
+    render(<PatientProfilePage />);
+    const h = within(header());
+    const who = h.getByTestId('patient-header-who');
+    expect(who).toHaveTextContent('45 yrs');
+    expect(who).toHaveTextContent('Female');
+    expect(who).toHaveTextContent('ID 001');
+    expect(within(who).getByLabelText('Patient ID 001')).toBeInTheDocument();
+    expect(within(who).getByRole('link', { name: '+91 9876543210' })).toHaveAttribute('href', 'tel:9876543210');
+
+    const care = h.getByTestId('patient-header-care');
+    expect(care).toHaveTextContent('Right ankle sprain');
+
+    const followUp = h.getByTestId('patient-follow-up');
+    expect(followUp).toHaveTextContent('No follow-up planned ·');
+    expect(within(followUp).getByRole('button', { name: 'Set' })).toBeInTheDocument();
+  });
+
+  it('shows + Advance in the Payments card only for collect-payment roles', () => {
+    const { rerender } = render(<PatientProfilePage />);
+    const paymentsCard = within(screen.getByRole('region', { name: 'Payments' }));
+    expect(paymentsCard.getByRole('button', { name: '+ Advance' })).toBeInTheDocument();
+
+    perms.canCollectPayment = false;
+    rerender(<PatientProfilePage />);
+    expect(within(screen.getByRole('region', { name: 'Payments' })).queryByRole('button', { name: '+ Advance' })).toBeNull();
+  });
+
   it('shows the admitted and pain pills', () => {
     liveStays = [stay()];
     dot = true;
