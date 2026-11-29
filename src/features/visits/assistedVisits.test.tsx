@@ -15,8 +15,24 @@ afterEach(cleanup);
 const nameOf = (id: string) => ({ prem: 'Dr Prem', ravi: 'Dr Ravi' })[id] ?? 'Therapist';
 const visit = (id: string, therapistId: string, over: Partial<Visit> = {}): Visit =>
   ({ id, clinicId: 'c1', patientId: 'p1', therapistId, visitDate: '2026-06-10', actualBillPaise: 130000, deleted: false, ...over }) as Visit;
-const line = (id: string, visitId: string, name: string, position: number, assistingTherapistId: string | null, deleted = false): VisitItem =>
-  ({ id, visitId, serviceName: name, position, assistingTherapistId, deleted }) as VisitItem;
+const line = (
+  id: string,
+  visitId: string,
+  name: string,
+  position: number,
+  assistingTherapistId: string | null,
+  deleted = false,
+  share?: { therapistId: string; pct: number }
+): VisitItem =>
+  ({
+    id,
+    visitId,
+    serviceName: name,
+    position,
+    assistingTherapistId,
+    deleted,
+    ...(share ? { sessionShareTherapistId: share.therapistId, sessionSharePct: share.pct } : {}),
+  }) as VisitItem;
 const credit = (visitId: string, therapistId: string, amountPaise: number): VisitCredit =>
   ({ id: `${visitId}-${therapistId}`, visitId, therapistId, amountPaise, deleted: false }) as VisitCredit;
 
@@ -91,5 +107,39 @@ describe('AssistedVisitList', () => {
     expect(screen.getByText("Logged on Dr Prem's visit.")).toBeInTheDocument();
     expect(screen.queryByText(/Your share/)).toBeNull();
     expect(screen.queryByText(/Not on your schedule/)).toBeNull();
+  });
+});
+
+describe('assistedVisitsFor: percentage helpers (the one Share control)', () => {
+  const v = [visit('v1', 'prem'), visit('v2', 'prem'), visit('v3', 'ravi')];
+  const li = [
+    line('a', 'v1', 'Exercise Therapy', 0, null, false, { therapistId: 'ravi', pct: 30 }),
+    line('b', 'v2', 'Dry needling', 0, 'ravi'),
+    line('c', 'v3', 'Own visit', 0, null, false, { therapistId: 'prem', pct: 20 }),
+  ];
+
+  it('a colleague who holds a percentage of a line someone else delivered gets an assisted row marked "helped"', () => {
+    const rows = assistedVisitsFor('ravi', v, li, [], nameOf, true);
+    const v1 = rows.find((r) => r.visitId === 'v1')!;
+    expect(v1.services).toEqual([]);
+    expect(v1.helped).toEqual([{ service: 'Exercise Therapy', pct: 30 }]);
+    expect(v1.primaryName).toBe('Dr Prem');
+  });
+
+  it('a colleague who did a line is "did", with nothing in helped', () => {
+    const row = assistedVisitsFor('ravi', v, li, [], nameOf, true).find((r) => r.visitId === 'v2')!;
+    expect(row.services).toEqual(['Dry needling']);
+    expect(row.helped).toEqual([]);
+  });
+
+  it('the percentage holder on someone else\'s visit shows there; the visit\'s own therapist never sees it as assisted', () => {
+    expect(assistedVisitsFor('prem', v, li, [], nameOf, true).map((r) => r.visitId)).toEqual(['v3']);
+    expect(assistedVisitsFor('ravi', v, li, [], nameOf, true).map((r) => r.visitId).sort()).toEqual(['v1', 'v2']);
+  });
+
+  it('a deleted line does not make an assisted row, and no bill amount is carried', () => {
+    const rows = assistedVisitsFor('ravi', v, [line('a', 'v1', 'Exercise Therapy', 0, null, true, { therapistId: 'ravi', pct: 30 })], [], nameOf, true);
+    expect(rows).toEqual([]);
+    expect(JSON.stringify(assistedVisitsFor('ravi', v, li, [], nameOf, true))).not.toContain('130000');
   });
 });
