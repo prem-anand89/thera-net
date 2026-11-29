@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { Pill, btnPrimary, btnSecondary } from '@/components/ui';
+import { Pill, linkChip, pillAccent, pillPrimary } from '@/components/ui';
 import { formatDateDMY, formatDateDM } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import { noteSummary } from '@/domain/noteEntry';
@@ -59,7 +59,7 @@ export function NeedsAttentionCard({
               to="/patients/$patientId/notes/session-batch"
               params={{ patientId }}
               search={{ visitIds: [...needsNoteVisitIds], from: backTo }}
-              className={btnPrimary}
+              className={pillPrimary}
             >
               {notesDue === 1 ? 'Add the missing note' : 'Add the missing notes'}
             </Link>
@@ -68,7 +68,7 @@ export function NeedsAttentionCard({
         {painToReview && (
           <li className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[var(--ink)]">Pain reported on the home program</span>
-            <button type="button" className={btnSecondary} onClick={onReviewPain}>
+            <button type="button" className={pillAccent} onClick={onReviewPain}>
               Review
             </button>
           </li>
@@ -235,7 +235,7 @@ function ConsultationNotePanel({
           ))}
           {onOpenNotesTab && (
             <li className="pt-1.5">
-              <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={onOpenNotesTab}>
+              <button type="button" className={linkChip} onClick={onOpenNotesTab}>
                 All notes ({notes.length}) →
               </button>
             </li>
@@ -243,12 +243,12 @@ function ConsultationNotePanel({
         </ul>
       )}
       {sessionLogEnrollmentId && (
-        <div className="mt-3 flex flex-wrap gap-3">
+        <div className="mt-3 flex flex-wrap gap-2">
           <Link
             to="/patients/$patientId/session-log/$enrollmentId"
             params={{ patientId, enrollmentId: sessionLogEnrollmentId }}
             search={{ from: effectiveBack }}
-            className="text-xs font-medium text-[var(--teal)] hover:underline"
+            className={linkChip}
           >
             View session log
           </Link>
@@ -256,7 +256,7 @@ function ConsultationNotePanel({
             to="/patients/$patientId/insurer-packet/$enrollmentId"
             params={{ patientId, enrollmentId: sessionLogEnrollmentId }}
             search={{ from: effectiveBack }}
-            className="text-xs font-medium text-[var(--teal)] hover:underline"
+            className={linkChip}
           >
             Insurer packet
           </Link>
@@ -321,14 +321,14 @@ function PaymentsSummarySection({
         </div>
       </div>
       {(billCount > 0 || onRecordAdvance) && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           {billCount > 0 && (
-            <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onViewBills}>
+            <button type="button" className={linkChip} onClick={onViewBills}>
               {billCount} {billCount === 1 ? 'bill' : 'bills'} · View
             </button>
           )}
           {onRecordAdvance && (
-            <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onRecordAdvance}>
+            <button type="button" className={linkChip} onClick={onRecordAdvance}>
               + Advance
             </button>
           )}

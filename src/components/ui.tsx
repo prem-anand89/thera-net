@@ -44,6 +44,10 @@ export const pillSmAttention = `${pillSmBase} border border-[var(--amber)] bg-[v
 export const pillSmAccent = `${pillSmBase} border border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)] hover:bg-[var(--teal-light)]`;
 export const pillSmNeutral = `${pillSmBase} border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]`;
 export const pillSmDanger = `${pillSmBase} border border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)] hover:bg-[var(--rust)] hover:text-white`;
+/** An inline action that reads as a link in running UI (Open →, View, All notes →, + Advance): the same tinted chip as the
+ *  assessment form's "+" reveals, so every quiet action looks the same and has a real tap area (owner, 2026-11-30). */
+export const linkChip =
+  'inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--teal-mist)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
 /** Collect on a visit that still owes money: amber while due, rust once overdue. */
 export const pillSmDue = `${pillSmBase} bg-[var(--amber-strong)] text-white hover:bg-[var(--amber)]`;
 export const pillSmOverdue = `${pillSmBase} bg-[var(--rust)] text-white hover:opacity-90`;

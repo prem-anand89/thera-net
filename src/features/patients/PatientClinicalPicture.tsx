@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { Pill } from '@/components/ui';
+import { Pill, linkChip } from '@/components/ui';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
 import { SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS } from '@/domain/sessionNote';
@@ -182,7 +182,7 @@ export function PatientClinicalPicture({
               type="button"
               aria-expanded={detailsOpen}
               onClick={toggleDetails}
-              className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-2.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal)] transition-colors"
+              className={linkChip}
             >
               <span>Details</span>
               <span aria-hidden="true" className="text-[10px] text-[var(--muted)]">
@@ -194,7 +194,7 @@ export function PatientClinicalPicture({
             to="/patients/$patientId/notes/$noteId"
             params={{ patientId, noteId: picture.noteId }}
             search={backTo ? { from: backTo } : undefined}
-            className="inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-medium text-[var(--teal)] hover:underline"
+            className={linkChip}
           >
             Open →
           </Link>

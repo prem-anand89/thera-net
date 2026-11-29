@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { Pill, btnPrimary, btnSecondary } from '@/components/ui';
+import { Pill, linkChip, pillAccent, pillAttention, pillPrimary } from '@/components/ui';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
 import type { ConsultationNote, ConsultationNoteStatus } from '@/domain/types';
@@ -58,7 +58,7 @@ export function PatientNotesTab({
 
   const noteButton = (() => {
     if (!noteAction) return null;
-    const cls = `${btnSecondary} inline-flex items-center justify-center border-[var(--teal)] text-[var(--teal-strong)]`;
+    const cls = noteAction.kind === 'reassess' && noteAction.due ? pillAttention : pillAccent;
     if (noteAction.kind === 'continue') {
       return (
         <Link to="/patients/$patientId/notes/$noteId" params={{ patientId, noteId: noteAction.noteId }} search={backSearch} className={cls}>
@@ -81,19 +81,19 @@ export function PatientNotesTab({
             to="/patients/$patientId/notes/session-batch"
             params={{ patientId }}
             search={{ visitIds: [...needsNoteVisitIds], from: effectiveBack }}
-            className={`${btnPrimary} inline-flex items-center justify-center`}
+            className={pillPrimary}
           >
             {due === 1 ? 'Add the missing note' : `Add ${due} missing notes`}
           </Link>
         )}
         {noteButton}
         {sessionLogEnrollmentId && (
-          <span className="ml-auto flex flex-wrap gap-3">
+          <span className="ml-auto flex flex-wrap gap-2">
             <Link
               to="/patients/$patientId/session-log/$enrollmentId"
               params={{ patientId, enrollmentId: sessionLogEnrollmentId }}
               search={{ from: effectiveBack }}
-              className="text-xs font-medium text-[var(--teal)] hover:underline"
+              className={linkChip}
             >
               View session log
             </Link>
@@ -101,7 +101,7 @@ export function PatientNotesTab({
               to="/patients/$patientId/insurer-packet/$enrollmentId"
               params={{ patientId, enrollmentId: sessionLogEnrollmentId }}
               search={{ from: effectiveBack }}
-              className="text-xs font-medium text-[var(--teal)] hover:underline"
+              className={linkChip}
             >
               Insurer packet
             </Link>
