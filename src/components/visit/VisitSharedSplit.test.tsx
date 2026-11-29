@@ -68,4 +68,33 @@ describe('SharesRing hover reason', () => {
     rerender(<SharesRing shares={shares} primaryName="Prem" services={services} edited />);
     expect(screen.getByLabelText('Revenue share: 20% to others').getAttribute('title')).toContain('Set manually');
   });
+
+  it('uses the colleague colour on the ShareRing and renders one ring per sub-line for two colleagues', () => {
+    const { container, rerender } = render(
+      <SharesRing
+        shares={[
+          { name: 'Prem', amountPaise: 160000, color: '#0f766e' },
+          { name: 'BM', amountPaise: 40000, color: '#2563eb' },
+        ]}
+        primaryName="Prem"
+      />
+    );
+    const circles = container.querySelectorAll('svg circle');
+    expect(circles[1]?.getAttribute('stroke')).toBe('#2563eb');
+
+    rerender(
+      <SharesRing
+        shares={[
+          { name: 'Prem', amountPaise: 100000, color: '#0f766e' },
+          { name: 'BM', amountPaise: 40000, color: '#2563eb' },
+          { name: 'Sama', amountPaise: 60000, color: '#7c3aed' },
+        ]}
+        primaryName="Prem"
+      />
+    );
+    const svgs = container.querySelectorAll('svg');
+    expect(svgs).toHaveLength(2);
+    expect(svgs[0]!.querySelectorAll('circle')[1]?.getAttribute('stroke')).toBe('#2563eb');
+    expect(svgs[1]!.querySelectorAll('circle')[1]?.getAttribute('stroke')).toBe('#7c3aed');
+  });
 });

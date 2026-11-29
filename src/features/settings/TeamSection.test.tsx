@@ -140,6 +140,36 @@ describe('Team filters, Inactive rule, grouping, and Edit modal portal', () => {
     expect(screen.getByRole('menuitem', { name: 'Revoke access' })).toBeInTheDocument();
   });
 
+  it('shows Invite pending (not Active) for an invited member who has not accepted yet', () => {
+    const invitedMember: TeamPerson = {
+      key: 'u-inv',
+      member: mkMember('u-inv', 'admin', 'Dheeraj Davis', 'invited'),
+      therapist: mkTherapist('t-inv', 'Dheeraj Davis', true, 'u-inv'),
+    };
+    render(
+      <TeamMemberCard
+        person={invitedMember}
+        membersLoaded
+        clinicId="c1"
+        isLastAdmin={false}
+        revoking={false}
+        resending={false}
+        onRevoke={vi.fn()}
+        onResend={vi.fn()}
+        onSaved={vi.fn()}
+        onDelete={vi.fn()}
+        onPhotoUpload={vi.fn()}
+        onDeactivate={vi.fn()}
+        assignments={[]}
+        templates={[]}
+        clinic={clinic}
+      />
+    );
+    expect(screen.getByText('Invited')).toBeInTheDocument();
+    expect(screen.getByText('Invite pending')).toBeInTheDocument();
+    expect(screen.queryByText(/^Active$/)).toBeNull();
+  });
+
   it('portals the Edit modal of an inactive card directly under document.body (outside the card)', () => {
     const { container } = render(
       <TeamMemberCard

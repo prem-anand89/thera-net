@@ -7,7 +7,7 @@ import type { UUID, VisitCredit, VisitItem } from '@/domain/types';
 export interface VisitDetails {
   services: { name: string; assistantName: string | null }[];
   /** Only when the bill is shared between several therapists; null otherwise. */
-  shares: { name: string; amountPaise: number }[] | null;
+  shares: { name: string; amountPaise: number; color?: string }[] | null;
   /** The visit has share rows at all (even a single one): then the old shared_* columns are not shown. */
   hasShareRows: boolean;
 }
@@ -29,7 +29,8 @@ export function buildVisitDetails(
   items: VisitItem[],
   credits: VisitCredit[],
   nameOf: (therapistId: UUID) => string,
-  splitEnabled: boolean
+  splitEnabled: boolean,
+  colorOf?: (therapistId: UUID) => string
 ): Map<UUID, VisitDetails> {
   const out = new Map<UUID, VisitDetails>();
   const linesBy = new Map<UUID, VisitItem[]>();
@@ -54,7 +55,11 @@ export function buildVisitDetails(
         })),
       shares:
         splitEnabled && shares.length > 1
-          ? shares.map((c) => ({ name: nameOf(c.therapistId), amountPaise: c.amountPaise }))
+          ? shares.map((c) => ({
+              name: nameOf(c.therapistId),
+              amountPaise: c.amountPaise,
+              ...(colorOf ? { color: colorOf(c.therapistId) } : {}),
+            }))
           : null,
       hasShareRows: shares.length > 0,
     });
@@ -66,7 +71,8 @@ export function buildVisitDetails(
 export function useVisitDetails(
   visitIds: UUID[],
   nameOf: (therapistId: UUID) => string,
-  splitEnabled: boolean
+  splitEnabled: boolean,
+  colorOf?: (therapistId: UUID) => string
 ): Map<UUID, VisitDetails> {
   const key = visitIds.join(',');
   const items = useLiveQuery(
@@ -78,7 +84,7 @@ export function useVisitDetails(
     [key]
   );
   return useMemo(
-    () => buildVisitDetails(items ?? [], credits ?? [], nameOf, splitEnabled),
-    [items, credits, nameOf, splitEnabled]
+    () => buildVisitDetails(items ?? [], credits ?? [], nameOf, splitEnabled, colorOf),
+    [items, credits, nameOf, splitEnabled, colorOf]
   );
 }

@@ -1,55 +1,25 @@
 import { currencySymbol } from '@/domain/money';
-/** Subtly brighter variants of the app's --teal/--rust tokens, same hues
- *  (184°/19°) with only a modest lightness/saturation bump, used only by
- *  the split-percentage ring below. At the ring's 12px size the standard
- *  tokens (tuned for larger fills — buttons, pills) read as slightly
- *  murky; a small step up keeps the ring legibly the same teal shown on
- *  TherapistPill (not a lighter, more turquoise color) while still
- *  standing out from the paper background. Every other teal/rust use in
- *  the app keeps the standard, darker tokens unchanged. */
-const RING_TEAL = '#31777d';
-const RING_RUST = '#c65f2f';
+import { ShareRing } from '@/components/ShareRing';
 
-/** Percentage ring for the shared-split line under a therapist's name —
- *  the rust arc's length is the visit's actual split share (not just a
- *  two-color hint), traced over a teal track standing for the rest, so
- *  the icon itself carries real information rather than only decorating
- *  the "N% → colleague" text next to it. */
-export function IconSplit({ pct, className, size = 12 }: { pct: number; className?: string; size?: number }) {
-  const r = 4.5;
-  const circumference = 2 * Math.PI * r;
-  const shared = (Math.min(Math.max(pct, 0), 100) / 100) * circumference;
-  return (
-    <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" className={className} overflow="visible">
-      <circle cx="6" cy="6" r={r} fill="none" stroke={RING_TEAL} strokeWidth="2.4" />
-      <circle
-        cx="6"
-        cy="6"
-        r={r}
-        fill="none"
-        stroke={RING_RUST}
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeDasharray={`${shared} ${circumference - shared}`}
-        transform="rotate(-90 6 6)"
-      />
-    </svg>
-  );
+/** Percentage ring for the shared-split line under a therapist's name, rendered via `ShareRing`. */
+export function IconSplit({
+  pct,
+  color = 'var(--teal)',
+  size = 18,
+}: {
+  pct: number;
+  color?: string;
+  className?: string;
+  size?: 18 | 22;
+}) {
+  return <ShareRing pct={pct} color={color} size={size} />;
 }
 
-/** Compact "N% → colleague" line shown under a therapist's name when a
- *  visit's revenue is split — stacked below rather than beside the name
- *  pill so a long colleague name can't widen the row/column; wraps within
- *  its own line if it must instead. Matches the ring's rust arc,
- *  distinguishing it at a glance from the plain grey metadata (dates,
- *  session counts) elsewhere in the same card. */
+/** Compact "N% → colleague" line shown under a therapist's name for legacy single-assistant visits. */
 export function SharedSplitLine({ pct, name }: { pct: number; name: string }) {
   return (
-    <span
-      className="inline-flex max-w-[9rem] items-center gap-1 text-[11px] leading-tight"
-      style={{ color: RING_RUST }}
-    >
-      <IconSplit pct={pct} className="shrink-0" />
+    <span className="inline-flex max-w-[9rem] items-center gap-1 text-[11px] leading-tight text-[var(--muted)]">
+      <ShareRing pct={pct} color="var(--teal)" size={18} />
       <span className="truncate" title={`${pct}% → ${name}`}>
         {pct}% → {name}
       </span>
@@ -79,7 +49,7 @@ export function SharesRing({
   edited,
   services,
 }: {
-  shares: { name: string; amountPaise: number }[];
+  shares: { name: string; amountPaise: number; color?: string }[];
   primaryName: string;
   onEdit?: () => void;
   edited?: boolean;
@@ -101,25 +71,37 @@ export function SharesRing({
       ? `Split from services — ${tagged}`
       : 'Split from services';
   const title = `${why}\nRevenue share — ${line}${onEdit ? '\nClick to edit.' : ''}`;
-  const others = assistantNamesShort(
-    shares.filter((s) => s.name !== primaryName && s.amountPaise > 0).map((s) => s.name)
-  );
+  const colleagueShares = shares.filter((s) => s.name !== primaryName && s.amountPaise > 0);
+  const others = assistantNamesShort(colleagueShares.map((s) => s.name));
   const label = `Revenue share: ${pct}% to others`;
-  const body = (
-    <>
-      <IconSplit pct={pct} size={18} className="shrink-0" />
-      <span className="font-medium">{pct}%</span>
-      {others && <span className="max-w-[9rem] truncate">· {others}</span>}
-    </>
-  );
-  const cls = 'inline-flex items-center gap-1.5 py-0.5 text-xs leading-tight';
+  const body =
+    colleagueShares.length > 1 ? (
+      <span className="flex flex-col items-start gap-0.5">
+        {colleagueShares.map((s) => {
+          const sharePct = Math.round((s.amountPaise / total) * 100);
+          return (
+            <span key={s.name} className="inline-flex items-center gap-1.5">
+              <ShareRing pct={sharePct} color={s.color ?? 'var(--teal)'} size={18} />
+              <span className="font-num font-medium text-[var(--ink)]">{sharePct}%</span>
+              <span className="max-w-[9rem] truncate text-[var(--muted)]">· {assistantNamesShort([s.name])}</span>
+            </span>
+          );
+        })}
+      </span>
+    ) : (
+      <>
+        <ShareRing pct={pct} color={colleagueShares[0]?.color ?? 'var(--teal)'} size={18} />
+        <span className="font-num font-medium text-[var(--ink)]">{pct}%</span>
+        {others && <span className="max-w-[9rem] truncate text-[var(--muted)]">· {others}</span>}
+      </>
+    );
+  const cls = 'inline-flex items-center gap-1.5 py-0.5 text-xs leading-tight text-[var(--ink)]';
   if (onEdit) {
     return (
       <button
         type="button"
         onClick={onEdit}
-        className={`${cls} -mx-1 rounded-md px-1 no-underline transition-colors hover:bg-[rgba(198,95,47,0.12)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1`}
-        style={{ color: RING_RUST }}
+        className={`${cls} -mx-1 rounded-md px-1 text-left no-underline transition-colors hover:bg-[var(--paper)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1`}
         title={title}
         aria-label={`${label}. Edit split`}
       >
@@ -128,7 +110,7 @@ export function SharesRing({
     );
   }
   return (
-    <span className={cls} style={{ color: RING_RUST }} title={title} aria-label={label}>
+    <span className={cls} title={title} aria-label={label}>
       {body}
     </span>
   );

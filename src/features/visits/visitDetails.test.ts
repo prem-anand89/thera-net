@@ -26,6 +26,19 @@ describe('buildVisitDetails', () => {
       { name: 'Dr S', amountPaise: 43300 },
     ]);
   });
+  it('attaches therapist colours when colorOf is provided', () => {
+    const d = buildVisitDetails(
+      [line('a', 'Assessment', 0, null)],
+      [credit('p', 70000), credit('s', 30000)],
+      nameOf,
+      true,
+      (id) => (id === 'p' ? '#0f766e' : '#2563eb')
+    ).get('v1')!;
+    expect(d.shares).toEqual([
+      { name: 'Dr R', amountPaise: 70000, color: '#0f766e' },
+      { name: 'Dr S', amountPaise: 30000, color: '#2563eb' },
+    ]);
+  });
   it('shows no shares for a single row or when split is off, and nothing for a visit without lines', () => {
     expect(buildVisitDetails([line('a', 'A', 0, null)], [credit('p', 100)], nameOf, true).get('v1')!.shares).toBeNull();
     expect(

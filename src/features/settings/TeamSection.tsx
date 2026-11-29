@@ -504,6 +504,7 @@ export function TeamMemberCard({
 
 
   const personInactive = isTeamPersonInactive(person);
+  const pendingInvite = Boolean(!personInactive && member && member.status !== 'active');
   const isBookable = !!therapist && role !== 'front_desk' && therapist.active !== false;
   const showClinicalRoster = Boolean(
     therapist && role !== 'front_desk' && !(role === 'admin' && therapist.active === false)
@@ -545,9 +546,25 @@ export function TeamMemberCard({
           </div>
 
           <div className="flex items-start gap-1.5 mt-1.5 text-xs text-[var(--muted)]">
-            <div className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${!personInactive ? 'bg-[var(--moss-strong)]' : 'bg-[var(--muted)]'}`} />
+            <div
+              className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${
+                personInactive
+                  ? 'bg-[var(--muted)]'
+                  : pendingInvite
+                    ? 'bg-[var(--amber-strong)]'
+                    : 'bg-[var(--moss-strong)]'
+              }`}
+            />
             <span className="leading-tight">
-              {personInactive ? 'Inactive roster' : isActiveToday ? 'Active today' : 'Active'}
+              {personInactive
+                ? 'Inactive roster'
+                : pendingInvite
+                  ? member!.status === 'link_opened'
+                    ? 'Setting up login'
+                    : 'Invite pending'
+                  : isActiveToday
+                    ? 'Active today'
+                    : 'Active'}
               {member?.lastSignInAt && ` · Last seen ${new Date(member.lastSignInAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
             </span>
           </div>

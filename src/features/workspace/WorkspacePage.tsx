@@ -633,7 +633,11 @@ export function WorkspacePage() {
     (id: string) => (therapists ?? []).find((t) => t.id === id)?.name ?? therapistRoster.get(id)?.name ?? 'Therapist',
     [therapists, therapistRoster]
   );
-  const todayDetails = useVisitDetails(todayDetailIds, nameOfTherapist, therapistSplit);
+  const colorOfTherapist = useCallback(
+    (id: string) => therapistColor(id, therapistRoster.get(id)?.color),
+    [therapistRoster]
+  );
+  const todayDetails = useVisitDetails(todayDetailIds, nameOfTherapist, therapistSplit, colorOfTherapist);
   // Visits a colleague billed where this therapist delivered a service: listed for them, never counted
   // in their Dues, Collected or visit count (those stay with the primary).
   const todayStr = toLocalDateStr(new Date());

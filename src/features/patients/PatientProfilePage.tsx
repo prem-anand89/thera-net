@@ -248,7 +248,11 @@ export function PatientProfilePage() {
     [visits, assistedIds]
   );
   const visitIds = useMemo(() => visitRows.map((v) => v.id), [visitRows]);
-  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, clinicBillingConfig(clinic).therapistSplit);
+  const colorOfTherapist = useCallback(
+    (id: string) => therapistColor(id, (therapists ?? []).find((t) => t.id === id)?.color),
+    [therapists]
+  );
+  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, clinicBillingConfig(clinic).therapistSplit, colorOfTherapist);
   const allAppointments = useLiveQuery(
     () => repos.appointments.listByClinic(clinic.id),
     [clinic.id]

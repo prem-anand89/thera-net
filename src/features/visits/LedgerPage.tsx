@@ -428,9 +428,14 @@ export function LedgerPage() {
     () => new Map((therapists ?? []).map((t) => [t.id, t.name])),
     [therapists]
   );
+  const therapistColorById = useMemo(
+    () => new Map((therapists ?? []).map((t) => [t.id, therapistColor(t.id, t.color)])),
+    [therapists]
+  );
   const visitIds = useMemo(() => (visits ?? []).map((v) => v.id), [visits]);
   const nameOfTherapist = useCallback((id: UUID) => therapistName.get(id) ?? 'Therapist', [therapistName]);
-  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, therapistSplit);
+  const colorOfTherapist = useCallback((id: UUID) => therapistColorById.get(id) ?? therapistColor(id), [therapistColorById]);
+  const visitDetails = useVisitDetails(visitIds, nameOfTherapist, therapistSplit, colorOfTherapist);
   // Visits the filtered (or signed-in) therapist assisted on: listed below the visits, but never in the
   // visit list's totals, Dues or Collected -- those belong to the primary's own visits only.
   // Only loaded when filtered to a therapist (the unfiltered list already shows every visit in full).
