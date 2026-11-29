@@ -48,14 +48,9 @@ Thera.Net is an offline-first visit ledger, revenue-split tracker, and invoice b
     only when the choice was "Take payment later", the payment failed to record, or part is still owed.
   - **Start a note first**: for clinics with clinical notes on, a quiet outlined button under the patient's Last visit / Package tiles ("Start a note first — Add the service later"), above "Change patient"; it opens the same start-note flow as before.
   - **Patient search & lookup**: Instant search by Patient ID, name or phone number. Result rows show the patient's name, Patient ID, and a second muted line with masked phone (`••••4821`) and age (`34y`) for clear disambiguation between duplicate names.
-  - **Several services per visit.** The Services card is a list of service rows (`ServiceRows.tsx`,
-    presentational: rows in, changes out, reused by the visit editor). When a search finds no service, an admin sees "+ Add “name”" (New Visit only): it opens the Settings add-service sheet with the name filled in and, once saved, selects the new service on that row with the draft intact; front desk and therapists see "Ask your admin to add it" (the catalog stays admin-only). One visit therapist is chosen once at
-    the top; a row shows the service, its catalog price and two outlined pills (clinics with several therapists):
-    **"Done by: Dr X ▾"** (a select dressed as the pill: who did the service and gets its money — defaults to the
-    visit's therapist; picking another sets `assistingTherapistId`) and **"Share"** (a colleague who helped gets a %
-    of this service — on any service, paid or package; the % starts empty (focused) and Save asks for it; the open row reads "Shared with [Dr Y] [30] % ≈ ₹600 ✕", the ₹ being a preview of the
-    row price; "Same as last session" when a package session copied it). "+ Add another service" adds a
-    row; a single row has no ✕, with two or more every row has one and removing the first promotes the next.
+  - **Several services per visit.** The Services card is a list of plain service rows (`ServiceRows.tsx`,
+    presentational: rows in, changes out, reused by the visit editor) separated by thin dividers rather than per-row cards (a rust border shows only when a row has an error). Each row shows the service name + `▾` (tapping opens the change-service picker), right-aligned `tabular-nums` catalog price, and a `✕` remove button (≥ 44px on phones, 32px from `tab:`). When a search finds no service, an admin sees "+ Add “name”" (New Visit only): it opens the Settings add-service sheet with the name filled in and, once saved, selects the new service on that row with the draft intact; front desk and therapists see "Ask your admin to add it" (the catalog stays admin-only). One visit therapist is chosen once at
+    the top; clinics with more than one active therapist get a single unified **`+ Share`** control per row (`RowShareControl`, backed by `src/domain/shareChoice.ts`) replacing the old "Done by" + "Share" pair. Tapping `+ Share` picks a colleague ("With") and either **"Did this service"** (sets `assistingTherapistId`) or **"Helped:"** (`50%`, `30%`, `20%`, or `Custom %`, setting `sessionShare`); once chosen, a chip shows a `ShareRing` (`src/components/ShareRing.tsx`) filled to `pct%` in the colleague's schedule colour (falling back to `--teal`), the colleague name, share detail (`≈ ₹X` preview for paid rows, "of this session's package share" + "Same as last session" on prefilled package rows), and a `×` to remove only that share. Quick-add service chips sit before the dashed **"+ Other service…"** chip on the add-service row; a single row has no ✕, with two or more every row has one and removing the first promotes the next.
     Errors name the service ("Dry needling: only one package per visit.") and show on that row.
   - **Packages are chosen in the service picker** (there is no New/Continuation toggle): open packages
     first ("Continue: Rehab package — session 5 of 10 (₹0)"), then services by category. Exactly one open
@@ -74,8 +69,8 @@ Thera.Net is an offline-first visit ledger, revenue-split tracker, and invoice b
     visit for another patient ("That package belongs to another patient."). "Repeat last visit" applies its
     package row once, and pre-fills the discount only when the original visit had a single service. Esc closes
     an opened change-service / assistant picker.
-  - **Date hint, notes label, single total.** Under the date: "Yesterday", "3 days ago", or a red "In 2 days — check
-    the date" (`visitDateHint`). The free-text box under Treatments is labelled "Other treatments / notes".
+  - **Date hint, treatments, notes label, single total.** Under the date: "Yesterday", "3 days ago", or a red "In 2 days — check
+    the date" (`visitDateHint`). Treatments on New Visit stay always open (no fold control), capped at 8 visible chips plus "+ N more", with a dashed **`↺ Same as last visit`** chip first whenever the patient has prior treatments (ticking those treatments only, not services). The free-text box under Treatments is labelled "Other treatments / notes".
     While no discount/extra is set the form shows only the Total box (the Subtotal box appears once it differs; the
     Edit visit dialog keeps its price box).
   - **Bill.** Subtotal = the rows' catalog prices (₹0 for a continuation). The discount / extra control

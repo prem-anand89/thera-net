@@ -130,17 +130,17 @@ describe('EditVisitModal', () => {
     expect(screen.getByText(/Dry needling/)).toBeInTheDocument();
     expect(screen.getByText(/done by Dr Sneha/)).toBeInTheDocument();
     // no service editing controls, no bill adjustment, no therapist/date fields
-    expect(screen.queryByText('+ Add another service')).toBeNull();
+    expect(screen.queryByText('+ Other service…')).toBeNull();
     expect(screen.queryByLabelText('Visit date')).toBeNull();
     expect(screen.getByText("Does not change the patient's bill.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit split' }));
     expect(screen.getByText('share editor open')).toBeInTheDocument();
   });
 
-  it('offers "Done by" / Share with 2+ active therapists even if the clinic was once marked individual', () => {
+  it('offers "+ Share" with 2+ active therapists even if the clinic was once marked individual', () => {
     clinicRef.current = { id: 'c1', clinicType: 'individual', enableTherapistSplit: true };
     setup({}, items);
-    expect(screen.getAllByText('Done by:').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: '+ Share' })).toBeInTheDocument();
   });
 
   it('an uninvoiced visit with services saves them through updateLines', async () => {

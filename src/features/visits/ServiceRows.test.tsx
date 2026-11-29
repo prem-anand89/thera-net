@@ -134,32 +134,67 @@ describe('ServiceRows', () => {
     expect(screen.getByText(/Open package:/)).toBeInTheDocument();
   });
 
-  it('"Done by" starts as the visit therapist and lists active therapists only', () => {
-    render(<Harness initial={[row('a', 'assess')]} />);
-    const trigger = screen.getByRole('button', { name: 'Done by: Dr Raghavender' });
-    fireEvent.click(trigger);
-    const list = screen.getByRole('listbox', { name: 'Who did this service' });
-    expect(within(list).getAllByRole('option').map((o) => o.textContent?.replace('✓', ''))).toEqual(['Dr Raghavender', 'Dr Sneha']);
-    // The current choice is ticked.
-    expect(within(list).getByRole('option', { name: /Dr Raghavender/ })).toHaveAttribute('aria-selected', 'true');
-    expect(within(list).getByRole('option', { name: /Dr Sneha/ })).toHaveAttribute('aria-selected', 'false');
+  it('renders plain rows with no per-row border when valid, rust border on error, and name button with ▾ instead of "Change"', () => {
+    const { rerender } = render(
+      <ServiceRows
+        rows={[row('a', 'assess'), row('b', 'needle')]}
+        onChange={vi.fn()}
+        catalog={catalog}
+        openPackages={[]}
+        therapists={therapists}
+        primaryId="t1"
+        showAssistant
+        errors={new Map()}
+      />
+    );
+    const first = screen.getByTestId('service-row-0');
+    const second = screen.getByTestId('service-row-1');
+    expect(first.className).not.toContain('border-[var(--rust)]');
+    expect(first.className).not.toContain('border-t');
+    expect(second.className).toContain('border-t');
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+    const nameBtn = screen.getByRole('button', { name: 'Assessment' });
+    expect(nameBtn.textContent).toContain('▾');
+
+    rerender(
+      <ServiceRows
+        rows={[row('a', 'assess'), row('b', 'needle')]}
+        onChange={vi.fn()}
+        catalog={catalog}
+        openPackages={[]}
+        therapists={therapists}
+        primaryId="t1"
+        showAssistant
+        errors={new Map([[1, 'Choose a service.']])}
+      />
+    );
+    expect(screen.getByTestId('service-row-1').className).toContain('border-[var(--rust)]');
   });
 
-  it('"Done by" tags only that row, and choosing the visit therapist clears it', () => {
+  it('+ Share lists active colleagues only (excluding the visit therapist) and is hidden for a solo clinic', () => {
+    const { unmount } = render(<Harness initial={[row('a', 'assess')]} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Share' }));
+    fireEvent.click(screen.getByRole('button', { name: /Share with:/ }));
+    const list = screen.getByRole('listbox', { name: 'With' });
+    expect(within(list).getAllByRole('option').map((o) => o.textContent?.replace('✓', '').trim())).toEqual(['Dr Sneha']);
+    unmount();
+
+    render(<Harness initial={[row('a', 'assess')]} showAssistant={false} />);
+    expect(screen.queryByRole('button', { name: '+ Share' })).toBeNull();
+  });
+
+  it('choosing "Did this service" for a colleague sets assistingTherapistId and shows the chip with ShareRing', () => {
     const seen: DraftLine[][] = [];
     render(<Harness initial={[row('a', 'assess'), row('b', 'needle')]} onRows={(r) => seen.push(r)} />);
-    fireEvent.click(screen.getAllByRole('button', { name: /^Done by:/ })[1]!);
-    fireEvent.click(screen.getByRole('option', { name: /Dr Sneha/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: '+ Share' })[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Did this service' }));
     expect(seen.at(-1)!.map((r) => r.assistingTherapistId)).toEqual([null, 't2']);
-    fireEvent.click(screen.getAllByRole('button', { name: /^Done by:/ })[1]!);
-    fireEvent.click(screen.getByRole('option', { name: /Dr Raghavender/ }));
+    expect(screen.getByText(/did this service/)).toBeInTheDocument();
+    expect(screen.getByTestId('service-row-1').querySelectorAll('svg circle')).toHaveLength(2);
+    // Removing the chip clears assistingTherapistId and brings + Share back.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Dr Sneha share' }));
     expect(seen.at(-1)!.map((r) => r.assistingTherapistId)).toEqual([null, null]);
-  });
-
-  it('solo clinic shows no "Done by" or "Share"', () => {
-    render(<Harness initial={[row('a', 'assess')]} showAssistant={false} />);
-    expect(screen.queryByRole('button', { name: /^Done by:/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '+ Share' })).toHaveLength(2);
   });
 
   it('picker lists open packages before services', () => {
@@ -212,26 +247,26 @@ describe('ServiceRows', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
-  it('adds another service row', () => {
+  it('adds another service row via "+ Other service…"', () => {
     const seen: DraftLine[][] = [];
     render(<Harness initial={[row('a', 'assess')]} onRows={(r) => seen.push(r)} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Add another service' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Other service…' }));
     expect(seen.at(-1)).toHaveLength(2);
   });
 });
 
 describe('the add-service row', () => {
-  it('has no "+ Add another service" while a row is still empty (that row is where the next service goes)', () => {
+  it('has no "+ Other service…" while a row is still empty (that row is where the next service goes)', () => {
     render(<Harness initial={[row('a', 'assess'), { key: 'e', assistingTherapistId: null }]} />);
-    expect(screen.queryByRole('button', { name: '+ Add another service' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Other service…' })).toBeNull();
   });
 
-  it('puts "+ Add another service" and the quick adds on one row', () => {
+  it('puts quick-add chips first and "+ Other service…" last on one row', () => {
     render(<Harness initial={[row('a', 'assess')]} quickServices={[catalog[1]]} />);
-    const add = screen.getByRole('button', { name: '+ Add another service' });
-    const quick = screen.getByRole('button', { name: /\+ Dry needling/ });
-    expect(add.parentElement).toBe(quick.parentElement);
-    expect(add.parentElement).toHaveAttribute('data-testid', 'quick-services');
+    const container = screen.getByTestId('quick-services');
+    const buttons = within(container).getAllByRole('button');
+    expect(buttons[0]).toHaveTextContent('+ Dry needling');
+    expect(buttons[buttons.length - 1]).toHaveTextContent('+ Other service…');
   });
 });
 
@@ -394,66 +429,79 @@ describe('VisitSaveBar', () => {
   });
 });
 
-describe('the Done by list', () => {
+describe('the Share colleague list', () => {
   it('opens a styled list, closes on Escape without losing the choice, and on a click outside', () => {
     render(<Harness initial={[row('a', 'assess')]} />);
-    const trigger = screen.getByRole('button', { name: 'Done by: Dr Raghavender' });
+    fireEvent.click(screen.getByRole('button', { name: '+ Share' }));
+    const trigger = screen.getByRole('button', { name: 'Share with: Dr Sneha' });
     fireEvent.click(trigger);
     expect(screen.getByRole('listbox')).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Done by: Dr Raghavender' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Share with: Dr Sneha' })).toBeInTheDocument();
 
     fireEvent.click(trigger);
     expect(screen.getByRole('listbox')).toBeInTheDocument();
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('listbox')).toBeNull();
   });
-
-  it('moves between people with the arrow keys and picks with Enter', () => {
-    const seen: DraftLine[][] = [];
-    render(<Harness initial={[row('a', 'assess')]} onRows={(r) => seen.push(r)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Done by: Dr Raghavender' }));
-    const first = screen.getByRole('option', { name: /Dr Raghavender/ });
-    first.focus();
-    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowDown' });
-    expect(screen.getByRole('option', { name: /Dr Sneha/ })).toHaveFocus();
-    fireEvent.click(document.activeElement as HTMLElement);
-    expect(seen.at(-1)![0]!.assistingTherapistId).toBe('t2');
-  });
 });
 
 describe('sharing a service', () => {
-  it('offers "Share" on a paid row and a package row, seeding a colleague who is not the one doing it', () => {
+  it('offers "+ Share" on a paid row and a package row; choosing 30% on ₹1,000 sets sessionShare and previews ≈ ₹300', () => {
+    const thousandCatalog = [...catalog, item('ex', 'Exercise Therapy', 100000)];
     const onRows = vi.fn();
-    render(<Harness initial={[pkgRow(), row('n', 'needle')]} openPackages={[pkg]} onRows={onRows} />);
-    const pills = screen.getAllByRole('button', { name: 'Share' });
+    render(
+      <Harness
+        initial={[pkgRow(), row('n', 'ex')]}
+        catalog={thousandCatalog}
+        openPackages={[pkg]}
+        onRows={onRows}
+      />
+    );
+    const pills = screen.getAllByRole('button', { name: '+ Share' });
     expect(pills).toHaveLength(2);
     fireEvent.click(pills[1]!);
+    fireEvent.click(screen.getByRole('button', { name: '30%' }));
     const last = onRows.mock.calls.at(-1)![0] as DraftLine[];
-    expect(last[1]!.sessionShare?.therapistId).toBe('t2');
-    // The percentage is left for the therapist to enter.
-    expect(Number.isNaN(last[1]!.sessionShare!.pct)).toBe(true);
+    expect(last[1]!.sessionShare).toEqual({ therapistId: 't2', pct: 30 });
+    expect(screen.getByText(/≈ ₹300/)).toBeInTheDocument();
+    // While a chip exists, + Share is hidden on that row.
+    expect(screen.getAllByRole('button', { name: '+ Share' })).toHaveLength(1);
+  });
+
+  it('Custom % seeds pct: NaN until a 1–99 integer is typed', () => {
+    const onRows = vi.fn();
+    render(<Harness initial={[row('a', 'assess')]} onRows={onRows} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Share' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Custom %' }));
+    const afterCustom = onRows.mock.calls.at(-1)![0] as DraftLine[];
+    expect(afterCustom[0]!.sessionShare?.therapistId).toBe('t2');
+    expect(Number.isNaN(afterCustom[0]!.sessionShare!.pct)).toBe(true);
+    expect(rowProblems(afterCustom, catalog).get(0)).toBe('Enter their share (1–99%).');
+
+    const input = screen.getByLabelText('Percent of this service');
+    fireEvent.change(input, { target: { value: '35' } });
+    const afterType = onRows.mock.calls.at(-1)![0] as DraftLine[];
+    expect(afterType[0]!.sessionShare).toEqual({ therapistId: 't2', pct: 35 });
+    expect(rowProblems(afterType, catalog).size).toBe(0);
   });
 
   it('previews the rupees on a paid row', () => {
     render(<Harness initial={[row('a', 'assess', { sessionShare: { therapistId: 't2', pct: 30 } })]} />);
     // Assessment is ₹800 in the test catalog: 30% = ₹240.
-    expect(screen.getByText('≈ ₹240')).toBeInTheDocument();
-    expect(screen.getByText(/Their share of this service/)).toBeInTheDocument();
+    expect(screen.getByText(/≈ ₹240/)).toBeInTheDocument();
   });
 
-  it('edits the percentage and removes the share on a package row', () => {
+  it('shows package wording and removes the share on a package row', () => {
     const onRows = vi.fn();
     render(<Harness initial={[{ ...pkgRow(), sessionShare: { therapistId: 't2', pct: 50 } }]} openPackages={[pkg]} onRows={onRows} />);
-    expect(screen.getByText(/Their share of this session/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Percent of this service'), { target: { value: '30' } });
-    expect((onRows.mock.calls.at(-1)![0] as DraftLine[])[0]!.sessionShare?.pct).toBe(30);
+    expect(screen.getByText(/of this session's package share/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove share' }));
     expect((onRows.mock.calls.at(-1)![0] as DraftLine[])[0]!.sessionShare).toBeNull();
   });
 
-  it('drops a share whose colleague is the one doing the service', () => {
+  it('drops a share whose colleague is the one doing the service (visit-therapist change)', () => {
     const onRows = vi.fn();
     // t1 is the visit's therapist, so cannot also be the one it is shared with.
     render(<Harness initial={[{ ...pkgRow(), sessionShare: { therapistId: 't1', pct: 50 } }]} openPackages={[pkg]} onRows={onRows} />);
@@ -461,21 +509,61 @@ describe('sharing a service', () => {
     expect(last[0]!.sessionShare).toBeNull();
   });
 
-  it('clears the share when "Done by" becomes the shared colleague', () => {
+  it('legacy row with both "did" and "%" shows both chips and × removes only that chip', () => {
     const onRows = vi.fn();
-    render(<Harness initial={[row('a', 'assess', { sessionShare: { therapistId: 't2', pct: 30 } })]} onRows={onRows} />);
-    fireEvent.click(screen.getByRole('button', { name: /^Done by:/ }));
-    fireEvent.click(screen.getByRole('option', { name: /Dr Sneha/ }));
-    const last = onRows.mock.calls.at(-1)![0] as DraftLine[];
-    expect(last[0]!.assistingTherapistId).toBe('t2');
-    expect(last[0]!.sessionShare).toBeNull();
+    const threeTherapists = [
+      therapist('t1', 'Dr Raghavender'),
+      therapist('t2', 'Dr Sneha'),
+      therapist('t4', 'Dr Arun'),
+    ];
+    const legacyRow = row('a', 'assess', {
+      assistingTherapistId: 't2',
+      sessionShare: { therapistId: 't4', pct: 25 },
+    });
+    const { rerender } = render(
+      <ServiceRows
+        rows={[legacyRow]}
+        onChange={onRows}
+        catalog={catalog}
+        openPackages={[]}
+        therapists={threeTherapists}
+        primaryId="t1"
+        showAssistant
+        errors={new Map()}
+      />
+    );
+    expect(screen.getByText(/did this service/)).toBeInTheDocument();
+    expect(screen.getByText(/25%/)).toBeInTheDocument();
+    // Removing the percentage chip keeps assistingTherapistId intact.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove share' }));
+    const afterRemovePct = onRows.mock.calls.at(-1)![0] as DraftLine[];
+    expect(afterRemovePct[0]!.assistingTherapistId).toBe('t2');
+    expect(afterRemovePct[0]!.sessionShare).toBeNull();
+
+    rerender(
+      <ServiceRows
+        rows={[legacyRow]}
+        onChange={onRows}
+        catalog={catalog}
+        openPackages={[]}
+        therapists={threeTherapists}
+        primaryId="t1"
+        showAssistant
+        errors={new Map()}
+      />
+    );
+    // Removing the "did" chip keeps sessionShare intact.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Dr Sneha share' }));
+    const afterRemoveDid = onRows.mock.calls.at(-1)![0] as DraftLine[];
+    expect(afterRemoveDid[0]!.assistingTherapistId).toBeNull();
+    expect(afterRemoveDid[0]!.sessionShare).toEqual({ therapistId: 't4', pct: 25 });
   });
 
-  it('says "Same as last session" until the share is edited', () => {
+  it('says "Same as last session" on a prefilled package share until removed', () => {
     const onRows = vi.fn();
     render(<Harness initial={[{ ...pkgRow(), sessionShare: { therapistId: 't2', pct: 30 }, sharePrefilled: true }]} openPackages={[pkg]} onRows={onRows} />);
     expect(screen.getByText(/Same as last session/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Percent of this service'), { target: { value: '40' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove share' }));
     expect(screen.queryByText(/Same as last session/)).toBeNull();
   });
 
@@ -558,9 +646,10 @@ describe('sharing a service', () => {
     });
   });
 
-  it('a share just added shows no error until its % box is left, or Save reveals it', () => {
+  it('a custom share just added shows no error until its % box is left, or Save reveals it', () => {
     const { unmount } = render(<Harness initial={[row('r1', 'assess')]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Share' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Custom %' }));
     expect(screen.queryByText('Enter their share (1–99%).')).toBeNull();
     fireEvent.blur(screen.getByLabelText('Percent of this service'));
     expect(screen.getByText('Enter their share (1–99%).')).toBeInTheDocument();
@@ -596,17 +685,13 @@ describe('sharing a service', () => {
     expect(screen.queryByRole('button', { name: /\+ Rehab package/ })).toBeNull();
   });
 
-  it('the share row keeps the dropdown, the % box and remove together, with the result underneath', () => {
+  it('the share chip shows the ring, colleague name, percentage, rupee preview and remove button', () => {
     render(<Harness initial={[row('r1', 'assess', { sessionShare: { therapistId: 't2', pct: 20 } })]} />);
-    const who = screen.getByRole('button', { name: 'Shared with: Dr Sneha' });
-    const pct = screen.getByLabelText('Percent of this service');
-    const remove = screen.getByRole('button', { name: 'Remove share' });
-    // One flex line holds all three controls; the label and the result are separate full-width lines.
-    const line = who.parentElement?.parentElement?.parentElement;
-    expect(pct.parentElement?.parentElement).toBe(line);
-    expect(remove.parentElement).toBe(line);
-    expect(who).toHaveTextContent('Dr Sneha');
-    expect(screen.getByText(/Their share of this service/)).toHaveTextContent('≈ ₹160');
+    expect(screen.getByText('Dr Sneha')).toBeInTheDocument();
+    expect(screen.getByText(/20%/)).toBeInTheDocument();
+    expect(screen.getByText(/≈ ₹160/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove share' })).toBeInTheDocument();
+    expect(screen.getByTestId('service-row-0').querySelectorAll('svg circle')).toHaveLength(2);
   });
 
   it('renders multiple package chips when patient has 2+ open packages and none is on form', () => {

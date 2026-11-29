@@ -49,7 +49,7 @@ import {
 } from '@/domain/types';
 import type { ServiceUsageCountRow, TreatmentUsageRow } from '@/services/dashboardService';
 import { toFriendlyMessage } from '@/lib/errors';
-import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, MultiToggle, ConfirmDialog, pillSmAccent } from '@/components/ui';
+import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, pillSmAccent } from '@/components/ui';
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
@@ -81,7 +81,7 @@ import {
   type DraftLine,
   type OpenPackage,
 } from './ServiceRows';
-import { adjustmentSurvives, canChangePatient, CHOOSE_A_SERVICE, lastFinishedPackage, repeatWouldOverwrite, shouldFoldTreatments, visibleTreatmentOptions, draftLinesToVisitLines, lastPackageShare, rowsForNewPatient } from './draftVisit';
+import { adjustmentSurvives, canChangePatient, CHOOSE_A_SERVICE, lastFinishedPackage, repeatWouldOverwrite, visibleTreatmentOptions, draftLinesToVisitLines, lastPackageShare, rowsForNewPatient } from './draftVisit';
 import { RevenueShareSummary } from './RevenueShareSummary';
 import { PickerMenu } from './PickerMenu';
 import { FollowUpQuickRow } from '@/features/followUp/FollowUpQuickRow';
@@ -333,12 +333,7 @@ export function NewVisitPage() {
       setClinicalDetailsExpanded(true);
     }
   }, [role, clinicalDetailsExpanded, condition]);
-  // Treatments folds to one summary line once, when a service is chosen after something was ticked or typed. Never
-  // while it is being edited, and not again once the person re-opens it (Edit) — their choice then stands.
-  const [treatmentsOpen, setTreatmentsOpen] = useState(true);
   const [showAllTreatments, setShowAllTreatments] = useState(false);
-  const foldedOnceRef = useRef(false);
-  const prevServicesRef = useRef(0);
   const [paymentChoice, setPaymentChoice] = useState<'paid' | 'pending'>('paid');
   // Optional: a UTR, cheque number or receipt number for the payment, saved as its note and printed on the bill.
   const [paymentRef, setPaymentRef] = useState('');
@@ -748,27 +743,8 @@ export function NewVisitPage() {
     [patientVisits, visitDept]
   );
   const allTreatments = useLiveQuery(() => repos.treatmentCatalog.list(clinic.id, true), [clinic.id]);
-  const chosenCount = useMemo(() => rows.filter(hasService).length, [rows]);
-  const hasTreatmentInfo = treatmentIds.length > 0 || notes.trim() !== '';
+  // A different patient starts a fresh form: collapse "+ N more" expansion.
   useEffect(() => {
-    const previousServiceCount = prevServicesRef.current;
-    prevServicesRef.current = chosenCount;
-    if (
-      shouldFoldTreatments({
-        previousServiceCount,
-        serviceCount: chosenCount,
-        hasTreatmentInfo,
-        foldedOnce: foldedOnceRef.current,
-      })
-    ) {
-      foldedOnceRef.current = true;
-      setTreatmentsOpen(false);
-    }
-  }, [chosenCount, hasTreatmentInfo]);
-  // A different patient starts a fresh form: treatments open again, ready to fold once.
-  useEffect(() => {
-    foldedOnceRef.current = false;
-    setTreatmentsOpen(true);
     setShowAllTreatments(false);
   }, [patient?.id]);
   const lastVisitTreatments = useMemo(() => {
@@ -2025,49 +2001,61 @@ export function NewVisitPage() {
     </div>
   );
 
-  // --- Treatments: the chips while ticking, one summary line once folded.
+  // --- Treatments: always open; ticked chips stay highlighted, capped at 8 + "+N more".
   const orderedTreatments = [...rankedTreatments.frequent, ...rankedTreatments.rest];
-  const visibleTreatments = visibleTreatmentOptions(orderedTreatments, treatmentIds, showAllTreatments);
+  const visibleTreatments = visibleTreatmentOptions(orderedTreatments, treatmentIds, showAllTreatments, 8);
   const hiddenTreatments = orderedTreatments.length - visibleTreatments.length;
-  const treatmentSummary =
-    [
-      treatmentIds.map((id) => treatmentNameById.get(id)).filter(Boolean).join(' · '),
-      notes.trim(),
-    ]
-      .filter(Boolean)
-      .join(' · ') || 'None added';
-  const treatmentsCard = clinicalHidden ? null : treatmentsOpen ? (
-    <SectionCard
-      title="Treatments"
-      action={
-        hasTreatmentInfo ? (
-          <button
-            type="button"
-            className="h-8 text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={() => setTreatmentsOpen(false)}
-          >
-            Done ▴
-          </button>
-        ) : undefined
-      }
-    >
+  const hasLastVisitTreatments = Boolean(lastVisitTreatments);
+  const applyLastVisitTreatmentsOnly = () => {
+    if (!lastVisit) return;
+    if (lastVisit.treatmentIds && lastVisit.treatmentIds.length > 0) {
+      setTreatmentIds(lastVisit.treatmentIds);
+    }
+    if (lastVisit.treatmentNotes) {
+      setNotes(lastVisit.treatmentNotes);
+    }
+  };
+  const treatmentsCard = clinicalHidden ? null : (
+    <SectionCard title="Treatments">
       <div className="space-y-2">
-        <MultiToggle
-          options={visibleTreatments.map((t) => ({ value: t.id, label: t.name }))}
-          value={treatmentIds}
-          onChange={setTreatmentIds}
-          trailing={
-            hiddenTreatments > 0 ? (
+        <div className="chip-row">
+          {hasLastVisitTreatments && (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] transition-colors hover:border-[var(--teal)]"
+              onClick={applyLastVisitTreatmentsOnly}
+            >
+              ↺ Same as last visit
+            </button>
+          )}
+          {visibleTreatments.map((t) => {
+            const on = treatmentIds.includes(t.id);
+            return (
               <button
+                key={t.id}
                 type="button"
-                className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
-                onClick={() => setShowAllTreatments(true)}
+                aria-pressed={on}
+                className={`toggle-chip ${on ? 'on' : ''}`}
+                onClick={() =>
+                  setTreatmentIds(
+                    on ? treatmentIds.filter((v) => v !== t.id) : [...treatmentIds, t.id]
+                  )
+                }
               >
-                + {hiddenTreatments} more
+                {t.name}
               </button>
-            ) : undefined
-          }
-        />
+            );
+          })}
+          {hiddenTreatments > 0 && (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
+              onClick={() => setShowAllTreatments(true)}
+            >
+              + {hiddenTreatments} more
+            </button>
+          )}
+        </div>
         <p className="mb-1 text-xs font-medium text-[var(--muted)]">Other treatments / notes</p>
         <input
           className={inputCls}
@@ -2077,24 +2065,6 @@ export function NewVisitPage() {
           onChange={(e) => setNotes(e.target.value)}
         />
       </div>
-    </SectionCard>
-  ) : (
-    <SectionCard
-      title="Treatments"
-      action={
-        <button
-          type="button"
-          className="h-8 text-xs font-medium text-[var(--teal)] hover:underline"
-          aria-expanded={false}
-          onClick={() => setTreatmentsOpen(true)}
-        >
-          Edit ▾
-        </button>
-      }
-    >
-      <p className={`text-sm ${treatmentSummary === 'None added' ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
-        {treatmentSummary}
-      </p>
     </SectionCard>
   );
 
