@@ -398,14 +398,14 @@ describe('PatientProfilePage department scoping (G7)', () => {
     const { unmount } = render(<PatientProfilePage />);
 
     // In OP, advance is displayed
-    expect(screen.getByText('₹1,000 advance available')).toBeInTheDocument();
+    expect(screen.getByText('Advance ₹1,000')).toBeInTheDocument();
 
     unmount();
 
     // In Home care, advancesForDepartment returns 0, so badge is hidden
     currentDept = 'home';
     render(<PatientProfilePage />);
-    expect(screen.queryByText('₹1,000 advance available')).toBeNull();
+    expect(screen.queryByText('Advance ₹1,000')).toBeNull();
   });
 
   it('invoices tab lists only the active department invoices', () => {

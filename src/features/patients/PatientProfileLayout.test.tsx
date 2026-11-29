@@ -30,8 +30,15 @@ vi.mock('@/app/DepartmentContext', () => ({
 const mockClinic = { id: 'c1', name: 'Ortho Physio', careLocations: ['clinic', 'ward'], slotDurationMinutes: 30, timezone: 'Asia/Kolkata' };
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => mockClinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
+const scopeState = {
+  isAdmin: true,
+  isFrontDesk: false,
+  myTherapistId: 'th-1' as string | null,
+  isClinicWideView: true,
+  scopeTherapistId: null as string | null,
+};
 vi.mock('@/app/useWorkspaceScope', () => ({
-  useWorkspaceScope: () => ({ isAdmin: true, isFrontDesk: false, myTherapistId: 'th-1', isClinicWideView: true, scopeTherapistId: null }),
+  useWorkspaceScope: () => scopeState,
 }));
 vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ can: () => true }) }));
 vi.mock('@/features/hep/useHomeProgramDot', () => ({ useHomeProgramDot: (_id: string, enabled: boolean) => enabled && dot }));
@@ -81,6 +88,7 @@ let liveStays: Admission[] = [];
 let liveAppointments: unknown[] = [];
 let livePackages: OpenPackageRow[] = [];
 let liveNotes: unknown[] = [];
+let liveAdvances: { id: string; remainingPaise: number }[] = [];
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (fn: () => unknown) => fn() }));
 vi.mock('@/services', () => ({
@@ -101,7 +109,7 @@ vi.mock('@/services', () => ({
     admissions: { listByPatient: () => liveStays },
   },
   dashboardService: { openPackages: () => livePackages },
-  advanceService: { openAdvancesWithBalance: () => [] },
+  advanceService: { openAdvancesWithBalance: () => liveAdvances },
   consultationNoteService: { listByPatient: () => liveNotes },
   admissionService: {},
 }));
@@ -116,6 +124,13 @@ beforeEach(() => {
     canBill: true, canCollectPayment: true, canViewClinicalNotes: true, canPrintNotes: true, canUseExercises: true,
     isAdmin: true, invoicingOnPlan: true, invoiceRoleOk: true,
   });
+  Object.assign(scopeState, {
+    isAdmin: true,
+    isFrontDesk: false,
+    myTherapistId: 'th-1',
+    isClinicWideView: true,
+    scopeTherapistId: null,
+  });
   currentDept = 'clinic';
   deptList = ['clinic', 'ward'];
   dot = false;
@@ -125,6 +140,7 @@ beforeEach(() => {
   liveAppointments = [];
   livePackages = [];
   liveNotes = [];
+  liveAdvances = [];
 });
 afterEach(cleanup);
 
@@ -153,21 +169,132 @@ describe('Patient profile header card', () => {
     expect(h.getByText('Right ankle sprain')).toBeInTheDocument();
   });
 
-  it('keeps Call, WhatsApp, Edit, Book appointment, Record advance and New visit in the header', () => {
+  it('renders Call, WhatsApp, Edit as icon buttons, Book, ⋯ (Record advance), note button and New visit in clinical order', () => {
     render(<PatientProfilePage />);
     const h = within(header());
-    expect(h.getByRole('link', { name: /Call/ })).toHaveAttribute('href', 'tel:9876543210');
-    expect(h.getByRole('button', { name: /WhatsApp/ })).toBeInTheDocument();
-    expect(h.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    expect(h.getByRole('button', { name: 'Book appointment' })).toBeInTheDocument();
-    expect(h.getByRole('button', { name: 'Record advance' })).toBeInTheDocument();
+    expect(h.getByRole('link', { name: 'Call Kavita Sharma' })).toHaveAttribute('href', 'tel:9876543210');
+    expect(h.getByRole('button', { name: 'WhatsApp Kavita Sharma' })).toBeInTheDocument();
+    expect(h.getByRole('button', { name: 'Edit patient' })).toBeInTheDocument();
+    expect(h.getByRole('button', { name: 'Book' })).toBeInTheDocument();
+    expect(h.getByRole('link', { name: 'New assessment' })).toHaveAttribute('href', '/patients/$patientId/notes/new');
     expect(h.getByRole('link', { name: 'New visit' })).toHaveAttribute('href', '/visits/new');
+    // Balance 0 → Record advance sits inside the ⋯ menu, no Advance pill.
+    expect(h.queryByText(/^Advance /)).toBeNull();
+    fireEvent.click(h.getByRole('button', { name: 'More actions' }));
+    expect(h.getByRole('menuitem', { name: 'Record advance' })).toBeInTheDocument();
+    // Rail Clinical notes card no longer duplicates the Continue draft / New assessment button.
+    const notesCard = within(screen.getByRole('region', { name: 'Clinical notes' }));
+    expect(notesCard.queryByRole('link', { name: /New assessment|Continue draft/ })).toBeNull();
+  });
+
+  it('shows a tappable green Advance pill beside the identity line when advance balance > 0 and omits Record advance from ⋯', () => {
+    liveAdvances = [{ id: 'adv1', remainingPaise: 150000 }];
+    render(<PatientProfilePage />);
+    const h = within(header());
+    const pill = h.getByRole('button', { name: 'Advance ₹1,500' });
+    expect(pill).toBeInTheDocument();
+    expect(h.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
   it('hides Record advance from someone who cannot collect payments, as before', () => {
     perms.canCollectPayment = false;
     render(<PatientProfilePage />);
-    expect(within(header()).queryByRole('button', { name: 'Record advance' })).toBeNull();
+    const h = within(header());
+    expect(h.queryByRole('button', { name: 'More actions' })).toBeNull();
+    expect(h.queryByRole('menuitem', { name: 'Record advance' })).toBeNull();
+  });
+
+  it('renders each headerNoteAction kind with amber styling ONLY when reassessment is due, and ignores colleague drafts for non-admins', () => {
+    // 1. Own open draft → Continue draft (outlined teal, not amber).
+    liveNotes = [
+      { id: 'd1', patientId: 'p1', therapistId: 'th-1', noteMode: 'initial', status: 'draft', updatedAt: '2026-11-29T10:00:00Z' },
+    ];
+    const { rerender, unmount } = render(<PatientProfilePage />);
+    const cont = within(header()).getByRole('link', { name: 'Continue draft' });
+    expect(cont).toHaveAttribute('href', '/patients/$patientId/notes/$noteId');
+    expect(cont.className).not.toContain('border-[var(--amber)]');
+
+    // 2. Colleague's open draft for a non-admin → New assessment (not Continue draft).
+    perms.isAdmin = false;
+    scopeState.isAdmin = false;
+    liveNotes = [
+      { id: 'd2', patientId: 'p1', therapistId: 'th-other', noteMode: 'initial', status: 'draft', updatedAt: '2026-11-29T10:00:00Z' },
+    ];
+    rerender(<PatientProfilePage />);
+    expect(within(header()).getByRole('link', { name: 'New assessment' })).toBeInTheDocument();
+    expect(within(header()).queryByRole('link', { name: 'Continue draft' })).toBeNull();
+
+    // 3. Recent completed assessment (not due) → Re-assessment (outlined teal, not amber).
+    const recentDate = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    liveNotes = [
+      {
+        id: 'c1',
+        patientId: 'p1',
+        therapistId: 'th-1',
+        noteMode: 'initial',
+        status: 'completed',
+        updatedAt: recentDate,
+        assessmentPayload: { version: '1.4', chiefComplaint: { presentingProblem: 'Knee' }, impression: { workingDiagnosis: 'OA' } },
+      },
+    ];
+    rerender(<PatientProfilePage />);
+    const notDue = within(header()).getByRole('link', { name: 'Re-assessment' });
+    expect(notDue.className).not.toContain('border-[var(--amber)]');
+
+    // 4. Old completed assessment (> 42 days) → amber-outlined Start re-assessment.
+    liveNotes = [
+      {
+        id: 'c2',
+        patientId: 'p1',
+        therapistId: 'th-1',
+        noteMode: 'initial',
+        status: 'completed',
+        updatedAt: '2025-01-01T10:00:00Z',
+        assessmentPayload: { version: '1.4', chiefComplaint: { presentingProblem: 'Knee' }, impression: { workingDiagnosis: 'OA' } },
+      },
+    ];
+    rerender(<PatientProfilePage />);
+    const due = within(header()).getByRole('link', { name: 'Start re-assessment' });
+    expect(due.className).toContain('border-[var(--amber)]');
+    unmount();
+  });
+
+  it('for front desk, hides the note button and puts New visit (outlined) before Book appointment (solid)', () => {
+    perms.canViewClinicalNotes = false;
+    perms.isAdmin = false;
+    scopeState.isAdmin = false;
+    scopeState.isFrontDesk = true;
+    render(<PatientProfilePage />);
+    const h = within(header());
+    expect(h.queryByRole('link', { name: /New assessment|Continue draft|Re-assessment|Start re-assessment/ })).toBeNull();
+    const actions = h.getByTestId('patient-header-actions');
+    const newVisit = within(actions).getByRole('link', { name: 'New visit' });
+    const bookAppt = within(actions).getByRole('button', { name: 'Book appointment' });
+    // New visit precedes Book appointment, and Book appointment is the solid primary button.
+    expect(newVisit.compareDocumentPosition(bookAppt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bookAppt.className).toContain('bg-[var(--teal)]');
+    expect(newVisit.className).not.toContain('bg-[var(--teal)]');
+  });
+
+  it('renders Clinical picture for clinical roles with a completed assessment and hides it for front desk', () => {
+    liveNotes = [
+      {
+        id: 'c1',
+        patientId: 'p1',
+        therapistId: 'th-1',
+        noteMode: 'initial',
+        status: 'completed',
+        updatedAt: '2026-11-20T10:00:00Z',
+        assessmentPayload: { version: '1.4', chiefComplaint: { presentingProblem: 'Right knee pain' }, impression: { workingDiagnosis: 'Post-TKR stiffness' } },
+      },
+    ];
+    const { rerender } = render(<PatientProfilePage />);
+    expect(screen.getByRole('region', { name: 'Clinical picture' })).toBeInTheDocument();
+
+    perms.canViewClinicalNotes = false;
+    scopeState.isFrontDesk = true;
+    rerender(<PatientProfilePage />);
+    expect(screen.queryByRole('region', { name: 'Clinical picture' })).toBeNull();
   });
 
   it('shows the admitted and pain pills', () => {

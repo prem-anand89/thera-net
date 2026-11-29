@@ -1,5 +1,5 @@
 import { confirmAndDeleteVisit } from '@/features/visits/confirmDeleteVisit';
-import { useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { BackLink } from '@/components/BackLink';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { patientsBackLink, type PatientProfileBackTarget } from '@/app/router';
@@ -23,9 +23,15 @@ import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { usePermissions } from '@/app/usePermissions';
 import { PatientHeaderCard } from './PatientHeaderCard';
+import { PatientClinicalPicture, type HomeProgramSummary } from './PatientClinicalPicture';
 import { NeedsAttentionCard, PatientSideRail } from './PatientSideRail';
 import { dayOfStay, openAdmissionOf } from '@/domain/admissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
+import { useSession } from '@/app/useSession';
+import { addDaysISO } from '@/domain/hep';
+import { hepService } from '@/services/hepService';
+import { buildProgramRow } from '@/features/hep/programRows';
+import { clinicToday, useOnline } from '@/features/hep/useHepData';
 import { btnPrimary, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { ResponsiveVisitList, type VisitCardData } from '@/components/VisitCard';
 import { clinicCareLocations } from '@/domain/careLocations';
@@ -36,6 +42,8 @@ import { advancesForDepartment } from '@/domain/departmentMoney';
 import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
+import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
+import { headerNoteAction } from '@/domain/noteEntry';
 import { computeVisitPaymentState, isCollected } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -64,7 +72,10 @@ export function PatientProfilePage() {
   const clinic = useClinic();
   const { canBill, canCollectPayment, canViewClinicalNotes, canPrintNotes, canUseExercises, isAdmin, invoicingOnPlan, invoiceRoleOk } =
     usePermissions();
-  const { myTherapistId, isClinicWideView } = useWorkspaceScope();
+  const { myTherapistId, isClinicWideView, isFrontDesk } = useWorkspaceScope();
+  const { session } = useSession();
+  const online = useOnline();
+  const [homeProgramSummary, setHomeProgramSummary] = useState<HomeProgramSummary | null>(null);
   const { patientId } = useParams({ strict: false }) as { patientId: string };
   const { from: backTo, view: viewParam } = useSearch({ strict: false }) as {
     from?: PatientProfileBackTarget;
@@ -570,6 +581,52 @@ export function PatientProfilePage() {
     return flags;
   }, [notes]);
 
+  const todayIso = toLocalDateStr(new Date());
+  const picture = useMemo(
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso) : null),
+    [canViewClinicalNotes, notes, todayIso]
+  );
+
+  useEffect(() => {
+    if (!canViewClinicalNotes || !canUseExercises || !online || !patientId) {
+      setHomeProgramSummary(null);
+      return;
+    }
+    let live = true;
+    const today = clinicToday(clinic);
+    const windowStart = addDaysISO(today, -14);
+    hepService
+      .listPatientPrograms(patientId, windowStart)
+      .then((list) => {
+        if (!live) return;
+        const cur = list.find((b) => b.program.status !== 'completed') ?? null;
+        if (!cur) {
+          setHomeProgramSummary(null);
+          return;
+        }
+        const row = buildProgramRow(cur, { today, windowStart });
+        setHomeProgramSummary({ habitPercent: row.habitPercent, exerciseCount: row.exerciseCount });
+      })
+      .catch(() => {
+        if (live) setHomeProgramSummary(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [canViewClinicalNotes, canUseExercises, online, patientId, clinic]);
+  const noteAction = useMemo(
+    () =>
+      canViewClinicalNotes
+        ? headerNoteAction({
+            notes: notes ?? [],
+            isAdmin,
+            myTherapistId,
+            reassessDue: Boolean(picture?.reassessDue),
+          })
+        : null,
+    [canViewClinicalNotes, notes, isAdmin, myTherapistId, picture?.reassessDue]
+  );
+
   if (!patient) {
     return (
       <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-8 text-sm text-[var(--muted)]">
@@ -632,6 +689,9 @@ export function PatientProfilePage() {
         admittedLabel={admittedLabel}
         painReported={homeProgramDot}
         canRecordAdvance={canCollectPayment}
+        isFrontDesk={isFrontDesk}
+        noteAction={noteAction}
+        backTo={effectiveBack}
         onEdit={() => setEditOpen(true)}
         onBook={() => setBookingOpen(true)}
         onRecordAdvance={() => setRecordingAdvance(true)}
@@ -654,6 +714,18 @@ export function PatientProfilePage() {
 
         {/* Main column */}
         <div className="min-w-0 space-y-4 desktop:col-start-1 desktop:row-span-2 desktop:row-start-1">
+          {canViewClinicalNotes && picture && (
+            <PatientClinicalPicture
+              patientId={patientId}
+              picture={picture}
+              therapistName={therapistName.get(picture.therapistId)}
+              today={todayIso}
+              userId={session?.user?.id}
+              homeProgram={homeProgramSummary}
+              backTo={effectiveBack}
+              onOpenHomeProgram={canUseExercises ? () => setView('home-program') : undefined}
+            />
+          )}
           {(showInvoicesTab || canUseExercises) && (
             <PatientViewTabs
               active={activeView}

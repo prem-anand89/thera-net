@@ -196,27 +196,12 @@ function ConsultationNotePanel({
   sessionLogEnrollmentId: string | null;
   effectiveBack: PatientProfileBackTarget;
 }) {
-  const draft = notes.find(
-    (n) => n.status === 'draft' && (n.noteMode == null || n.noteMode === 'initial' || n.noteMode === 'followup')
-  );
   const visible = notes.slice(0, NOTE_LIST_LIMIT);
   const hiddenCount = notes.length - visible.length;
   const backSearch = backTo ? { from: backTo } : undefined;
 
   return (
-    <SideCard
-      title="Clinical notes"
-      action={
-        <Link
-          to={draft ? '/patients/$patientId/notes/$noteId' : '/patients/$patientId/notes/new'}
-          params={draft ? { patientId, noteId: draft.id } : { patientId }}
-          search={backSearch}
-          className={btnSecondary}
-        >
-          {draft ? 'Continue draft' : 'New assessment'}
-        </Link>
-      }
-    >
+    <SideCard title="Clinical notes">
       {notes.length === 0 ? (
         <p className="text-sm text-[var(--muted)]">No notes yet.</p>
       ) : (
