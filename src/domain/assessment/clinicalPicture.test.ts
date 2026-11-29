@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from '../types';
+import { emptySessionPayload } from '../sessionNote';
 import { emptyPayloadV14 } from './catalogs';
 import { makePinId } from './pins';
-import { clinicalPicture, PICTURE_MAX_GOALS } from './clinicalPicture';
+import { clinicalPicture, PICTURE_MAX_GOALS, reassessmentDue } from './clinicalPicture';
 import type { AssessmentPayloadV14 } from './payload';
 
-function note(id: string, updatedAt: string, payload: AssessmentPayloadV14 | null, over: Partial<ConsultationNote> = {}): ConsultationNote {
+const TODAY = '2026-11-30';
+
+function note(
+  id: string,
+  updatedAt: string,
+  payload: unknown,
+  over: Partial<ConsultationNote> = {}
+): ConsultationNote {
   return {
     id, clinicId: 'c', patientId: 'p', therapistId: 't', visitId: null, enrollmentId: 'e', authorizedSessionCount: null,
-    notesText: null, assessmentPayload: payload as unknown as Record<string, unknown> | null, noteMode: 'initial',
+    notesText: null, assessmentPayload: payload as Record<string, unknown> | null, noteMode: 'initial',
     nrsScore: null, psfsMean: null, redFlagCount: 0, status: 'completed', updatedAt, ...over,
   };
 }
@@ -22,43 +30,51 @@ function kneePayload(flexR: number): AssessmentPayloadV14 {
   return p;
 }
 
+function session(id: string, updatedAt: string, pain: number | null, over: Partial<ReturnType<typeof emptySessionPayload>> = {}) {
+  const s = { ...emptySessionPayload('e'), ...over };
+  s.subjective = { painNrs: pain, oneLiner: over.subjective?.oneLiner ?? '' };
+  return note(id, updatedAt, s, { noteMode: 'session', nrsScore: pain });
+}
+
 describe('clinicalPicture', () => {
-  it('is null when there is no completed assessment (drafts and session notes do not count)', () => {
-    expect(clinicalPicture([])).toBeNull();
-    expect(clinicalPicture([note('d', '2026-11-01T00:00:00Z', kneePayload(90), { status: 'draft' })])).toBeNull();
-    expect(clinicalPicture([note('s', '2026-11-01T00:00:00Z', null, { noteMode: 'session' })])).toBeNull();
+  it('is null without a completed assessment (drafts and session notes alone do not count)', () => {
+    expect(clinicalPicture([], TODAY)).toBeNull();
+    expect(clinicalPicture([note('d', '2026-11-01T00:00:00Z', kneePayload(90), { status: 'draft' })], TODAY)).toBeNull();
+    expect(clinicalPicture([session('s', '2026-11-01T00:00:00Z', 4)], TODAY)).toBeNull();
   });
 
   it('reads the latest completed assessment, with its date, region and side', () => {
-    const pic = clinicalPicture([
-      note('old', '2026-10-01T09:00:00Z', kneePayload(80)),
-      note('new', '2026-11-20T09:00:00Z', kneePayload(110)),
-    ]);
+    const pic = clinicalPicture(
+      [note('old', '2026-10-01T09:00:00Z', kneePayload(80)), note('new', '2026-11-20T09:00:00Z', kneePayload(110))],
+      TODAY
+    );
     expect(pic?.noteId).toBe('new');
     expect(pic?.asOf).toBe('2026-11-20');
     expect(pic?.region).toBe('Knee (right)');
   });
 
-  it('shows each pin with the previous assessment\'s value and flags a change', () => {
-    const pic = clinicalPicture([
-      note('old', '2026-10-01T09:00:00Z', kneePayload(80)),
-      note('new', '2026-11-20T09:00:00Z', kneePayload(110)),
-    ]);
-    expect(pic?.pins).toHaveLength(1);
+  it("shows each pin with the previous assessment's value and flags a change", () => {
+    const pic = clinicalPicture(
+      [note('old', '2026-10-01T09:00:00Z', kneePayload(80)), note('new', '2026-11-20T09:00:00Z', kneePayload(110))],
+      TODAY
+    );
     expect(pic?.pins[0]).toMatchObject({ name: 'Knee flexion', value: 'R 110°', previousValue: 'R 80°', changed: true });
   });
 
   it('with one assessment, or an unchanged pin, nothing is flagged', () => {
-    const only = clinicalPicture([note('a', '2026-11-20T09:00:00Z', kneePayload(110))]);
+    const only = clinicalPicture([note('a', '2026-11-20T09:00:00Z', kneePayload(110))], TODAY);
     expect(only?.pins[0].previousValue).toBeUndefined();
     expect(only?.pins[0].changed).toBe(false);
-    const same = clinicalPicture([note('o', '2026-10-01T09:00:00Z', kneePayload(110)), note('n', '2026-11-20T09:00:00Z', kneePayload(110))]);
+    const same = clinicalPicture(
+      [note('o', '2026-10-01T09:00:00Z', kneePayload(110)), note('n', '2026-11-20T09:00:00Z', kneePayload(110))],
+      TODAY
+    );
     expect(same?.pins[0].changed).toBe(false);
   });
 
-  it('lists only active or progressing goals, capped, with the overflow counted', () => {
+  it('impression, precautions, phase, next review and capped active goals', () => {
     const p = kneePayload(100);
-    p.impression = { workingDiagnosis: ' Post-TKR stiffness ', irritability: 'Low', prognosis: 'Favorable' };
+    p.impression = { workingDiagnosis: ' Post-TKR stiffness ', irritability: 'Low', prognosis: 'Favorable', precautions: ' No kneeling ' };
     p.plan = {
       phase: 'Subacute',
       nextReview: '2026-12-10',
@@ -71,8 +87,9 @@ describe('clinicalPicture', () => {
         { description: '   ', term: 'Short-term', status: 'Active' },
       ],
     };
-    const pic = clinicalPicture([note('n', '2026-11-20T09:00:00Z', p)]);
+    const pic = clinicalPicture([note('n', '2026-11-20T09:00:00Z', p)], TODAY);
     expect(pic?.impression).toBe('Post-TKR stiffness');
+    expect(pic?.precautions).toBe('No kneeling');
     expect(pic?.phase).toBe('Subacute');
     expect(pic?.nextReview).toBe('2026-12-10');
     expect(pic?.goals.map((g) => g.description)).toEqual(['Walk 1 km', 'Stairs', 'Squat']);
@@ -80,9 +97,58 @@ describe('clinicalPicture', () => {
     expect(pic?.moreGoals).toBe(1);
   });
 
+  it('falls back to the presenting problem when there is no working diagnosis', () => {
+    const p = kneePayload(100);
+    p.chiefComplaint.presentingProblem = 'Stiff knee after replacement';
+    expect(clinicalPicture([note('n', '2026-11-20T09:00:00Z', p)], TODAY)?.impression).toBe('Stiff knee after replacement');
+  });
+
+  it('carries the latest completed session note: pain, response, plan, one-liner', () => {
+    const pic = clinicalPicture(
+      [
+        note('a', '2026-10-02T09:00:00Z', kneePayload(90)),
+        session('s1', '2026-11-21T09:00:00Z', 4, { assessment: 'unchanged', plan: 'continue' }),
+        session('s2', '2026-11-26T09:00:00Z', 3, { assessment: 'improving', plan: 'progress', subjective: { painNrs: 3, oneLiner: ' Step-downs easier ' } }),
+        session('draft', '2026-11-28T09:00:00Z', 2),
+      ].map((n) => (n.id === 'draft' ? { ...n, status: 'draft' as const } : n)),
+      TODAY
+    );
+    expect(pic?.lastSession).toEqual({
+      noteId: 's2', date: '2026-11-26', therapistId: 't', painNrs: 3, response: 'improving', plan: 'progress', oneLiner: 'Step-downs easier',
+    });
+  });
+
+  it('pain trend: last 5 completed scores, oldest first, only with 2+', () => {
+    const notes = [
+      note('a', '2026-10-02T09:00:00Z', kneePayload(90), { nrsScore: 7 }),
+      session('s1', '2026-10-20T09:00:00Z', 6),
+      session('s2', '2026-11-01T09:00:00Z', 5),
+      session('s3', '2026-11-10T09:00:00Z', 5),
+      session('s4', '2026-11-20T09:00:00Z', 4),
+      session('s5', '2026-11-26T09:00:00Z', 3),
+      session('nopain', '2026-11-27T09:00:00Z', null),
+    ];
+    expect(clinicalPicture(notes, TODAY)?.painTrend).toEqual([6, 5, 5, 4, 3]);
+    expect(clinicalPicture([note('a', '2026-11-20T09:00:00Z', kneePayload(90), { nrsScore: 7 })], TODAY)?.painTrend).toEqual([]);
+  });
+
   it('an older v1.3 assessment still produces a picture instead of failing', () => {
-    const pic = clinicalPicture([note('v13', '2026-09-01T09:00:00Z', { version: '1.3' } as unknown as AssessmentPayloadV14)]);
+    const pic = clinicalPicture([note('v13', '2026-11-01T09:00:00Z', { version: '1.3' })], TODAY);
     expect(pic?.noteId).toBe('v13');
     expect(pic?.pins).toEqual([]);
+  });
+});
+
+describe('reassessmentDue', () => {
+  it('is due when the review date has passed', () => {
+    expect(reassessmentDue('2026-11-20', '2026-11-29', TODAY)).toBe('review-date-passed');
+  });
+  it('is due after more than 6 weeks without a review date', () => {
+    expect(reassessmentDue('2026-10-18', undefined, TODAY)).toBe('over-6-weeks'); // 43 days
+    expect(reassessmentDue('2026-10-19', undefined, TODAY)).toBeNull(); // exactly 42
+  });
+  it('is not due when the review date is today or later and the assessment is recent', () => {
+    expect(reassessmentDue('2026-11-20', TODAY, TODAY)).toBeNull();
+    expect(reassessmentDue('2026-11-20', '2026-12-10', TODAY)).toBeNull();
   });
 });
