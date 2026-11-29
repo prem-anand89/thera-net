@@ -6,26 +6,18 @@ import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import type { ConsultationNote } from '@/domain/types';
 
 let mockParams: { patientId: string; noteId?: string } = { patientId: 'p1' };
-const mockClinic = { id: 'c1', name: 'Any Clinic' };
 let mockNoteById: ConsultationNote | undefined;
-let mockOpenDraft: ConsultationNote | undefined;
 
 const getMock = vi.fn(async () => mockNoteById);
-const getOpenDraftMock = vi.fn(async () => mockOpenDraft);
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => mockParams,
-}));
-
-vi.mock('@/app/clinicContext', () => ({
-  useClinic: () => mockClinic,
 }));
 
 vi.mock('@/services', () => ({
   repos: {
     consultationNotes: {
       get: (...args: unknown[]) => getMock(...(args as [])),
-      getOpenDraft: (...args: unknown[]) => getOpenDraftMock(...(args as [])),
     },
   },
 }));
@@ -49,10 +41,6 @@ vi.mock('dexie-react-hooks', async () => {
     },
   };
 });
-
-vi.mock('./NoteEditorPage', () => ({
-  NoteEditorPage: () => <div data-testid="legacy-editor">Legacy Editor</div>,
-}));
 
 vi.mock('./SessionNoteEditorPage', () => ({
   SessionNoteEditorPage: () => <div data-testid="session-editor">Session Editor</div>,
@@ -88,11 +76,8 @@ function makeNote(over: Partial<ConsultationNote> = {}): ConsultationNote {
 describe('NoteEditorDispatch', () => {
   beforeEach(() => {
     mockParams = { patientId: 'p1' };
-    mockClinic.name = 'Any Clinic';
     mockNoteById = undefined;
-    mockOpenDraft = undefined;
     getMock.mockClear();
-    getOpenDraftMock.mockClear();
   });
 
   afterEach(() => {
@@ -102,30 +87,9 @@ describe('NoteEditorDispatch', () => {
   it('opens the v1.4 editor for a new note in any clinic ("Any Clinic")', async () => {
     render(<NoteEditorDispatch />);
     expect(await screen.findByTestId('v14-editor')).toBeInTheDocument();
-    expect(getOpenDraftMock).toHaveBeenCalledWith('c1', 'p1', ['initial', 'followup']);
   });
 
-  it('opens the legacy editor on /notes/new when an open v1.3 draft exists', async () => {
-    mockOpenDraft = makeNote({
-      id: 'draft-v13',
-      status: 'draft',
-      assessmentPayload: { version: '1.3' },
-    });
-    render(<NoteEditorDispatch />);
-    expect(await screen.findByTestId('legacy-editor')).toBeInTheDocument();
-  });
-
-  it('opens the v1.4 editor on /notes/new when an open v1.4 draft exists', async () => {
-    mockOpenDraft = makeNote({
-      id: 'draft-v14',
-      status: 'draft',
-      assessmentPayload: { version: PAYLOAD_VERSION_V14 },
-    });
-    render(<NoteEditorDispatch />);
-    expect(await screen.findByTestId('v14-editor')).toBeInTheDocument();
-  });
-
-  it('opens the legacy editor for an existing v1.3 note by id', async () => {
+  it('opens an existing v1.3 note by id in the v1.4 editor (the legacy editor is gone)', async () => {
     mockParams = { patientId: 'p1', noteId: 'note-v13' };
     mockNoteById = makeNote({
       id: 'note-v13',
@@ -133,7 +97,8 @@ describe('NoteEditorDispatch', () => {
       assessmentPayload: { version: '1.3' },
     });
     render(<NoteEditorDispatch />);
-    expect(await screen.findByTestId('legacy-editor')).toBeInTheDocument();
+    expect(await screen.findByTestId('v14-editor')).toBeInTheDocument();
+    expect(screen.queryByTestId('legacy-editor')).not.toBeInTheDocument();
     expect(getMock).toHaveBeenCalledWith('note-v13');
   });
 

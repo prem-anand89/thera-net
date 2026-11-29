@@ -78,7 +78,7 @@ src/services/          visit/invoice/report/patient/dashboard/consultation-note/
 src/features/          UI pages and components (React + TanStack Router)
   ├── workspace/       WorkspacePage (default landing: header stats, Today, Open Packages, therapist comparison)
   ├── visits/          LedgerPage at /ledger (Visits/Patients/Invoices/Daybook sub-tabs); DaybookPage; NewVisitPage
-  ├── patients/        PatientsList (embedded in /ledger), PatientProfilePage, NoteEditorPage (Core Assessment)
+  ├── patients/        PatientsList (embedded in /ledger), PatientProfilePage, NoteEditorDispatch (Assessment / Session note)
   ├── reports/         ReportsPage at /insights (Trends + monthly statement; nav label is "Reports")
   ├── settings/        SettingsPage at /settings (nav label: "Settings", in main header nav for admins); CreateClinicForm
   ├── requests/        /schedule — the calendar (schedule/), Requests, History, and Feedback (admin)
@@ -175,7 +175,7 @@ invoices on record, **permanently deleted** — matching how patients work.
 
 ### Phase 2 Deliverables (LIVE)
 
-**Core Assessment (NoteEditorPage)**
+**Assessment (v1.4 editor, `features/patients/assessment/`)**
 - Complete clinical consultation note builder with Initial/Follow-up modes
 - Episode-of-care tracking via `patient_module_enrollments` (Supabase RLS + Dexie sync)
 - Multi-section accordion layout: Chief Complaint, History, Subjective (Pain Profile + Body Chart), Functional Status (PSFS), Objective (Neuro/ROM/MMT), Treatment & HEP, Screening Banner
