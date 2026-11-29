@@ -293,14 +293,11 @@ function AssessmentEditorInner() {
     () => new Set<AssessmentSectionKey>(['chiefComplaint']),
   );
 
-  // The v1.4 editor widens the desktop canvas (`wideMain`) and hides Shell's phone bottom nav
-  // (`editorFocus`, replaced by this page's own bottom action bar). Both flags are scoped strictly
-  // to this page and cleaned up on unmount.
+  // The v1.4 editor hides Shell's phone bottom nav (`editorFocus`, replaced by this page's own
+  // bottom action bar). Scoped strictly to this page and cleaned up on unmount.
   useEffect(() => {
-    document.documentElement.dataset.wideMain = '1';
     document.documentElement.dataset.editorFocus = '1';
     return () => {
-      delete document.documentElement.dataset.wideMain;
       delete document.documentElement.dataset.editorFocus;
     };
   }, []);

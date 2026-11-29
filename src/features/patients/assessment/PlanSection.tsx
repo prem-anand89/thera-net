@@ -1144,7 +1144,7 @@ export function PlanSection({
                   updatePlan((cur) => ({ ...cur, criteria: e.target.value || undefined }))
                 }
                 placeholder="e.g. Progress to stairs when walking 30 min with pain ≤2/10"
-                className={`${assessmentInputCls} field-sizing-content min-h-[2.375rem] max-h-36 resize-none overflow-y-auto`}
+                className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[2.375rem] max-h-36 resize-none overflow-y-auto`}
               />
             </FieldRow>
           ) : (

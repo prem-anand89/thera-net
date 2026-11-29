@@ -383,7 +383,7 @@ export function ImpressionSection({
                 value={imp?.precautions ?? ''}
                 onChange={(e) => patchImpression({ precautions: e.target.value || undefined })}
                 placeholder="e.g. Avoid deep loaded flexion; monitor for neuro signs"
-                className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+                className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
               />
             </div>
           </FieldRow>
@@ -425,7 +425,7 @@ export function ImpressionSection({
                 value={imp?.reasoning ?? ''}
                 onChange={(e) => patchImpression({ reasoning: e.target.value || undefined })}
                 placeholder="e.g. Joint-line tenderness and morning stiffness favour OA; r/o meniscal tear"
-                className={assessmentInputCls}
+                className={`${assessmentInputCls} max-w-[75ch]`}
               />
             </div>
           </FieldRow>

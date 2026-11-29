@@ -1186,7 +1186,7 @@ export function ObjectiveSection({
                 return { ...prev, notes: nextNotes };
               });
             }}
-            className={assessmentInputCls}
+            className={`${assessmentInputCls} max-w-[75ch]`}
           />
         </FieldRow>
 

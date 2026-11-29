@@ -94,7 +94,6 @@ afterEach(() => {
   mockPrevious = null;
   mockSave.mockReset();
   followUpPropsSeen.length = 0;
-  delete document.documentElement.dataset.wideMain;
   delete document.documentElement.dataset.editorFocus;
 });
 

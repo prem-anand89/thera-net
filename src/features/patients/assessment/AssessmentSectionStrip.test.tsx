@@ -75,7 +75,6 @@ afterEach(() => {
   mockPatient = { id: 'pat-1', name: 'Priya Reddy', mrno: '00214', age: 34, sex: 'F' };
   mockSave.mockReset();
   syncStatus.set({ online: true, pending: 0, error: null });
-  delete document.documentElement.dataset.wideMain;
 });
 
 describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { timeout: 30_000 }, () => {
@@ -85,8 +84,8 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
 
     render(<AssessmentEditorPage />);
 
-    // Widening flag is preserved
-    expect(document.documentElement.dataset.wideMain).toBe('1');
+    // Page width is now controlled by Shell's route map (no data-wide-main flag)
+    expect(document.documentElement.dataset.wideMain).toBeUndefined();
 
     // Only one nav exists — the sticky horizontal section strip; no left SOAP rail remains
     const navs = screen.getAllByRole('navigation');

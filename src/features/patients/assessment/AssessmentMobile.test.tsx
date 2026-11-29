@@ -66,7 +66,6 @@ afterEach(() => {
   mockReadOnly = false;
   mockSave.mockReset();
   setViewportWidth(originalInnerWidth);
-  delete document.documentElement.dataset.wideMain;
   delete document.documentElement.dataset.editorFocus;
 });
 
@@ -80,9 +79,9 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
 
     const { unmount } = render(<AssessmentEditorPage />);
 
-    // editorFocus & wideMain set on mount
+    // editorFocus set on mount (page width is controlled by Shell's route map, no wideMain flag)
     expect(document.documentElement.dataset.editorFocus).toBe('1');
-    expect(document.documentElement.dataset.wideMain).toBe('1');
+    expect(document.documentElement.dataset.wideMain).toBeUndefined();
 
     // Sticky header is opaque (no translucent /95 or backdrop-blur bleed-through)
     const header = document.querySelector('header');
@@ -138,10 +137,9 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
     expect(presenting.rows).toBe(1);
     expect(presenting.className).toContain('resize-none');
 
-    // Unmount cleans up editorFocus & wideMain
+    // Unmount cleans up editorFocus
     unmount();
     expect(document.documentElement.dataset.editorFocus).toBeUndefined();
-    expect(document.documentElement.dataset.wideMain).toBeUndefined();
   });
 
   it('shows Completed instead of Complete in the phone bottom bar for read-only notes', () => {

@@ -1226,7 +1226,7 @@ export function InterventionSection({
                     value={tx.notes ?? ''}
                     onChange={(e) => setTreatmentNotes(e.target.value)}
                     placeholder="e.g. Mobilised R knee, IFC to lumbar spine 15 min, taught quad sets"
-                    className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+                    className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
                   />
                 </FieldRow>
               )}
@@ -2279,7 +2279,7 @@ export function InterventionSection({
                 value={tx.notes ?? ''}
                 onChange={(e) => setTreatmentNotes(e.target.value)}
                 placeholder="e.g. Tolerated well; stairs less painful after taping"
-                className={`${assessmentInputCls} field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+                className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
               />
             </FieldRow>
           ) : (

@@ -575,7 +575,7 @@ export function ChiefComplaintSection({
                     }
                   }}
                   placeholder="e.g. Right knee pain on stairs for 3 months after a fall"
-                  className={`${assessmentInputCls} min-h-[2.375rem] resize-none overflow-hidden leading-snug`}
+                  className={`${assessmentInputCls} max-w-[75ch] min-h-[2.375rem] resize-none overflow-hidden leading-snug`}
                 />
                 {!readOnly && suggestions.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
@@ -2006,7 +2006,7 @@ export function ChiefComplaintSection({
                     }))
                   }
                   placeholder="Anything the chips did not capture (dictation works here)"
-                  className={assessmentInputCls}
+                  className={`${assessmentInputCls} max-w-[75ch]`}
                 />
               </div>
             )}

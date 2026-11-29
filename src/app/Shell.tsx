@@ -25,6 +25,7 @@ import { CreateClinicForm } from '@/features/settings/CreateClinicForm';
 import { setClinicRuntime } from '@/domain/clinicRuntime';
 import { clinicCountryCode } from '@/domain/clinicRegion';
 import { activePhoneTab, isNavActive } from './navActive';
+import { PAGE_WIDTH_CLS, pageWidthFor } from './pageWidth';
 import { SyncBadge, SyncStatusBanners } from '@/components/SyncBadge';
 import { NotificationBell } from '@/components/NotificationBell';
 import {
@@ -427,7 +428,7 @@ export function Shell() {
               are: the clinic's own logo + name, and the clinic switcher),
               then sync and the account avatar. Keeping the clinic on the
               right, as its own bordered pill, stops it blurring into the
-              app brand. Width budget inside max-w-7xl:
+              app brand. Width budget across the full-width header:
                 1. Only the clinic name shrinks (truncates). Nav and the
                    sync/account cluster are shrink-0, so a tight row eats
                    into the name rather than squeezing things you click.
@@ -439,7 +440,7 @@ export function Shell() {
                    expands with text at every width when there is.
                 4. The account trigger's name shows from desktop: only; the
                    dropdown repeats it anyway. */}
-            <div className="group/hdr mx-auto flex max-w-7xl items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4">
+            <div className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 desktop:px-6">
               {/* The logo shows on every phone that has the room; it steps aside only below 340px. */}
               <Link to="/workspace" aria-label="Thera.Net — Workspace" className="flex min-h-11 shrink-0 items-center rounded-lg max-[340px]:hidden">
                 <BrandMark size={30} wordmark wordmarkClassName="hidden text-base desktop:inline" />
@@ -505,7 +506,7 @@ export function Shell() {
           <UpdateBanner />
           <SyncStatusBanners />
           <main
-            className={`mx-auto max-w-7xl [html[data-wide-main]_&]:max-w-[1520px] ${MAIN_SAFE_HORIZONTAL} ${mainContentTopPadding(pathname)} ${shouldShowPhoneBottomNav(pathname)
+            className={`mx-auto ${PAGE_WIDTH_CLS[pageWidthFor(pathname)]} ${MAIN_SAFE_HORIZONTAL} ${pageWidthFor(pathname) === 'wide' ? 'desktop:px-6 ' : ''}${mainContentTopPadding(pathname)} ${shouldShowPhoneBottomNav(pathname)
               ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-6 [html[data-editor-focus]_&]:pb-6'
               : 'pb-6'
               }`}
