@@ -10,6 +10,7 @@ let mockMyTherapistId: string | undefined;
 let mockIsUnlinkedTherapist = false;
 let mockTherapists: Therapist[] = [];
 let mockVisit: Visit | undefined;
+let mockVisitList: Visit[] = [];
 let mockExistingNote: ConsultationNote | undefined;
 let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
@@ -91,6 +92,7 @@ vi.mock('@/services', () => ({
     },
     visits: {
       get: async () => mockVisit,
+      list: async () => mockVisitList,
     },
   },
   consultationNoteService: {
@@ -158,6 +160,8 @@ describe('useAssessmentEditor default therapist & self-lockout protection', () =
     mockMyTherapistId = undefined;
     mockIsUnlinkedTherapist = false;
     mockVisit = undefined;
+    // The patient's most recent visit: the admin's fallback attending therapist (th-1) when nothing else applies.
+    mockVisitList = [{ id: 'v-last', therapistId: 'th-1', visitDate: '2026-11-01' } as Visit];
     mockExistingNote = undefined;
     mockOpenDraft = undefined;
     mockOutboxEntries = [];
@@ -178,16 +182,27 @@ describe('useAssessmentEditor default therapist & self-lockout protection', () =
     expect(screen.getByLabelText('Attending therapist')).not.toBeDisabled();
   });
 
-  it('admin falls back to therapists[0].id when myTherapistId is undefined or missing', async () => {
+  it("admin with no own profile and no visit link gets the patient's most recent visit therapist", async () => {
     mockIsAdmin = true;
     mockMyTherapistId = undefined;
-    const { unmount } = render(<Harness />);
-    expect(await screen.findByText('th-1')).toBeInTheDocument();
-    unmount();
-
-    mockMyTherapistId = 'th-missing';
+    mockVisitList = [
+      { id: 'v-old', therapistId: 'th-1', visitDate: '2026-10-01' } as Visit,
+      { id: 'v-new', therapistId: 'th-2', visitDate: '2026-11-20' } as Visit,
+    ];
     render(<Harness />);
-    expect(await screen.findByText('th-1')).toBeInTheDocument();
+    expect(await screen.findByText('th-2')).toBeInTheDocument();
+  });
+
+  it('admin with nothing to go on is NOT given the first therapist: nobody is chosen and saving asks for one', async () => {
+    mockIsAdmin = true;
+    mockMyTherapistId = undefined;
+    mockVisitList = [];
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    expect(screen.getByTestId('therapist-id').textContent).toBe('');
+    fireEvent.click(screen.getByText('Save draft'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(saveAssessmentV14Mock).not.toHaveBeenCalled();
   });
 
   it('admin keeps the linked visit therapist when a linked visit exists', async () => {

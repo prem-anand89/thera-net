@@ -686,6 +686,14 @@ function AssessmentEditorInner() {
       >
         Read-only
       </span>
+    ) : !editor.therapistId ? (
+      <span
+        role="status"
+        data-testid="save-status"
+        className="shrink-0 text-xs font-semibold text-[var(--amber-strong)]"
+      >
+        Choose the attending therapist to save
+      </span>
     ) : editor.error ? (
     <span role="status" data-testid="save-status" className="inline-flex shrink-0 items-center">
       <Button
@@ -1191,9 +1199,11 @@ function AssessmentEditorInner() {
                 aria-label="Attending therapist"
                 disabled={!editor.canChangeTherapist}
                 value={editor.therapistId}
+                title={editor.therapistSourceLabel || undefined}
                 onChange={(e) => editor.setTherapistId(e.target.value)}
-                className={`${assessmentSelectCls} max-w-[144px] xl:max-w-[164px] text-xs`}
+                className={`${assessmentSelectCls} max-w-[144px] xl:max-w-[164px] text-xs ${!editor.therapistId && !editor.readOnly ? '!border-[var(--amber)]' : ''}`}
               >
+                {!editor.therapistId && <option value="">Choose therapist…</option>}
                 {(editor.therapists ?? []).map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
@@ -1337,8 +1347,9 @@ function AssessmentEditorInner() {
                   disabled={!editor.canChangeTherapist}
                   value={editor.therapistId}
                   onChange={(e) => editor.setTherapistId(e.target.value)}
-                  className={`${assessmentSelectCls} min-h-11 w-full text-sm`}
+                  className={`${assessmentSelectCls} min-h-11 w-full text-sm ${!editor.therapistId && !editor.readOnly ? '!border-[var(--amber)]' : ''}`}
                 >
+                  {!editor.therapistId && <option value="">Choose therapist…</option>}
                   {(editor.therapists ?? []).map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name}

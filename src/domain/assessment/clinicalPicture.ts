@@ -88,7 +88,9 @@ function daysBetween(fromIso: string, toIso: string): number {
 
 /** Due when the next review date has passed, or the assessment is more than `REASSESS_AFTER_DAYS` old. */
 export function reassessmentDue(asOf: string, nextReview: string | undefined, today: string): ReassessReason | null {
-  if (nextReview && nextReview < today) return 'review-date-passed';
+  // A review date on or before the assessment's own date was set against an older visit (a late-written note) and says
+  // nothing about the future: only the 6-week rule applies then.
+  if (nextReview && nextReview > asOf && nextReview < today) return 'review-date-passed';
   if (daysBetween(asOf, today) > REASSESS_AFTER_DAYS) return 'over-6-weeks';
   return null;
 }

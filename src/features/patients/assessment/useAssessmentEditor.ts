@@ -9,6 +9,7 @@ import { computeDerivedFieldsV14, emptyPayloadV14 } from '@/domain/assessment/ca
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
 import { upcastToV14 } from '@/domain/assessment/upcast';
+import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
 import { carryChiefComplaint, hasCarriableComplaint } from '@/domain/assessment/carryForward';
 import { carryOutcomes } from '@/domain/assessment/outcomes';
 import type { Patient, Therapist } from '@/domain/types';
@@ -40,6 +41,8 @@ export interface AssessmentEditorState {
   canPrintNotes: boolean;
   therapistId: string;
   setTherapistId: (id: string) => void;
+  /** Why the attending therapist has its current value, or '' once a person has chosen / for older notes. */
+  therapistSourceLabel: string;
   noteMode: 'initial' | 'followup';
   payload: AssessmentPayloadV14;
   previous: AssessmentPayloadV14 | null;
@@ -103,7 +106,17 @@ export function useAssessmentEditor({
     [linkedVisitId]
   );
 
+  // The patient's most recent visit's therapist: the fallback attending therapist for an admin with no visit link.
+  const lastVisitTherapistId = useLiveQuery(
+    async () => {
+      const list = await repos.visits.list({ clinicId: clinic.id, patientId });
+      return [...list].sort((a, b) => b.visitDate.localeCompare(a.visitDate))[0]?.therapistId ?? null;
+    },
+    [clinic.id, patientId]
+  );
+
   const [therapistId, setTherapistIdState] = useState('');
+  const [therapistSource, setTherapistSource] = useState<AttendingSource | null>(null);
   const [noteMode, setNoteMode] = useState<'initial' | 'followup'>('initial');
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
@@ -131,6 +144,7 @@ export function useAssessmentEditor({
     (id: string) => {
       if (!isAdmin) return;
       userEditedTherapistRef.current = true;
+      setTherapistSource(null);
       setTherapistIdState(id);
     },
     [isAdmin]
@@ -173,43 +187,25 @@ export function useAssessmentEditor({
 
   useEffect(() => {
     if (therapistId || persistedNoteId || existingNote) return;
-    if (!isAdmin) {
-      if (myTherapistId) {
-        setTherapistIdState(myTherapistId);
-        if (!userEditedTherapistRef.current) {
-          savedSnapshotRef.current = JSON.stringify({
-            payload: latestPayloadRef.current,
-            therapistId: myTherapistId,
-          });
-        }
-      }
-      return;
+    if (linkedVisitId && !linkedVisit) return; // wait for the visit to load
+    if (!therapists || lastVisitTherapistId === undefined) return;
+    const picked = defaultAttendingTherapist({
+      isAdmin,
+      myTherapistId,
+      linkedVisitTherapistId: linkedVisit?.therapistId,
+      lastVisitTherapistId,
+      activeTherapistIds: therapists.filter((t) => t.active !== false).map((t) => t.id),
+    });
+    if (!picked) return; // nobody sensible: the editor asks, and saving waits for a choice
+    setTherapistIdState(picked.therapistId);
+    setTherapistSource(picked.source);
+    if (!userEditedTherapistRef.current) {
+      savedSnapshotRef.current = JSON.stringify({
+        payload: latestPayloadRef.current,
+        therapistId: picked.therapistId,
+      });
     }
-    if (linkedVisitId) {
-      if (linkedVisit) {
-        setTherapistIdState(linkedVisit.therapistId);
-        if (!userEditedTherapistRef.current) {
-          savedSnapshotRef.current = JSON.stringify({
-            payload: latestPayloadRef.current,
-            therapistId: linkedVisit.therapistId,
-          });
-        }
-      }
-      return;
-    }
-    if (therapists && therapists.length > 0) {
-      const mine =
-        myTherapistId && therapists.some((t) => t.id === myTherapistId) ? myTherapistId : null;
-      const chosen = mine ?? therapists[0].id;
-      setTherapistIdState(chosen);
-      if (!userEditedTherapistRef.current) {
-        savedSnapshotRef.current = JSON.stringify({
-          payload: latestPayloadRef.current,
-          therapistId: chosen,
-        });
-      }
-    }
-  }, [therapists, therapistId, persistedNoteId, existingNote, linkedVisitId, linkedVisit, myTherapistId, isAdmin]);
+  }, [therapists, therapistId, persistedNoteId, existingNote, linkedVisitId, linkedVisit, myTherapistId, isAdmin, lastVisitTherapistId]);
 
   const ownerName =
     therapists?.find((t) => t.id === therapistId)?.name ?? 'another therapist';
@@ -533,7 +529,11 @@ export function useAssessmentEditor({
       stay?: boolean;
     }) => {
       const { nextStatus, explicit, skipRedFlagConfirm, stay } = options;
-      if (readOnly || !enrollmentId || !therapistId) return false;
+      if (readOnly || !enrollmentId) return false;
+      if (!therapistId) {
+        if (explicit) setError('Choose the attending therapist before saving.');
+        return false;
+      }
 
       if (explicit && nextStatus === 'completed') {
         const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion);
@@ -655,6 +655,7 @@ export function useAssessmentEditor({
     canPrintNotes,
     therapistId,
     setTherapistId,
+    therapistSourceLabel: attendingSourceLabel(therapistSource),
     noteMode,
     payload,
     previous,

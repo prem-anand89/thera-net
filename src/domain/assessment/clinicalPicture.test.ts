@@ -147,6 +147,10 @@ describe('reassessmentDue', () => {
     expect(reassessmentDue('2026-10-18', undefined, TODAY)).toBe('over-6-weeks'); // 43 days
     expect(reassessmentDue('2026-10-19', undefined, TODAY)).toBeNull(); // exactly 42
   });
+  it('ignores a review date that is not after the assessment date (a late-written note)', () => {
+    expect(reassessmentDue('2026-11-29', '2026-08-29', TODAY)).toBeNull();
+    expect(reassessmentDue('2026-08-22', '2026-08-29', TODAY)).toBe('review-date-passed');
+  });
   it('is not due when the review date is today or later and the assessment is recent', () => {
     expect(reassessmentDue('2026-11-20', TODAY, TODAY)).toBeNull();
     expect(reassessmentDue('2026-11-20', '2026-12-10', TODAY)).toBeNull();
