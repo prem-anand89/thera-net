@@ -44,7 +44,7 @@ import { upcastPayload } from '@/domain/coreAssessment';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
-import { hasOpenDraft, headerNoteAction, noteSummary } from '@/domain/noteEntry';
+import { hasOpenDraft, headerNoteAction, noteSummary, noteTargetFor } from '@/domain/noteEntry';
 import { computeVisitPaymentState, isCollected } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
@@ -80,7 +80,7 @@ export function PatientProfilePage() {
   const { patientId } = useParams({ strict: false }) as { patientId: string };
   const { from: backTo, view: viewParam } = useSearch({ strict: false }) as {
     from?: PatientProfileBackTarget;
-    view?: 'invoices' | 'home-program';
+    view?: 'invoices' | 'home-program' | 'notes';
   };
   const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
@@ -188,9 +188,7 @@ export function PatientProfilePage() {
   // In IP, if the hospital partner bills, the clinic does not bill stays or show invoice tabs.
   const ipCanBill = department !== 'ward' || canBillInpatientStay(clinic);
   const showInvoicesTab = invoicingOnPlan && invoiceRoleOk && ipCanBill;
-  // The Notes tab is local state, not a `?view=` value (the route only knows invoices / home-program).
-  const [notesTabOpen, setNotesTabOpen] = useState(false);
-  const activeView: PatientView = canViewClinicalNotes && notesTabOpen ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
+  const activeView: PatientView = canViewClinicalNotes && viewParam === 'notes' ? 'notes' : canUseExercises && viewParam === 'home-program' ? 'home-program' : showInvoicesTab && viewParam === 'invoices' ? 'invoices' : 'visits';
   const homeProgramDot = useHomeProgramDot(patientId, canUseExercises);
   const supersededInvoiceIds = useMemo(
     () => new Set((invoices ?? []).map((i) => i.supersedesInvoiceId).filter((id): id is string => Boolean(id))),
@@ -220,14 +218,12 @@ export function PatientProfilePage() {
     return { recordedByInvoiceId: recorded, visitIdByInvoiceId: visitIds };
   }, [deptVisits, directPaymentByVisitId]);
   const setView = (next: PatientView) => {
-    setNotesTabOpen(next === 'notes');
-    if (next === 'notes') return;
     void navigate({
       to: '/patients/$patientId',
       params: { patientId },
       search: {
         ...(backTo ? { from: backTo } : {}),
-        ...(next === 'invoices' ? { view: 'invoices' as const } : next === 'home-program' ? { view: 'home-program' as const } : {}),
+        ...(next === 'invoices' ? { view: 'invoices' as const } : next === 'home-program' ? { view: 'home-program' as const } : next === 'notes' ? { view: 'notes' as const } : {}),
       },
       replace: true,
     });
@@ -447,6 +443,7 @@ export function PatientProfilePage() {
           canViewNotes: canViewClinicalNotes,
           consultationNoteId: linkedNote?.id ?? null,
           noteStatus: linkedNote?.status ?? null,
+          noteTarget: noteTargetFor(notes ?? []),
           notePreview: canViewClinicalNotes && ownNote ? noteSummary(ownNote) || null : null,
           packageInvoicePending:
             v.actualBillPaise === 0 &&

@@ -97,6 +97,9 @@ export interface VisitCardData {
    *  treating every existing note the same way. Unset/null when there's
    *  no note at all for this visit yet. */
   noteStatus?: ConsultationNoteStatus | null;
+  /** Which editor a "+ Note" on this row opens: the full assessment until the patient has one, then a session note
+   *  (`noteTargetFor`). Absent = the session note. */
+  noteTarget?: 'assessment' | 'session';
   /** One-line `noteSummary` of that note, shown quietly under the services on Patient Profile visit history
    *  (clinical roles only; unset elsewhere and when the note says nothing). */
   notePreview?: string | null;

@@ -42,6 +42,7 @@ import { lastTenDigits } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
+import { noteTargetFor } from '@/domain/noteEntry';
 import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
 import { PendingNotesSheet } from './PendingNotesSheet';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -218,6 +219,7 @@ export function todayRowToCardData(
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
+    noteTarget: noteTargetFor((consultationNotes ?? []).filter((n) => n.patientId === row.patientId)),
     canAskForFeedback: canAskForFeedbackOnVisit({
       enablePatientComms,
       isAdmin,

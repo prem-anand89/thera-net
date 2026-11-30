@@ -68,6 +68,19 @@ export function VisitNoteLink({
     );
   }
   if (!data.needsNote) return null;
+  if (data.noteTarget === 'assessment') {
+    return (
+      <Link
+        to="/patients/$patientId/notes/new"
+        params={{ patientId: data.patientId }}
+        search={{ visitId: data.visitId, from: backTo }}
+        className={pillSmAttention}
+        title="Clinical note not started for this visit"
+      >
+        + Assessment
+      </Link>
+    );
+  }
   return (
     <Link
       to="/patients/$patientId/notes/new-session"
@@ -76,7 +89,7 @@ export function VisitNoteLink({
       className={pillSmAttention}
       title="Clinical note not started for this visit"
     >
-      + Note
+      {data.noteTarget === 'session' ? '+ Session note' : '+ Note'}
     </Link>
   );
 }

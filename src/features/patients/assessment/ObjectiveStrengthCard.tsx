@@ -621,6 +621,7 @@ export function ObjectiveStrengthCard({
 
   const suggestions = suggestionRegion ? (MMT_BY_REGION[suggestionRegion] ?? []) : [];
   const activeEntryNames = new Set(entries.map((e) => e.name));
+  const hasSidedRows = entries.some((e) => e.sides.length === 2);
 
   return (
     <Block title={heading} testId="objective-block-strength">
@@ -876,7 +877,7 @@ export function ObjectiveStrengthCard({
             </div>
           ) : (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="truncate font-semibold text-[var(--ink)]">{display}</span>
+              <span title={display} className="min-w-0 break-words font-semibold text-[var(--ink)]">{display}</span>
               {showRegionPill && effectiveEntryRegion && (
                 <span
                   data-testid="row-region-pill"
@@ -984,6 +985,11 @@ export function ObjectiveStrengthCard({
                                   >
                                     {side}
                                   </span>
+                                )}
+                                {/* A single-value row (e.g. spine) takes the width of the R / L badge the other rows have, so every
+                                    row's grade buttons start at the same x. */}
+                                {side === 'Value' && hasSidedRows && (
+                                  <span aria-hidden="true" data-testid="row-side-spacer" className="inline-block h-4.5 w-4.5 shrink-0" />
                                 )}
                                 <div className="inline-flex overflow-hidden rounded border border-[var(--border)] bg-[var(--surface)]">
                                   {MRC_NUMBERS.map((n, idx) => (

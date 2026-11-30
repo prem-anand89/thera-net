@@ -22,6 +22,7 @@ import { visitsToCsv, type VisitsCsvRow } from '@/domain/visitsCsv';
 import { computeVisitPaymentState, hasDue } from '@/domain/paymentState';
 import { summariseTotals } from './ledgerTotals';
 import { noteForVisit } from '@/domain/noteLinks';
+import { noteTargetFor } from '@/domain/noteEntry';
 import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import { syncFreshnessCaption } from '@/domain/syncCopy';
 import {
@@ -216,6 +217,7 @@ export function visitToCardData(
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
     noteStatus: linkedNote?.status ?? null,
+    noteTarget: noteTargetFor((consultationNotes ?? []).filter((n) => n.patientId === v.patientId)),
     // The same rule as the server and Workspace: admin, front desk, or the visit's own therapist.
     canAskForFeedback: canAskForFeedbackOnVisit({
       enablePatientComms,

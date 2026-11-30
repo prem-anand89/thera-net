@@ -292,8 +292,11 @@ follow-up) assessment to exist first. (Billing & Notes Rebuild Phase 2
 originally shipped this as a hard gate, "C8"; Phase 3 removed it — session
 logs are meant to stand on their own, unpaired from the Core Assessment
 episode.) A visit row's "+ Note" link (`VisitNoteLink` in
-`src/components/VisitCard.tsx`) always routes to the light editor once the
-visit `needsNote`. Patient Profile's own "New assessment" button always
+`src/components/visit/VisitNotesFeedback.tsx`) routes by `VisitCardData.noteTarget`
+(`noteTargetFor` over the patient's notes, set by the Patient Profile, Ledger and
+Workspace row builders from notes they already load): "+ Assessment" opens
+`/notes/new` while the patient has no assessment (completed or draft), otherwise
+"+ Session note" opens the light editor; field absent = "+ Note" to the light editor. Patient Profile's own "New assessment" button always
 opens the heavy editor (C5) — the two entry points are simply independent,
 not one gating the other.
 
@@ -533,7 +536,11 @@ visit; dates use the one-line picker.
   doorway (`HomeProgramNoteLine`) sits in Home exercises and reads or writes nothing in the note; on a re-assessment a
   read-only "Last plan's memo: …" and **Carry forward N goals** (copied as Active after typed goals, Undo reverses it);
   schedule presets — visits 1× / 2× / 3× / 5× a week, duration 2 / 4 / 6 / 8 weeks, next review +1 / +2 / +4 weeks from
-  the visit date.
+  the later of the visit date and today (a note written days after the visit never offers a date that has passed), plus
+  an **End of plan** chip when a duration is set. The "Other" number box beside the visits / duration chips shows a value
+  only when it is not a preset; "≈ N visits over W weeks" shows under Duration; a chosen review date in the past shows
+  "This date has already passed."; the fast-goal label is "Goal". The Strength card lets the muscle name wrap (full name
+  in `title`) and gives single-value (spine) rows a spacer as wide as the R / L badge, so grade buttons line up across rows.
 
 #### Printed Assessment (P5)
 
@@ -1081,7 +1088,7 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   content, then the rest of the rail — one grid with Needs attention as its own item, so nothing renders twice.
   Layout only: every action keeps its handler and role gate (`PatientProfileLayout.test.tsx`)
 - **Notes tab** (`PatientNotesTab.tsx`; `PatientViewTabs` order Visits | Notes | Invoices | Home program; clinical roles
-  only, never front desk; held in page state, not the `?view=` URL param): every note newest first — Date · type pill
+  only, never front desk; the tab is the `?view=notes` URL value, so it survives reload and can be deep-linked; without clinical-notes access it falls back to Visits): every note newest first — Date · type pill
   (Assessment / Session note) · `noteSummary` (else "No summary") · Therapist · status pill (Draft / Completed /
   Archived), each row opening the note; All / Assessments / Session notes filter chips with counts; **Add N missing
   notes** (only when N > 0; opens `/patients/$patientId/notes/session-batch` with the same `needsNoteVisitIds` Needs

@@ -23,6 +23,7 @@ let currentDept: Department = 'clinic';
 let deptList: Department[] = ['clinic', 'ward'];
 let dot = false;
 const navigate = vi.fn();
+let searchState: Record<string, string> = {};
 
 vi.mock('@/app/DepartmentContext', () => ({
   useDepartment: () => ({ department: currentDept, departments: deptList, canSwitch: true, setDepartment: vi.fn() }),
@@ -56,7 +57,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
     ),
     useNavigate: () => navigate,
     useParams: () => ({ patientId: 'p1' }),
-    useSearch: () => ({}),
+    useSearch: () => searchState,
   };
 });
 
@@ -135,6 +136,7 @@ beforeEach(() => {
   deptList = ['clinic', 'ward'];
   dot = false;
   navigate.mockClear();
+  searchState = {};
   liveVisits = [visit('v1', { clinicalStatus: 'documented' })];
   liveStays = [];
   liveAppointments = [];
@@ -465,8 +467,8 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
   it('opens the Notes tab with all notes and the batch link carrying the visits that need a note', () => {
     liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-08' }), visit('v2', { clinicalStatus: 'pending', visitDate: '2026-11-07' })];
     liveNotes = [nt('n1')];
+    searchState = { view: 'notes' };
     render(<PatientProfilePage />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
     const tab = within(screen.getByRole('region', { name: 'Notes' }));
     expect(tab.getByText('line n1')).toBeInTheDocument();
     const batch = tab.getByRole('link', { name: 'Add 2 missing notes' });
@@ -485,7 +487,31 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
     expect(c.queryByText('line n1')).toBeNull();
     expect(c.queryByRole('link', { name: /New assessment|Continue draft|^\+/ })).toBeNull();
     fireEvent.click(c.getByRole('button', { name: 'All notes (4) →' }));
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { view: 'notes' } }));
+  });
+
+  it('?view=notes opens the Notes tab for a clinical role', () => {
+    liveNotes = [nt('n1')];
+    searchState = { view: 'notes' };
+    render(<PatientProfilePage />);
+    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  it('?view=notes falls back to the Visits tab for someone without clinical notes access', () => {
+    perms.canViewClinicalNotes = false;
+    liveNotes = [nt('n1')];
+    searchState = { view: 'notes' };
+    render(<PatientProfilePage />);
+    expect(screen.getByRole('tab', { name: /^Visits/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('region', { name: 'Notes' })).toBeNull();
+  });
+
+  it('switching to the Notes tab writes view=notes to the address', () => {
+    liveNotes = [nt('n1')];
+    render(<PatientProfilePage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { view: 'notes' } }));
   });
 
   it('visit rows keep payment status and show the ✎ preview only for clinical roles', () => {
