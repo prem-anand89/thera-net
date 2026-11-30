@@ -10,8 +10,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
-import { carryChiefComplaint, hasCarriableComplaint } from '@/domain/assessment/carryForward';
-import { carryOutcomes } from '@/domain/assessment/outcomes';
+import { buildFreshAssessment, latestCompletedAssessment } from '@/domain/assessment/freshAssessment';
 import type { Appointment, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
@@ -293,19 +292,7 @@ export function useAssessmentEditor({
   useEffect(() => {
     let cancelled = false;
     async function init() {
-      const latestCompletedOtherThan = (
-        notes: Awaited<ReturnType<typeof repos.consultationNotes.listByPatient>>,
-        currentId?: string
-      ) =>
-        [...notes]
-          .filter(
-            (n) =>
-              n.id !== currentId &&
-              n.status === 'completed' &&
-              n.noteMode !== 'session' &&
-              n.assessmentPayload
-          )
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      const latestCompletedOtherThan = latestCompletedAssessment;
 
       if (noteId) {
         if (hydratedNoteIdRef.current === noteId) return;
@@ -392,44 +379,14 @@ export function useAssessmentEditor({
       const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
       const latestSigned = latestCompletedOtherThan(priorAll);
 
-      const fresh = emptyPayloadV14(enrollment.id, mode);
-      const prevPayload = latestSigned?.assessmentPayload
-        ? upcastToV14(latestSigned.assessmentPayload)
-        : null;
-      if (latestSigned && prevPayload) {
-        const hasHistory = Boolean(
-          prevPayload.history.surgeries?.length ||
-          prevPayload.history.traumas?.length ||
-          prevPayload.history.previousPainHistory?.length ||
-          prevPayload.history.medicalConditions?.length ||
-          prevPayload.history.medications?.trim() ||
-          prevPayload.history.allergies?.trim() ||
-          prevPayload.history.family?.length
-        );
-        if (hasHistory) {
-          fresh.history = prevPayload.history;
-          fresh.historyCarried = {
-            from: latestSigned.updatedAt.slice(0, 10),
-            confirmed: false,
-          };
-        }
-        // Re-assessment: last time's outcome measures come back empty with "last" beside them (outcome plan, 2026-11-28).
-        if (mode === 'followup') {
-          const carried = carryOutcomes(prevPayload.outcomes);
-          if (carried.length) fresh.outcomes = carried;
-        }
-        // Re-assessment: start from last time's complaint (pain now and course asked fresh; owner, 2026-11-27).
-        if (mode === 'followup' && hasCarriableComplaint(prevPayload.chiefComplaint)) {
-          fresh.chiefComplaint = carryChiefComplaint(prevPayload.chiefComplaint);
-          fresh.chiefComplaintCarried = {
-            from: latestSigned.updatedAt.slice(0, 10),
-            confirmed: false,
-          };
-        }
-      }
+      const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
+        enrollmentId: enrollment.id,
+        mode,
+        latestSigned,
+      });
       if (cancelled) return;
       setPrevious(prevPayload);
-      setPreviousDate(prevPayload && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null);
+      setPreviousDate(prevDate);
       setPayload(fresh);
       savedSnapshotRef.current = JSON.stringify({
         payload: fresh,
@@ -463,44 +420,15 @@ export function useAssessmentEditor({
     );
     const mode = await consultationNoteService.heavyModeFor(enrollment.id);
     const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-    const latestSigned = [...priorAll]
-      .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-
-    const fresh = emptyPayloadV14(enrollment.id, mode);
-    const prevPayload = latestSigned?.assessmentPayload
-      ? upcastToV14(latestSigned.assessmentPayload)
-      : null;
-    if (latestSigned && prevPayload) {
-      const hasHistory = Boolean(
-        prevPayload.history.surgeries?.length ||
-        prevPayload.history.traumas?.length ||
-        prevPayload.history.previousPainHistory?.length ||
-        prevPayload.history.medicalConditions?.length ||
-        prevPayload.history.medications?.trim() ||
-        prevPayload.history.allergies?.trim() ||
-        prevPayload.history.family?.length
-      );
-      if (hasHistory) {
-        fresh.history = prevPayload.history;
-        fresh.historyCarried = { from: latestSigned.updatedAt.slice(0, 10), confirmed: false };
-      }
-      if (mode === 'followup') {
-        const carried = carryOutcomes(prevPayload.outcomes);
-        if (carried.length) fresh.outcomes = carried;
-      }
-      if (mode === 'followup' && hasCarriableComplaint(prevPayload.chiefComplaint)) {
-        fresh.chiefComplaint = carryChiefComplaint(prevPayload.chiefComplaint);
-        fresh.chiefComplaintCarried = {
-          from: latestSigned.updatedAt.slice(0, 10),
-          confirmed: false,
-        };
-      }
-    }
+    const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
+      enrollmentId: enrollment.id,
+      mode,
+      latestSigned: latestCompletedAssessment(priorAll),
+    });
     setEnrollmentId(enrollment.id);
     setNoteMode(mode);
     setPrevious(prevPayload);
-    setPreviousDate(prevPayload && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null);
+    setPreviousDate(prevDate);
     setPayload(fresh);
     savedSnapshotRef.current = JSON.stringify({ payload: fresh, therapistId: myTherapistId });
     isDirtyRef.current = false;

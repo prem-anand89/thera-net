@@ -1,0 +1,67 @@
+/**
+ * The starting payload of a NEW assessment (a first assessment or a re-assessment), built in one place so every way of
+ * starting one (opening /notes/new, and "Start my own assessment" after a colleague's draft) behaves identically.
+ *  - History is carried forward from the patient's latest completed assessment, marked unconfirmed (red flags are never carried).
+ *  - A re-assessment ('followup') also starts from last time's complaint (pain now and course asked fresh) and empty outcome
+ *    rows with "last:" beside them.
+ * Pure. (Claude, 2026-11-30)
+ */
+import type { ConsultationNote } from '../types';
+import { emptyPayloadV14 } from './catalogs';
+import { carryChiefComplaint, hasCarriableComplaint } from './carryForward';
+import { carryOutcomes } from './outcomes';
+import type { AssessmentPayloadV14 } from './payload';
+import { upcastToV14 } from './upcast';
+
+/** The patient's latest completed assessment (never a session note), optionally ignoring one note id. */
+export function latestCompletedAssessment(
+  notes: readonly ConsultationNote[],
+  exceptId?: string
+): ConsultationNote | undefined {
+  return [...notes]
+    .filter((n) => n.id !== exceptId && n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+}
+
+export interface FreshAssessment {
+  payload: AssessmentPayloadV14;
+  /** The latest completed assessment's payload, for the "last:" values; null when there is none. */
+  previous: AssessmentPayloadV14 | null;
+  /** Date (YYYY-MM-DD) that assessment was last saved; null when there is none. */
+  previousDate: string | null;
+}
+
+export function buildFreshAssessment(opts: {
+  enrollmentId: string;
+  mode: 'initial' | 'followup';
+  latestSigned: ConsultationNote | undefined;
+}): FreshAssessment {
+  const { enrollmentId, mode, latestSigned } = opts;
+  const payload = emptyPayloadV14(enrollmentId, mode);
+  const previous = latestSigned?.assessmentPayload ? upcastToV14(latestSigned.assessmentPayload) : null;
+  if (latestSigned && previous) {
+    const from = latestSigned.updatedAt.slice(0, 10);
+    const hasHistory = Boolean(
+      previous.history.surgeries?.length ||
+        previous.history.traumas?.length ||
+        previous.history.previousPainHistory?.length ||
+        previous.history.medicalConditions?.length ||
+        previous.history.medications?.trim() ||
+        previous.history.allergies?.trim() ||
+        previous.history.family?.length
+    );
+    if (hasHistory) {
+      payload.history = previous.history;
+      payload.historyCarried = { from, confirmed: false };
+    }
+    if (mode === 'followup') {
+      const carried = carryOutcomes(previous.outcomes);
+      if (carried.length) payload.outcomes = carried;
+      if (hasCarriableComplaint(previous.chiefComplaint)) {
+        payload.chiefComplaint = carryChiefComplaint(previous.chiefComplaint);
+        payload.chiefComplaintCarried = { from, confirmed: false };
+      }
+    }
+  }
+  return { payload, previous, previousDate: previous && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null };
+}
