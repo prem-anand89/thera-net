@@ -16,6 +16,8 @@ import { formatDateDM } from '@/domain/fiscalYear';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { syncStatus } from '@/sync/status';
 import { assessmentSelectCls, SectionShell } from './AssessmentControls';
+import { AssessmentBaselineBar } from './AssessmentBaselineBar';
+import { AssessmentCompletedBanner } from './AssessmentCompletedBanner';
 import {
   AssessmentUndoProvider,
   CompleteReminderSheet,
@@ -242,13 +244,25 @@ function AssessmentEditorInner() {
     [navigate, patientId, noteId, visitId, appointmentId, backTo],
   );
 
-  const handleSaved = useCallback(() => {
-    void navigate({
-      to: '/patients/$patientId',
-      params: { patientId },
-      search: backTo ? { from: backTo } : undefined,
-    });
-  }, [navigate, patientId, backTo]);
+  // Completing keeps you on the (now read-only) note with a quiet banner; saving a draft still leaves for the profile.
+  const [justCompleted, setJustCompleted] = useState(false);
+  const [baselineDismissed, setBaselineDismissed] = useState(false);
+  const bannerWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSaved = useCallback(
+    (savedStatus: 'draft' | 'completed') => {
+      if (savedStatus === 'completed') {
+        setJustCompleted(true);
+        return;
+      }
+      void navigate({
+        to: '/patients/$patientId',
+        params: { patientId },
+        search: backTo ? { from: backTo } : undefined,
+      });
+    },
+    [navigate, patientId, backTo],
+  );
 
   const editor = useAssessmentEditor({
     patientId,
@@ -260,6 +274,9 @@ function AssessmentEditorInner() {
   });
 
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
+  useEffect(() => {
+    if (justCompleted) bannerWrapRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [justCompleted]);
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
   const [focusMenuOpen, setFocusMenuOpen] = useState(false);
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false);
@@ -1443,6 +1460,20 @@ function AssessmentEditorInner() {
         </div>
       )}
 
+      {justCompleted && editor.status === 'completed' && (
+        <div ref={bannerWrapRef}>
+          <AssessmentCompletedBanner
+            patientId={patientId}
+            noteId={editor.persistedNoteId}
+            backTo={backTo}
+            completeVisitAppointment={editor.canCollectPayment ? (editor.unvisitedAppointment ?? null) : null}
+            showHomeProgram={Boolean(editor.canUseExercises)}
+            canPrint={editor.canPrintNotes}
+            onDismiss={() => setJustCompleted(false)}
+          />
+        </div>
+      )}
+
       {editor.readOnlyBanner && (
         <div
           role="status"
@@ -1473,6 +1504,13 @@ function AssessmentEditorInner() {
 
           {/* One card per section (owner, 2026-11-27) — accordion by default, or all expanded/collapsed.
               No overflow clipping here: it would stop the open section's header from pinning. */}
+          {editor.previous && !baselineDismissed && (
+            <AssessmentBaselineBar
+              previous={editor.previous}
+              previousDate={editor.previousDate ?? null}
+              onDismiss={() => setBaselineDismissed(true)}
+            />
+          )}
           <div className="flex flex-col gap-2.5">
             {/* 1. Chief complaint */}
             <SectionShell
@@ -1490,6 +1528,7 @@ function AssessmentEditorInner() {
               <ChiefComplaintSection
                 payload={editor.payload}
                 previous={editor.previous ?? null}
+                intakeCondition={editor.patient.primaryCondition}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />

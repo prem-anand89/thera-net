@@ -16,10 +16,12 @@ function Harness({
   initial,
   previous,
   readOnly = false,
+  intakeCondition,
 }: {
   initial?: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
   readOnly?: boolean;
+  intakeCondition?: string | null;
 }) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
@@ -27,6 +29,7 @@ function Harness({
       <ChiefComplaintSection
         payload={payload}
         previous={previous}
+        intakeCondition={intakeCondition}
         onChange={(updater) => setPayload(updater)}
         readOnly={readOnly}
       />
@@ -337,5 +340,27 @@ describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 sl
     render(<Harness initial={carried} previous={prev} readOnly />);
     expect(screen.queryByTestId('cc-carried-summary')).toBeNull();
     expect(screen.getByTestId('cc-block-problem')).toBeTruthy();
+  });
+});
+
+describe('ChiefComplaintSection intake chip (P3.4)', () => {
+  it('offers the intake condition while Presenting problem is empty, and fills the field on tap', () => {
+    render(<Harness intakeCondition="Knee OA" />);
+    fireEvent.click(screen.getByTestId('cc-intake-chip'));
+    expect((screen.getByLabelText('Presenting problem') as HTMLTextAreaElement).value).toBe('Knee OA');
+    expect(screen.queryByTestId('cc-intake-chip')).toBeNull();
+  });
+
+  it('is never shown without an intake condition, with text in the field, or read-only', () => {
+    const { unmount } = render(<Harness />);
+    expect(screen.queryByTestId('cc-intake-chip')).toBeNull();
+    unmount();
+    const withText = emptyPayloadV14();
+    withText.chiefComplaint.presentingProblem = 'Back pain';
+    const r2 = render(<Harness initial={withText} intakeCondition="Knee OA" />);
+    expect(screen.queryByTestId('cc-intake-chip')).toBeNull();
+    r2.unmount();
+    render(<Harness intakeCondition="Knee OA" readOnly />);
+    expect(screen.queryByTestId('cc-intake-chip')).toBeNull();
   });
 });

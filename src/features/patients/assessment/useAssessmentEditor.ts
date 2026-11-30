@@ -12,7 +12,7 @@ import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
 import { carryChiefComplaint, hasCarriableComplaint } from '@/domain/assessment/carryForward';
 import { carryOutcomes } from '@/domain/assessment/outcomes';
-import type { Patient, Therapist } from '@/domain/types';
+import type { Appointment, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -30,7 +30,8 @@ export interface UseAssessmentEditorArgs {
   visitId: string | null;
   appointmentId: string | null;
   onNoteIdResolved?: (id: string) => void;
-  onSaved: () => void;
+  /** Called after an explicit save that should leave the editor, with the status that was saved. */
+  onSaved: (savedStatus: 'draft' | 'completed') => void;
 }
 
 export interface AssessmentEditorState {
@@ -46,6 +47,12 @@ export interface AssessmentEditorState {
   noteMode: 'initial' | 'followup';
   payload: AssessmentPayloadV14;
   previous: AssessmentPayloadV14 | null;
+  /** Date (YYYY-MM-DD) the previous assessment was last saved; null when there is none. */
+  previousDate: string | null;
+  canCollectPayment: boolean;
+  canUseExercises: boolean;
+  /** The appointment this note came from, while it has no visit logged; null otherwise. */
+  unvisitedAppointment: Appointment | null;
   usual: Record<TreatmentCategory, string[]> | null;
   setPayload: React.Dispatch<React.SetStateAction<AssessmentPayloadV14>>;
   updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -89,7 +96,7 @@ export function useAssessmentEditor({
   onSaved,
 }: UseAssessmentEditorArgs): AssessmentEditorState {
   const clinic = useClinic();
-  const { canViewClinicalNotes, canPrintNotes } = usePermissions();
+  const { canViewClinicalNotes, canPrintNotes, canCollectPayment, canUseExercises } = usePermissions();
   const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
   const confirmingRedFlagsRef = useRef(false);
 
@@ -105,6 +112,15 @@ export function useAssessmentEditor({
     () => (linkedVisitId ? repos.visits.get(linkedVisitId) : undefined),
     [linkedVisitId]
   );
+  // The appointment this note was started from, when no visit is logged for it yet: the post-Complete banner offers
+  // "Complete visit & payment" for it (the same visit-logging flow as the appointment's Complete visit).
+  const noteAppointmentId = existingNote?.appointmentId ?? appointmentId ?? null;
+  const unvisitedAppointment = useLiveQuery(async () => {
+    if (!noteAppointmentId) return null;
+    const all = await repos.appointments.listByClinic(clinic.id);
+    const a = all.find((x) => x.id === noteAppointmentId);
+    return a && !a.visitId ? a : null;
+  }, [noteAppointmentId, clinic.id]);
 
   // The patient's most recent visit's therapist: the fallback attending therapist for an admin with no visit link.
   const lastVisitTherapistId = useLiveQuery(
@@ -121,6 +137,7 @@ export function useAssessmentEditor({
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => emptyPayloadV14());
   const [previous, setPrevious] = useState<AssessmentPayloadV14 | null>(null);
+  const [previousDate, setPreviousDate] = useState<string | null>(null);
   const [usual, setUsual] = useState<Record<TreatmentCategory, string[]> | null>(null);
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
   const [busy, setBusy] = useState(false);
@@ -306,6 +323,7 @@ export function useAssessmentEditor({
         setPrevious(
           latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
         );
+        setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
         const hydrated = existingNote.assessmentPayload
           ? upcastToV14(existingNote.assessmentPayload)
           : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
@@ -340,6 +358,7 @@ export function useAssessmentEditor({
         setPrevious(
           latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
         );
+        setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
         const hydrated = openDraft.assessmentPayload
           ? upcastToV14(openDraft.assessmentPayload)
           : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
@@ -410,6 +429,7 @@ export function useAssessmentEditor({
       }
       if (cancelled) return;
       setPrevious(prevPayload);
+      setPreviousDate(prevPayload && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null);
       setPayload(fresh);
       savedSnapshotRef.current = JSON.stringify({
         payload: fresh,
@@ -480,6 +500,7 @@ export function useAssessmentEditor({
     setEnrollmentId(enrollment.id);
     setNoteMode(mode);
     setPrevious(prevPayload);
+    setPreviousDate(prevPayload && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null);
     setPayload(fresh);
     savedSnapshotRef.current = JSON.stringify({ payload: fresh, therapistId: myTherapistId });
     isDirtyRef.current = false;
@@ -584,7 +605,7 @@ export function useAssessmentEditor({
         setLastSavedAt(saved.updatedAt || new Date().toISOString());
         setSaveIndicator('saved');
         notifyNoteId(saved.id);
-        if (explicit && !stay) onSaved();
+        if (explicit && !stay) onSaved(nextStatus);
         return true;
       } catch (e) {
         if (explicit) setError(toFriendlyMessage(e));
@@ -659,6 +680,10 @@ export function useAssessmentEditor({
     noteMode,
     payload,
     previous,
+    previousDate,
+    canCollectPayment,
+    canUseExercises,
+    unvisitedAppointment: unvisitedAppointment && !linkedVisitId ? unvisitedAppointment : null,
     usual,
     setPayload,
     updatePayload,

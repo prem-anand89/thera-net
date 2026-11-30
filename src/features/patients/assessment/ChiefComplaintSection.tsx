@@ -91,12 +91,15 @@ export function ChiefComplaintSection({
   onChange,
   readOnly,
   previous,
+  intakeCondition,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Latest earlier completed assessment (read-only reference for NRS "last: …"). */
   previous?: AssessmentPayloadV14 | null;
+  /** The patient's condition from intake; offered as a one-tap suggestion while Presenting problem is empty. */
+  intakeCondition?: string | null;
 }) {
   const notifyRemove = useUndoRemove();
   const cc = payload.chiefComplaint;
@@ -577,6 +580,18 @@ export function ChiefComplaintSection({
                   placeholder="e.g. Right knee pain on stairs for 3 months after a fall"
                   className={`${assessmentInputCls} max-w-[75ch] min-h-[2.375rem] resize-none overflow-hidden leading-snug`}
                 />
+                {!readOnly && !cc.presentingProblem?.trim() && intakeCondition?.trim() && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                    <Button
+                      type="button"
+                      data-testid="cc-intake-chip"
+                      onClick={() => updateCC({ presentingProblem: intakeCondition.trim() })}
+                      className="rounded-full border border-dashed border-[var(--teal)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+                    >
+                      Use intake: &ldquo;{intakeCondition.trim()}&rdquo;
+                    </Button>
+                  </div>
+                )}
                 {!readOnly && suggestions.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
                     <span>Use:</span>
