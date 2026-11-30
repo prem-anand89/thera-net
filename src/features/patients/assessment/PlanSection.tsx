@@ -21,6 +21,8 @@ import {
   SegmentedChoice,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { toLocalDateStr } from '@/domain/schedule';
+import { clinicToday } from '@/features/hep/useHepData';
 
 const PHASE_OPTIONS = [
   { key: 'Acute' as const, label: 'Acute' },
@@ -137,6 +139,55 @@ function newEmptyGoal(description = ''): GoalV14 {
   return { description, term: 'Short-term', status: 'Active' };
 }
 
+/**
+ * The "Other" number box beside a row of preset chips (visits per week, weeks). It shows a value only when that value is
+ * NOT one of the presets (a selected preset is already shown by its chip, so repeating it here read as a second value),
+ * and keeps what is being typed while the box has focus so "12" can be typed even though "1" is a preset.
+ */
+function OtherNumber({
+  id,
+  ariaLabel,
+  presets,
+  value,
+  min,
+  max,
+  disabled,
+  onCommit,
+}: {
+  id: string;
+  ariaLabel: string;
+  presets: readonly number[];
+  value: number | undefined;
+  min: number;
+  max: number;
+  disabled: boolean;
+  onCommit: (n: number | undefined) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? (value === undefined || presets.includes(value) ? '' : String(value));
+  return (
+    <input
+      id={id}
+      type="number"
+      min={min}
+      max={max}
+      inputMode="numeric"
+      disabled={disabled}
+      aria-label={ariaLabel}
+      value={shown}
+      onChange={(e) => {
+        const raw = e.target.value.trim();
+        setDraft(raw);
+        const n = raw === '' ? undefined : parseInt(raw, 10);
+        onCommit(n && n > 0 ? n : undefined);
+      }}
+      onBlur={() => setDraft(null)}
+      placeholder="Other"
+      className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
+    />
+  );
+}
+
 export function PlanSection({
   payload,
   previous,
@@ -155,7 +206,17 @@ export function PlanSection({
   const clinic = useContext(ClinicContext);
   const notifyRemove = useUndoRemove();
   const pl = payload.plan;
+  const today = clinic ? clinicToday(clinic) : toLocalDateStr(new Date());
+  // Review dates count from the later of the visit date and today: a note written days after the visit must not
+  // offer dates that have already passed (owner review, 2026-11-30).
+  const reviewBase = visitDate && visitDate > today ? visitDate : today;
   const goals = useMemo(() => pl.goals ?? [], [pl.goals]);
+  const reviewPresets = useMemo(() => {
+    const base: { label: string; days: number }[] = [...REVIEW_PRESETS];
+    const endDays = pl.durationWeeks ? pl.durationWeeks * 7 : 0;
+    if (endDays > 0 && !base.some((p) => p.days === endDays)) base.push({ label: 'End of plan', days: endDays });
+    return base;
+  }, [pl.durationWeeks]);
   const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
 
   const [showGoalDetail, setShowGoalDetail] = useState(
@@ -382,7 +443,7 @@ export function PlanSection({
 
         {/* Fast Goal 1 box */}
         {!goalDetailOpen && (
-          <FieldRow label="What should the patient be able to do?" htmlFor="plan-fast-goal">
+          <FieldRow label="Goal" htmlFor="plan-fast-goal">
             <div className="flex flex-col gap-2">
               <input
                 id="plan-fast-goal"
@@ -742,25 +803,15 @@ export function PlanSection({
                       {n}×/wk
                     </ChipButton>
                   ))}
-                  <input
+                  <OtherNumber
                     id="plan-freq"
-                    type="number"
+                    ariaLabel="Visits per week"
+                    presets={FREQ_PRESETS}
+                    value={pl.frequencyPerWeek}
                     min={1}
                     max={14}
-                    inputMode="numeric"
                     disabled={readOnly}
-                    aria-label="Visits per week"
-                    value={pl.frequencyPerWeek ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      const n = raw === '' ? undefined : parseInt(raw, 10);
-                      updatePlan((cur) => ({
-                        ...cur,
-                        frequencyPerWeek: n && n > 0 ? n : undefined,
-                      }));
-                    }}
-                    placeholder="×/wk"
-                    className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
+                    onCommit={(n) => updatePlan((cur) => ({ ...cur, frequencyPerWeek: n }))}
                   />
                 </div>
               </FieldRow>
@@ -782,27 +833,23 @@ export function PlanSection({
                       {n} wks
                     </ChipButton>
                   ))}
-                  <input
+                  <OtherNumber
                     id="plan-duration"
-                    type="number"
+                    ariaLabel="Duration in weeks"
+                    presets={DURATION_PRESETS}
+                    value={pl.durationWeeks}
                     min={1}
                     max={104}
-                    inputMode="numeric"
                     disabled={readOnly}
-                    aria-label="Duration in weeks"
-                    value={pl.durationWeeks ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      const n = raw === '' ? undefined : parseInt(raw, 10);
-                      updatePlan((cur) => ({
-                        ...cur,
-                        durationWeeks: n && n > 0 ? n : undefined,
-                      }));
-                    }}
-                    placeholder="wks"
-                    className={`${assessmentInputCls} ${noSpinnerCls} font-num !w-16 !px-2 !py-1 text-center text-xs tabular-nums`}
+                    onCommit={(n) => updatePlan((cur) => ({ ...cur, durationWeeks: n }))}
                   />
                 </div>
+                {pl.frequencyPerWeek && pl.durationWeeks ? (
+                  <p className="mt-1 text-xs text-[var(--muted)]" data-testid="plan-visits-total">
+                    ≈ {pl.frequencyPerWeek * pl.durationWeeks} visits over {pl.durationWeeks}{' '}
+                    {pl.durationWeeks === 1 ? 'week' : 'weeks'}
+                  </p>
+                ) : null}
               </FieldRow>
 
               <FieldRow label="Next review date" htmlFor="plan-next-review">
@@ -820,8 +867,8 @@ export function PlanSection({
                   />
                   {!readOnly && (
                     <div className="flex flex-wrap gap-1.5">
-                      {REVIEW_PRESETS.map((preset) => {
-                        const targetDate = addDaysFromDate(visitDate, preset.days);
+                      {reviewPresets.map((preset) => {
+                        const targetDate = addDaysFromDate(reviewBase, preset.days);
                         return (
                           <ChipButton
                             key={preset.label}
@@ -837,6 +884,11 @@ export function PlanSection({
                     </div>
                   )}
                 </div>
+                {!readOnly && pl.nextReview && pl.nextReview < today ? (
+                  <p className="mt-1 text-xs font-medium text-[var(--amber-strong)]" data-testid="plan-review-passed">
+                    This date has already passed.
+                  </p>
+                ) : null}
               </FieldRow>
             </>
           )}

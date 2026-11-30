@@ -113,7 +113,7 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
     render(<Harness />);
 
     // Fast goal + expand Goal detail
-    fireEvent.change(screen.getByLabelText('What should the patient be able to do?'), {
+    fireEvent.change(screen.getByLabelText('Goal'), {
       target: { value: 'Walk 30 minutes without pain' },
     });
     fireEvent.click(screen.getByRole('button', { name: '+ Goal detail & more goals' }));
@@ -188,7 +188,7 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
 
     render(<Harness />);
 
-    fireEvent.change(screen.getByLabelText('What should the patient be able to do?'), {
+    fireEvent.change(screen.getByLabelText('Goal'), {
       target: { value: 'Return to 5 km runs' },
     });
 
@@ -210,7 +210,7 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
 
     render(<Harness />);
 
-    fireEvent.change(screen.getByLabelText('What should the patient be able to do?'), {
+    fireEvent.change(screen.getByLabelText('Goal'), {
       target: { value: 'Reach overhead comfortably' },
     });
     fireEvent.click(screen.getByRole('button', { name: '+ Goal detail & more goals' }));
@@ -266,13 +266,13 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
   it('hides the quick Goal 1 box while Goal detail is open and restores it with the same text when closed', () => {
     render(<Harness />);
 
-    fireEvent.change(screen.getByLabelText('What should the patient be able to do?'), {
+    fireEvent.change(screen.getByLabelText('Goal'), {
       target: { value: 'Walk 30 minutes' },
     });
     fireEvent.click(screen.getByRole('button', { name: '+ Goal detail & more goals' }));
 
     // Only the detailed Goal 1 description input exists while detail is open
-    expect(screen.queryByLabelText('What should the patient be able to do?')).toBeNull();
+    expect(screen.queryByLabelText('Goal')).toBeNull();
     const detailInput = screen.getByLabelText('Goal 1 description') as HTMLInputElement;
     expect(detailInput.value).toBe('Walk 30 minutes');
 
@@ -281,7 +281,7 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: /− Goal detail & more goals/ }));
     expect(screen.queryByLabelText('Goal 1 description')).toBeNull();
     expect(
-      (screen.getByLabelText('What should the patient be able to do?') as HTMLInputElement).value,
+      (screen.getByLabelText('Goal') as HTMLInputElement).value,
     ).toBe('Walk 45 minutes pain-free');
   });
 
@@ -384,8 +384,8 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     expect(screen.queryByRole('button', { name: /Carry forward/ })).toBeNull();
   });
 
-  it('fills Visits, Duration, and Next review from schedule presets relative to the visit date', () => {
-    render(<Harness visitDate="2026-11-10" />);
+  it('fills Visits, Duration, and Next review from schedule presets relative to a future visit date', () => {
+    render(<Harness visitDate="2099-11-10" />);
 
     // Visits: 1x, 2x, 3x, 5x/wk
     fireEvent.click(screen.getByRole('button', { name: '5×/wk' }));
@@ -398,15 +398,55 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.plan.frequencyPerWeek).toBe(5);
     expect(p.plan.durationWeeks).toBe(2);
-    expect(p.plan.nextReview).toBe('2026-11-24');
+    expect(p.plan.nextReview).toBe('2099-11-24');
 
     fireEvent.click(screen.getByRole('button', { name: '+1 wk' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.plan.nextReview).toBe('2026-11-17');
+    expect(p.plan.nextReview).toBe('2099-11-17');
 
     fireEvent.click(screen.getByRole('button', { name: '+4 wks' }));
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.plan.nextReview).toBe('2026-12-08');
+    expect(p.plan.nextReview).toBe('2099-12-08');
+  });
+
+  it('counts review presets from today when the visit date is in the past (a late-written note)', () => {
+    render(<Harness visitDate="2020-01-10" />);
+    fireEvent.click(screen.getByRole('button', { name: '+1 wk' }));
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    const expected = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    expect(p.plan.nextReview).toBe(expected);
+    expect(p.plan.nextReview! > '2020-02-01').toBe(true);
+  });
+
+  it('the Other box shows only a non-preset value, accepts 12, and the plan shows total visits and an End of plan review', () => {
+    render(<Harness visitDate="2099-11-10" />);
+    const freq = screen.getByLabelText('Visits per week') as HTMLInputElement;
+    const dur = screen.getByLabelText('Duration in weeks') as HTMLInputElement;
+
+    fireEvent.click(screen.getByRole('button', { name: '2×/wk' }));
+    expect(freq.value).toBe(''); // the selected chip already says 2
+
+    fireEvent.change(freq, { target: { value: '1' } });
+    fireEvent.change(freq, { target: { value: '12' } });
+    expect(freq.value).toBe('12');
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.plan.frequencyPerWeek).toBe(12);
+
+    fireEvent.change(dur, { target: { value: '3' } });
+    expect(screen.getByTestId('plan-visits-total').textContent).toMatch(/36 visits over 3 weeks/);
+    fireEvent.click(screen.getByRole('button', { name: 'End of plan' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.plan.nextReview).toBe('2099-12-01'); // 21 days after 2099-11-10
+  });
+
+  it('warns quietly when the chosen review date has already passed', () => {
+    render(<Harness visitDate="2099-11-10" />);
+    fireEvent.change(screen.getByLabelText('Next review date'), { target: { value: '2020-01-01' } });
+    expect(screen.queryByTestId('plan-review-passed')).not.toBeNull();
+    fireEvent.change(screen.getByLabelText('Next review date'), { target: { value: '2099-12-01' } });
+    expect(screen.queryByTestId('plan-review-passed')).toBeNull();
   });
 
   it('uses the Labels layout with 4 blocks in order, no inner boxes or paper panels, and no hand-made + underline buttons', () => {
