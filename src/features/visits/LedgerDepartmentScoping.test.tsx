@@ -7,6 +7,7 @@ import type { Invoice, Patient, Payment, PaymentStatus, Therapist, Visit } from 
 import type { AttributionEntry } from '@/services/attributionAuditService';
 
 let currentDept: Department = 'clinic';
+let currentSearch: Record<string, unknown> = { tab: 'visits' };
 vi.mock('@/app/DepartmentContext', () => ({
   useDepartment: () => ({
     department: currentDept,
@@ -58,7 +59,7 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
   useNavigate: () => vi.fn(),
-  useSearch: () => ({ tab: 'visits' }),
+  useSearch: () => currentSearch,
 }));
 
 const mockVisits: Visit[] = [
@@ -625,5 +626,20 @@ describe('Ledger department scoping (G4)', () => {
     expect(screen.getAllByText('Asha Home').length).toBeGreaterThan(0);
     expect(screen.queryByText('BM/26-27/0001')).toBeNull();
     expect(screen.queryByText('Ravi OP')).toBeNull();
+  });
+
+  it('LedgerPage lands on Not documented when filter=not_documented', async () => {
+    currentDept = 'clinic';
+    (mockClinic as Record<string, unknown>).clinicalDocsEnabled = true;
+    try {
+      currentSearch = { tab: 'visits', filter: 'not_documented' };
+      render(<LedgerPage />);
+      expect(await screen.findByText('Unpaid invoices')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Not documented' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Not collected' })).not.toBeChecked();
+    } finally {
+      currentSearch = { tab: 'visits' };
+      delete (mockClinic as Record<string, unknown>).clinicalDocsEnabled;
+    }
   });
 });

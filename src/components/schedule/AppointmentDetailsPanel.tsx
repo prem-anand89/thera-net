@@ -23,6 +23,8 @@ import {
 } from '@/domain/schedule';
 import type { Appointment } from '@/domain/types';
 import { PatientFlagPills } from './PatientFlagPills';
+import { ArrivedNotePill } from './TodayAppointments';
+import type { ArrivedNoteContext } from '@/domain/pendingNotes';
 import type { PatientFlag } from '@/domain/patientFlags';
 import type { NewVisitBackTarget } from '@/app/router';
 import { IconClose, IconMessage, IconNoShow, IconPhone, IconReschedule } from '@/components/StatIcons';
@@ -71,6 +73,7 @@ export function AppointmentDetailsPanel({
   seriesFollowingCount,
   onStartNote,
   returnTo,
+  arrivedNote,
 }: {
   appointment: Appointment | null;
   therapistName: string;
@@ -102,6 +105,8 @@ export function AppointmentDetailsPanel({
   onStartNote?: (appointment: Appointment) => void;
   /** Page this panel is on, so a visit completed from it returns here. */
   returnTo?: NewVisitBackTarget;
+  /** Clinical roles only: names the note button beside Complete visit on an arrived appointment. */
+  arrivedNote?: ArrivedNoteContext;
 }) {
   const clinic = useClinic();
   const dialogRef = useDialogBehavior<HTMLElement>(Boolean(appointment), onClose);
@@ -307,7 +312,8 @@ export function AppointmentDetailsPanel({
                 )}
               </div>
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {arrived && <ArrivedNotePill appointment={appointment} context={arrivedNote} />}
               {onStartNote && (
                 <button type="button" className={`${actionCls} flex-1 text-[var(--teal)]`} onClick={() => onStartNote(appointment)}>
                   Add note

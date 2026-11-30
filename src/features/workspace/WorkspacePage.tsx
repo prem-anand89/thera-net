@@ -42,6 +42,8 @@ import { lastTenDigits } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
+import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
+import { PendingNotesSheet } from './PendingNotesSheet';
 import { toFriendlyMessage } from '@/lib/errors';
 import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import type { OpenPackageRow, TodayVisitRow } from '@/services/dashboardService';
@@ -685,14 +687,31 @@ export function WorkspacePage() {
     () => (canViewClinicalNotes ? repos.consultationNotes.listByClinic(clinic.id) : undefined),
     [clinic.id, canViewClinicalNotes]
   );
-  // This therapist's unfinished notes, oldest first — the header chip opens the oldest.
-  const myDraftNotes = useMemo(
-    () =>
-      (consultationNotes ?? [])
-        .filter((n) => n.status === 'draft' && scope.myTherapistId && n.therapistId === scope.myTherapistId)
-        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)),
-    [consultationNotes, scope.myTherapistId]
+  // "N notes pending" (Needs you): this therapist's open drafts plus their recent visits still without a note.
+  // Clinical roles with clinical docs on only; an admin who is not a therapist has none.
+  const showPendingNotes = canViewClinicalNotes && Boolean(clinic.clinicalDocsEnabled) && Boolean(scope.myTherapistId);
+  const myVisits = useLiveQuery(
+    () => (showPendingNotes ? repos.visits.list({ clinicId: clinic.id, therapistId: scope.myTherapistId }) : undefined),
+    [clinic.id, showPendingNotes, scope.myTherapistId]
   );
+  const pendingNotes = useMemo(
+    () =>
+      pendingNotesFor({
+        notes: showPendingNotes ? (consultationNotes ?? []) : [],
+        visits: showPendingNotes ? (myVisits ?? []) : [],
+        myTherapistId: scope.myTherapistId,
+        today: toLocalDateStr(new Date()),
+      }),
+    [showPendingNotes, consultationNotes, myVisits, scope.myTherapistId]
+  );
+  const [pendingNotesOpen, setPendingNotesOpen] = useState(false);
+  // The note button on an arrived appointment: one lookup built from the notes already loaded, no per-row queries.
+  const arrivedNoteContext = useMemo<ArrivedNoteContext | undefined>(() => {
+    if (!canViewClinicalNotes || !clinic.clinicalDocsEnabled) return undefined;
+    const byPatient = new Map<string, ConsultationNote[]>();
+    for (const n of consultationNotes ?? []) byPatient.set(n.patientId, [...(byPatient.get(n.patientId) ?? []), n]);
+    return { notesFor: (patientId) => byPatient.get(patientId) ?? [], isAdmin: scope.isAdmin, myTherapistId: scope.myTherapistId };
+  }, [canViewClinicalNotes, clinic.clinicalDocsEnabled, consultationNotes, scope.isAdmin, scope.myTherapistId]);
   // Patient Communications, Slice 1 — same bulk-fetch-and-map shape as
   // consultationNotes above, see the identical note in LedgerPage.tsx.
   const feedbackRequests = useLiveQuery(
@@ -790,18 +809,13 @@ export function WorkspacePage() {
         </span>
       ),
     },
-    myDraftNotes.length > 0 && {
+    showPendingNotes && pendingNotes.total > 0 && {
       key: 'notes',
       node: (
-        <Link
-          to="/patients/$patientId/notes/$noteId"
-          params={{ patientId: myDraftNotes[0].patientId, noteId: myDraftNotes[0].id }}
-          search={{ from: '/workspace' }}
-          className={needsItem}
-        >
+        <button type="button" className={needsItem} onClick={() => setPendingNotesOpen(true)}>
           <IconPen className="text-[var(--slate)]" />
-          {both(`${myDraftNotes.length} ${plural(myDraftNotes.length, 'note')}`, `${myDraftNotes.length} ${plural(myDraftNotes.length, 'note')} to finish`)}
-        </Link>
+          {both(`${pendingNotes.total} pending`, `${pendingNotes.total} ${plural(pendingNotes.total, 'note')} pending`)}
+        </button>
       ),
     },
     newFeedbackCount > 0 && {
@@ -977,6 +991,7 @@ export function WorkspacePage() {
       <FirstRunCards clinicId={clinic.id} isAdmin={canEditSettings} />
       <AppointmentDetailsPanel
         returnTo="/workspace"
+        arrivedNote={arrivedNoteContext}
         appointment={openAppointment}
         therapistName={openAppointment ? appointmentTherapistName(openAppointment) : ''}
         therapistColor={openAppointment ? appointmentColor(openAppointment) : UNASSIGNED_COLOR}
@@ -1006,6 +1021,14 @@ export function WorkspacePage() {
             : undefined
         }
       />
+      {showPendingNotes && (
+        <PendingNotesSheet
+          open={pendingNotesOpen}
+          onClose={() => setPendingNotesOpen(false)}
+          pending={pendingNotes}
+          patientNameOf={(id) => directoryPatientsMap.get(id)?.name ?? 'Patient'}
+        />
+      )}
       <StartVisitSheet open={startVisit !== null} appointment={startVisit?.appointment} returnTo="/workspace" onClose={() => setStartVisit(null)} />
       <BookSlotSheet
         isOpen={bookingOpen}
@@ -1328,6 +1351,7 @@ export function WorkspacePage() {
             bookedNoteForRequest={(r) => bookedNoteFor(r, workspaceAppointments ?? [])}
             canMessageRequest={(r) => !doNotMessagePhones.has(lastTenDigits(r.phone))}
             onSeeAllRequests={() => void navigate({ to: '/schedule', search: { tab: 'bookings', view: 'requests' } })}
+            arrivedNote={arrivedNoteContext}
             flagContext={flagContext}
             mrnoFor={mrnoFor}
             dueByVisitId={dueByVisitId}

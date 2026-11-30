@@ -145,7 +145,7 @@ const ledgerRoute = createRoute({
   ): {
     patientId?: string;
     tab?: (typeof LEDGER_TABS)[number];
-    filter?: 'not_collected';
+    filter?: 'not_collected' | 'not_documented';
     year?: number;
     month?: number;
     therapist?: string;
@@ -157,6 +157,8 @@ const ledgerRoute = createRoute({
       ...(typeof search.patientId === 'string' ? { patientId: search.patientId } : {}),
       // Landing straight on the unpaid visits (Workspace's Dues tile).
       ...(search.filter === 'not_collected' ? { filter: 'not_collected' as const } : {}),
+      // Landing on visits that still need a note (the Workspace pending-notes sheet's "+N older").
+      ...(search.filter === 'not_documented' ? { filter: 'not_documented' as const } : {}),
       ...(LEDGER_TABS.includes(search.tab as (typeof LEDGER_TABS)[number])
         ? { tab: search.tab as (typeof LEDGER_TABS)[number] }
         : {}),

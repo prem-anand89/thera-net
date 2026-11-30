@@ -6,10 +6,12 @@ import type { Appointment, AppointmentRequest } from '@/domain/types';
 import type { PatientFlagContext } from '@/domain/patientFlags';
 import { localDateTime } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
+import type { ConsultationNote } from '@/domain/types';
+import type { ArrivedNoteContext } from '@/domain/pendingNotes';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <a href="#complete" className={className}>{children}</a>
+  Link: ({ children, className, to, search, params }: { children: React.ReactNode; className?: string; to?: string; search?: unknown; params?: unknown }) => (
+    <a href="#complete" className={className} data-to={to} data-search={JSON.stringify(search)} data-params={JSON.stringify(params)}>{children}</a>
   ),
 }));
 
@@ -404,5 +406,58 @@ describe('TodayAppointments all-done wording', () => {
     expect(row.className).not.toContain('tab:overflow-hidden');
     expect(within(row).getByRole('link', { name: 'WhatsApp Rohan' })).toHaveTextContent('WhatsApp');
     expect(within(row).queryByText('WA')).not.toBeInTheDocument();
+  });
+});
+
+describe('TodayAppointments arrived-appointment note button', () => {
+  afterEach(cleanup);
+  const note = (id: string, over: Partial<ConsultationNote> = {}) =>
+    ({ id, clinicId: 'c', patientId: 'pat', therapistId: 'me', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-20T09:00:00Z', ...over }) as ConsultationNote;
+  const ctx = (notes: ConsultationNote[]): ArrivedNoteContext => ({ notesFor: () => notes, isAdmin: false, myTherapistId: 'me' });
+  const show = (a: Appointment, arrivedNote?: ArrivedNoteContext) =>
+    render(
+      <TodayAppointments
+        appointments={[a]}
+        slotMinutes={30}
+        nextUpId={null}
+        colorFor={() => '#000'}
+        therapistNameFor={() => 'Dr A'}
+        showTherapist
+        onSelect={vi.fn()}
+        arrivedNote={arrivedNote}
+      />
+    );
+
+  it('+ Assessment for a patient with no assessment, straight to the editor with the appointment', () => {
+    const a = appt('09:00', { status: 'arrived', patientId: 'pat' });
+    show(a, ctx([]));
+    const link = screen.getByRole('link', { name: '+ Assessment' });
+    expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/new');
+    expect(JSON.parse(link.getAttribute('data-search')!)).toEqual({ appointmentId: a.id, from: '/workspace' });
+    expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat' });
+  });
+
+  it('+ Session note once the patient has an assessment', () => {
+    show(appt('09:00', { status: 'arrived', patientId: 'pat' }), ctx([note('a1')]));
+    expect(screen.getByRole('link', { name: '+ Session note' })).toHaveAttribute('data-to', '/patients/$patientId/notes/new-session');
+  });
+
+  it('Continue draft when the viewer has an open assessment draft', () => {
+    show(appt('09:00', { status: 'arrived', patientId: 'pat' }), ctx([note('d1', { status: 'draft' })]));
+    const link = screen.getByRole('link', { name: 'Continue draft' });
+    expect(link).toHaveAttribute('data-to', '/patients/$patientId/notes/$noteId');
+    expect(JSON.parse(link.getAttribute('data-params')!)).toEqual({ patientId: 'pat', noteId: 'd1' });
+  });
+
+  it('shows nothing without a patient file, for a non-arrived appointment, or without the clinical context', () => {
+    show(appt('09:00', { status: 'arrived', patientId: null }), ctx([]));
+    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    cleanup();
+    show(appt('09:00', { status: 'confirmed', patientId: 'pat' }), ctx([]));
+    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    cleanup();
+    show(appt('09:00', { status: 'arrived', patientId: 'pat' }));
+    expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
+    expect(screen.getByText('Complete visit')).toBeInTheDocument();
   });
 });

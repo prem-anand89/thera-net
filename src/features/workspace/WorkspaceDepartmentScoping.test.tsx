@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Department } from '@/domain/departments';
 import type { Appointment, Patient, Visit } from '@/domain/types';
 import type { TodayVisitRow } from '@/services/dashboardService';
 
 let currentDept: Department = 'clinic';
+let canViewClinicalNotes = true;
+let mockNotes: unknown[] = [];
+let mockMyVisits: unknown[] = [];
 vi.mock('@/app/DepartmentContext', () => ({
   useDepartment: () => ({
     department: currentDept,
@@ -18,7 +21,7 @@ vi.mock('@/app/DepartmentContext', () => ({
   }),
 }));
 
-const mockClinic = {
+const mockClinic: Record<string, unknown> = {
   id: 'c1',
   name: 'Physio Clinic',
   careLocations: ['clinic', 'home', 'ward'],
@@ -80,7 +83,9 @@ vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({
     canBill: true,
     canCollectPayment: true,
-    canViewClinicalNotes: true,
+    get canViewClinicalNotes() {
+      return canViewClinicalNotes;
+    },
     canEditSettings: true,
   }),
 }));
@@ -266,14 +271,14 @@ vi.mock('@/services', () => ({
     appointments: { listByClinic: () => mockAppointments },
     therapists: { list: () => [{ id: 'th-1', name: 'Dr. Prem', color: 'teal', active: true }, { id: 'th-2', name: 'Asha Rao', color: 'sky', active: true }] },
     visits: {
-      list: () => mockWardVisits,
+      list: (f: { therapistId?: string }) => (f.therapistId ? mockMyVisits : mockWardVisits),
       get: () => Promise.resolve(null),
       listByPackageGroup: () => Promise.resolve([]),
     },
     appointmentRequests: { listByClinic: () => [] },
     patients: { get: () => Promise.resolve(null), list: () => [] },
     treatmentCatalog: { list: () => [] },
-    consultationNotes: { listByClinic: () => [] },
+    consultationNotes: { listByClinic: () => mockNotes },
     feedbackRequests: { listByClinic: () => [] },
     feedbackResponses: { listByClinic: () => [] },
   },
@@ -394,5 +399,49 @@ describe('WorkspacePage department scoping (G3)', () => {
     expect(screen.getByText('Collected')).toBeInTheDocument();
     expect(screen.getByText(/Running charges · 1 stay/)).toBeInTheDocument();
     expect(screen.queryByText(/^Dues/)).toBeNull();
+  });
+});
+
+describe('WorkspacePage "notes pending" (Needs you)', () => {
+  afterEach(() => {
+    cleanup();
+    canViewClinicalNotes = true;
+    mockNotes = [];
+    mockMyVisits = [];
+    delete mockClinic.clinicalDocsEnabled;
+  });
+  const today = new Date().toLocaleDateString('en-CA');
+  const pendingVisit = (id: string, patientId: string) => ({ id, clinicId: 'c1', patientId, therapistId: 'th-1', visitDate: today, clinicalStatus: 'pending', deleted: false });
+  const draft = (id: string, patientId: string) => ({ id, clinicId: 'c1', patientId, therapistId: 'th-1', status: 'draft', noteMode: 'session', updatedAt: '2026-11-29T08:00:00Z' });
+  const needsYou = () => screen.queryByRole('list', { name: 'Needs you' });
+
+  it('counts my drafts plus my visits in the window, and opens the sheet', () => {
+    currentDept = 'clinic';
+    mockClinic.clinicalDocsEnabled = true;
+    mockNotes = [draft('n1', 'p1'), { id: 'n9', clinicId: 'c1', patientId: 'p2', therapistId: 'th-1', status: 'completed', noteMode: 'initial', updatedAt: '2026-11-01T08:00:00Z' }];
+    mockMyVisits = [pendingVisit('v1', 'p2'), pendingVisit('v2', 'p2')];
+    render(<WorkspacePage />);
+    const item = within(needsYou()!).getByText('3 notes pending');
+    fireEvent.click(item);
+    const dialog = screen.getByRole('dialog', { name: 'Notes pending' });
+    expect(within(dialog).getByText('Sulochana')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Add the missing notes (2)' })).toBeInTheDocument();
+  });
+
+  it('is hidden when nothing is pending', () => {
+    currentDept = 'clinic';
+    mockClinic.clinicalDocsEnabled = true;
+    render(<WorkspacePage />);
+    expect(screen.queryByText(/notes? pending/)).toBeNull();
+  });
+
+  it('front desk (no clinical notes) sees none', () => {
+    currentDept = 'clinic';
+    mockClinic.clinicalDocsEnabled = true;
+    canViewClinicalNotes = false;
+    mockNotes = [draft('n1', 'p1')];
+    mockMyVisits = [pendingVisit('v1', 'p2')];
+    render(<WorkspacePage />);
+    expect(screen.queryByText(/notes? pending/)).toBeNull();
   });
 });

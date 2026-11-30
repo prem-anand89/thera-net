@@ -306,9 +306,13 @@ export function LedgerPage() {
   // A therapist (or an admin who treats) sees their own; an admin without a therapist row sees the whole clinic.
   const canViewCredits = Boolean(canShareRevenue && (myTherapistId || isAdmin));
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' };
+  const search = useSearch({ strict: false }) as { patientId?: string; tab?: RecordsView; filter?: 'not_collected' | 'not_documented' };
   // Workspace's Dues tile lands here: unpaid visits, every date.
   const dueLanding = search.filter === 'not_collected';
+  // The pending-notes sheet's "+N older" lands here: visits without a note, every date.
+  const notDocumentedLanding = search.filter === 'not_documented';
+  // Either landing wins over remembered filters and never overwrites them.
+  const filterLanding = dueLanding || notDocumentedLanding;
 
   // URL is the source of truth (not local state) so the /invoices redirect,
   // and any bookmark/shared link with ?tab=, land on the right sub-tab
@@ -358,8 +362,8 @@ export function LedgerPage() {
   }, [recordsView, canBill, canViewPastInvoices, anyInvoices, canCollectPayment, therapists, canViewCredits, entitlementsLoading, setRecordsView, hideBillingTabs]);
   // The last tab and Visits filters are remembered per clinic on this device. A Dues landing
   // (or a patient deep link) always wins and never overwrites what was remembered.
-  const [prefs] = useState(() => (dueLanding ? {} : loadLedgerPrefs(clinic.id)));
-  const initialPreset: DatePreset = dueLanding ? 'all' : (prefs.datePreset ?? 'month');
+  const [prefs] = useState(() => (filterLanding ? {} : loadLedgerPrefs(clinic.id)));
+  const initialPreset: DatePreset = filterLanding ? 'all' : (prefs.datePreset ?? 'month');
   const initialRange =
     initialPreset === 'custom'
       ? { from: prefs.from ?? '', to: prefs.to ?? '' }
@@ -370,15 +374,15 @@ export function LedgerPage() {
   // A therapist landing from their own Dues sees just their visits.
   const [therapistId, setTherapistId] = useState(prefs.therapistId ?? '');
   // A therapist landing from their own Dues sees just their visits.
-  useDueLandingScope({ dueLanding, isClinicWideView, myTherapistId, setTherapistId });
+  useDueLandingScope({ dueLanding: filterLanding, isClinicWideView, myTherapistId, setTherapistId });
   const [onlyCollectedNoReceipt, setOnlyCollectedNoReceipt] = useState(prefs.onlyCollectedNoReceipt ?? false);
   const [onlyNotCollected, setOnlyNotCollected] = useState(dueLanding || (prefs.onlyNotCollected ?? false));
-  const [onlyNotDocumented, setOnlyNotDocumented] = useState(prefs.onlyNotDocumented ?? false);
+  const [onlyNotDocumented, setOnlyNotDocumented] = useState(notDocumentedLanding || (prefs.onlyNotDocumented ?? false));
   const [showAssisted, setShowAssisted] = useState(prefs.showAssisted ?? true);
   // Phones fold therapist + the three "only" checkboxes behind a Filters
   // button (with a count of what's on); from sm: they're always shown.
   const [filtersOpen, setFiltersOpen] = useState(
-    dueLanding || Boolean(prefs.therapistId || prefs.onlyCollectedNoReceipt || prefs.onlyNotCollected || prefs.onlyNotDocumented)
+    filterLanding || Boolean(prefs.therapistId || prefs.onlyCollectedNoReceipt || prefs.onlyNotCollected || prefs.onlyNotDocumented)
   );
   const [patientQuery, setPatientQuery] = useState('');
   const [invoicing, setInvoicing] = useState<InvoicingTarget | null>(null);
@@ -403,7 +407,7 @@ export function LedgerPage() {
   // Restore the last tab when arriving with no tab/patient/dues in the URL (the entitlement
   // guard above still bounces a tab the user can no longer see). Runs once.
   useEffect(() => {
-    if (!search.tab && !search.patientId && !dueLanding && prefs.tab && prefs.tab !== 'visits') {
+    if (!search.tab && !search.patientId && !filterLanding && prefs.tab && prefs.tab !== 'visits') {
       setRecordsView(prefs.tab);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -710,7 +714,7 @@ export function LedgerPage() {
   );
 
   useEffect(() => {
-    if (dueLanding) return;
+    if (filterLanding) return;
     saveLedgerPrefs(clinic.id, {
       tab: recordsView,
       datePreset,
@@ -721,7 +725,7 @@ export function LedgerPage() {
       onlyNotDocumented,
       showAssisted,
     });
-  }, [clinic.id, dueLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented, showAssisted]);
+  }, [clinic.id, filterLanding, recordsView, datePreset, from, to, therapistId, onlyCollectedNoReceipt, onlyNotCollected, onlyNotDocumented, showAssisted]);
 
   // A remembered therapist who has since been removed would silently hide every visit.
   useEffect(() => {

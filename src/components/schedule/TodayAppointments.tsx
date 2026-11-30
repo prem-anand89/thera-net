@@ -13,6 +13,7 @@ import { appointmentFill } from './scheduleColors';
 import { PatientFlagPills } from './PatientFlagPills';
 import { appointmentReason, patientFlags, type PatientFlagContext } from '@/domain/patientFlags';
 import { buildWhatsAppSendUrl, telHref } from '@/lib/pdfShare';
+import { arrivedNoteAction, type ArrivedNoteContext } from '@/domain/pendingNotes';
 
 const UPCOMING_LIMIT = 5;
 const DONE_OPEN_KEY = 'theranet:today-done-open';
@@ -55,6 +56,38 @@ function AppointmentListHeader({ showTherapist }: { showTherapist: boolean }) {
 }
 
 /**
+ * The note button on an arrived appointment (here and in the appointment panel): straight to the editor, carrying the
+ * appointment so the note is linked to the visit that is completed from it. Continue draft when the viewer has an open
+ * assessment draft, else + Assessment / + Session note by what the patient already has. Nothing without a patient file.
+ */
+export function ArrivedNotePill({ appointment, context }: { appointment: Appointment; context?: ArrivedNoteContext }) {
+  if (!context || !appointment.patientId) return null;
+  const patientId = appointment.patientId;
+  const action = arrivedNoteAction({
+    notes: context.notesFor(patientId),
+    isAdmin: context.isAdmin,
+    myTherapistId: context.myTherapistId,
+  });
+  const search = { appointmentId: appointment.id, from: '/workspace' as const };
+  if (action.kind === 'continue') {
+    return (
+      <Link to="/patients/$patientId/notes/$noteId" params={{ patientId, noteId: action.noteId }} search={search} className={pillSmAccent}>
+        Continue draft
+      </Link>
+    );
+  }
+  return action.kind === 'assessment' ? (
+    <Link to="/patients/$patientId/notes/new" params={{ patientId }} search={search} className={pillSmAccent}>
+      + Assessment
+    </Link>
+  ) : (
+    <Link to="/patients/$patientId/notes/new-session" params={{ patientId }} search={search} className={pillSmAccent}>
+      + Session note
+    </Link>
+  );
+}
+
+/**
  * Workspace → Today → Appointments. Kept short so it never pushes the rest
  * of the page down: Awaiting (public requests and staff entries with no time
  * yet; admin / front desk only), visits in progress (arrived, service not added yet),
@@ -83,6 +116,7 @@ export function TodayAppointments({
   onUndoArrived,
   onUndoNoShow,
   onRestoreCancelled,
+  arrivedNote,
 }: {
   appointments: Appointment[];
   slotMinutes: number;
@@ -115,6 +149,8 @@ export function TodayAppointments({
   onUndoNoShow?: (appointment: Appointment) => void | Promise<unknown>;
   /** Brings a cancelled appointment back (managers). Shown only while its time is still ahead. */
   onRestoreCancelled?: (appointment: Appointment) => void | Promise<unknown>;
+  /** Clinical roles only: names the note button beside Complete visit. Omit to hide it. */
+  arrivedNote?: ArrivedNoteContext;
 }) {
   const [showAll, setShowAll] = useState(false);
   // One request per row at a time: a second tap on Arrived / Undo / Restore while the first
@@ -398,6 +434,7 @@ export function TodayAppointments({
                       Undo
                     </button>
                   )}
+                  <ArrivedNotePill appointment={a} context={arrivedNote} />
                   <Link
                     to="/visits/new"
                     search={{
