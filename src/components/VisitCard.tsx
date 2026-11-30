@@ -414,6 +414,7 @@ export function ResponsiveVisitList({
   assistedRows = [],
   assistedPlacement = 'chronological',
   assistedCreditRight = false,
+  columnRole,
 }: {
   rows: VisitCardData[];
   showDate: boolean;
@@ -441,8 +442,9 @@ export function ResponsiveVisitList({
   assistedRows?: AssistedVisitDisplay[];
   assistedPlacement?: 'chronological' | 'after';
   assistedCreditRight?: boolean;
+  columnRole?: 'front_desk' | 'clinical';
 }) {
-  const { prefs, setPref } = useVisitColumnPrefs();
+  const { prefs, setPref } = useVisitColumnPrefs(columnRole);
 
   type FlatEntry =
     | { kind: 'visit'; row: VisitCardData; date: string; order: number }

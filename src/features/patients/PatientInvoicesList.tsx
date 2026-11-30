@@ -4,6 +4,7 @@ import { formatDateDM } from '@/domain/fiscalYear';
 import { invoiceBalance, invoiceDisplayStatus, invoiceRowStatus } from '@/domain/invoiceStatus';
 import type { Invoice, PaymentStatus } from '@/domain/types';
 import { Pill, pillSmPrimary, pillSmAccent, pillSmNeutral } from '@/components/ui';
+import { Pager, usePagination } from '@/components/Pager';
 
 /**
  * One patient's bills, newest first: number, date, total, status, and what the viewer may do next (print, take payment,
@@ -32,10 +33,6 @@ export function PatientInvoicesList({
   onTakePayment: (invoice: Invoice) => void;
   onRemind: (invoice: Invoice, remainingPaise: number) => void;
 }) {
-  if (invoices.length === 0) {
-    return <p className="p-6 text-center text-sm text-[var(--muted)]">No bills for this patient yet.</p>;
-  }
-
   const rows = invoices.map((inv) => {
     const isSuperseded = supersededInvoiceIds.has(inv.id);
     const status = invoiceRowStatus(statusByInvoiceId.get(inv.id));
@@ -56,6 +53,11 @@ export function PatientInvoicesList({
       canRemind: open && canCollect,
     };
   });
+  const paged = usePagination(rows, patientId, 'patientInvoices', 25);
+
+  if (invoices.length === 0) {
+    return <p className="p-6 text-center text-sm text-[var(--muted)]">No bills for this patient yet.</p>;
+  }
 
   const actions = (r: (typeof rows)[number]) => (
     <div className="flex flex-wrap items-center gap-2">
@@ -90,7 +92,7 @@ export function PatientInvoicesList({
   return (
     <div>
       <div className="space-y-2 p-3 tab:hidden">
-        {rows.map((r) => (
+        {paged.visible.map((r) => (
           <div
             key={r.inv.id}
             className={`rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 shadow-sm ${r.isSuperseded ? 'opacity-60' : ''}`}
@@ -121,7 +123,7 @@ export function PatientInvoicesList({
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
-            {rows.map((r) => (
+            {paged.visible.map((r) => (
               <tr key={r.inv.id} className={r.isSuperseded ? 'opacity-60' : ''}>
                 <td className="px-4 py-3 font-num">{r.inv.invoiceNo}</td>
                 <td className="px-4 py-3 font-num">{formatDateDM(r.inv.issuedAt)}</td>
@@ -136,6 +138,11 @@ export function PatientInvoicesList({
           </tbody>
         </table>
       </div>
+      {paged.total > 10 && (
+        <div className="border-t border-[var(--border)] px-4 py-3">
+          <Pager list={paged} noun="bills" />
+        </div>
+      )}
     </div>
   );
 }

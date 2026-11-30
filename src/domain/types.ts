@@ -236,6 +236,23 @@ export const DEFAULT_VISIT_COLUMN_PREFS: Record<VisitColumnKey, boolean> = {
   service: true,
 };
 
+export type VisitColumnRole = 'front_desk' | 'clinical';
+
+export const DEFAULT_VISIT_COLUMNS_BY_ROLE: Record<VisitColumnRole, Record<VisitColumnKey, boolean>> = {
+  front_desk: {
+    condition: false,
+    treatments: false,
+    therapist: false,
+    service: true,
+  },
+  clinical: {
+    condition: false,
+    treatments: true,
+    therapist: true,
+    service: false,
+  },
+};
+
 /** Resolve a clinic's share-label abbreviations, defaulting to clinic-neutral labels. */
 export function clinicShareLabels(clinic: Pick<Clinic, 'ownShareLabel' | 'partnerShareLabel'>): {
   own: string;

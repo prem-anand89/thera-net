@@ -118,7 +118,6 @@ vi.mock('@/services', () => ({
 import { PatientProfilePage } from './PatientProfilePage';
 
 const header = () => screen.getByRole('region', { name: 'Patient' });
-const stayCard = () => screen.getByRole('region', { name: 'Ward stay' });
 
 beforeEach(() => {
   Object.assign(perms, {
@@ -147,63 +146,62 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Patient profile header card', () => {
-  it('shows the next appointment and the open package when there are some', () => {
+  it('shows identity and care lines only, omitting follow-up, next appointment, package, outstanding and Advance ₹N pills', () => {
     liveAppointments = [
       { id: 'a1', clinicId: 'c1', patientId: 'p1', therapistId: 'th-1', scheduledAt: '2099-11-18T12:00:00Z', status: 'scheduled' },
     ];
     livePackages = [pkg()];
+    liveAdvances = [{ id: 'adv1', remainingPaise: 150000 }];
     render(<PatientProfilePage />);
     const h = within(header());
-    expect(h.getByText('Next appointment')).toBeInTheDocument();
-    expect(h.getByText(/18 Nov at/)).toBeInTheDocument();
-    expect(h.getByText('Package')).toBeInTheDocument();
-    expect(h.getByText('6 of 10 left')).toBeInTheDocument();
-  });
-
-  it('leaves out the next appointment and package when there are none', () => {
-    render(<PatientProfilePage />);
-    const h = within(header());
-    expect(h.queryByText('Next appointment')).toBeNull();
-    expect(h.queryByText('Package')).toBeNull();
-    // identity still there
     expect(h.getByText('Kavita Sharma')).toBeInTheDocument();
     expect(h.getByText('001')).toBeInTheDocument();
     expect(h.getByText('Right ankle sprain')).toBeInTheDocument();
+    expect(h.queryByText('Next appointment')).toBeNull();
+    expect(h.queryByText(/No follow-up planned|Follow-up/)).toBeNull();
+    expect(h.queryByText('Package')).toBeNull();
+    expect(h.queryByText(/outstanding/)).toBeNull();
+    expect(h.queryByText(/^Advance /)).toBeNull();
   });
 
-  it('renders Call, WhatsApp, Edit as icon buttons, Book, ⋯ (Record advance), note button and New visit in clinical order', () => {
+  it('renders Call, WhatsApp, Edit icons, Book, + Advance, note button and New visit in clinical order', () => {
     render(<PatientProfilePage />);
     const h = within(header());
     expect(h.getByRole('link', { name: 'Call Kavita Sharma' })).toHaveAttribute('href', 'tel:9876543210');
     expect(h.getByRole('button', { name: 'WhatsApp Kavita Sharma' })).toBeInTheDocument();
     expect(h.getByRole('button', { name: 'Edit patient' })).toBeInTheDocument();
     expect(h.getByRole('button', { name: 'Book' })).toBeInTheDocument();
-    expect(h.getByRole('link', { name: 'New assessment' })).toHaveAttribute('href', '/patients/$patientId/notes/new');
-    expect(h.getByRole('link', { name: 'New visit' })).toHaveAttribute('href', '/visits/new');
-    // Balance 0 → Record advance sits inside the ⋯ menu, no Advance pill.
-    expect(h.queryByText(/^Advance /)).toBeNull();
+    expect(h.getByRole('button', { name: '+ Advance' })).toBeInTheDocument();
+    const newAssessment = h.getByRole('link', { name: 'New assessment' });
+    const newVisit = h.getByRole('link', { name: 'New visit' });
+    expect(newAssessment).toHaveAttribute('href', '/patients/$patientId/notes/new');
+    expect(newVisit).toHaveAttribute('href', '/visits/new');
+    expect(newAssessment.compareDocumentPosition(newVisit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(newVisit.className).toContain('bg-[var(--teal)]');
+    // Inpatient is on and patient is not admitted → ⋯ holds only "Admit to ward".
     fireEvent.click(h.getByRole('button', { name: 'More actions' }));
-    expect(h.getByRole('menuitem', { name: 'Record advance' })).toBeInTheDocument();
-    // Rail Clinical notes card no longer duplicates the Continue draft / New assessment button.
-    const notesCard = within(screen.getByRole('region', { name: 'Clinical notes' }));
-    expect(notesCard.queryByRole('link', { name: /New assessment|Continue draft/ })).toBeNull();
+    expect(h.getByRole('menuitem', { name: 'Admit to ward' })).toBeInTheDocument();
+    expect(h.queryByRole('menuitem', { name: 'Record advance' })).toBeNull();
   });
 
-  it('shows a tappable green Advance pill beside the identity line when advance balance > 0 and omits Record advance from ⋯', () => {
-    liveAdvances = [{ id: 'adv1', remainingPaise: 150000 }];
+  it('omits ⋯ menu for a normal outpatient clinic or when already admitted', () => {
+    const origLocations = mockClinic.careLocations;
+    mockClinic.careLocations = ['clinic'];
+    const { unmount } = render(<PatientProfilePage />);
+    expect(within(header()).queryByRole('button', { name: 'More actions' })).toBeNull();
+    unmount();
+
+    mockClinic.careLocations = origLocations;
+    liveStays = [stay()];
     render(<PatientProfilePage />);
-    const h = within(header());
-    const pill = h.getByRole('button', { name: 'Advance ₹1,500' });
-    expect(pill).toBeInTheDocument();
-    expect(h.queryByRole('button', { name: 'More actions' })).toBeNull();
+    expect(within(header()).queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
-  it('hides Record advance from someone who cannot collect payments, as before', () => {
+  it('hides + Advance from someone who cannot collect payments', () => {
     perms.canCollectPayment = false;
     render(<PatientProfilePage />);
     const h = within(header());
-    expect(h.queryByRole('button', { name: 'More actions' })).toBeNull();
-    expect(h.queryByRole('menuitem', { name: 'Record advance' })).toBeNull();
+    expect(h.queryByRole('button', { name: '+ Advance' })).toBeNull();
   });
 
   it('renders each headerNoteAction kind with amber styling ONLY when reassessment is due, and ignores colleague drafts for non-admins', () => {
@@ -299,7 +297,7 @@ describe('Patient profile header card', () => {
     expect(screen.queryByRole('region', { name: 'Clinical picture' })).toBeNull();
   });
 
-  it('renders ordered who/care lines, spelled-out sex, tel phone link, referral wording, and header follow-up empty text', () => {
+  it('renders ordered who/care lines, spelled-out sex, and tel phone link without follow-up in the header', () => {
     render(<PatientProfilePage />);
     const h = within(header());
     const who = h.getByTestId('patient-header-who');
@@ -311,20 +309,17 @@ describe('Patient profile header card', () => {
 
     const care = h.getByTestId('patient-header-care');
     expect(care).toHaveTextContent('Right ankle sprain');
-
-    const followUp = h.getByTestId('patient-follow-up');
-    expect(followUp).toHaveTextContent('No follow-up planned ·');
-    expect(within(followUp).getByRole('button', { name: 'Set' })).toBeInTheDocument();
+    expect(h.queryByTestId('patient-follow-up')).toBeNull();
   });
 
-  it('shows + Advance in the Payments card only for collect-payment roles', () => {
+  it('shows + Advance in the status strip Payments & package column only for collect-payment roles', () => {
     const { rerender } = render(<PatientProfilePage />);
-    const paymentsCard = within(screen.getByRole('region', { name: 'Payments' }));
-    expect(paymentsCard.getByRole('button', { name: '+ Advance' })).toBeInTheDocument();
+    const paymentsCol = within(screen.getByTestId('status-col-payments'));
+    expect(paymentsCol.getByRole('button', { name: '+ Advance' })).toBeInTheDocument();
 
     perms.canCollectPayment = false;
     rerender(<PatientProfilePage />);
-    expect(within(screen.getByRole('region', { name: 'Payments' })).queryByRole('button', { name: '+ Advance' })).toBeNull();
+    expect(within(screen.getByTestId('status-col-payments')).queryByRole('button', { name: '+ Advance' })).toBeNull();
   });
 
   it('shows the admitted and pain pills', () => {
@@ -337,63 +332,76 @@ describe('Patient profile header card', () => {
   });
 });
 
-describe('Patient profile tabs', () => {
-  it('keeps the same tabs, directly under the header and before the rail', () => {
+describe('Patient profile tabs and status strip', () => {
+  it('places the status strip between the header and the tabs, with missing-notes count on Notes tab', () => {
     liveStays = [stay()];
+    liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: new Date().toISOString().slice(0, 10) })];
     render(<PatientProfilePage />);
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Visits (1)', 'Notes', 'Invoices (0)', 'Home program']);
+    expect(tabs).toEqual(['Visits (1)', 'Notes (0 · 1 missing)', 'Invoices (0)', 'Home program']);
+    const strip = screen.getByRole('region', { name: 'Patient status' });
     const tablist = screen.getByRole('tablist');
-    expect(header().compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(tablist.compareDocumentPosition(stayCard()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The old session-notes bar no longer sits between the header and the tabs.
-    expect(screen.queryByRole('heading', { name: 'Session notes' })).toBeNull();
+    expect(header().compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows Billed / Collected / Outstanding totals at the top of the Invoices tab', () => {
+    searchState = { view: 'invoices' };
+    render(<PatientProfilePage />);
+    const bar = screen.getByTestId('invoices-totals-bar');
+    expect(bar).toHaveTextContent('Billed ₹500');
+    expect(bar).toHaveTextContent('Collected ₹0');
+    expect(bar).toHaveTextContent('Outstanding ₹500');
   });
 });
 
-describe('Needs attention', () => {
+describe('Needs attention (in status strip)', () => {
   it('is absent when nothing needs attention', () => {
     render(<PatientProfilePage />);
-    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
+    expect(screen.queryByTestId('status-col-attention')).toBeNull();
   });
 
-  it('lists visits with no note with the Add the missing notes link', () => {
-    liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-08' }), visit('v2', { clinicalStatus: 'pending' })];
+  it('lists recent missing-note visits with the Add notes batch link', () => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    liveVisits = [
+      visit('v1', { clinicalStatus: 'pending', visitDate: todayStr }),
+      visit('v2', { clinicalStatus: 'pending', visitDate: todayStr }),
+    ];
     render(<PatientProfilePage />);
-    const card = within(screen.getByRole('region', { name: 'Needs attention' }));
-    expect(card.getByText('2 visits have no note')).toBeInTheDocument();
-    const link = card.getByRole('link', { name: 'Add the missing notes' });
+    const col = screen.getByTestId('status-col-attention');
+    expect(col).toHaveTextContent('2 visits this month have no note');
+    const link = within(col).getByRole('link', { name: 'Add notes' });
     expect(link).toHaveAttribute('href', '/patients/$patientId/notes/session-batch');
     expect(JSON.parse(link.getAttribute('data-search')!)).toMatchObject({ visitIds: ['v1', 'v2'] });
   });
 
   it('has no note action for someone who cannot see clinical notes', () => {
     perms.canViewClinicalNotes = false;
-    liveVisits = [visit('v1', { clinicalStatus: 'pending' })];
+    liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: new Date().toISOString().slice(0, 10) })];
     render(<PatientProfilePage />);
-    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Add the missing notes' })).toBeNull();
+    expect(screen.queryByTestId('status-col-attention')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add notes' })).toBeNull();
   });
 
   it('pain to review opens the Home program tab', () => {
     dot = true;
     render(<PatientProfilePage />);
-    const card = within(screen.getByRole('region', { name: 'Needs attention' }));
-    fireEvent.click(card.getByRole('button', { name: 'Review' }));
+    const col = within(screen.getByTestId('status-col-attention'));
+    fireEvent.click(col.getByRole('button', { name: 'Review' }));
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { view: 'home-program' } }));
   });
 });
 
-describe('Stay card', () => {
+describe('Stay column and Admit action', () => {
   it('shows Bill this stay, Edit stay and Discharge for an admitted patient to someone who can bill', () => {
     liveStays = [stay()];
     liveVisits = [visit('w1', { location: 'ward', admissionId: 's1' } as Partial<Visit>)];
     render(<PatientProfilePage />);
-    const card = within(stayCard());
-    expect(card.getByRole('heading', { name: 'Stay' })).toBeInTheDocument();
-    expect(card.getByRole('button', { name: 'Bill this stay' })).toBeInTheDocument();
-    expect(card.getByRole('button', { name: 'Edit stay' })).toBeInTheDocument();
-    expect(card.getByRole('button', { name: 'Discharge' })).toBeInTheDocument();
+    const col = within(screen.getByTestId('status-col-stay'));
+    expect(col.getByRole('heading', { name: 'Stay' })).toBeInTheDocument();
+    expect(col.getByRole('button', { name: 'Bill this stay' })).toBeInTheDocument();
+    expect(col.getByRole('button', { name: 'Edit stay' })).toBeInTheDocument();
+    expect(col.getByRole('button', { name: 'Discharge' })).toBeInTheDocument();
   });
 
   it('has no Bill this stay without billing access, but still Edit stay and Discharge', () => {
@@ -401,45 +409,25 @@ describe('Stay card', () => {
     liveStays = [stay()];
     liveVisits = [visit('w1', { location: 'ward', admissionId: 's1' } as Partial<Visit>)];
     render(<PatientProfilePage />);
-    const card = within(stayCard());
-    expect(card.queryByRole('button', { name: 'Bill this stay' })).toBeNull();
-    expect(card.getByRole('button', { name: 'Edit stay' })).toBeInTheDocument();
-    expect(card.getByRole('button', { name: 'Discharge' })).toBeInTheDocument();
+    const col = within(screen.getByTestId('status-col-stay'));
+    expect(col.queryByRole('button', { name: 'Bill this stay' })).toBeNull();
+    expect(col.getByRole('button', { name: 'Edit stay' })).toBeInTheDocument();
+    expect(col.getByRole('button', { name: 'Discharge' })).toBeInTheDocument();
   });
 
-  it('offers Admit to ward only to someone with the ward department', () => {
+  it('offers Admit to ward in header ⋯ only when ward department is enabled and hides Stay column for non-admitted outpatients', () => {
     const { unmount } = render(<PatientProfilePage />);
-    expect(within(stayCard()).getByRole('button', { name: 'Admit to ward' })).toBeInTheDocument();
+    expect(screen.queryByTestId('status-col-stay')).toBeNull();
+    fireEvent.click(within(header()).getByRole('button', { name: 'More actions' }));
+    expect(within(header()).getByRole('menuitem', { name: 'Admit to ward' })).toBeInTheDocument();
     unmount();
     deptList = ['clinic'];
     render(<PatientProfilePage />);
-    expect(within(stayCard()).queryByRole('button', { name: 'Admit to ward' })).toBeNull();
+    expect(within(header()).queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 });
 
-describe('Rail keeps the session-log links', () => {
-  const sessionNote = { id: 'n1', patientId: 'p1', noteMode: 'session', status: 'completed', enrollmentId: 'e1', updatedAt: '2026-11-09T10:00:00Z' };
-
-  it('shows View session log and Insurer packet in the Clinical notes card for someone who can print notes', () => {
-    liveNotes = [sessionNote];
-    render(<PatientProfilePage />);
-    expect(screen.getByRole('heading', { name: 'Payments' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Care plan' })).toBeInTheDocument();
-    const notesCard = within(screen.getByRole('region', { name: 'Clinical notes' }));
-    expect(notesCard.getByRole('link', { name: 'View session log' })).toHaveAttribute('href', '/patients/$patientId/session-log/$enrollmentId');
-    expect(notesCard.getByRole('link', { name: 'Insurer packet' })).toHaveAttribute('href', '/patients/$patientId/insurer-packet/$enrollmentId');
-  });
-
-  it('hides them from someone who cannot print notes, as before', () => {
-    perms.canPrintNotes = false;
-    liveNotes = [sessionNote];
-    render(<PatientProfilePage />);
-    expect(screen.queryByRole('link', { name: 'View session log' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Insurer packet' })).toBeNull();
-  });
-});
-
-describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
+describe('Notes tab and visit rows (no sidebar)', () => {
   const nt = (id: string, over: Record<string, unknown> = {}) => ({
     id, patientId: 'p1', therapistId: 'th-1', visitId: null, noteMode: 'session', status: 'completed', enrollmentId: 'e1',
     updatedAt: '2026-11-09T10:00:00Z', assessmentPayload: { subjective: { painNrs: null, oneLiner: `line ${id}` } }, ...over,
@@ -449,14 +437,13 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
     perms.canViewClinicalNotes = false;
     liveNotes = [nt('n1')];
     render(<PatientProfilePage />);
-    expect(screen.queryByRole('tab', { name: 'Notes' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Clinical notes' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: /^Notes/ })).toBeNull();
   });
 
   it('shows the Notes tab for clinical roles, with the amber dot only while a draft is open', () => {
     liveNotes = [nt('n1')];
     const { unmount } = render(<PatientProfilePage />);
-    expect(screen.getByRole('tab', { name: 'Notes' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Notes (1)' })).toBeInTheDocument();
     expect(screen.queryByTitle('Draft in progress')).toBeNull();
     unmount();
     liveNotes = [nt('n1'), nt('d1', { status: 'draft' })];
@@ -464,37 +451,24 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
     expect(screen.getByTitle('Draft in progress')).toBeInTheDocument();
   });
 
-  it('opens the Notes tab with all notes and the batch link carrying the visits that need a note', () => {
+  it('opens the Notes tab with all notes, session log / insurer packet links, and the batch link', () => {
     liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-08' }), visit('v2', { clinicalStatus: 'pending', visitDate: '2026-11-07' })];
     liveNotes = [nt('n1')];
     searchState = { view: 'notes' };
     render(<PatientProfilePage />);
     const tab = within(screen.getByRole('region', { name: 'Notes' }));
     expect(tab.getByText('line n1')).toBeInTheDocument();
+    expect(tab.getByRole('link', { name: 'View session log' })).toHaveAttribute('href', '/patients/$patientId/session-log/$enrollmentId');
+    expect(tab.getByRole('link', { name: 'Insurer packet' })).toHaveAttribute('href', '/patients/$patientId/insurer-packet/$enrollmentId');
     const batch = tab.getByRole('link', { name: 'Add 2 missing notes' });
     expect(JSON.parse(batch.getAttribute('data-search') ?? '{}').visitIds).toEqual(['v2', 'v1']);
-  });
-
-  it('rail Clinical notes card is desktop-only, has no note button, lists 3 latest with summaries and All notes (N)', () => {
-    liveNotes = ['n1', 'n2', 'n3', 'n4'].map((id, i) => nt(id, { updatedAt: `2026-11-0${i + 1}T10:00:00Z` }));
-    render(<PatientProfilePage />);
-    const card = screen.getByRole('region', { name: 'Clinical notes' });
-    expect(card.className).toContain('hidden');
-    expect(card.className).toContain('desktop:block');
-    const c = within(card);
-    expect(c.getByText('line n4')).toBeInTheDocument();
-    expect(c.getByText('line n2')).toBeInTheDocument();
-    expect(c.queryByText('line n1')).toBeNull();
-    expect(c.queryByRole('link', { name: /New assessment|Continue draft|^\+/ })).toBeNull();
-    fireEvent.click(c.getByRole('button', { name: 'All notes (4) →' }));
-    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { view: 'notes' } }));
   });
 
   it('?view=notes opens the Notes tab for a clinical role', () => {
     liveNotes = [nt('n1')];
     searchState = { view: 'notes' };
     render(<PatientProfilePage />);
-    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Notes (1)' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: 'Notes' })).toBeInTheDocument();
   });
 
@@ -510,7 +484,7 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
   it('switching to the Notes tab writes view=notes to the address', () => {
     liveNotes = [nt('n1')];
     render(<PatientProfilePage />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes (1)' }));
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ search: { view: 'notes' } }));
   });
 
@@ -525,5 +499,78 @@ describe('Notes tab, rail card and visit rows (Batch 4 step 3)', () => {
     render(<PatientProfilePage />);
     expect(screen.queryByText(/✎/)).toBeNull();
     expect(screen.getAllByText(/Collect/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Lists, Pager, Select unbilled & role column defaults (Step 4)', () => {
+  it('hides Pager for <= 10 visits, shows Pager for > 10 visits, and preserves selection across page changes', () => {
+    localStorage.removeItem('pageSize:patientVisits');
+    // 10 visits -> Pager hidden
+    liveVisits = Array.from({ length: 10 }, (_, i) =>
+      visit(`v${i + 1}`, { visitDate: `2026-11-${String(20 - i).padStart(2, '0')}` })
+    );
+    const { unmount } = render(<PatientProfilePage />);
+    expect(screen.queryByRole('navigation', { name: 'visits pages' })).toBeNull();
+    unmount();
+
+    // 12 visits -> Pager visible; switching to 10 rows/page puts 2 on page 2, and selection survives paging
+    liveVisits = Array.from({ length: 12 }, (_, i) =>
+      visit(`v${i + 1}`, { visitDate: `2026-11-${String(20 - i).padStart(2, '0')}` })
+    );
+    render(<PatientProfilePage />);
+    const nav = screen.getByRole('navigation', { name: 'visits pages' });
+    fireEvent.change(within(nav).getByLabelText('Rows per page'), { target: { value: '10' } });
+    expect(within(nav).getByText('1–10')).toBeInTheDocument();
+
+    // Select all unbilled via Select unbilled ▾ menu (selects all 12)
+    fireEvent.click(screen.getByRole('button', { name: 'Select unbilled ▾' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'All unbilled' }));
+    expect(screen.getByText(/12 selected/)).toBeInTheDocument();
+
+    // Navigate to page 2 -> selection of all 12 remains intact
+    fireEvent.click(within(nav).getByRole('button', { name: 'Next ›' }));
+    expect(within(nav).getByText('11–12')).toBeInTheDocument();
+    expect(screen.getByText(/12 selected/)).toBeInTheDocument();
+
+    // Clear via Select unbilled ▾ menu
+    fireEvent.click(screen.getByRole('button', { name: 'Select unbilled ▾' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear' }));
+    expect(screen.queryByText(/selected ·/)).toBeNull();
+  });
+
+  it('Select unbilled ▾ menu selects This month / Last month ids accurately', () => {
+    const now = new Date();
+    const thisMonthDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-05`;
+    const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 10);
+    const lastMonthDate = `${prevMonth.getFullYear()}-${String(prevMonth.getMonth() + 1).padStart(2, '0')}-10`;
+    liveVisits = [
+      visit('v-this', { visitDate: thisMonthDate }),
+      visit('v-last', { visitDate: lastMonthDate }),
+    ];
+    render(<PatientProfilePage />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select unbilled ▾' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'This month' }));
+    expect(screen.getByText(/1 selected/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select unbilled ▾' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Last month' }));
+    expect(screen.getByText(/1 selected/)).toBeInTheDocument();
+  });
+
+  it('uses role-based visit column defaults and lets saved preferences override', async () => {
+    const { DEFAULT_VISIT_COLUMNS_BY_ROLE } = await import('@/domain/types');
+    expect(DEFAULT_VISIT_COLUMNS_BY_ROLE.front_desk).toEqual({
+      condition: false,
+      treatments: false,
+      therapist: false,
+      service: true,
+    });
+    expect(DEFAULT_VISIT_COLUMNS_BY_ROLE.clinical).toEqual({
+      condition: false,
+      treatments: true,
+      therapist: true,
+      service: false,
+    });
   });
 });

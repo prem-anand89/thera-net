@@ -2,22 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
+import { Button } from '@/components/Button';
 import { Pill, btnPrimary, btnSecondary } from '@/components/ui';
 import { IconPhone, IconMessage } from '@/components/StatIcons';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
-import { formatAmount } from '@/domain/money';
-import { formatAppointmentWhen } from '@/domain/appointmentWhen';
-import { placeLabelFor } from '@/domain/careLocations';
-import { clinicCountryCode, clinicTimezone } from '@/domain/clinicRegion';
+import { clinicCountryCode } from '@/domain/clinicRegion';
 import { splitPhone } from '@/domain/countryCodes';
 import type { HeaderNoteAction } from '@/domain/noteEntry';
-import type { Appointment, Patient } from '@/domain/types';
-import type { OpenPackageRow } from '@/services/dashboardService';
+import type { Patient } from '@/domain/types';
 import { PatientAddressLine } from './PatientAddressLine';
 
 const iconBtnCls =
   'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)] hover:border-[var(--teal)]/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--teal)]';
+
+const tintBtnCls =
+  'inline-flex min-h-11 items-center justify-center rounded-lg bg-[var(--teal-mist)] px-3.5 py-2 text-sm font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-light)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--teal)]';
 
 function IconPencil({ className = 'h-4 w-4' }: { className?: string }) {
   return (
@@ -29,10 +28,11 @@ function IconPencil({ className = 'h-4 w-4' }: { className?: string }) {
 }
 
 /**
- * The patient profile's one header card: name with status pills (admitted, pain reported), the identity line, the
- * next appointment, open package, tappable Advance pill (when > 0), and role-ordered actions:
- * - Clinical: Call/WhatsApp/Edit icons · Book · ⋯ · note action · New visit (solid)
- * - Front desk: Call/WhatsApp/Edit icons · ⋯ · New visit (outlined) · Book appointment (solid)
+ * The patient profile's identity + actions header card: name with status pills (admitted, pain reported),
+ * identity line (age · sex · phone · ID + walk-in), care line (condition · referral), optional home-care address,
+ * and role-ordered action groups:
+ * - Clinical (desktop): Row 1 note button + New visit (solid); Row 2 Book (tint) + + Advance (tint) + icons (+ optional Admit ⋯)
+ * - Front desk (desktop): Row 1 New visit (outlined) + Book appointment (solid); Row 2 + Advance (tint) + icons (+ optional Admit ⋯)
  */
 function formatSex(sex: Patient['sex']): string | null {
   if (!sex) return null;
@@ -60,11 +60,6 @@ export function PatientHeaderCard({
   referral,
   referralSource,
   referralDetail,
-  outstandingPaise,
-  advanceBalancePaise,
-  nextAppointment,
-  nextAppointmentTherapist,
-  packages,
   admittedLabel,
   painReported,
   canRecordAdvance,
@@ -74,17 +69,12 @@ export function PatientHeaderCard({
   onEdit,
   onBook,
   onRecordAdvance,
+  onAdmit,
 }: {
   patient: Patient;
   referral?: string | null;
   referralSource?: string | null;
   referralDetail?: string | null;
-  outstandingPaise: number;
-  advanceBalancePaise: number;
-  nextAppointment: Appointment | undefined;
-  nextAppointmentTherapist: string | undefined;
-  /** This patient's open packages (the page's existing open-package rows). */
-  packages: readonly OpenPackageRow[];
   /** "Admitted · Ortho, bed 2 · day 8" while a stay is open, else null. */
   admittedLabel: string | null;
   painReported: boolean;
@@ -97,6 +87,8 @@ export function PatientHeaderCard({
   onEdit: () => void;
   onBook: () => void;
   onRecordAdvance: () => void;
+  /** Present only when inpatient is on, patient is not currently admitted, and viewer may admit. */
+  onAdmit?: () => void;
 }) {
   const clinic = useClinic();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -134,10 +126,7 @@ export function PatientHeaderCard({
     return code ? `${code} ${national}` : national;
   })();
   const referralText = formatReferralText(referralSource, referralDetail, referral);
-  const place = nextAppointment ? placeLabelFor(clinic, nextAppointment) : null;
   const backSearch = backTo ? { from: backTo } : undefined;
-
-  const showRecordAdvanceInMenu = canRecordAdvance && advanceBalancePaise === 0;
 
   const iconButtons = (
     <>
@@ -151,7 +140,7 @@ export function PatientHeaderCard({
           >
             <IconPhone className="h-4 w-4 text-[var(--teal)]" />
           </a>
-          <button
+          <Button
             type="button"
             className={iconBtnCls}
             onClick={() => openPatientWhatsAppChat(`Hello ${patient.name}, this is ${clinic.name}.`, patient.phone)}
@@ -159,10 +148,10 @@ export function PatientHeaderCard({
             title="Chat on WhatsApp"
           >
             <IconMessage className="h-4 w-4 text-[var(--teal)]" />
-          </button>
+          </Button>
         </>
       )}
-      <button
+      <Button
         type="button"
         className={iconBtnCls}
         onClick={onEdit}
@@ -170,13 +159,13 @@ export function PatientHeaderCard({
         title="Edit patient"
       >
         <IconPencil className="h-4 w-4 text-[var(--muted)]" />
-      </button>
+      </Button>
     </>
   );
 
-  const moreMenu = showRecordAdvanceInMenu ? (
+  const admitMenu = onAdmit ? (
     <div ref={menuRef} className="relative">
-      <button
+      <Button
         type="button"
         className={iconBtnCls}
         aria-label="More actions"
@@ -186,24 +175,24 @@ export function PatientHeaderCard({
         onClick={() => setMenuOpen((o) => !o)}
       >
         <span aria-hidden="true" className="text-base leading-none text-[var(--muted)]">⋯</span>
-      </button>
+      </Button>
       {menuOpen && (
         <div
           role="menu"
           aria-label="More patient actions"
           className="absolute right-0 top-full z-30 mt-1.5 min-w-[180px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
         >
-          <button
+          <Button
             type="button"
             role="menuitem"
             className="flex min-h-11 w-full items-center px-3.5 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
             onClick={() => {
               setMenuOpen(false);
-              onRecordAdvance();
+              onAdmit();
             }}
           >
-            Record advance
-          </button>
+            Admit to ward
+          </Button>
         </div>
       )}
     </div>
@@ -251,151 +240,133 @@ export function PatientHeaderCard({
     );
   })();
 
+  const newVisitPrimary = (
+    <Link
+      to="/visits/new"
+      search={{ patientId: patient.id }}
+      className={`${btnPrimary} inline-flex items-center justify-center`}
+    >
+      New visit
+    </Link>
+  );
+
+  const newVisitSecondary = (
+    <Link
+      to="/visits/new"
+      search={{ patientId: patient.id }}
+      className={`${btnSecondary} inline-flex items-center justify-center`}
+    >
+      New visit
+    </Link>
+  );
+
+  const bookPrimary = (
+    <Button type="button" className={btnPrimary} onClick={onBook}>
+      Book appointment
+    </Button>
+  );
+
+  const bookTint = (
+    <Button type="button" className={tintBtnCls} onClick={onBook}>
+      Book
+    </Button>
+  );
+
+  const advanceTint = canRecordAdvance ? (
+    <Button type="button" className={tintBtnCls} onClick={onRecordAdvance}>
+      + Advance
+    </Button>
+  ) : null;
+
+  const mainActionsRow = isFrontDesk ? (
+    <div className="grid grid-cols-2 gap-2 tab:order-2 tab:ml-auto tab:flex tab:items-center desktop:order-1">
+      {newVisitSecondary}
+      {bookPrimary}
+    </div>
+  ) : (
+    <div
+      className={`grid gap-2 tab:order-2 tab:ml-auto tab:flex tab:items-center desktop:order-1 ${
+        noteButton ? 'grid-cols-2' : 'grid-cols-1'
+      }`}
+    >
+      {noteButton}
+      {newVisitPrimary}
+    </div>
+  );
+
+  const secondaryActionsRow = (
+    <div className="flex flex-wrap items-center gap-2 tab:order-1 desktop:order-2">
+      {!isFrontDesk && bookTint}
+      {advanceTint}
+      {iconButtons}
+      {admitMenu}
+    </div>
+  );
+
   return (
     <section aria-label="Patient" className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-5">
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[var(--teal-light)] font-display text-lg font-semibold text-[var(--teal)]">
-          {initials || '?'}
-        </div>
-        <div className="min-w-[12rem] flex-1">
-          {/* Line 1: name + status pills + Advance pill */}
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-xl font-semibold text-[var(--ink)]">{patient.name}</h1>
-            {admittedLabel && <Pill tone="teal">{admittedLabel}</Pill>}
-            {painReported && <Pill tone="rust">Pain reported</Pill>}
-            {advanceBalancePaise > 0 && (
-              canRecordAdvance ? (
-                <button
-                  type="button"
-                  onClick={onRecordAdvance}
-                  className="inline-flex items-center rounded-full bg-[var(--moss-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--moss-strong)] hover:bg-[var(--moss-light)]/80 transition-colors"
-                  title="View or record advance"
-                >
-                  Advance {formatAmount(advanceBalancePaise)}
-                </button>
-              ) : (
-                <span className="inline-flex items-center rounded-full bg-[var(--moss-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--moss-strong)]">
-                  Advance {formatAmount(advanceBalancePaise)}
-                </span>
-              )
-            )}
+      <div className="flex flex-col gap-4 desktop:flex-row desktop:items-start desktop:justify-between">
+        <div className="flex items-start gap-4 min-w-0 flex-1">
+          <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-xl bg-[var(--teal-light)] font-display text-lg font-semibold text-[var(--teal)]">
+            {initials || '?'}
           </div>
-
-          {/* Line 2 (who): age · sex · phone · ID + walk-in */}
-          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-who">
-            {patient.age != null && (
-              <>
-                <span className="font-num">{patient.age} yrs</span>
-                <span aria-hidden="true">·</span>
-              </>
-            )}
-            {sexLabel && (
-              <>
-                <span>{sexLabel}</span>
-                <span aria-hidden="true">·</span>
-              </>
-            )}
-            {formattedPhone && patient.phone && (
-              <>
-                <a href={`tel:${patient.phone}`} className="font-num text-[var(--ink)] hover:underline">
-                  {formattedPhone}
-                </a>
-                <span aria-hidden="true">·</span>
-              </>
-            )}
-            <span aria-label={`Patient ID ${patient.mrno}`} title={`Patient ID ${patient.mrno}`}>
-              <span className="text-[var(--muted)]/70">ID</span> <span className="font-num">{patient.mrno}</span>
-            </span>
-            {patient.mrnoSource === 'auto' && <Pill tone="slate">walk-in</Pill>}
-          </div>
-
-          {/* Line 3 (care): current condition · referral */}
-          {(patient.primaryCondition || referralText) && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-care">
-              {patient.primaryCondition && (
-                <span className="font-medium text-[var(--teal)]">{patient.primaryCondition}</span>
-              )}
-              {patient.primaryCondition && referralText && <span aria-hidden="true">·</span>}
-              {referralText && <span>{referralText}</span>}
+          <div className="min-w-0 flex-1">
+            {/* Line 1: name + status pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-xl font-semibold text-[var(--ink)]">{patient.name}</h1>
+              {admittedLabel && <Pill tone="teal">{admittedLabel}</Pill>}
+              {painReported && <Pill tone="rust">Pain reported</Pill>}
             </div>
-          )}
 
-          <PatientAddressLine clinic={clinic} address={patient.address} />
-          <PatientFollowUpLine
-            patient={patient}
-            label={patient.followUpOn ? 'Follow-up' : ''}
-            emptyText="No follow-up planned ·"
-          />
-          {(nextAppointment || packages.length > 0) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[var(--muted)]">
-              {nextAppointment && (
-                <span className="inline-flex flex-wrap items-center gap-1.5">
-                  <span>Next appointment</span>
-                  <span className="font-num font-semibold text-[var(--ink)]">
-                    {formatAppointmentWhen(nextAppointment.scheduledAt, clinicTimezone(clinic))}
-                  </span>
-                  {place && <Pill tone="slate">{place}</Pill>}
-                  {nextAppointmentTherapist && <span>· {nextAppointmentTherapist}</span>}
-                  <Link
-                    to="/schedule"
-                    search={{ date: nextAppointment.scheduledAt.slice(0, 10) }}
-                    className="font-medium text-[var(--teal)] hover:underline"
-                  >
-                    View in schedule →
-                  </Link>
-                </span>
+            {/* Line 2 (who): age · sex · phone · ID + walk-in */}
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-who">
+              {patient.age != null && (
+                <>
+                  <span className="font-num">{patient.age} yrs</span>
+                  <span aria-hidden="true">·</span>
+                </>
               )}
-              {packages.map((p) => (
-                <span key={p.packageGroupId} className="inline-flex items-center gap-1.5" title={p.serviceName}>
-                  <span>Package</span>
-                  <span className="font-num font-semibold text-[var(--ink)]">
-                    {Math.max(0, p.packageTotal - p.sessionsLogged)} of {p.packageTotal} left
-                  </span>
-                </span>
-              ))}
-            </div>
-          )}
-          {outstandingPaise > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              <span className="rounded-full bg-[var(--rust-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--rust)]">
-                {formatAmount(outstandingPaise)} outstanding
+              {sexLabel && (
+                <>
+                  <span>{sexLabel}</span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              {formattedPhone && patient.phone && (
+                <>
+                  <a href={`tel:${patient.phone}`} className="font-num text-[var(--ink)] hover:underline">
+                    {formattedPhone}
+                  </a>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              <span aria-label={`Patient ID ${patient.mrno}`} title={`Patient ID ${patient.mrno}`}>
+                <span className="text-[var(--muted)]/70">ID</span> <span className="font-num">{patient.mrno}</span>
               </span>
+              {patient.mrnoSource === 'auto' && <Pill tone="slate">walk-in</Pill>}
             </div>
-          )}
+
+            {/* Line 3 (care): current condition · referral */}
+            {(patient.primaryCondition || referralText) && (
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-care">
+                {patient.primaryCondition && (
+                  <span className="font-medium text-[var(--teal)]">{patient.primaryCondition}</span>
+                )}
+                {patient.primaryCondition && referralText && <span aria-hidden="true">·</span>}
+                {referralText && <span>{referralText}</span>}
+              </div>
+            )}
+
+            <PatientAddressLine clinic={clinic} address={patient.address} />
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2" data-testid="patient-header-actions">
-          {isFrontDesk ? (
-            <>
-              {iconButtons}
-              {moreMenu}
-              <Link
-                to="/visits/new"
-                search={{ patientId: patient.id }}
-                className={`${btnSecondary} inline-flex items-center justify-center`}
-              >
-                New visit
-              </Link>
-              <button type="button" className={btnPrimary} onClick={onBook}>
-                Book appointment
-              </button>
-            </>
-          ) : (
-            <>
-              {iconButtons}
-              <button type="button" className={btnSecondary} onClick={onBook}>
-                Book
-              </button>
-              {moreMenu}
-              {noteButton}
-              <Link
-                to="/visits/new"
-                search={{ patientId: patient.id }}
-                className={`${btnPrimary} inline-flex items-center justify-center`}
-              >
-                New visit
-              </Link>
-            </>
-          )}
+
+        <div
+          className="flex flex-col gap-2 tab:flex-row tab:flex-wrap tab:items-center desktop:shrink-0 desktop:flex-col desktop:items-end"
+          data-testid="patient-header-actions"
+        >
+          {mainActionsRow}
+          {secondaryActionsRow}
         </div>
       </div>
     </section>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Pill, linkChip, pillAccent, pillAttention, pillPrimary } from '@/components/ui';
+import { Pager, usePagination } from '@/components/Pager';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
 import type { ConsultationNote, ConsultationNoteStatus } from '@/domain/types';
@@ -54,6 +55,7 @@ export function PatientNotesTab({
     session: sorted.filter(isSession).length,
   };
   const shown = sorted.filter((n) => filter === 'all' || (filter === 'session' ? isSession(n) : !isSession(n)));
+  const paged = usePagination(shown, `${patientId}:${filter}`, 'patientNotes', 25);
   const due = canWriteNotes ? needsNoteVisitIds.length : 0;
 
   const noteButton = (() => {
@@ -138,8 +140,9 @@ export function PatientNotesTab({
           No notes yet.
         </p>
       ) : (
-        <ul className="divide-y divide-[var(--border)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
-          {shown.map((n) => {
+        <>
+          <ul className="divide-y divide-[var(--border)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
+            {paged.visible.map((n) => {
             const summary = noteSummary(n);
             return (
               <li key={n.id}>
@@ -167,7 +170,9 @@ export function PatientNotesTab({
               </li>
             );
           })}
-        </ul>
+          </ul>
+          <Pager list={paged} noun="notes" />
+        </>
       )}
     </section>
   );

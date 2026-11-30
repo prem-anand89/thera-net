@@ -25,7 +25,7 @@ import { DischargeSheet } from './DischargeSheet';
  * Edit stay / Discharge. Shown only for a clinic that has Inpatient on (or a patient who has stays on record). Admitting
  * also needs a plan with the inpatient feature; a stay already open can always be edited or discharged.
  */
-export function PatientAdmissionBar({ patient }: { patient: Patient }) {
+export function PatientAdmissionBar({ patient, bare = false }: { patient: Patient; bare?: boolean }) {
   const clinic = useClinic();
   const { departments, setDepartment } = useDepartment();
   const entitlements = useEntitlements(clinic.id);
@@ -77,6 +77,7 @@ export function PatientAdmissionBar({ patient }: { patient: Patient }) {
   const open = openAdmissionOf(stays);
   const last = stays.find((s) => s.dischargedOn);
   if (!wardOn && stays.length === 0) return null;
+  if (bare && !open && !last) return null;
 
   async function reopen(id: string) {
     try {
@@ -88,9 +89,8 @@ export function PatientAdmissionBar({ patient }: { patient: Patient }) {
 
   const canOpenIP = departments.includes('ward');
   const canAdmit = canOpenIP && entitlements.can('inpatient');
-  return (
-    <section aria-label="Ward stay" className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
-      <h3 className="mb-2.5 font-display text-sm font-semibold text-[var(--ink)]">Stay</h3>
+  const content = (
+    <>
       {open ? (
         <div className="space-y-2.5">
           <div>
@@ -160,6 +160,14 @@ export function PatientAdmissionBar({ patient }: { patient: Patient }) {
         </>
       )}
       {invoicing && <IssueInvoiceDialog clinicId={clinic.id} target={invoicing} onClose={() => setInvoicing(null)} returnTo="/patients" />}
+    </>
+  );
+
+  if (bare) return <div className="space-y-2.5">{content}</div>;
+  return (
+    <section aria-label="Ward stay" className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <h3 className="mb-2.5 font-display text-sm font-semibold text-[var(--ink)]">Stay</h3>
+      {content}
     </section>
   );
 }

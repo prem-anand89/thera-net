@@ -357,8 +357,9 @@ describe('PatientProfilePage department scoping (G7)', () => {
   it('bulk bill and quick-selection are scoped to the active department only', () => {
     const { unmount } = render(<PatientProfilePage />);
 
-    // In OP, click "All unbilled"
-    fireEvent.click(screen.getByRole('button', { name: 'All unbilled' }));
+    // In OP, open Select unbilled ▾ and click "All unbilled"
+    fireEvent.click(screen.getByRole('button', { name: 'Select unbilled ▾' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'All unbilled' }));
 
     // Selected visit count should be 1 (only the OP visit), total ₹500
     expect(screen.getByText('1 selected · ₹500')).toBeInTheDocument();
@@ -370,7 +371,8 @@ describe('PatientProfilePage department scoping (G7)', () => {
     currentDept = 'home';
     render(<PatientProfilePage />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'All unbilled' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select unbilled ▾' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'All unbilled' }));
 
     // In Home care, "All unbilled" should select only the Home care visit (₹600)
     expect(screen.getByText('1 selected · ₹600')).toBeInTheDocument();
@@ -397,7 +399,7 @@ describe('PatientProfilePage department scoping (G7)', () => {
   it('advance balance is visible in OP but hidden in Home care / IP', () => {
     const { unmount } = render(<PatientProfilePage />);
 
-    // In OP, advance is displayed
+    // In OP, advance is displayed in the StatusStrip Payments & package column
     expect(screen.getByText('Advance ₹1,000')).toBeInTheDocument();
 
     unmount();

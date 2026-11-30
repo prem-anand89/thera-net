@@ -9,6 +9,8 @@ export function PatientViewTabs({
   active,
   visitCount,
   invoiceCount,
+  notesCount,
+  notesMissing = 0,
   showInvoices = true,
   showNotes = false,
   notesDot = false,
@@ -19,6 +21,8 @@ export function PatientViewTabs({
   active: PatientView;
   visitCount: number;
   invoiceCount: number;
+  notesCount?: number;
+  notesMissing?: number;
   showInvoices?: boolean;
   /** Clinical roles only. */
   showNotes?: boolean;
@@ -28,8 +32,14 @@ export function PatientViewTabs({
   homeProgramDot?: boolean;
   onChange: (next: PatientView) => void;
 }) {
+  const notesLabel =
+    notesCount === undefined
+      ? 'Notes'
+      : notesMissing > 0
+        ? `Notes (${notesCount} · ${notesMissing} missing)`
+        : `Notes (${notesCount})`;
   const tabs: [PatientView, string][] = [['visits', `Visits (${visitCount})`]];
-  if (showNotes) tabs.push(['notes', 'Notes']);
+  if (showNotes) tabs.push(['notes', notesLabel]);
   if (showInvoices) tabs.push(['invoices', `Invoices (${invoiceCount})`]);
   if (showHomeProgram) tabs.push(['home-program', 'Home program']);
   const keys = tabs.map(([k]) => k);
