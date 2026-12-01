@@ -7,11 +7,16 @@ import type { ConsultationNote } from '@/domain/types';
 
 let mockParams: { patientId: string; noteId?: string } = { patientId: 'p1' };
 let mockNoteById: ConsultationNote | undefined;
+let mockCanView = true;
 
 const getMock = vi.fn(async () => mockNoteById);
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => mockParams,
+}));
+
+vi.mock('@/app/usePermissions', () => ({
+  usePermissions: () => ({ canViewClinicalNotes: mockCanView }),
 }));
 
 vi.mock('@/services', () => ({
@@ -77,6 +82,7 @@ describe('NoteEditorDispatch', () => {
   beforeEach(() => {
     mockParams = { patientId: 'p1' };
     mockNoteById = undefined;
+    mockCanView = true;
     getMock.mockClear();
   });
 
@@ -124,5 +130,14 @@ describe('NoteEditorDispatch', () => {
     render(<NoteEditorDispatch />);
     expect(await screen.findByTestId('session-editor')).toBeInTheDocument();
     expect(getMock).toHaveBeenCalledWith('note-session');
+  });
+
+  it('mounts neither editor for a user who cannot view clinical notes and shows the denial', () => {
+    mockCanView = false;
+    render(<NoteEditorDispatch />);
+    expect(screen.getByText('You do not have permission to view clinical assessments.')).toBeInTheDocument();
+    expect(screen.queryByTestId('v14-editor')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('session-editor')).not.toBeInTheDocument();
+    expect(getMock).not.toHaveBeenCalled();
   });
 });

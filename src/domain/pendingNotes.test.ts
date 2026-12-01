@@ -36,6 +36,22 @@ describe('pendingNotesFor', () => {
     expect(r.drafts[1].noteMode).toBe('assessment');
   });
 
+  it('does not count a pending visit twice when my draft is attached to it', () => {
+    const r = pendingNotesFor({
+      ...base,
+      notes: [note('d', { status: 'draft', visitId: 'v1' })],
+      visits: [visit('v1', '2026-11-30'), visit('v2', '2026-11-29'), visit('vOld', '2026-10-01')],
+    });
+    expect(r.drafts.map((d) => d.noteId)).toEqual(['d']);
+    expect(r.visits.map((v) => v.visitId)).toEqual(['v2']);
+    expect(r.total).toBe(2);
+    const older = pendingNotesFor({ ...base, notes: [note('d', { status: 'draft', visitId: 'vOld' })], visits: [visit('vOld', '2026-10-01')] });
+    expect(older.olderCount).toBe(0);
+    // A colleague's draft on my visit does not hide it.
+    const theirs = pendingNotesFor({ ...base, notes: [note('d', { status: 'draft', therapistId: 'other', visitId: 'v1' })], visits: [visit('v1', '2026-11-30')] });
+    expect(theirs.visits.map((v) => v.visitId)).toEqual(['v1']);
+  });
+
   it('keeps the 7-day window inclusive of today and counts older ones', () => {
     const r = pendingNotesFor({
       ...base,

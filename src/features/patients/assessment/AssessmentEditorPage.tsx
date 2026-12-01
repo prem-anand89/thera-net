@@ -646,6 +646,26 @@ function AssessmentEditorInner() {
     );
   }
 
+  if (editor.notFound) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-3 p-6 text-sm" data-testid="assessment-not-found">
+        <p className="text-[var(--muted)]">This note was not found or has not synced to this device yet.</p>
+        <Button
+          type="button"
+          onClick={() =>
+            void navigate({
+              to: '/patients/$patientId',
+              params: { patientId },
+              search: backTo ? { from: backTo } : undefined,
+            })
+          }
+        >
+          Back to the patient
+        </Button>
+      </div>
+    );
+  }
+
   if (!editor.ready || !editor.patient) {
     return (
       <div className="mx-auto max-w-5xl p-6 text-sm text-[var(--muted)]">

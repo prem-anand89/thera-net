@@ -441,6 +441,22 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     expect(p.plan.nextReview).toBe('2099-12-01'); // 21 days after 2099-11-10
   });
 
+  it('the Other box commits only whole numbers inside its range and keeps the typed text otherwise', () => {
+    render(<Harness visitDate="2099-11-10" />);
+    const freq = screen.getByLabelText('Visits per week') as HTMLInputElement;
+    const read = () => (JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14).plan.frequencyPerWeek;
+
+    fireEvent.change(freq, { target: { value: '12' } });
+    expect(read()).toBe(12);
+    for (const bad of ['0', '-2', '1.5', '99']) {
+      fireEvent.change(freq, { target: { value: bad } });
+      expect(read()).toBe(12); // the saved value is not touched
+      expect(freq.value).toBe(bad); // the typed text stays
+    }
+    fireEvent.change(freq, { target: { value: '' } });
+    expect(read()).toBeUndefined();
+  });
+
   it('warns quietly when the chosen review date has already passed', () => {
     render(<Harness visitDate="2099-11-10" />);
     fireEvent.change(screen.getByLabelText('Next review date'), { target: { value: '2020-01-01' } });

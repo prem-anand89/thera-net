@@ -11,7 +11,7 @@ import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/tre
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
 import { buildFreshAssessment, latestCompletedAssessment } from '@/domain/assessment/freshAssessment';
-import type { Appointment, Patient, Therapist } from '@/domain/types';
+import type { Appointment, ConsultationNote, Patient, Therapist } from '@/domain/types';
 import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -19,6 +19,8 @@ import { askConfirm } from '@/lib/notify';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { clinicToday } from '@/features/hep/useHepData';
 import { consultationNoteService, repos } from '@/services';
+
+const LOADING = Symbol('loading');
 
 export type AssessmentSectionKey =
   'chiefComplaint' | 'history' | 'safety' | 'objective' | 'impression' | 'intervention' | 'plan';
@@ -35,6 +37,8 @@ export interface UseAssessmentEditorArgs {
 
 export interface AssessmentEditorState {
   ready: boolean;
+  /** `/notes/$noteId` names a note that is not on this device (yet) or belongs to another patient: nothing is shown or saved. */
+  notFound: boolean;
   patient: Patient | undefined;
   therapists: Therapist[] | undefined;
   canViewClinicalNotes: boolean;
@@ -101,10 +105,16 @@ export function useAssessmentEditor({
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
-  const existingNote = useLiveQuery(
+  const existingRaw = useLiveQuery(
     () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
-    [noteId]
+    [noteId],
+    LOADING
   );
+  const noteLoading = Boolean(noteId) && existingRaw === LOADING;
+  const foundNote = existingRaw === LOADING ? undefined : existingRaw;
+  // A note that belongs to another patient than the URL's is treated as not found: never shown, never re-assigned.
+  const existingNote = foundNote && foundNote.patientId === patientId ? foundNote : undefined;
+  const notFound = Boolean(noteId) && !noteLoading && !existingNote;
 
   const linkedVisitId = existingNote?.visitId ?? visitId ?? null;
   const linkedVisit = useLiveQuery(
@@ -114,12 +124,12 @@ export function useAssessmentEditor({
   // The appointment this note was started from, when no visit is logged for it yet: the post-Complete banner offers
   // "Complete visit & payment" for it (the same visit-logging flow as the appointment's Complete visit).
   const noteAppointmentId = existingNote?.appointmentId ?? appointmentId ?? null;
-  const unvisitedAppointment = useLiveQuery(async () => {
+  const noteAppointment = useLiveQuery(async () => {
     if (!noteAppointmentId) return null;
     const all = await repos.appointments.listByClinic(clinic.id);
-    const a = all.find((x) => x.id === noteAppointmentId);
-    return a && !a.visitId ? a : null;
+    return all.find((x) => x.id === noteAppointmentId) ?? null;
   }, [noteAppointmentId, clinic.id]);
+  const unvisitedAppointment = noteAppointment && !noteAppointment.visitId ? noteAppointment : null;
 
   // The patient's most recent visit's therapist: the fallback attending therapist for an admin with no visit link.
   const lastVisitTherapistId = useLiveQuery(
@@ -150,6 +160,10 @@ export function useAssessmentEditor({
   const hydratedNoteIdRef = useRef<string | null>(null);
   const notifiedNoteIdRef = useRef<string | null>(noteId ?? null);
   const startedOwnRef = useRef(false);
+  // The note id for this editing session, allocated once before the first save so overlapping saves never make two notes.
+  const noteIdRef = useRef<string | undefined>(noteId);
+  const saveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const [saveTick, setSaveTick] = useState(0);
   const userEditedTherapistRef = useRef(false);
   const latestPayloadRef = useRef(payload);
   latestPayloadRef.current = payload;
@@ -205,11 +219,13 @@ export function useAssessmentEditor({
     if (therapistId || persistedNoteId || existingNote) return;
     if (linkedVisitId && !linkedVisit) return; // wait for the visit to load
     if (!therapists || lastVisitTherapistId === undefined) return;
+    if (noteAppointmentId && noteAppointment === undefined) return; // wait for the appointment to load
     const picked = defaultAttendingTherapist({
       isAdmin,
       myTherapistId,
       linkedVisitTherapistId: linkedVisit?.therapistId,
       lastVisitTherapistId,
+      appointmentTherapistId: noteAppointment?.therapistId ?? null,
       activeTherapistIds: therapists.filter((t) => t.active !== false).map((t) => t.id),
     });
     if (!picked) return; // nobody sensible: the editor asks, and saving waits for a choice
@@ -221,7 +237,7 @@ export function useAssessmentEditor({
         therapistId: picked.therapistId,
       });
     }
-  }, [therapists, therapistId, persistedNoteId, existingNote, linkedVisitId, linkedVisit, myTherapistId, isAdmin, lastVisitTherapistId]);
+  }, [therapists, therapistId, persistedNoteId, existingNote, linkedVisitId, linkedVisit, myTherapistId, isAdmin, lastVisitTherapistId, noteAppointmentId, noteAppointment]);
 
   const ownerName =
     therapists?.find((t) => t.id === therapistId)?.name ?? 'another therapist';
@@ -289,74 +305,69 @@ export function useAssessmentEditor({
     enableBeforeUnload: () => isDirtyRef.current,
   });
 
+  // Loads a stored note into the editor (shared by opening by id, resuming an open draft and "Start my own").
+  const hydrateFromNote = useCallback(
+    async (note: ConsultationNote, isCancelled: () => boolean): Promise<boolean> => {
+      const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+      if (isCancelled()) return false;
+      const latestPrior = latestCompletedAssessment(priorAll, note.id);
+      hydratedNoteIdRef.current = note.id;
+      noteIdRef.current = note.id;
+      setEnrollmentId(note.enrollmentId);
+      const mode = note.noteMode === 'followup' ? 'followup' : 'initial';
+      setNoteMode(mode);
+      setStatus(note.status === 'completed' ? 'completed' : 'draft');
+      setTherapistIdState(note.therapistId);
+      setPersistedNoteId(note.id);
+      setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
+      setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
+      const hydrated = note.assessmentPayload
+        ? upcastToV14(note.assessmentPayload)
+        : emptyPayloadV14(note.enrollmentId ?? '', mode);
+      setPayload(hydrated);
+      savedSnapshotRef.current = JSON.stringify({ payload: hydrated, therapistId: note.therapistId });
+      setLastSavedAt(note.updatedAt ?? null);
+      setSaveIndicator('saved');
+      setReady(true);
+      return true;
+    },
+    [clinic.id, patientId]
+  );
+
+  // The open assessment draft to resume. A non-admin gets their OWN newest open draft when they have one (never a
+  // colleague's that happens to be newer); otherwise (and for an admin) the newest open draft of anyone.
+  const findOpenDraft = useCallback(async (): Promise<ConsultationNote | undefined> => {
+    if (!isAdmin && myTherapistId) {
+      const all = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+      const mine = all
+        .filter(
+          (n) =>
+            n.status === 'draft' &&
+            (n.noteMode ?? 'initial') !== 'session' &&
+            n.therapistId === myTherapistId
+        )
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      if (mine) return mine;
+    }
+    return repos.consultationNotes.getOpenDraft(clinic.id, patientId, ['initial', 'followup']);
+  }, [clinic.id, patientId, isAdmin, myTherapistId]);
+
   useEffect(() => {
     let cancelled = false;
     async function init() {
-      const latestCompletedOtherThan = latestCompletedAssessment;
-
       if (noteId) {
         if (hydratedNoteIdRef.current === noteId) return;
-        if (!existingNote) return;
-        const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-        if (cancelled) return;
-        const latestPrior = latestCompletedOtherThan(priorAll, existingNote.id);
-        hydratedNoteIdRef.current = noteId;
-        setEnrollmentId(existingNote.enrollmentId);
-        const mode = existingNote.noteMode === 'followup' ? 'followup' : 'initial';
-        setNoteMode(mode);
-        setStatus(existingNote.status === 'completed' ? 'completed' : 'draft');
-        setTherapistIdState(existingNote.therapistId);
-        setPersistedNoteId(existingNote.id);
-        setPrevious(
-          latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
-        );
-        setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
-        const hydrated = existingNote.assessmentPayload
-          ? upcastToV14(existingNote.assessmentPayload)
-          : emptyPayloadV14(existingNote.enrollmentId ?? '', mode);
-        setPayload(hydrated);
-        savedSnapshotRef.current = JSON.stringify({
-          payload: hydrated,
-          therapistId: existingNote.therapistId,
-        });
-        setLastSavedAt(existingNote.updatedAt ?? null);
-        setSaveIndicator('saved');
-        setReady(true);
+        if (!existingNote) return; // still loading, or not found: nothing is written
+        await hydrateFromNote(existingNote, () => cancelled);
         return;
       }
 
-      const openDraft = startedOwnRef.current
-        ? undefined
-        : await repos.consultationNotes.getOpenDraft(clinic.id, patientId, [
-            'initial',
-            'followup',
-          ]);
+      const openDraft = startedOwnRef.current ? undefined : await findOpenDraft();
+      if (cancelled) return;
       if (openDraft) {
-        const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-        if (cancelled) return;
-        const latestPrior = latestCompletedOtherThan(priorAll, openDraft.id);
-        hydratedNoteIdRef.current = openDraft.id;
-        setEnrollmentId(openDraft.enrollmentId);
-        const mode = openDraft.noteMode === 'followup' ? 'followup' : 'initial';
-        setNoteMode(mode);
-        setStatus(openDraft.status === 'completed' ? 'completed' : 'draft');
-        setTherapistIdState(openDraft.therapistId);
-        setPersistedNoteId(openDraft.id);
-        setPrevious(
-          latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null
-        );
-        setPreviousDate(latestPrior?.assessmentPayload ? latestPrior.updatedAt.slice(0, 10) : null);
-        const hydrated = openDraft.assessmentPayload
-          ? upcastToV14(openDraft.assessmentPayload)
-          : emptyPayloadV14(openDraft.enrollmentId ?? '', mode);
-        setPayload(hydrated);
-        savedSnapshotRef.current = JSON.stringify({
-          payload: hydrated,
-          therapistId: openDraft.therapistId,
-        });
-        setLastSavedAt(openDraft.updatedAt ?? null);
-        setSaveIndicator('saved');
-        setReady(true);
+        // Already loaded (this effect re-runs when the therapist / admin flags resolve late): never reload over typing.
+        if (hydratedNoteIdRef.current === openDraft.id) return;
+        if (!(await hydrateFromNote(openDraft, () => cancelled))) return;
         // Only promote URL to /notes/$noteId when the user can edit this draft (so a non-admin
         // landing on a colleague's draft stays on /notes/new and can click "Start my own assessment").
         if (isAdmin || openDraft.therapistId === myTherapistId) {
@@ -377,7 +388,7 @@ export function useAssessmentEditor({
       // Carry forward History only from the patient's latest signed assessment.
       // Red flags are NEVER carried forward (plan section 0 / spec rule 3).
       const priorAll = await repos.consultationNotes.listByPatient(clinic.id, patientId);
-      const latestSigned = latestCompletedOtherThan(priorAll);
+      const latestSigned = latestCompletedAssessment(priorAll);
 
       const { payload: fresh, previous: prevPayload, previousDate: prevDate } = buildFreshAssessment({
         enrollmentId: enrollment.id,
@@ -400,12 +411,13 @@ export function useAssessmentEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, notifyNoteId, isAdmin, myTherapistId]);
+  }, [noteId, existingNote, clinic.id, patientId, notifyNoteId, isAdmin, myTherapistId, hydrateFromNote, findOpenDraft]);
 
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
     startedOwnRef.current = true;
     hydratedNoteIdRef.current = null;
+    noteIdRef.current = undefined;
     notifiedNoteIdRef.current = null;
     userEditedTherapistRef.current = false;
     setReady(false);
@@ -413,6 +425,19 @@ export function useAssessmentEditor({
     setPersistedNoteId(undefined);
     setStatus('draft');
     setTherapistIdState(myTherapistId);
+
+    // Reopen the viewer's own open draft when they already have one rather than creating a second.
+    const all = await repos.consultationNotes.listByPatient(clinic.id, patientId);
+    const own = all
+      .filter(
+        (n) => n.status === 'draft' && (n.noteMode ?? 'initial') !== 'session' && n.therapistId === myTherapistId
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (own && (await hydrateFromNote(own, () => false))) {
+      isDirtyRef.current = false;
+      notifyNoteId(own.id);
+      return;
+    }
 
     const enrollment = await consultationNoteService.getOrCreateActiveEnrollment(
       clinic.id,
@@ -435,7 +460,7 @@ export function useAssessmentEditor({
     setLastSavedAt(null);
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, patientId, myTherapistId]);
+  }, [clinic.id, patientId, myTherapistId, hydrateFromNote, notifyNoteId]);
 
   useEffect(() => {
     if (!therapistId) {
@@ -478,7 +503,7 @@ export function useAssessmentEditor({
       stay?: boolean;
     }) => {
       const { nextStatus, explicit, skipRedFlagConfirm, stay } = options;
-      if (readOnly || !enrollmentId) return false;
+      if (readOnly || !enrollmentId || notFound) return false;
       if (!therapistId) {
         if (explicit) setError('Choose the attending therapist before saving.');
         return false;
@@ -509,29 +534,43 @@ export function useAssessmentEditor({
       else setSaveIndicator('saving');
       setError(null);
 
+      const sentSnapshot = JSON.stringify({ payload, therapistId });
       try {
-        const saved = await consultationNoteService.saveAssessmentV14(
-          {
-            id: persistedNoteId ?? existingNote?.id,
-            clinicId: clinic.id,
-            patientId,
-            therapistId,
-            visitId: existingNote?.visitId ?? visitId ?? null,
-            appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
-            enrollmentId,
-            noteMode,
-            authorizedSessionCount: null,
-          },
-          payload,
-          nextStatus
-        );
+        // One save at a time: a second call (autosave + Complete) waits for the first, then saves with the same id.
+        const previousSave = saveChainRef.current;
+        const run = (async () => {
+          await previousSave.catch(() => undefined);
+          const id = noteIdRef.current ?? persistedNoteId ?? existingNote?.id ?? crypto.randomUUID();
+          noteIdRef.current = id;
+          return consultationNoteService.saveAssessmentV14(
+            {
+              id,
+              clinicId: clinic.id,
+              patientId,
+              therapistId,
+              visitId: existingNote?.visitId ?? visitId ?? null,
+              appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
+              enrollmentId,
+              noteMode,
+              authorizedSessionCount: null,
+            },
+            payload,
+            nextStatus
+          );
+        })();
+        saveChainRef.current = run;
+        const saved = await run;
         setPersistedNoteId(saved.id);
         hydratedNoteIdRef.current = saved.id;
-        savedSnapshotRef.current = JSON.stringify({ payload, therapistId });
-        isDirtyRef.current = false;
+        savedSnapshotRef.current = sentSnapshot;
+        // Edits typed while this save was in flight are not saved yet: stay dirty and let autosave go again.
+        const stillDirty =
+          JSON.stringify({ payload: latestPayloadRef.current, therapistId: latestTherapistIdRef.current }) !== sentSnapshot;
+        isDirtyRef.current = stillDirty;
         setStatus(nextStatus);
         setLastSavedAt(saved.updatedAt || new Date().toISOString());
-        setSaveIndicator('saved');
+        setSaveIndicator(stillDirty ? 'unsaved' : 'saved');
+        if (stillDirty) setSaveTick((t) => t + 1);
         notifyNoteId(saved.id);
         if (explicit && !stay) onSaved(nextStatus);
         return true;
@@ -545,6 +584,7 @@ export function useAssessmentEditor({
     },
     [
       readOnly,
+      notFound,
       enrollmentId,
       therapistId,
       payload,
@@ -573,7 +613,7 @@ export function useAssessmentEditor({
     return () => {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     };
-  }, [payload, ready, readOnly, enrollmentId, therapistId, persistDraft]);
+  }, [payload, ready, readOnly, enrollmentId, therapistId, persistDraft, saveTick]);
 
   const updatePayload = useCallback(
     (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
@@ -598,6 +638,7 @@ export function useAssessmentEditor({
 
   return {
     ready,
+    notFound,
     patient,
     therapists,
     canViewClinicalNotes,

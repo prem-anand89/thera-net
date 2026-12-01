@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayload } from '../coreAssessment';
 import { upcastToV14, upcastRegion } from './upcast';
+import { computeDerivedFieldsV14 } from './catalogs';
 
 const v13 = (patch: Record<string, unknown> = {}) => ({ ...(emptyPayload() as unknown as Record<string, unknown>), ...patch });
 
@@ -42,6 +43,39 @@ describe('upcastToV14', () => {
     const out = upcastToV14(v13({ screening: { redFlags: { DVT: 'yes' }, yellowFlags: {} } }));
     expect(out.screening.redFlags).toBeUndefined();
     expect(out.legacy).toEqual({ redFlagsV13: { DVT: 'yes' } });
+  });
+
+  it('maps the v1.3 pain profile into chiefComplaint.painProfile so the NRS column survives', () => {
+    const out = upcastToV14(
+      v13({
+        chiefComplaint: { anatomicalRegion: 'Knee' },
+        painProfile: {
+          nrs: { current: 6, best: null, worst: 9 },
+          pattern: 'constant',
+          sleepDisturbed: 'wakes-occasionally',
+          aggravating: 'Stairs',
+          easing: 'Rest',
+          twentyFourHourPattern: '',
+        },
+        screening: { redFlags: { DVT: 'yes' } },
+      }),
+    );
+    expect(out.chiefComplaint.painProfile).toEqual({
+      nrs: { current: 6, worst: 9 },
+      aggravating: ['Stairs'],
+      easing: ['Rest'],
+      pattern: 'Constant',
+      sleepDisturbed: true,
+    });
+    expect(computeDerivedFieldsV14(out).nrsScore).toBe(6);
+    // Red flags are deliberately NOT mapped: the v1.3 items are not the v1.4 items; they stay as read-only history.
+    expect(out.legacy).toEqual({ redFlagsV13: { DVT: 'yes' } });
+  });
+
+  it('leaves the pain profile absent when v1.3 recorded nothing, and keeps an existing v1.4 one', () => {
+    expect(upcastToV14(v13()).chiefComplaint.painProfile).toBeUndefined();
+    const v14 = upcastToV14(v13({ chiefComplaint: { painProfile: { nrs: { current: 3 }, aggravating: [], easing: [] } }, painProfile: { nrs: { current: 8 } } }));
+    expect(v14.chiefComplaint.painProfile?.nrs.current).toBe(3);
   });
 
   it('splits the old combined sinus / throat symptom', () => {

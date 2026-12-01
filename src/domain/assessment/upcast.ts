@@ -59,6 +59,33 @@ export function upcastToV14(stored: Record<string, unknown>): AssessmentPayloadV
       x === 'Sinus congestion / throat tightness' ? ['Sinus congestion', 'Throat tightness / dysphagia'] : [x],
     );
   }
+  // v1.3 kept pain at the top level (`painProfile`, NRS possibly null, free-text aggravating / easing). v1.4 keeps it in
+  // `chiefComplaint.painProfile`; map what has a compatible shape so the derived NRS column survives a re-save. The
+  // top-level v1.3 block is left in place (never drop data).
+  if (!alreadyV14 && cc.painProfile === undefined && isObj(stored.painProfile)) {
+    const pp = stored.painProfile;
+    const nrsIn = isObj(pp.nrs) ? pp.nrs : {};
+    const nrs: { current?: number; best?: number; worst?: number } = {};
+    if (num(nrsIn.current) !== undefined) nrs.current = num(nrsIn.current);
+    if (num(nrsIn.best) !== undefined) nrs.best = num(nrsIn.best);
+    if (num(nrsIn.worst) !== undefined) nrs.worst = num(nrsIn.worst);
+    const mapped: Obj = {
+      nrs,
+      aggravating: str(pp.aggravating).trim() ? [str(pp.aggravating).trim()] : [],
+      easing: str(pp.easing).trim() ? [str(pp.easing).trim()] : [],
+    };
+    if (pp.pattern === 'constant') mapped.pattern = 'Constant';
+    else if (pp.pattern === 'intermittent') mapped.pattern = 'Intermittent';
+    if (pp.sleepDisturbed === 'no') mapped.sleepDisturbed = false;
+    else if (typeof pp.sleepDisturbed === 'string' && pp.sleepDisturbed) mapped.sleepDisturbed = true;
+    const hasAny =
+      Object.keys(nrs).length > 0 ||
+      (mapped.aggravating as string[]).length > 0 ||
+      (mapped.easing as string[]).length > 0 ||
+      mapped.pattern !== undefined ||
+      mapped.sleepDisturbed !== undefined;
+    if (hasAny) cc.painProfile = mapped;
+  }
   out.chiefComplaint = cc;
 
   const treatment: Obj = isObj(out.treatment) ? { ...out.treatment } : {};

@@ -67,7 +67,15 @@ export function pendingNotesFor(opts: {
   }
 
   const start = windowStart(today, windowDays);
-  const mine = visits.filter((v) => !v.deleted && v.therapistId === myTherapistId && v.clinicalStatus === 'pending');
+  // A draft already attached to a still-pending visit is listed once, as the draft (not again as a visit to start).
+  const draftVisitIds = new Set(
+    notes
+      .filter((n) => n.status === 'draft' && n.therapistId === myTherapistId && n.visitId)
+      .map((n) => n.visitId as UUID)
+  );
+  const mine = visits.filter(
+    (v) => !v.deleted && v.therapistId === myTherapistId && v.clinicalStatus === 'pending' && !draftVisitIds.has(v.id)
+  );
   const inWindow = mine.filter((v) => v.visitDate >= start && v.visitDate <= today);
   const olderCount = mine.filter((v) => v.visitDate < start).length;
   const pendingVisits: PendingVisit[] = inWindow

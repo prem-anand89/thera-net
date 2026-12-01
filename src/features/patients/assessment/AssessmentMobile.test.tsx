@@ -6,6 +6,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 
 let mockPayload: AssessmentPayloadV14 = emptyPayloadV14();
 let mockReadOnly = false;
+let mockNotFound = false;
 const mockSave = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
@@ -25,7 +26,8 @@ vi.mock('./useAssessmentEditor', () => ({
   useAssessmentEditor: () => ({
     canViewClinicalNotes: true,
     canPrintNotes: true,
-    ready: true,
+    ready: !mockNotFound,
+    notFound: mockNotFound,
     patient: { id: 'pat-1', name: 'Priya Reddy', mrno: '00214' },
     therapists: [
       { id: 'th-1', name: 'Dr. Kumar' },
@@ -64,6 +66,7 @@ afterEach(() => {
   cleanup();
   mockPayload = emptyPayloadV14();
   mockReadOnly = false;
+  mockNotFound = false;
   mockSave.mockReset();
   setViewportWidth(originalInnerWidth);
   delete document.documentElement.dataset.editorFocus;
@@ -190,5 +193,17 @@ describe('AssessmentEditorPage phone layout at 390px (P3 slice 3b)', () => {
 
     fireEvent.click(chartBtn);
     expect(chartBtn.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('AssessmentEditorPage for a note that is not on this device', () => {
+  it('says so plainly with a way back, instead of loading forever', () => {
+    mockNotFound = true;
+    render(<AssessmentEditorPage />);
+    expect(screen.getByTestId('assessment-not-found').textContent).toContain(
+      'This note was not found or has not synced to this device yet'
+    );
+    expect(screen.getByRole('button', { name: 'Back to the patient' })).toBeTruthy();
+    expect(screen.queryByText('Loading assessment…')).toBeNull();
   });
 });

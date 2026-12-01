@@ -43,6 +43,7 @@ import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
 import { noteTargetFor } from '@/domain/noteEntry';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
 import { PendingNotesSheet } from './PendingNotesSheet';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -702,9 +703,11 @@ export function WorkspacePage() {
         notes: showPendingNotes ? (consultationNotes ?? []) : [],
         visits: showPendingNotes ? (myVisits ?? []) : [],
         myTherapistId: scope.myTherapistId,
-        today: toLocalDateStr(new Date()),
+        // The clinic's calendar day (not the device's). Same formula as clinicToday in useHepData, which is not imported
+        // here because it pulls the whole sync engine into this page's module graph.
+        today: new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()),
       }),
-    [showPendingNotes, consultationNotes, myVisits, scope.myTherapistId]
+    [showPendingNotes, consultationNotes, myVisits, scope.myTherapistId, clinic]
   );
   const [pendingNotesOpen, setPendingNotesOpen] = useState(false);
   // The note button on an arrived appointment: one lookup built from the notes already loaded, no per-row queries.

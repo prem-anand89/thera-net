@@ -18,6 +18,14 @@ describe('defaultAttendingTherapist', () => {
     expect(defaultAttendingTherapist({ ...base, lastVisitTherapistId: 'c' })).toEqual({ therapistId: 'c', source: 'last-visit' });
   });
 
+  it("takes the appointment's therapist after the linked visit and before their own profile", () => {
+    expect(defaultAttendingTherapist({ ...base, myTherapistId: 'a', appointmentTherapistId: 'b', lastVisitTherapistId: 'c' })).toEqual({ therapistId: 'b', source: 'appointment' });
+    expect(defaultAttendingTherapist({ ...base, myTherapistId: 'a', linkedVisitTherapistId: 'c', appointmentTherapistId: 'b' })).toEqual({ therapistId: 'c', source: 'linked-visit' });
+    expect(defaultAttendingTherapist({ ...base, myTherapistId: 'a', appointmentTherapistId: 'gone' })).toEqual({ therapistId: 'a', source: 'own-profile' });
+    expect(defaultAttendingTherapist({ ...base, isAdmin: false, myTherapistId: 'a', appointmentTherapistId: 'b' })).toEqual({ therapistId: 'a', source: 'self' });
+    expect(attendingSourceLabel('appointment')).toBe('From the appointment');
+  });
+
   it('is null (the editor asks) when nothing applies, never the first therapist in the list', () => {
     expect(defaultAttendingTherapist(base)).toBeNull();
   });

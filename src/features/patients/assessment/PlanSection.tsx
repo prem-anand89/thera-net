@@ -178,8 +178,15 @@ function OtherNumber({
       onChange={(e) => {
         const raw = e.target.value.trim();
         setDraft(raw);
-        const n = raw === '' ? undefined : parseInt(raw, 10);
-        onCommit(n && n > 0 ? n : undefined);
+        // Empty clears; otherwise only a whole number inside [min, max] is committed. Anything else (1.5, 0, -2, 99)
+        // stays as typed text and leaves the saved value alone until it is valid or the box loses focus.
+        if (raw === '') {
+          onCommit(undefined);
+          return;
+        }
+        if (!/^\d+$/.test(raw)) return;
+        const n = Number(raw);
+        if (n >= min && n <= max) onCommit(n);
       }}
       onBlur={() => setDraft(null)}
       placeholder="Other"
