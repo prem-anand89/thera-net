@@ -138,11 +138,9 @@ export function PatientInvoicesList({
           </tbody>
         </table>
       </div>
-      {paged.total > 10 && (
-        <div className="border-t border-[var(--border)] px-4 py-3">
-          <Pager list={paged} noun="bills" />
-        </div>
-      )}
+      <div className="border-t border-[var(--border)] px-4 py-3 empty:hidden">
+        <Pager list={paged} noun="bills" />
+      </div>
     </div>
   );
 }

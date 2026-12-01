@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Pill, linkChip, pillAccent, pillAttention, pillPrimary } from '@/components/ui';
 import { Pager, usePagination } from '@/components/Pager';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
 import type { ConsultationNote, ConsultationNoteStatus } from '@/domain/types';
@@ -27,6 +28,8 @@ export function PatientNotesTab({
   notes,
   therapistName,
   needsNoteVisitIds,
+  olderNeedsNoteVisitIds = [],
+  timezone,
   canWriteNotes,
   noteAction,
   backTo,
@@ -36,8 +39,12 @@ export function PatientNotesTab({
   patientId: string;
   notes: readonly ConsultationNote[];
   therapistName: (id: string) => string;
-  /** Visits still flagged for a note, oldest first. */
+  /** Recent (this month) visits still flagged for a note, oldest first: the same ones Needs attention and the tab label count. */
   needsNoteVisitIds: readonly string[];
+  /** Pending visits older than the "this month" window: kept off the main button, offered on a muted line. */
+  olderNeedsNoteVisitIds?: readonly string[];
+  /** The clinic's time zone, for the note dates. Defaults to the clinic default zone. */
+  timezone?: string;
   /** Clinical-notes access and at least one visit (same gate as Needs attention). */
   canWriteNotes: boolean;
   noteAction: HeaderNoteAction | null;
@@ -57,6 +64,12 @@ export function PatientNotesTab({
   const shown = sorted.filter((n) => filter === 'all' || (filter === 'session' ? isSession(n) : !isSession(n)));
   const paged = usePagination(shown, `${patientId}:${filter}`, 'patientNotes', 25);
   const due = canWriteNotes ? needsNoteVisitIds.length : 0;
+  const olderDue = canWriteNotes ? olderNeedsNoteVisitIds.length : 0;
+  const zone = timezone ?? clinicTimezone(null);
+  const noteDate = (iso: string) =>
+    formatDateDM(
+      new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))
+    );
 
   const noteButton = (() => {
     if (!noteAction) return null;
@@ -86,6 +99,16 @@ export function PatientNotesTab({
             className={pillPrimary}
           >
             {due === 1 ? 'Add the missing note' : `Add ${due} missing notes`}
+          </Link>
+        )}
+        {olderDue > 0 && (
+          <Link
+            to="/patients/$patientId/notes/session-batch"
+            params={{ patientId }}
+            search={{ visitIds: [...olderNeedsNoteVisitIds], from: effectiveBack }}
+            className={linkChip}
+          >
+            {olderDue} older without a note
           </Link>
         )}
         {noteButton}
@@ -152,7 +175,7 @@ export function PatientNotesTab({
                   search={backSearch}
                   className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--paper)] tab:grid-cols-[4.5rem_7rem_minmax(0,1fr)_9rem_6rem]"
                 >
-                  <span className="font-num text-[var(--ink)]">{formatDateDM(n.updatedAt.slice(0, 10))}</span>
+                  <span className="font-num text-[var(--ink)]">{noteDate(n.updatedAt)}</span>
                   <span className="justify-self-start">
                     <Pill tone={isSession(n) ? 'slate' : 'teal'}>{isSession(n) ? 'Session note' : 'Assessment'}</Pill>
                   </span>

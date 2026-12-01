@@ -279,13 +279,13 @@ export function PatientHeaderCard({
   ) : null;
 
   const mainActionsRow = isFrontDesk ? (
-    <div className="grid grid-cols-2 gap-2 tab:order-2 tab:ml-auto tab:flex tab:items-center desktop:order-1">
+    <div className="grid grid-cols-2 gap-2 tab:flex tab:items-center">
       {newVisitSecondary}
       {bookPrimary}
     </div>
   ) : (
     <div
-      className={`grid gap-2 tab:order-2 tab:ml-auto tab:flex tab:items-center desktop:order-1 ${
+      className={`grid gap-2 tab:flex tab:items-center ${
         noteButton ? 'grid-cols-2' : 'grid-cols-1'
       }`}
     >
@@ -295,7 +295,7 @@ export function PatientHeaderCard({
   );
 
   const secondaryActionsRow = (
-    <div className="flex flex-wrap items-center gap-2 tab:order-1 desktop:order-2">
+    <div className="flex flex-wrap items-center gap-2 tab:ml-auto desktop:ml-0">
       {!isFrontDesk && bookTint}
       {advanceTint}
       {iconButtons}

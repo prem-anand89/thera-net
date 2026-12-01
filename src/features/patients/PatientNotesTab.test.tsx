@@ -119,3 +119,26 @@ describe('PatientViewTabs Notes tab', () => {
     expect(screen.getByTitle('Draft in progress')).toBeInTheDocument();
   });
 });
+
+describe('PatientNotesTab: dates and older notes', () => {
+  it('shows each note date in the clinic zone, not as the UTC date', () => {
+    // 20:00 UTC on the 20th is already the 21st in Auckland.
+    render(
+      <PatientNotesTab
+        {...base}
+        timezone="Pacific/Auckland"
+        notes={[note('x1', { updatedAt: '2026-11-20T20:00:00Z', assessmentPayload: assessmentPayload() })]}
+      />
+    );
+    expect(screen.getByText('21/11')).toBeInTheDocument();
+    expect(screen.queryByText('20/11')).toBeNull();
+  });
+
+  it('offers older missing notes on their own line, separate from the main button', () => {
+    render(<PatientNotesTab {...base} needsNoteVisitIds={['v1']} olderNeedsNoteVisitIds={['o1', 'o2']} />);
+    expect(JSON.parse(screen.getByRole('link', { name: 'Add the missing note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v1']);
+    const older = screen.getByRole('link', { name: '2 older without a note' });
+    expect(JSON.parse(older.getAttribute('data-search') ?? '{}').visitIds).toEqual(['o1', 'o2']);
+  });
+});
+

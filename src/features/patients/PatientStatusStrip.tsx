@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -15,6 +15,8 @@ export interface StatusStripPayments {
   billedPaise: number;
   collectedPaise: number;
   outstandingPaise: number;
+  /** What "Collect" will actually record (sum of the dues of the visits it covers); falls back to outstandingPaise. */
+  collectDuePaise?: number;
   billCount: number;
   advancePaise: number;
   onViewBills: () => void;
@@ -48,6 +50,37 @@ const DESKTOP_COLS: Record<number, string> = {
   4: 'desktop:grid-cols-4',
 };
 
+/** A calendar date (YYYY-MM-DD) of an instant in the clinic's zone, not the device's or UTC. */
+function clinicDateOf(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+}
+
+/**
+ * Borders and spans for one cell of the strip. No divide-* utilities: they out-rank a breakpoint's own border
+ * classes, so the 1 / 2 / N column layouts each get explicit ones. Phone: stacked, hairline above every cell but the
+ * first. Tab (2 columns): a hairline above every row after the first, one between the two halves of a row, a lone
+ * last cell spans both, and Needs attention always takes a full row. Desktop: one row, hairlines between cells.
+ */
+function cellClass(index: number, total: number, isAttention: boolean): string {
+  const regular = isAttention ? total - 1 : total;
+  const c: string[] = [];
+  if (index > 0) c.push('border-t border-[var(--border)]');
+  if (isAttention) {
+    if (index > 0) c.push('tab:border-t');
+    c.push('tab:col-span-2 desktop:col-span-1');
+  } else {
+    if (index === 1) c.push('tab:border-t-0');
+    if (index >= 2) c.push('tab:border-t');
+    if (index % 2 === 0) {
+      if (index + 1 < regular) c.push('tab:border-r');
+      else c.push('tab:col-span-2 desktop:col-span-1');
+    }
+  }
+  c.push('desktop:border-t-0 desktop:border-r-0');
+  if (index > 0) c.push('desktop:border-l');
+  return c.join(' ');
+}
+
 const COL_HEADER_LABEL = 'text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]';
 
 function daysAgoText(days: number): string {
@@ -75,7 +108,7 @@ export function PatientStatusStrip({
 }: {
   patientId: string;
   backTo?: PatientProfileBackTarget;
-  roles: { clinical: boolean; canCollect: boolean; canBill: boolean };
+  roles: { clinical: boolean; canCollect: boolean };
   payments: StatusStripPayments | null;
   packages: readonly OpenPackageRow[];
   treatmentCounts?: ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -86,6 +119,7 @@ export function PatientStatusStrip({
   attention: StatusStripAttention | null;
 }) {
   const clinic = useClinic();
+  const totalsId = useId();
   const [expandedPkgIds, setExpandedPkgIds] = useState<Set<string>>(() => new Set());
   const [showAllPackages, setShowAllPackages] = useState(false);
   const [showPaymentTotals, setShowPaymentTotals] = useState(false);
@@ -107,6 +141,11 @@ export function PatientStatusStrip({
 
   if (visibleColCount === 0) return null;
 
+  let cellIndex = 0;
+  const nextCell = (isAttention = false) => cellClass(cellIndex++, visibleColCount, isAttention);
+  // Three or more columns leave each one too narrow for three money tiles in a row: stack Outstanding over a 2-up pair.
+  const compactTiles = visibleColCount >= 3;
+
   const togglePackageTreatments = (pkgId: string) => {
     setExpandedPkgIds((prev) => {
       const next = new Set(prev);
@@ -125,12 +164,12 @@ export function PatientStatusStrip({
       className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)]"
     >
       <div
-        className={`grid grid-cols-1 divide-y divide-[var(--border)] tab:grid-cols-2 desktop:divide-y-0 desktop:divide-x ${
+        className={`grid grid-cols-1 tab:grid-cols-2 ${
           DESKTOP_COLS[visibleColCount] ?? 'desktop:grid-cols-3'
         }`}
       >
         {showPaymentsCol && (
-          <div className="p-4 tab:border-r tab:border-[var(--border)] desktop:border-r-0" data-testid="status-col-payments">
+          <div className={`p-4 ${nextCell()}`} data-testid="status-col-payments">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <h2 className={COL_HEADER_LABEL}>Payments &amp; package</h2>
               {payments && payments.billCount > 0 && (
@@ -142,9 +181,14 @@ export function PatientStatusStrip({
 
             {payments && (
               <>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="payments-tiles">
+                <div
+                  className={`grid grid-cols-2 gap-2 ${compactTiles ? '' : 'sm:grid-cols-3'}`}
+                  data-testid="payments-tiles"
+                >
                   <div
-                    className={`col-span-2 flex items-center justify-between gap-2 rounded-lg border p-2.5 sm:order-3 sm:col-span-1 sm:block sm:p-2 ${
+                    className={`col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 ${
+                      compactTiles ? 'sm:order-3' : 'sm:order-3 sm:col-span-1 sm:block sm:p-2'
+                    } ${
                       payments.outstandingPaise > 0
                         ? 'border-[var(--rust)]/30 bg-[var(--rust-light)]/50'
                         : 'border-[var(--border)] bg-[var(--paper)]/60'
@@ -167,8 +211,12 @@ export function PatientStatusStrip({
                       </div>
                     </div>
                     {payments.outstandingPaise > 0 && roles.canCollect && payments.onCollect && (
-                      <Button type="button" className={`${pillSmDue} sm:mt-1.5`} onClick={payments.onCollect}>
-                        Collect {formatAmount(payments.outstandingPaise)}
+                      <Button
+                        type="button"
+                        className={`${pillSmDue} whitespace-normal text-left ${compactTiles ? '' : 'sm:mt-1.5'}`}
+                        onClick={payments.onCollect}
+                      >
+                        Collect {formatAmount(payments.collectDuePaise ?? payments.outstandingPaise)}
                       </Button>
                     )}
                   </div>
@@ -177,14 +225,16 @@ export function PatientStatusStrip({
                     <Button
                       type="button"
                       aria-expanded={showPaymentTotals}
+                      aria-controls={`${totalsId}-billed ${totalsId}-collected`}
                       onClick={() => setShowPaymentTotals((v) => !v)}
-                      className="text-xs font-medium text-[var(--teal)] hover:underline"
+                      className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline"
                     >
                       {showPaymentTotals ? 'Hide billed & collected' : 'Show billed & collected'}
                     </Button>
                   </div>
 
                   <div
+                    id={`${totalsId}-billed`}
                     className={`${
                       showPaymentTotals ? 'block' : 'hidden'
                     } rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-2 sm:order-1 sm:block`}
@@ -195,6 +245,7 @@ export function PatientStatusStrip({
                     </div>
                   </div>
                   <div
+                    id={`${totalsId}-collected`}
                     className={`${
                       showPaymentTotals ? 'block' : 'hidden'
                     } rounded-lg border border-[var(--teal-light)] bg-[var(--teal-mist)] p-2 sm:order-2 sm:block`}
@@ -260,6 +311,10 @@ export function PatientStatusStrip({
                         <div className="my-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--paper)]">
                           <span className="block h-full rounded-full bg-[var(--teal)]" style={{ width: `${pct}%` }} />
                         </div>
+                        <p className="font-num text-[11px] text-[var(--muted)]" data-testid="package-last-visit">
+                          {p.sessionsLogged} {p.sessionsLogged === 1 ? 'session' : 'sessions'} · last {formatDateDM(p.lastVisitOn)} ·{' '}
+                          {daysAgoText(p.daysSinceLastVisit)}
+                        </p>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
                           <span>{p.expiresOn ? `expires ${formatDateDMY(p.expiresOn)}` : ''}</span>
                           {hasCounts && (
@@ -301,7 +356,7 @@ export function PatientStatusStrip({
         )}
 
         {showScheduleCol && (
-          <div className="p-4" data-testid="status-col-schedule">
+          <div className={`p-4 ${nextCell()}`} data-testid="status-col-schedule">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <h2 className={COL_HEADER_LABEL}>Plan &amp; schedule</h2>
               {onBook && (
@@ -324,7 +379,7 @@ export function PatientStatusStrip({
                       {schedule.nextTherapist && <span className="text-[var(--muted)]">· {schedule.nextTherapist}</span>}
                       <Link
                         to="/schedule"
-                        search={{ date: schedule.next.scheduledAt.slice(0, 10) }}
+                        search={{ date: clinicDateOf(schedule.next.scheduledAt, clinicTimezone(clinic)) }}
                         className="font-medium text-[var(--teal)] hover:underline"
                       >
                         View in schedule →
@@ -378,7 +433,7 @@ export function PatientStatusStrip({
         )}
 
         {showStayCol && (
-          <div className="p-4 tab:border-r tab:border-[var(--border)] desktop:border-r-0" data-testid="status-col-stay">
+          <div className={`p-4 ${nextCell()}`} data-testid="status-col-stay">
             <h2 className={`${COL_HEADER_LABEL} mb-2.5`}>Stay</h2>
             {stay}
           </div>
@@ -386,7 +441,7 @@ export function PatientStatusStrip({
 
         {showAttentionCol && attention && (
           <div
-            className="bg-[var(--amber-light)]/45 p-4 tab:col-span-2 desktop:col-span-1"
+            className={`bg-[var(--amber-light)]/45 p-4 ${nextCell(true)}`}
             data-testid="status-col-attention"
           >
             <h2 className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--amber-strong)]">

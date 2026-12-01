@@ -86,7 +86,7 @@ describe('PatientStatusStrip', () => {
     const { container } = render(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: true, canCollect: true, canBill: true }}
+        roles={{ clinical: true, canCollect: true }}
         payments={null}
         packages={[]}
         schedule={null}
@@ -103,7 +103,7 @@ describe('PatientStatusStrip', () => {
     const { rerender } = render(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: true, canCollect: true, canBill: true }}
+        roles={{ clinical: true, canCollect: true }}
         payments={{ ...basePayments, advancePaise: 100000, onCollect, onRecordAdvance }}
         packages={[]}
         schedule={baseSchedule}
@@ -127,7 +127,7 @@ describe('PatientStatusStrip', () => {
     rerender(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: true, canCollect: false, canBill: true }}
+        roles={{ clinical: true, canCollect: false }}
         payments={{ ...basePayments, advancePaise: 100000, onCollect, onRecordAdvance }}
         packages={[]}
         schedule={baseSchedule}
@@ -146,7 +146,7 @@ describe('PatientStatusStrip', () => {
     render(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: true, canCollect: true, canBill: true }}
+        roles={{ clinical: true, canCollect: true }}
         payments={basePayments}
         packages={[
           makePkg('p1', { serviceName: 'Knee 10-pack', nearingCompletion: true, expiresOn: '2026-12-31' }),
@@ -180,7 +180,7 @@ describe('PatientStatusStrip', () => {
     const { rerender } = render(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: false, canCollect: true, canBill: true }}
+        roles={{ clinical: false, canCollect: true }}
         payments={basePayments}
         packages={[]}
         schedule={baseSchedule}
@@ -200,7 +200,7 @@ describe('PatientStatusStrip', () => {
     rerender(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: false, canCollect: true, canBill: true }}
+        roles={{ clinical: false, canCollect: true }}
         payments={basePayments}
         packages={[]}
         schedule={{ ...baseSchedule, next: undefined, nextMore: 0, lastVisit: undefined, totalVisits: 0 }}
@@ -219,7 +219,7 @@ describe('PatientStatusStrip', () => {
       <PatientStatusStrip
         patientId="p1"
         backTo="/patients"
-        roles={{ clinical: true, canCollect: true, canBill: true }}
+        roles={{ clinical: true, canCollect: true }}
         payments={basePayments}
         packages={[]}
         schedule={baseSchedule}
@@ -253,7 +253,7 @@ describe('PatientStatusStrip', () => {
       <PatientStatusStrip
         patientId="p1"
         backTo="/patients"
-        roles={{ clinical: true, canCollect: true, canBill: true }}
+        roles={{ clinical: true, canCollect: true }}
         payments={basePayments}
         packages={[]}
         schedule={baseSchedule}
@@ -274,7 +274,7 @@ describe('PatientStatusStrip', () => {
     rerender(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: false, canCollect: true, canBill: true }}
+        roles={{ clinical: false, canCollect: true }}
         payments={basePayments}
         packages={[]}
         schedule={baseSchedule}
@@ -297,7 +297,7 @@ describe('PatientStatusStrip', () => {
     render(
       <PatientStatusStrip
         patientId="p1"
-        roles={{ clinical: false, canCollect: true, canBill: true }}
+        roles={{ clinical: false, canCollect: true }}
         payments={{ ...basePayments, onCollect: vi.fn() }}
         packages={[]}
         schedule={null}
@@ -314,3 +314,69 @@ describe('PatientStatusStrip', () => {
     expect(payCol.getByRole('button', { name: 'Hide billed & collected' })).toHaveAttribute('aria-expanded', 'true');
   });
 });
+
+describe('PatientStatusStrip: review fixes', () => {
+  const full = (over: Partial<React.ComponentProps<typeof PatientStatusStrip>> = {}) => (
+    <PatientStatusStrip
+      patientId="p1"
+      roles={{ clinical: true, canCollect: true }}
+      payments={{ ...basePayments, onCollect: vi.fn() }}
+      packages={[]}
+      schedule={baseSchedule}
+      stay={<span>stay body</span>}
+      attention={null}
+      {...over}
+    />
+  );
+
+  it('labels Collect with the dues it will actually record when that differs from Outstanding', () => {
+    render(full({ payments: { ...basePayments, collectDuePaise: 90000, onCollect: vi.fn() } }));
+    expect(screen.getByRole('button', { name: 'Collect ₹900' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collect ₹1,500' })).toBeNull();
+  });
+
+  it('"View in schedule" uses the clinic-zone date of an early-morning appointment (05:00 IST)', () => {
+    const next = { ...baseSchedule.next, scheduledAt: '2026-12-01T23:30:00Z' } as Appointment; // 05:00 on 2 Dec in India
+    render(full({ schedule: { ...baseSchedule, next } }));
+    const link = screen.getByRole('link', { name: 'View in schedule →' });
+    expect(JSON.parse(link.getAttribute('data-search') ?? '{}')).toEqual({ date: '2026-12-02' });
+  });
+
+  it('uses no divide-* rules; at the two-column width each cell has its own borders and a lone last cell spans both', () => {
+    render(full());
+    const pay = screen.getByTestId('status-col-payments');
+    const sched = screen.getByTestId('status-col-schedule');
+    const stay = screen.getByTestId('status-col-stay');
+    expect(pay.parentElement?.className).not.toMatch(/divide-/);
+    expect(pay.className).toContain('tab:border-r');
+    expect(sched.className).toContain('tab:border-t-0');
+    expect(stay.className).toContain('tab:border-t');
+    expect(stay.className).toContain('tab:col-span-2');
+  });
+
+  it('stacks the money tiles 2-up when three or more columns share the row, and 3-up with fewer', () => {
+    const { unmount } = render(full());
+    expect(screen.getByTestId('payments-tiles').className).not.toContain('sm:grid-cols-3');
+    unmount();
+    render(full({ stay: null }));
+    expect(screen.getByTestId('payments-tiles').className).toContain('sm:grid-cols-3');
+  });
+
+  it('lets the Collect pill wrap and makes the phone totals toggle a 44px control wired to what it shows', () => {
+    render(full());
+    const collect = screen.getByRole('button', { name: 'Collect ₹1,500' });
+    expect(collect.className).toContain('whitespace-normal');
+    expect(collect.parentElement?.className).toContain('flex-wrap');
+    const toggle = screen.getByRole('button', { name: 'Show billed & collected' });
+    expect(toggle.className).toContain('min-h-11');
+    const ids = (toggle.getAttribute('aria-controls') ?? '').split(' ');
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(document.getElementById(id)).not.toBeNull();
+  });
+
+  it('keeps each open package\'s session count and last visit under it', () => {
+    render(full({ packages: [makePkg('a', { sessionsLogged: 4, lastVisitOn: '2026-11-28', daysSinceLastVisit: 2 })] }));
+    expect(screen.getByTestId('package-last-visit')).toHaveTextContent('4 sessions · last 28/11 · 2 days ago');
+  });
+});
+

@@ -72,7 +72,12 @@ export function PatientViewTabs({
         >
           {label}
           {key === 'notes' && notesDot && (
-            <span title="Draft in progress" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--amber)] align-middle" />
+            <span
+              title="Draft in progress"
+              role="img"
+              aria-label="Draft in progress"
+              className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--amber)] align-middle"
+            />
           )}
           {key === 'home-program' && homeProgramDot && <span aria-hidden="true" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-[var(--rust)] align-middle" />}
         </button>

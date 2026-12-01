@@ -50,3 +50,11 @@ describe('PatientViewTabs: Home program', () => {
     expect(onChange).toHaveBeenLastCalledWith('home-program');
   });
 });
+
+describe('PatientViewTabs: draft dot', () => {
+  it('has accessible text, not just a hover title', () => {
+    render(<PatientViewTabs active="visits" visitCount={1} invoiceCount={0} showNotes notesDot onChange={() => {}} />);
+    expect(screen.getByRole('img', { name: 'Draft in progress' })).toBeInTheDocument();
+  });
+});
+

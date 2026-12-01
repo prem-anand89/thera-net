@@ -51,7 +51,7 @@ import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { clinicalPicture } from '@/domain/assessment/clinicalPicture';
 import { hasOpenDraft, headerNoteAction, noteSummary, noteTargetFor } from '@/domain/noteEntry';
-import { computeVisitPaymentState, isCollected } from '@/domain/paymentState';
+import { computeVisitPaymentState, hasDue, isCollected, visitDuePaise } from '@/domain/paymentState';
 import { noteForVisit } from '@/domain/noteLinks';
 import {
   REFERRING_SOURCE_LABELS,
@@ -61,9 +61,10 @@ import {
 import { formatAmount, currencySymbol } from '@/domain/money';
 import { EditPatientModal } from './EditPatientModal';
 import { AdmissionSheet } from './AdmissionSheet';
-import { AddPatientDetailsModal } from '@/features/visits/AddPatientDetailsModal';
 import { partnerPaymentsByVisit } from '@/domain/paymentMethods';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { toLocalDateStr } from '@/domain/schedule';
+import { daysSince } from '@/domain/packageTracking';
 import { selectableForBilling, unbilledInRange, type BillingRange } from './billingSelection';
 import { RecordAdvanceDialog } from '@/components/RecordAdvanceDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
@@ -92,7 +93,6 @@ export function PatientProfilePage() {
   const navigate = useNavigate();
   const [editOpen, setEditOpen] = useState(false);
   const [editPatientId, setEditPatientId] = useState<string | null>(null);
-  const [newPatientId, setNewPatientId] = useState<string | null>(null);
   const [selectedVisitIds, setSelectedVisitIds] = useState<Set<string>>(new Set());
   const [invoicing, setInvoicing] = useState<IssueInvoiceTarget | null>(null);
   const [takingPayment, setTakingPayment] = useState<VisitCardData | null>(null);
@@ -382,18 +382,6 @@ export function PatientProfilePage() {
   // patient's full history including drafts — no extra query needed,
   // unlike Ledger/Workspace which join against a separate clinic-wide fetch.
 
-  // The standalone "Write session notes" entry point's queue — every visit
-  // still flagged for documentation, oldest first (so the batch flow walks
-  // the episode in chronological order, matching how a therapist actually
-  // thinks about "catching up").
-  const needsNoteVisitIds = useMemo(
-    () =>
-      [...visitRows]
-        .filter((v) => v.clinicalStatus === 'pending')
-        .sort((a, b) => a.visitDate.localeCompare(b.visitDate))
-        .map((v) => v.id),
-    [visitRows]
-  );
   const hasSessionNotes = (notes ?? []).some(
     (n) => n.noteMode === 'session' && n.status === 'completed'
   );
@@ -561,7 +549,7 @@ export function PatientProfilePage() {
     [visibleVisitCardRows, selectedVisitIds, isSelectableRow]
   );
   const selectedBillPaise = selectedRows.reduce((sum, r) => sum + r.billPaise, 0);
-  const selectedDuePaise = selectedRows.reduce((sum, r) => sum + Math.max(0, r.billPaise - r.collectedPaise), 0);
+  const selectedDuePaise = selectedRows.reduce((sum, r) => sum + visitDuePaise(r.paymentState, r.billPaise, r.collectedPaise), 0);
 
   const startBulkAction = useCallback(() => {
     if (selectedRows.length === 0) return;
@@ -622,7 +610,7 @@ export function PatientProfilePage() {
     25
   );
 
-  const todayIso = toLocalDateStr(new Date());
+  const todayIso = clinicToday(clinic);
   const missingNotes = useMemo(
     () =>
       splitMissingNotes(
@@ -633,8 +621,13 @@ export function PatientProfilePage() {
     [visitRows, todayIso]
   );
   const outstandingVisitRows = useMemo(
-    () => selectableVisits.filter((r) => r.billPaise > r.collectedPaise),
+    () => selectableVisits.filter((r) => hasDue(r.paymentState)),
     [selectableVisits]
+  );
+  // What "Collect" will actually record: only visits that still owe (an invoice settled another way, or a ₹0 session, owes nothing).
+  const outstandingDuePaise = outstandingVisitRows.reduce(
+    (sum, r) => sum + visitDuePaise(r.paymentState, r.billPaise, r.collectedPaise),
+    0
   );
   const wardOn = clinicCareLocations(clinic).includes('ward');
   const hasAnyStay = Boolean(
@@ -642,16 +635,7 @@ export function PatientProfilePage() {
   );
   const newestVisit = visitRows[0];
   const oldestVisit = visitRows[visitRows.length - 1];
-  const lastVisitDaysAgo = newestVisit
-    ? Math.max(
-        0,
-        Math.round(
-          (Date.UTC(+todayIso.slice(0, 4), +todayIso.slice(5, 7) - 1, +todayIso.slice(8, 10)) -
-            Date.UTC(+newestVisit.visitDate.slice(0, 4), +newestVisit.visitDate.slice(5, 7) - 1, +newestVisit.visitDate.slice(8, 10))) /
-            86_400_000
-        )
-      )
-    : 0;
+  const lastVisitDaysAgo = newestVisit ? Math.max(0, daysSince(newestVisit.visitDate, todayIso)) : 0;
   const visitDates = useMemo(() => {
     const map = new Map<string, string>();
     for (const v of visits ?? []) {
@@ -762,7 +746,7 @@ export function PatientProfilePage() {
         referralDetail={patient.referringSourceDetail}
         admittedLabel={admittedLabel}
         painReported={homeProgramDot}
-        canRecordAdvance={canCollectPayment}
+        canRecordAdvance={canCollectPayment && department !== 'ward'}
         isFrontDesk={isFrontDesk}
         noteAction={noteAction}
         backTo={effectiveBack}
@@ -770,7 +754,7 @@ export function PatientProfilePage() {
         onBook={() => setBookingOpen(true)}
         onRecordAdvance={() => setRecordingAdvance(true)}
         onAdmit={
-          !openStay && clinicCareLocations(clinic).includes('ward') && departments.includes('ward') && entitlements.can('inpatient')
+          !openStay && !hasAnyStay && clinicCareLocations(clinic).includes('ward') && departments.includes('ward') && entitlements.can('inpatient')
             ? () => setAdmitOpen(true)
             : undefined
         }
@@ -795,7 +779,6 @@ export function PatientProfilePage() {
         roles={{
           clinical: canViewClinicalNotes,
           canCollect: canCollectPayment && department !== 'ward',
-          canBill: canBill && ipCanBill,
         }}
         payments={
           visitRows.length > 0 || advanceBalancePaise > 0
@@ -803,12 +786,15 @@ export function PatientProfilePage() {
                 billedPaise: billingSummary.totalBilled,
                 collectedPaise: billingSummary.totalCollected,
                 outstandingPaise: billingSummary.outstandingBalance,
+                collectDuePaise: outstandingVisitRows.length > 0 ? outstandingDuePaise : undefined,
                 billCount: showInvoicesTab ? activeInvoiceCount : 0,
                 advancePaise: advanceBalancePaise,
                 onViewBills: () => setView('invoices'),
                 onRecordAdvance: canCollectPayment ? () => setRecordingAdvance(true) : undefined,
                 onCollect:
-                  canCollectPayment && billingSummary.outstandingBalance > 0
+                  canCollectPayment &&
+                  billingSummary.outstandingBalance > 0 &&
+                  (outstandingVisitRows.length > 0 || showInvoicesTab)
                     ? () => {
                         if (outstandingVisitRows.length > 0) {
                           setBulkCollectAll(true);
@@ -882,7 +868,9 @@ export function PatientProfilePage() {
               patientId={patientId}
               notes={notes ?? []}
               therapistName={nameOfTherapist}
-              needsNoteVisitIds={needsNoteVisitIds}
+              needsNoteVisitIds={missingNotes.recentIds}
+              olderNeedsNoteVisitIds={missingNotes.olderIds}
+              timezone={clinicTimezone(clinic)}
               canWriteNotes={canViewClinicalNotes && visitRows.length > 0}
               noteAction={noteAction}
               backTo={backTo}
@@ -1040,7 +1028,8 @@ export function PatientProfilePage() {
                   <div className="p-5 space-y-4">
                     <ResponsiveVisitList
                       rows={visitsPaged.visible}
-                      assistedRows={assistedDisplayRows}
+                      assistedRows={visitsPaged.page === visitsPaged.pageCount ? assistedDisplayRows : []}
+                      assistedPlacement="after"
                       showDate={true}
                       showPatient={false}
                       columnRole={isFrontDesk ? 'front_desk' : 'clinical'}
@@ -1113,7 +1102,7 @@ export function PatientProfilePage() {
           patientLabel={patient?.name ?? ''}
           rows={(bulkCollectAll ? outstandingVisitRows : selectedRows).map((r) => ({
             visitId: r.visitId,
-            duePaise: Math.max(0, r.billPaise - r.collectedPaise),
+            duePaise: visitDuePaise(r.paymentState, r.billPaise, r.collectedPaise),
           }))}
           onClose={() => {
             setBulkCollecting(false);
@@ -1141,14 +1130,6 @@ export function PatientProfilePage() {
           onSave={() => {
             setEditPatientId(null);
           }}
-        />
-      )}
-
-      {newPatientId && (
-        <AddPatientDetailsModal
-          patientId={newPatientId}
-          onClose={() => setNewPatientId(null)}
-          onOpenEdit={() => setEditPatientId(newPatientId)}
         />
       )}
 

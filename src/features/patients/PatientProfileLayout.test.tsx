@@ -90,6 +90,25 @@ let liveAppointments: unknown[] = [];
 let livePackages: OpenPackageRow[] = [];
 let liveNotes: unknown[] = [];
 let liveAdvances: { id: string; remainingPaise: number }[] = [];
+let liveInvoicePayments: { invoiceId: string; status: string }[] = [];
+let liveAssisted: unknown[] = [];
+let stubVisitList = false;
+let lastListProps: { rows: unknown[]; assistedRows?: unknown[]; assistedPlacement?: string } | null = null;
+
+vi.mock('@/features/visits/assistedVisits', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/visits/assistedVisits')>()),
+  useAssistedVisits: () => liveAssisted,
+}));
+vi.mock('@/components/VisitCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/VisitCard')>();
+  return {
+    ...actual,
+    ResponsiveVisitList: (props: React.ComponentProps<typeof actual.ResponsiveVisitList>) => {
+      lastListProps = props as unknown as typeof lastListProps;
+      return stubVisitList ? <div data-testid="visit-list-stub" /> : <actual.ResponsiveVisitList {...props} />;
+    },
+  };
+});
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (fn: () => unknown) => fn() }));
 vi.mock('@/services', () => ({
@@ -100,7 +119,7 @@ vi.mock('@/services', () => ({
     visitCredits: { listByVisitIds: () => [] },
     patientModuleEnrollments: { getActive: () => undefined },
     invoices: { list: () => [] },
-    invoicePayments: { list: () => [] },
+    invoicePayments: { list: () => liveInvoicePayments },
     appointments: { listByClinic: () => liveAppointments },
     payments: { list: () => [] },
     catalog: { list: () => [{ id: 's1', name: 'Physiotherapy' }] },
@@ -142,8 +161,16 @@ beforeEach(() => {
   livePackages = [];
   liveNotes = [];
   liveAdvances = [];
+  liveInvoicePayments = [];
+  liveAssisted = [];
+  stubVisitList = false;
+  lastListProps = null;
+  mockClinic.timezone = 'Asia/Kolkata';
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('Patient profile header card', () => {
   it('shows identity and care lines only, omitting follow-up, next appointment, package, outstanding and Advance ₹N pills', () => {
@@ -572,5 +599,83 @@ describe('Lists, Pager, Select unbilled & role column defaults (Step 4)', () => 
       therapist: true,
       service: false,
     });
+  });
+});
+
+describe('Review fixes: collect, paging, clinic time, ward, notes, header', () => {
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  it('Collect sums only what is still due: a visit whose invoice is marked paid (no direct payments) is excluded', () => {
+    liveVisits = [
+      visit('v-paid', { actualBillPaise: 50000, invoiceId: 'i1', visitDate: '2026-11-10' }),
+      visit('v-due', { actualBillPaise: 30000, visitDate: '2026-11-11' }),
+    ];
+    liveInvoicePayments = [{ invoiceId: 'i1', status: 'paid' }];
+    render(<PatientProfilePage />);
+    const strip = within(screen.getByTestId('status-col-payments'));
+    fireEvent.click(strip.getByRole('button', { name: 'Collect ₹300' }));
+    // The dialog would have said ₹800 when it also took the settled visit's full bill.
+    expect(screen.getByRole('dialog')).toHaveTextContent('Collect ₹300');
+    expect(screen.getByRole('dialog')).toHaveTextContent('1 visit');
+  });
+
+  it('pages assisted rows with the visits: placed after, and only on the last page', () => {
+    localStorage.setItem('pageSize:patientVisits', '10');
+    stubVisitList = true;
+    liveAssisted = [{ visitId: 'a1', visitDate: '2026-11-01' }];
+    liveVisits = Array.from({ length: 12 }, (_, i) => visit(`v${i + 1}`, { visitDate: `2026-11-${String(20 - i).padStart(2, '0')}` }));
+    render(<PatientProfilePage />);
+    expect(lastListProps?.assistedPlacement).toBe('after');
+    expect(lastListProps?.assistedRows).toHaveLength(0);
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'visits pages' })).getByRole('button', { name: 'Next ›' }));
+    expect(lastListProps?.assistedRows).toHaveLength(1);
+    localStorage.removeItem('pageSize:patientVisits');
+  });
+
+  it('works out "this month" missing notes in the clinic zone, not the device zone', () => {
+    mockClinic.timezone = 'Pacific/Auckland'; // 2026-12-02 01:00 there while it is still 12-01 in UTC and India
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+    liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-02' })];
+    render(<PatientProfilePage />);
+    const col = screen.getByTestId('status-col-attention');
+    expect(col).toHaveTextContent('1 older without a note');
+    expect(col).not.toHaveTextContent('this month');
+  });
+
+  it('hides + Advance in the header on the ward, like the status strip does', () => {
+    currentDept = 'ward';
+    render(<PatientProfilePage />);
+    expect(within(header()).queryByRole('button', { name: '+ Advance' })).toBeNull();
+    expect(within(screen.getByTestId('status-col-payments')).queryByRole('button', { name: '+ Advance' })).toBeNull();
+  });
+
+  it('Notes tab: "Add N missing notes" covers this month only; older ones sit behind their own line', () => {
+    liveVisits = [
+      visit('v-new', { clinicalStatus: 'pending', visitDate: today() }),
+      visit('v-old', { clinicalStatus: 'pending', visitDate: '2025-01-05' }),
+    ];
+    searchState = { view: 'notes' };
+    render(<PatientProfilePage />);
+    const tab = within(screen.getByRole('region', { name: 'Notes' }));
+    expect(JSON.parse(tab.getByRole('link', { name: 'Add the missing note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v-new']);
+    expect(JSON.parse(tab.getByRole('link', { name: '1 older without a note' }).getAttribute('data-search') ?? '{}').visitIds).toEqual(['v-old']);
+    expect(screen.getByRole('tab', { name: /Notes \(0 · 1 missing\)/ })).toBeInTheDocument();
+  });
+
+  it('offers Admit to ward once: the Stay column has it after a past stay, so the header ⋯ goes away', () => {
+    liveStays = [stay({ dischargedOn: '2026-11-05' })];
+    render(<PatientProfilePage />);
+    expect(within(header()).queryByRole('button', { name: 'More actions' })).toBeNull();
+    expect(within(screen.getByTestId('status-col-stay')).getByRole('button', { name: 'Admit to ward' })).toBeInTheDocument();
+  });
+
+  it('keeps the header action groups in reading order (note/New visit first, then Book/icons) at every width', () => {
+    render(<PatientProfilePage />);
+    const actions = screen.getByTestId('patient-header-actions');
+    const newVisit = within(actions).getByRole('link', { name: 'New visit' });
+    const edit = within(actions).getByRole('button', { name: 'Edit patient' });
+    expect(newVisit.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(actions.innerHTML).not.toMatch(/(^|[\s"])(tab:|desktop:)?order-[12]/);
   });
 });
