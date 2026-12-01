@@ -189,6 +189,9 @@ describe('SessionNoteEditor (Step 2)', () => {
     render(<SessionNoteEditorPage />);
     expect(await screen.findByText('Meera Iyer')).toBeInTheDocument();
     expect(screen.getByTestId('planned-focus-banner')).toHaveTextContent('Re-check flexion');
+    // Closed by default below the desktop breakpoint (jsdom has none), opened with the Context button (A11).
+    expect(screen.queryByTestId('session-context-card')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }));
     expect(screen.getAllByTestId('session-context-card')[0]).toHaveTextContent('Post-TKR stiffness');
 
     // Clicking Complete before filling Intervention/Safety shows non-blocking checklist
@@ -412,3 +415,95 @@ describe('SessionNoteEditor (Step 2)', () => {
     ]);
   });
 });
+
+describe('SessionNoteEditor review fixes', () => {
+  it('Context card is open by default on a desktop-width screen (A11)', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes('62.5rem'), media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    try {
+      render(<SessionNoteEditorPage />);
+      await screen.findByLabelText('S — Subjective');
+      expect(screen.getAllByTestId('session-context-card').length).toBeGreaterThan(0);
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('progress review labels the ASSESSMENT value as Baseline, not the last session\'s value, and lists every active goal (A2, A7)', async () => {
+    const assess = mockNotes[0].assessmentPayload as unknown as { plan: { goals: unknown[] } };
+    assess.plan.goals.push(
+      { description: 'Climb 12 stairs', term: 'Short-term', status: 'Progressing' },
+      { description: 'Squat to 90', term: 'Long-term', status: 'Active' },
+      { description: 'Return to run', term: 'Long-term', status: 'Active' }
+    );
+    mockNotes.push({
+      ...mockNotes[1],
+      id: 's2',
+      assessmentPayload: {
+        version: '1.1',
+        kind: 'session',
+        noteDepth: 'visit',
+        subjective: { painNrs: 3, oneLiner: '' },
+        intervention: { treatments: ['ROM'] },
+        measures: [{ findingId: makePinId('rom', 'Knee', 'Knee flexion'), name: 'Knee flexion', value: '120°' }],
+      },
+      updatedAt: '2026-11-29T09:00:00Z',
+    });
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    fireEvent.click(screen.getByRole('button', { name: 'More session actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add progress review' }));
+    const card = screen.getByTestId('progress-review-card');
+    const row = within(card).getByText('Knee flexion').closest('tr')!;
+    const cells = within(row).getAllByRole('cell');
+    expect(cells[1]).toHaveTextContent('R 100°'); // baseline: the assessment's own value
+    expect(cells[1]).not.toHaveTextContent('120');
+    for (const g of ['Walk 1 km', 'Climb 12 stairs', 'Squat to 90', 'Return to run']) {
+      expect(within(card).getByText(g)).toBeInTheDocument();
+    }
+    // two goals check in independently and are stored with a stable id plus the wording
+    fireEvent.click(within(card).getAllByRole('button', { name: 'Behind' })[3]);
+    fireEvent.click(within(card).getAllByRole('button', { name: 'Achieved' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    const saved = saveSessionNoteMock.mock.calls[0][1] as { goalCheckins: { goalId: string; description: string; status: string }[]; version: string };
+    expect(saved.version).toBe('1.1');
+    expect(saved.goalCheckins).toHaveLength(2);
+    expect(saved.goalCheckins.map((c) => c.description).sort()).toEqual(['Return to run', 'Walk 1 km']);
+    expect(saved.goalCheckins.every((c) => /^goal-\d+-/.test(c.goalId))).toBe(true);
+  });
+
+  it('Repeat last session adds to today\'s treatments instead of replacing them (A3)', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    fireEvent.click(screen.getByRole('button', { name: '+ Other' }));
+    fireEvent.change(screen.getByLabelText('Custom technique'), { target: { value: 'Cupping' } });
+    fireEvent.keyDown(screen.getByLabelText('Custom technique'), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat last session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    const saved = saveSessionNoteMock.mock.calls[0][1] as { intervention: { treatments: string[] } };
+    expect(saved.intervention.treatments).toEqual(expect.arrayContaining(['Cupping', 'ROM']));
+  });
+
+  it('removing the progress review stores no review fields (A12)', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    fireEvent.click(screen.getByRole('button', { name: 'More session actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add progress review' }));
+    const card = screen.getByTestId('progress-review-card');
+    fireEvent.click(within(card).getByRole('button', { name: 'Plateaued' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Continue' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Remove from this session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    const saved = saveSessionNoteMock.mock.calls[0][1] as { assessment: string; plan: string; noteDepth: string };
+    expect(saved.noteDepth).toBe('visit');
+    expect(saved.assessment).toBe('');
+    expect(saved.plan).toBe('');
+  });
+});
+

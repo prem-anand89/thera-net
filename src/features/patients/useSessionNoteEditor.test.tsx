@@ -13,6 +13,8 @@ let mockVisit: Visit | undefined;
 let mockExistingNote: ConsultationNote | undefined;
 let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
+let mockNotes: ConsultationNote[] = [];
+let mockPatientVisits: Visit[] = [];
 const saveSessionNoteMock = vi.fn();
 const putEnrollmentMock = vi.fn();
 
@@ -86,6 +88,7 @@ vi.mock('@/services', () => ({
     },
     visits: {
       get: async () => mockVisit,
+      list: async () => mockPatientVisits,
     },
     patientModuleEnrollments: {
       get: async (id: string) => ({
@@ -103,6 +106,7 @@ vi.mock('@/services', () => ({
   },
   consultationNoteService: {
     getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
+    listByPatient: async () => mockNotes,
     saveSessionNote: (...args: unknown[]) => saveSessionNoteMock(...args),
   },
 }));
@@ -125,6 +129,12 @@ function Harness({ visitId = null, noteId }: { visitId?: string | null; noteId?:
       <div data-testid="editor-error">{editor.error ?? ''}</div>
       <button type="button" onClick={() => void editor.updateEnrollmentSettings({ careSetting: 'home' })}>
         Switch to home
+      </button>
+      <div data-testid="previous-session">{editor.previousSession?.note.id ?? ''}</div>
+      <div data-testid="previous-review">{editor.previousReview?.note.id ?? ''}</div>
+      <div data-testid="visit-number">{editor.visitNumber}</div>
+      <button type="button" onClick={() => void editor.save('draft')}>
+        Save now
       </button>
       <div data-testid="can-change-therapist">{String(editor.canChangeTherapist)}</div>
       <div data-testid="can-start-own">{String(editor.canStartOwnDraft)}</div>
@@ -166,6 +176,8 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     mockExistingNote = undefined;
     mockOpenDraft = undefined;
     mockOutboxEntries = [];
+    mockNotes = [];
+    mockPatientVisits = [];
     saveSessionNoteMock.mockReset();
     saveSessionNoteMock.mockResolvedValue({ id: 'sn-1' });
   });
@@ -271,5 +283,94 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     await waitFor(() =>
       expect(screen.getByTestId('editor-error').textContent).toMatch(/Could not save episode settings/i)
     );
+  });
+
+  const completedSession = (id: string, visitId: string | null, updatedAt: string, over: Record<string, unknown> = {}) =>
+    ({
+      id,
+      clinicId: 'c1',
+      patientId: 'p1',
+      therapistId: 'th-1',
+      visitId,
+      enrollmentId: 'enr-1',
+      noteMode: 'session',
+      status: 'completed',
+      updatedAt,
+      assessmentPayload: {
+        version: '1.1',
+        kind: 'session',
+        noteDepth: 'visit',
+        subjective: { painNrs: 3, oneLiner: '' },
+        intervention: { treatments: ['IFT'] },
+        ...over,
+      },
+    }) as unknown as ConsultationNote;
+
+  it('a retrospective note reads the session BEFORE its own visit date as "last", not a later one, and numbers by clinical date (A4)', async () => {
+    mockIsAdmin = true;
+    mockVisit = { id: 'v-old', therapistId: 'th-1', visitDate: '2026-11-10' } as Visit;
+    mockPatientVisits = [
+      { id: 'v-early', visitDate: '2026-11-05' } as Visit,
+      { id: 'v-old', visitDate: '2026-11-10' } as Visit,
+      { id: 'v-late', visitDate: '2026-11-25' } as Visit,
+    ];
+    mockNotes = [
+      completedSession('early', 'v-early', '2026-12-01T09:00:00Z'), // edited last, but clinically first
+      completedSession('late', 'v-late', '2026-11-25T09:00:00Z'),
+      { ...completedSession('other-episode', null, '2026-11-08T09:00:00Z'), enrollmentId: 'enr-other' } as ConsultationNote,
+    ];
+    render(<Harness visitId="v-old" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    await waitFor(() => expect(screen.getByTestId('previous-session').textContent).toBe('early'));
+    expect(screen.getByTestId('visit-number').textContent).toBe('2');
+  });
+
+  it('only a v1.1 review counts as the previous review, not a legacy v1.0 session (A1)', async () => {
+    mockNotes = [
+      completedSession('legacy', null, '2026-11-20T09:00:00Z', { version: '1.0', noteDepth: undefined, assessment: 'improving', plan: 'continue' }),
+      completedSession('review', null, '2026-11-10T09:00:00Z', { noteDepth: 'progress', assessment: 'on_track', plan: 'continue' }),
+    ];
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('previous-session').textContent).toBe('legacy'));
+    expect(screen.getByTestId('previous-review').textContent).toBe('review');
+  });
+
+  it('stamps version 1.1 on save, even for an edited v1.0 draft (A13)', async () => {
+    mockExistingNote = {
+      ...completedSession('d1', null, '2026-11-29T09:00:00Z'),
+      status: 'draft',
+      assessmentPayload: {
+        version: '1.0',
+        kind: 'session',
+        enrollmentId: 'enr-1',
+        subjective: { painNrs: 4, oneLiner: '' },
+        objective: '',
+        intervention: { treatments: [] },
+        assessment: 'improving',
+        plan: 'continue',
+      },
+    } as ConsultationNote;
+    render(<Harness noteId="d1" />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect(saveSessionNoteMock.mock.calls[0][1]).toMatchObject({ version: '1.1', noteDepth: 'progress', assessment: 'improving' });
+  });
+
+  it('a failed push of the episode (patient_module_enrollments) shows the Not synced state (A15)', async () => {
+    mockOutboxEntries = [
+      {
+        seq: 11,
+        table: 'patient_module_enrollments',
+        rowId: 'enr-1',
+        op: 'upsert',
+        ts: 1,
+        error: 'column care_setting does not exist',
+        errorCode: 'PGRST204',
+      } as OutboxEntry,
+    ];
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('save-indicator').textContent).toBe('failed'));
+    expect(screen.getByTestId('sync-error').textContent).not.toBe('');
   });
 });

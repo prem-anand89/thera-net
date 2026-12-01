@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
@@ -122,11 +123,6 @@ export function InsurerPacketPage() {
     return heavy[heavy.length - 1];
   }, [enrollmentNotes]);
 
-  const { sessions, therapistById, treatingTherapists } = useMemo(
-    () => buildSessionLog(enrollmentNotes ?? [], therapists ?? []),
-    [enrollmentNotes, therapists]
-  );
-
   // The visits this episode's notes actually document — the join the
   // invoice section reads through (visitId → visits.invoiceId → invoice),
   // no new query shape.
@@ -138,6 +134,21 @@ export function InsurerPacketPage() {
     return [...ids];
   }, [enrollmentNotes]);
   const visits = useLiveQuery(() => repos.visits.listByIds(visitIds), [visitIds]);
+
+  // The same visit-date map SessionLogPrintPage builds, so the session log in this packet is ordered and dated by the
+  // clinical visit date exactly like the standalone log.
+  const visitDates = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of visits ?? []) {
+      if (v.id && v.visitDate) map.set(v.id, v.visitDate);
+    }
+    return map;
+  }, [visits]);
+  const zone = clinicTimezone(clinic);
+  const { sessions, therapistById, treatingTherapists } = useMemo(
+    () => buildSessionLog(enrollmentNotes ?? [], therapists ?? [], visitDates, zone),
+    [enrollmentNotes, therapists, visitDates, zone]
+  );
 
   const invoiceIds = useMemo(() => {
     const ids = new Set<string>();

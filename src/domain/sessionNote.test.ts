@@ -8,7 +8,10 @@ import {
   SESSION_PLAN_OPTIONS,
   computeSessionDerivedFields,
   emptySessionPayload,
+  goalCheckinId,
+  isProgressReviewPayload,
   upcastSessionPayload,
+  withoutReviewFields,
 } from './sessionNote';
 
 describe('sessionNote v1.1', () => {
@@ -73,3 +76,70 @@ describe('sessionNote v1.1', () => {
     expect(PROGRESS_PLAN_OPTIONS.map((o) => o.value)).toEqual(['continue', 'modify', 'discharge']);
   });
 });
+
+describe('v1.0 is not a progress review (A1)', () => {
+  const legacy = {
+    version: '1.0',
+    kind: 'session',
+    enrollmentId: 'e',
+    subjective: { painNrs: 4, oneLiner: '' },
+    objective: '',
+    intervention: { treatments: [] },
+    assessment: 'improving',
+    plan: 'continue',
+  };
+
+  it('keeps version 1.0 on upcast, so it never counts as a review', () => {
+    const up = upcastSessionPayload(legacy);
+    expect(up.version).toBe('1.0');
+    expect(up.noteDepth).toBe('progress');
+    expect(isProgressReviewPayload(up)).toBe(false);
+  });
+
+  it('treats a versionless payload with no depth as legacy, and an explicit depth as v1.1', () => {
+    const { version: _v, ...noVersion } = legacy;
+    void _v;
+    expect(isProgressReviewPayload(upcastSessionPayload(noVersion))).toBe(false);
+    expect(isProgressReviewPayload(upcastSessionPayload({ ...noVersion, noteDepth: 'progress' }))).toBe(true);
+    expect(isProgressReviewPayload(upcastSessionPayload({ ...legacy, version: '1.1', noteDepth: 'visit' }))).toBe(false);
+  });
+});
+
+describe('a removed progress review leaves no review fields (A12)', () => {
+  it('upcast drops review-only fields from a visit-depth note, keeps them on a review', () => {
+    const stored = {
+      version: '1.1',
+      kind: 'session',
+      enrollmentId: 'e',
+      subjective: { painNrs: null, oneLiner: '' },
+      objective: '',
+      intervention: { treatments: ['IFT'] },
+      assessment: 'plateaued',
+      plan: 'discharge',
+      goalCheckins: [{ goalId: 'g', status: 'behind' }],
+      planOfCare: { dischargeReason: 'Goals achieved' },
+      outcomes: [{ id: 'lefs' }],
+    };
+    const visit = upcastSessionPayload({ ...stored, noteDepth: 'visit' });
+    expect(visit.assessment).toBe('');
+    expect(visit.plan).toBe('');
+    expect(visit.goalCheckins).toBeUndefined();
+    expect(visit.planOfCare).toBeUndefined();
+    expect(visit.outcomes).toBeUndefined();
+    expect(visit.intervention.treatments).toEqual(['IFT']);
+    const review = upcastSessionPayload({ ...stored, noteDepth: 'progress' });
+    expect(review.assessment).toBe('plateaued');
+    expect(review.goalCheckins).toHaveLength(1);
+    expect(withoutReviewFields(review).planOfCare).toBeUndefined();
+  });
+});
+
+describe('goalCheckinId (A7)', () => {
+  it('is stable, position-aware and distinct for two goals with the same wording', () => {
+    const g = { description: 'Walk 1 km' };
+    expect(goalCheckinId(g, 0)).toBe(goalCheckinId({ description: 'Walk 1 km' }, 0));
+    expect(goalCheckinId(g, 0)).not.toBe(goalCheckinId(g, 1));
+    expect(goalCheckinId(g, 0)).not.toBe(goalCheckinId({ description: 'Climb stairs' }, 0));
+  });
+});
+

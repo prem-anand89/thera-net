@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
+import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
 import { ScaleWidget } from '@/components/ScaleWidget';
 import { pillAccent, pillAttention, pillPrimary, pillSmAccent, pillSmPrimary, linkChip } from '@/components/ui';
+import { dateInZone } from '@/domain/assessment/clinicalPicture';
 import { pinnedMeasures } from '@/domain/assessment/pins';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { addDaysISO } from '@/domain/hep';
-import { toLocalDateStr } from '@/domain/schedule';
 import {
   SESSION_HEP_ADHERENCE_OPTIONS,
   SESSION_PROGRESSION_OPTIONS,
@@ -177,6 +179,7 @@ export function SessionNoteEditorView({
   secondaryActionLabel = 'Save draft',
   extraActions,
 }: SessionNoteEditorViewProps) {
+  const clinic = useClinic();
   const [showPainScale, setShowPainScale] = useState(false);
   const [showCustomTx, setShowCustomTx] = useState(false);
   const [customTxInput, setCustomTxInput] = useState('');
@@ -249,7 +252,7 @@ export function SessionNoteEditorView({
   const safety = payload.safety ?? null;
   const safetyOpen = safety !== null && !safety.ok;
   const backSearch = backTo ? { from: backTo } : undefined;
-  const todayIso = toLocalDateStr(new Date());
+  const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
 
   function toggleTx(tx: string) {
     const current = payload.intervention.treatments;
@@ -278,20 +281,28 @@ export function SessionNoteEditorView({
     setShowCustomTx(false);
   }
 
+  /** Adds what the last session did without touching what is already entered today: treatments are unioned, a parameter
+   *  or note typed today wins over the carried one. */
   function repeatLastIntervention() {
     if (!previousSession) return;
     const prevInt = previousSession.payload.intervention;
-    setCarriedTx(new Set(prevInt.treatments));
+    const have = new Set(payload.intervention.treatments);
+    const added = prevInt.treatments.filter((tx) => !have.has(tx));
+    setCarriedTx((prev) => new Set([...prev, ...added]));
     const nextNote =
       payload.intervention.note?.trim()
         ? payload.intervention.note
         : prevInt.note?.trim()
           ? prevInt.note
           : payload.intervention.note;
+    const params = { ...(payload.intervention.params ?? {}) };
+    for (const [tx, val] of Object.entries(prevInt.params ?? {})) {
+      if (!params[tx]?.trim()) params[tx] = val;
+    }
     update('intervention', {
       ...payload.intervention,
-      treatments: [...prevInt.treatments],
-      params: { ...(prevInt.params ?? {}) },
+      treatments: [...payload.intervention.treatments, ...added],
+      params,
       ...(nextNote !== undefined ? { note: nextNote } : {}),
     });
   }
@@ -837,6 +848,7 @@ export function SessionNoteEditorView({
             measures={payload.measures ?? []}
             objectiveText={payload.objective}
             outcomes={payload.outcomes ?? []}
+            baselineOutcomes={latestAssessment?.outcomes}
             assessmentRegion={latestAssessment?.chiefComplaint.anatomicalRegion ?? ''}
             isProgressReview={isProgressReview}
             readOnly={readOnly}

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
+import { useClinic } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
+import { dateInZone } from '@/domain/assessment/clinicalPicture';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { SessionNoteEditorView } from './SessionNoteEditorBody';
 import { useSessionNoteEditor } from './useSessionNoteEditor';
@@ -29,7 +32,11 @@ export function SessionNoteEditorPage() {
     from?: PatientProfileBackTarget;
   };
 
-  const [contextOpen, setContextOpen] = useState(true);
+  const clinic = useClinic();
+  // The Clinical context is a side column on desktop (open) but a block above the form on phone / tablet: closed there until asked for.
+  const [contextOpen, setContextOpen] = useState(
+    () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(min-width: 62.5rem)').matches)
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [exitToast, setExitToast] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -91,7 +98,7 @@ export function SessionNoteEditorPage() {
   const alerts = editor.latestAssessment ? safetyAlerts(editor.latestAssessment) : [];
   const hasRedAlert = alerts.some((a) => a.label === 'Red flag');
   const dateLabel = formatDateDM(
-    (editor.visitDate ?? new Date().toISOString().slice(0, 10)).slice(0, 10)
+    (editor.visitDate ?? dateInZone(new Date(), clinicTimezone(clinic))).slice(0, 10)
   );
   const isProgress = editor.payload.noteDepth === 'progress';
 

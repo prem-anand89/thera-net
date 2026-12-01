@@ -7,6 +7,8 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
+import { outcomeLine } from '@/domain/assessment/outcomes';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
@@ -15,8 +17,12 @@ import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import {
   ALL_SESSION_ASSESSMENT_OPTIONS,
+  isProgressReviewPayload,
   PROGRESS_PLAN_OPTIONS,
+  SESSION_HEP_ADHERENCE_OPTIONS,
   SESSION_PLAN_OPTIONS,
+  SESSION_PROGRESSION_OPTIONS,
+  SESSION_RESPONSE_OPTIONS,
   SESSION_SINCE_LAST_OPTIONS,
   upcastSessionPayload,
   type SessionNotePayload,
@@ -26,6 +32,65 @@ import type { Clinic, ConsultationNote, Patient, Therapist } from '@/domain/type
 const ASSESSMENT_LABEL = new Map(ALL_SESSION_ASSESSMENT_OPTIONS.map((o) => [o.value, o.label]));
 const PLAN_LABEL = new Map([...SESSION_PLAN_OPTIONS, ...PROGRESS_PLAN_OPTIONS].map((o) => [o.value, o.label]));
 const SINCE_LAST_LABEL = new Map(SESSION_SINCE_LAST_OPTIONS.map((o) => [o.value, o.label]));
+const HEP_LABEL = new Map(SESSION_HEP_ADHERENCE_OPTIONS.map((o) => [o.value, o.label]));
+const PROGRESSION_LABEL = new Map(SESSION_PROGRESSION_OPTIONS.map((o) => [o.value, o.label]));
+const RESPONSE_LABEL = new Map(SESSION_RESPONSE_OPTIONS.map((o) => [o.value, o.label]));
+const MOBILITY_AID_LABEL: Record<string, string> = { frame: 'frame', crutches: 'crutches', stick: 'stick', none: 'no aid' };
+const STAIRS_LABEL: Record<string, string> = {
+  unable: 'unable',
+  rail: 'with rail',
+  step_to: 'step-to',
+  reciprocal: 'reciprocal',
+};
+
+/** True for a periodic progress review (a v1.1 note with the review on); a v1.0 note upcast to depth 'progress' is not one. */
+function isReviewSession(payload: SessionNotePayload): boolean {
+  return (
+    isProgressReviewPayload(payload) &&
+    Boolean(
+      payload.measures?.length ||
+        payload.goalCheckins?.length ||
+        payload.outcomes?.length ||
+        payload.planOfCare ||
+        payload.assessment
+    )
+  );
+}
+
+/** One compact line of the daily charting a v1.0 note never had: safety, daily measures, response, HEP, memo, home block. '' when none. */
+export function sessionDetailLine(payload: SessionNotePayload): string {
+  const parts: string[] = [];
+  const safety = payload.safety;
+  if (safety && !safety.ok) {
+    const flags = safety.flags.join(', ');
+    parts.push(
+      `Safety: ${flags || 'concern noted'}${safety.action ? ` → ${safety.action}` : ''}${safety.note ? ` (${safety.note})` : ''}`
+    );
+  }
+  const measures = (payload.measures ?? []).filter((m) => m.value || m.afterValue);
+  if (measures.length > 0) {
+    parts.push(
+      `Measures: ${measures
+        .map((m) => `${m.name} ${m.value}${m.afterValue ? ` → ${m.afterValue}` : ''}${m.painful ? ' (painful)' : ''}`)
+        .join('; ')}`
+    );
+  }
+  if (payload.sessionResponse) parts.push(`Response: ${RESPONSE_LABEL.get(payload.sessionResponse)}`);
+  if (payload.intervention.progression) parts.push(`Progression: ${PROGRESSION_LABEL.get(payload.intervention.progression)}`);
+  if (payload.hepAdherence) parts.push(`HEP: ${HEP_LABEL.get(payload.hepAdherence)}`);
+  const home = payload.home;
+  if (home) {
+    const h: string[] = [];
+    if (home.mobilityAid) h.push(`aid ${MOBILITY_AID_LABEL[home.mobilityAid] ?? home.mobilityAid}`);
+    if (home.stairs) h.push(`stairs ${STAIRS_LABEL[home.stairs] ?? home.stairs}`);
+    if (home.caregiverEducation?.length) h.push(`caregiver education: ${home.caregiverEducation.join(', ')}`);
+    if (home.caregiverNote?.trim()) h.push(home.caregiverNote.trim());
+    if (h.length > 0) parts.push(`Home visit: ${h.join('; ')}`);
+  }
+  const memo = payload.nextVisitMemo?.trim();
+  if (memo) parts.push(`Next visit: ${memo}`);
+  return parts.join(' · ');
+}
 
 function formatTreatmentsWithParams(payload: SessionNotePayload): string {
   const params = payload.intervention.params ?? {};
@@ -52,7 +117,9 @@ export interface SessionLogSession {
 export function buildSessionLog(
   enrollmentNotes: readonly ConsultationNote[],
   therapists: readonly Therapist[],
-  visitDates?: ReadonlyMap<string, string>
+  visitDates?: ReadonlyMap<string, string>,
+  /** The clinic's time zone: a note's dates are read there, not in UTC or the device's zone. */
+  timeZone?: string
 ): {
   sessions: SessionLogSession[];
   therapistById: Map<string, Therapist>;
@@ -63,8 +130,8 @@ export function buildSessionLog(
     .map((n) => ({
       note: n,
       payload: upcastSessionPayload(n.assessmentPayload ?? {}),
-      clinicalDate: clinicalDateFor(n, visitDates),
-      editedDate: n.updatedAt.slice(0, 10),
+      clinicalDate: clinicalDateFor(n, visitDates, timeZone),
+      editedDate: clinicalDateFor({ visitId: null, updatedAt: n.updatedAt }, undefined, timeZone),
     }))
     .sort(
       (a, b) =>
@@ -187,22 +254,14 @@ export function SessionLogContent({
           </section>
 
           {/* Highlighted Progress Reviews (v1.1 noteDepth === 'progress' with review fields) */}
-          {sessions.some(
-            ({ payload }) =>
-              payload.noteDepth === 'progress' &&
-              (payload.measures?.length || payload.goalCheckins?.length || payload.planOfCare || payload.assessment)
-          ) && (
+          {sessions.some(({ payload }) => isReviewSession(payload)) && (
             <section className="mt-5">
               <h2 className="border-b border-[var(--border)] pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
                 Progress reviews
               </h2>
               <div className="mt-2 space-y-3">
                 {sessions
-                  .filter(
-                    ({ payload }) =>
-                      payload.noteDepth === 'progress' &&
-                      (payload.measures?.length || payload.goalCheckins?.length || payload.planOfCare || payload.assessment)
-                  )
+                  .filter(({ payload }) => isReviewSession(payload))
                   .map(({ note, payload, clinicalDate, editedDate }) => (
                     <div
                       key={`rev-${note.id}`}
@@ -225,6 +284,29 @@ export function SessionLogContent({
                             .join(' · ')}
                         </p>
                       )}
+                      {payload.outcomes && payload.outcomes.length > 0 && (
+                        <p className="mt-1 text-[var(--ink)]">
+                          <strong>Outcomes:</strong>{' '}
+                          {payload.outcomes
+                            .map(outcomeLine)
+                            .filter((l): l is NonNullable<typeof l> => l !== null)
+                            .map((l) => (l.tail ? `${l.head} (${l.tail})` : l.head))
+                            .join(' · ')}
+                        </p>
+                      )}
+                      {payload.goalCheckins && payload.goalCheckins.length > 0 && (
+                        <p className="mt-1 text-[var(--ink)]">
+                          <strong>Goals:</strong>{' '}
+                          {payload.goalCheckins
+                            .map(
+                              (g) =>
+                                `${g.description ?? g.goalId}: ${
+                                  g.status === 'on_track' ? 'on track' : g.status === 'achieved' ? 'achieved' : 'behind'
+                                }`
+                            )
+                            .join(' · ')}
+                        </p>
+                      )}
                       {payload.assessment && (
                         <p className="mt-1 text-[var(--ink)]">
                           <strong>Impression:</strong> {ASSESSMENT_LABEL.get(payload.assessment) ?? payload.assessment}
@@ -238,6 +320,24 @@ export function SessionLogContent({
                         </p>
                       )}
                     </div>
+                  ))}
+              </div>
+            </section>
+          )}
+
+          {/* Daily charting beyond the trend grid — one compact line per session; v1.0 notes carry none of it. */}
+          {sessions.some(({ payload }) => sessionDetailLine(payload)) && (
+            <section className="mt-5">
+              <h2 className="border-b border-[var(--border)] pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                Session details
+              </h2>
+              <div className="mt-2 space-y-1.5">
+                {sessions
+                  .filter(({ payload }) => sessionDetailLine(payload))
+                  .map(({ note, payload, clinicalDate }) => (
+                    <p key={`det-${note.id}`} className="break-inside-avoid text-xs text-[var(--ink)]">
+                      <span className="font-semibold">{formatDateDMY(clinicalDate)}</span> — {sessionDetailLine(payload)}
+                    </p>
                   ))}
               </div>
             </section>
@@ -358,8 +458,8 @@ export function SessionLogPrintPage() {
   }, [patient]);
 
   const { sessions, therapistById, treatingTherapists } = useMemo(
-    () => buildSessionLog(enrollmentNotes ?? [], therapists ?? [], visitDates),
-    [enrollmentNotes, therapists, visitDates]
+    () => buildSessionLog(enrollmentNotes ?? [], therapists ?? [], visitDates, clinicTimezone(clinic)),
+    [enrollmentNotes, therapists, visitDates, clinic]
   );
 
   if (!canPrintNotes) {

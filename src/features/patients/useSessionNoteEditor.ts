@@ -10,16 +10,21 @@ import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
 import {
+  clinicalDateFor,
   clinicalPicture,
+  dateInZone,
   compareNotesByClinicalDateDesc,
   type ClinicalPicture,
 } from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
-import { toLocalDateStr } from '@/domain/schedule';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import {
   emptySessionPayload,
+  isProgressReviewPayload,
+  SESSION_PAYLOAD_VERSION,
   upcastSessionPayload,
+  withoutReviewFields,
   type SessionNotePayload,
 } from '@/domain/sessionNote';
 import {
@@ -81,8 +86,8 @@ export interface SessionNoteEditor {
   notes: ConsultationNote[];
   picture: ClinicalPicture | null;
   latestAssessment: AssessmentPayloadV14 | null;
-  previousSession: { note: ConsultationNote; payload: SessionNotePayload } | null;
-  previousReview: { note: ConsultationNote; payload: SessionNotePayload } | null;
+  previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
+  previousReview: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   visitNumber: number;
   status: 'draft' | 'completed';
   justCompleted: boolean;
@@ -188,19 +193,21 @@ export function useSessionNoteEditor({
     [isAdmin]
   );
 
+  // A failed push of the note OR of its episode (patient_module_enrollments: the care setting / review cadence columns)
+  // must show as "Not synced"; the episode's failure used to be invisible and retried forever.
   const failedOutbox = useLiveQuery(
     async () =>
-      persistedNoteId
+      persistedNoteId || enrollmentId
         ? db.outbox
             .filter(
               (e) =>
-                e.table === 'consultation_notes' &&
-                e.rowId === persistedNoteId &&
-                Boolean(e.error)
+                Boolean(e.error) &&
+                ((e.table === 'consultation_notes' && e.rowId === persistedNoteId) ||
+                  (e.table === 'patient_module_enrollments' && e.rowId === enrollmentId))
             )
             .first()
         : undefined,
-    [persistedNoteId]
+    [persistedNoteId, enrollmentId]
   );
 
   // Same "don't clobber an in-progress edit" guard NoteEditorPage uses:
@@ -291,10 +298,11 @@ export function useSessionNoteEditor({
   const canStartOwnDraft = !noteId && readOnlyReason === 'colleague' && Boolean(myTherapistId);
 
   const syncError: string | null = failedOutbox?.error
-    ? failedOutbox.errorCode === '42501' || /42501|row-level security/i.test(failedOutbox.error)
+    ? failedOutbox.table === 'consultation_notes' &&
+      (failedOutbox.errorCode === '42501' || /42501|row-level security/i.test(failedOutbox.error))
       ? `This note belongs to ${ownerName}. Only they or an admin can save changes.`
       : toFriendlyMessage({ message: failedOutbox.error, code: failedOutbox.errorCode }) ||
-        syncFailureHeadline(['consultation_notes'])
+        syncFailureHeadline([failedOutbox.table])
     : null;
 
   const effectiveSaveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed' = failedOutbox?.error
@@ -426,6 +434,12 @@ export function useSessionNoteEditor({
       const { nextStatus, explicit, overridePayload } = options;
       if (readOnly || !enrollmentId || !therapistId) return false;
       const effectivePayload = overridePayload ?? payload;
+      // What is stored: always the current payload version (an edited v1.0 draft now carries v1.1 fields), and no stale
+      // review fields on a note whose progress review was removed. The editor state itself stays as typed.
+      const toStore: SessionNotePayload = {
+        ...(effectivePayload.noteDepth === 'progress' ? effectivePayload : withoutReviewFields(effectivePayload)),
+        version: SESSION_PAYLOAD_VERSION,
+      };
       if (overridePayload) {
         setPayload(overridePayload);
       }
@@ -448,7 +462,7 @@ export function useSessionNoteEditor({
             enrollmentId,
             authorizedSessionCount: null,
           },
-          effectivePayload,
+          toStore,
           nextStatus
         );
         setPersistedNoteId(saved.id);
@@ -492,6 +506,7 @@ export function useSessionNoteEditor({
       patientId,
       visitId,
       appointmentId,
+      existingNote?.appointmentId,
       notifyNoteId,
     ]
   );
@@ -558,63 +573,69 @@ export function useSessionNoteEditor({
   }, [patientVisits]);
 
   const notes = useMemo(() => allNotes ?? [], [allNotes]);
-  const todayIso = toLocalDateStr(new Date());
+  const zone = clinicTimezone(clinic);
+  const todayIso = dateInZone(new Date(), zone);
   const picture = useMemo(
-    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates) : null),
-    [notes, todayIso, progressEvery, visitDates]
+    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates, zone) : null),
+    [notes, todayIso, progressEvery, visitDates, zone]
   );
 
   const latestAssessment = useMemo(() => {
     const completedAssess = notes
       .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
       .slice()
-      .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates))[0];
+      .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone))[0];
     return completedAssess?.assessmentPayload ? upcastToV14(completedAssess.assessmentPayload) : null;
-  }, [notes, visitDates]);
+  }, [notes, visitDates, zone]);
 
+  // Where THIS note sits on the clinical timeline: its visit's date, else (a saved note) its own clinical date, else
+  // today in the clinic's zone. A brand-new note sorts after everything dated the same day.
+  const thisNote = notes.find((n) => n.id === persistedNoteId) ?? existingNote;
+  const currentClinicalDate =
+    linkedVisit?.visitDate ?? (thisNote ? clinicalDateFor(thisNote, visitDates, zone) : todayIso);
+  const currentUpdatedAt = thisNote?.updatedAt ?? '\uffff';
+
+  // The sessions "last session / last values / visit number" are read from: this episode's completed session notes that
+  // came strictly BEFORE this note (a retrospective or batch note must not read a later session as its "last").
   const completedSessions = useMemo(
     () =>
       notes
-        .filter(
-          (n) =>
-            n.status === 'completed' &&
-            n.noteMode === 'session' &&
-            n.assessmentPayload &&
-            n.id !== persistedNoteId
-        )
+        .filter((n) => {
+          if (n.status !== 'completed' || n.noteMode !== 'session' || !n.assessmentPayload) return false;
+          if (n.id === persistedNoteId) return false;
+          if (enrollmentId && n.enrollmentId !== enrollmentId) return false;
+          const d = clinicalDateFor(n, visitDates, zone);
+          return d < currentClinicalDate || (d === currentClinicalDate && n.updatedAt < currentUpdatedAt);
+        })
         .slice()
-        .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates)),
-    [notes, persistedNoteId, visitDates]
+        .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, zone)),
+    [notes, persistedNoteId, enrollmentId, visitDates, zone, currentClinicalDate, currentUpdatedAt]
   );
 
   const previousSession = useMemo(() => {
     const prev = completedSessions[0];
-    return prev?.assessmentPayload ? { note: prev, payload: upcastSessionPayload(prev.assessmentPayload) } : null;
-  }, [completedSessions]);
+    return prev?.assessmentPayload
+      ? {
+          note: prev,
+          payload: upcastSessionPayload(prev.assessmentPayload),
+          clinicalDate: clinicalDateFor(prev, visitDates, zone),
+        }
+      : null;
+  }, [completedSessions, visitDates, zone]);
 
   const previousReview = useMemo(() => {
-    const prev = completedSessions.find(
-      (n) => upcastSessionPayload(n.assessmentPayload!).noteDepth === 'progress'
-    );
-    return prev?.assessmentPayload ? { note: prev, payload: upcastSessionPayload(prev.assessmentPayload) } : null;
-  }, [completedSessions]);
+    const prev = completedSessions.find((n) => isProgressReviewPayload(upcastSessionPayload(n.assessmentPayload!)));
+    return prev?.assessmentPayload
+      ? {
+          note: prev,
+          payload: upcastSessionPayload(prev.assessmentPayload),
+          clinicalDate: clinicalDateFor(prev, visitDates, zone),
+        }
+      : null;
+  }, [completedSessions, visitDates, zone]);
 
-  const visitNumber = useMemo(() => {
-    const inEnrollment = notes.filter(
-      (n) =>
-        n.noteMode === 'session' &&
-        n.status === 'completed' &&
-        (!enrollmentId || n.enrollmentId === enrollmentId)
-    );
-    if (status === 'completed' && persistedNoteId) {
-      const idx = inEnrollment
-        .slice()
-        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
-        .findIndex((n) => n.id === persistedNoteId);
-      if (idx >= 0) return idx + 1;
-    }
-    return inEnrollment.length + 1;
-  }, [notes, enrollmentId, status, persistedNoteId]);
+  // Ordered by clinical date, not by when the note was last edited.
+  const visitNumber = completedSessions.length + 1;
 
   const completeVisitAppointment =
     canCollectPayment && linkedAppointment && !linkedAppointment.visitId && !linkedVisitId

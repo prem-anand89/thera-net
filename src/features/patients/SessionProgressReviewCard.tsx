@@ -5,8 +5,10 @@ import { chipSelect, chipSelectChevron, pillAttention } from '@/components/ui';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import { outcomeLine } from '@/domain/assessment/outcomes';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { pinnedMeasures } from '@/domain/assessment/pins';
 import { formatDateDM } from '@/domain/fiscalYear';
 import {
+  goalCheckinId,
   PROGRESS_ASSESSMENT_OPTIONS,
   PROGRESS_PLAN_OPTIONS,
   type SessionAssessment,
@@ -17,7 +19,7 @@ import {
 } from '@/domain/sessionNote';
 import type { ProgressReviewCadence } from '@/domain/types';
 import { toneClasses } from './assessment/assessmentColours';
-import { cadenceKey } from './SessionContextCard';
+import { CADENCE_OPTIONS, cadenceKey } from './SessionContextCard';
 
 const FREQUENCY_OPTIONS = ['1', '2', '3', '4+'] as const;
 const FOCUS_OPTIONS = [
@@ -104,6 +106,18 @@ export function SessionProgressReviewCard({
   const todayOutcomesById = new Map(
     (payload.outcomes ?? []).map((o) => [o.id, outcomeLine(o)?.head ?? ''])
   );
+  const prevReviewOutcomes = new Map(
+    (previousReview?.payload.outcomes ?? []).map((o) => [o.id, outcomeLine(o)?.head ?? ''])
+  );
+  // Baseline = the assessment's own recorded values. `picture.pins` carries the LATEST SESSION's value (it is the
+  // "current" picture), so it cannot be labelled Baseline.
+  const baselinePins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
+  // Every active goal of the assessment's plan, keyed by position + wording (the plan has no goal ids).
+  const activeGoals = (latestAssessment?.plan?.goals ?? [])
+    .map((g, index) => ({ g, index }))
+    .filter(
+      ({ g }) => g.description.trim() && (g.status === 'Active' || g.status === 'Progressing')
+    );
   const baselineOutcomes = (latestAssessment?.outcomes ?? [])
     .map((entry) => {
       const line = outcomeLine(entry);
@@ -182,7 +196,7 @@ export function SessionProgressReviewCard({
                     {signedDiff(todayPainStr, assessPainStr)}
                   </td>
                 </tr>
-                {(picture?.pins ?? []).map((pin) => {
+                {baselinePins.map((pin) => {
                   const todayVal = measureById.get(pin.id)?.value;
                   const lastVal = prevReviewMeasures.get(pin.id) ?? pin.value;
                   const unit = pin.kind === 'rom' ? '°' : '';
@@ -204,7 +218,7 @@ export function SessionProgressReviewCard({
                     <tr key={o.scale}>
                       <td className="py-1.5 pr-2 font-medium text-[var(--ink)]">{o.label}</td>
                       <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{o.value}</td>
-                      <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{o.value}</td>
+                      <td className="font-num py-1.5 pr-2 text-[var(--muted)]">{prevReviewOutcomes.get(o.scale) || o.value}</td>
                       <td className="font-num py-1.5 pr-2 font-semibold text-[var(--ink)]">{todayVal || '—'}</td>
                       <td className="font-num py-1.5 text-[var(--ink)]">
                         {signedDiff(todayVal, o.value)}
@@ -218,13 +232,14 @@ export function SessionProgressReviewCard({
         </div>
 
         {/* 2. Goal status */}
-        {picture && picture.goals.length > 0 && (
+        {activeGoals.length > 0 && (
           <div>
             <p className="mb-1.5 text-xs font-semibold text-[var(--ink)]">Goal status</p>
             <div className="space-y-2">
-              {picture.goals.map((g, i) => {
-                const goalKey = g.description || `goal-${i}`;
-                const status = goalCheckinMap.get(goalKey);
+              {activeGoals.map(({ g, index }) => {
+                const goalKey = goalCheckinId(g, index);
+                // Check-ins saved before ids existed were keyed by the goal's wording.
+                const status = goalCheckinMap.get(goalKey) ?? goalCheckinMap.get(g.description);
                 return (
                   <div
                     key={goalKey}
@@ -252,8 +267,10 @@ export function SessionProgressReviewCard({
                             disabled={readOnly}
                             aria-pressed={active}
                             onClick={() => {
-                              const next = (payload.goalCheckins ?? []).filter((c) => c.goalId !== goalKey);
-                              if (!active) next.push({ goalId: goalKey, status: val });
+                              const next = (payload.goalCheckins ?? []).filter(
+                                (c) => c.goalId !== goalKey && c.goalId !== g.description
+                              );
+                              if (!active) next.push({ goalId: goalKey, description: g.description, status: val });
                               onChangeGoalCheckins(next);
                             }}
                             className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
@@ -460,24 +477,15 @@ export function SessionProgressReviewCard({
             style={chipSelectChevron}
             value={cadenceKey(progressEvery)}
             onChange={(e) => {
-              const map: Record<string, ProgressReviewCadence> = {
-                '6:14': { visits: 6, days: 14 },
-                '4:null': { visits: 4, days: null },
-                '8:null': { visits: 8, days: null },
-                'null:7': { visits: null, days: 7 },
-                'null:14': { visits: null, days: 14 },
-                off: 'off',
-              };
-              const next = map[e.target.value];
-              if (next) onChangeProgressEvery(next);
+              const found = CADENCE_OPTIONS.find((o) => o.value === e.target.value);
+              if (found) onChangeProgressEvery(found.cadence);
             }}
           >
-            <option value="6:14">In 6 sessions or 2 weeks</option>
-            <option value="4:null">Every 4 sessions</option>
-            <option value="8:null">Every 8 sessions</option>
-            <option value="null:7">Weekly</option>
-            <option value="null:14">Every 2 weeks</option>
-            <option value="off">Off</option>
+            {CADENCE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
           </select>
         </div>
       </div>

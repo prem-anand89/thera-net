@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { pillAccent, pillSmDanger } from '@/components/ui';
-import type { OutcomeEntryV14 } from '@/domain/assessment/outcomes';
+import { carryOutcomes, type OutcomeEntryV14 } from '@/domain/assessment/outcomes';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
 import type { PinnedMeasure } from '@/domain/assessment/pins';
@@ -24,6 +24,14 @@ function formatDelta(current: string, last: string, unit?: string): string | nul
   if (diff === 0) return 'Same';
   const sign = diff > 0 ? `+${diff}` : `−${Math.abs(diff)}`;
   return `${sign}${unit ?? ''}`;
+}
+
+/** A carried value stays carried until its value or post-treatment value actually changes ("Painful" / "Same" do not clear it). */
+function carriedAfter(existing: SessionMeasureEntry | undefined, patch: Partial<SessionMeasureEntry>): boolean {
+  const changed =
+    (patch.value !== undefined && patch.value !== existing?.value) ||
+    (patch.afterValue !== undefined && patch.afterValue !== existing?.afterValue);
+  return changed ? false : Boolean(existing?.carried);
 }
 
 function inferUnit(pin: PinnedMeasure): string {
@@ -53,6 +61,7 @@ export function SessionMeasuresCard({
   measures,
   objectiveText,
   outcomes,
+  baselineOutcomes,
   assessmentRegion,
   isProgressReview,
   readOnly,
@@ -65,6 +74,8 @@ export function SessionMeasuresCard({
   measures: readonly SessionMeasureEntry[];
   objectiveText: string;
   outcomes: readonly OutcomeEntryV14[];
+  /** The assessment's recorded outcome scales; a progress review offers to re-score the ones not yet entered today. */
+  baselineOutcomes?: readonly OutcomeEntryV14[];
   assessmentRegion: RegionKey | '';
   isProgressReview: boolean;
   readOnly: boolean;
@@ -102,7 +113,7 @@ export function SessionMeasuresCard({
       value: existing?.value ?? '',
       ...existing,
       ...patch,
-      carried: patch.carried ?? false,
+      carried: patch.carried ?? carriedAfter(existing, patch),
     };
     const next = measures.filter((m) => (m.findingId ?? m.name) !== key);
     // Blank rows are not stored unless painful/afterValue is present
@@ -118,11 +129,14 @@ export function SessionMeasuresCard({
 
   function stepRom(pin: PinnedMeasure, delta: number, isAfter = false) {
     const entry = entryByPin.get(pin.id);
+    const unit = inferUnit(pin);
     const last = parseFirstNumber(lastDisplayFor(pin)) ?? 0;
     const currentStr = isAfter ? entry?.afterValue : entry?.value;
     const current = parseFirstNumber(currentStr);
-    const nextVal = (current ?? last) + delta;
-    const formatted = `${nextVal}°`;
+    // The pin's own unit (degrees or cm); a centimetre measure steps by 1, not 5.
+    const step = unit.trim() === 'cm' ? Math.sign(delta) : delta;
+    const nextVal = Math.round(((current ?? last) + step) * 10) / 10;
+    const formatted = `${nextVal}${unit}`;
     if (isAfter) {
       upsertMeasure(pin, { afterValue: formatted });
     } else {
@@ -130,34 +144,47 @@ export function SessionMeasuresCard({
     }
   }
 
+  /** Fills only what today has no value for: an entered value, a post-treatment value, a painful flag or an ad-hoc measure is never overwritten. */
   function repeatLastValues() {
-    const filled: SessionMeasureEntry[] = [];
+    const next = [...measures];
+    const indexOf = (key: string) => next.findIndex((m) => (m.findingId ?? m.name) === key);
     const seen = new Set<string>();
     for (const pin of pins) {
+      seen.add(pin.id);
       const lastVal = prevByPin.get(pin.id)?.value || pin.value;
-      if (lastVal) {
-        filled.push({
+      if (!lastVal) continue;
+      const i = indexOf(pin.id);
+      if (i >= 0) {
+        if (next[i].value.trim()) continue;
+        next[i] = { ...next[i], value: lastVal, carried: true };
+      } else {
+        next.push({
           findingId: pin.id,
           name: pin.name,
           unit: inferUnit(pin).trim() || undefined,
           value: lastVal,
           carried: true,
         });
-        seen.add(pin.id);
       }
     }
     for (const prev of previousMeasures ?? []) {
       const key = prev.findingId ?? prev.name;
       if (seen.has(key) || !prev.value) continue;
-      filled.push({
-        ...(prev.findingId ? { findingId: prev.findingId } : {}),
-        name: prev.name,
-        ...(prev.unit ? { unit: prev.unit } : {}),
-        value: prev.value,
-        carried: true,
-      });
+      const i = indexOf(key);
+      if (i >= 0) {
+        if (next[i].value.trim()) continue;
+        next[i] = { ...next[i], value: prev.value, carried: true };
+      } else {
+        next.push({
+          ...(prev.findingId ? { findingId: prev.findingId } : {}),
+          name: prev.name,
+          ...(prev.unit ? { unit: prev.unit } : {}),
+          value: prev.value,
+          carried: true,
+        });
+      }
     }
-    onChangeMeasures(filled);
+    onChangeMeasures(next);
   }
 
   function addAdHocMeasure(name: string, unit = '') {
@@ -179,7 +206,7 @@ export function SessionMeasuresCard({
     onChangeMeasures(
       measures.map((m) =>
         m.name === name && (!m.findingId || !pinIds.has(m.findingId))
-          ? { ...m, ...patch, carried: patch.carried ?? false }
+          ? { ...m, ...patch, carried: patch.carried ?? carriedAfter(m, patch) }
           : m
       )
     );
@@ -190,6 +217,10 @@ export function SessionMeasuresCard({
       measures.filter((m) => !(m.name === name && (!m.findingId || !pinIds.has(m.findingId))))
     );
   }
+
+  // Baseline scales with no entry yet today, carried forward empty with "last" beside them.
+  const enteredScaleIds = new Set(outcomes.map((o) => o.id));
+  const rescoreEntries = carryOutcomes(baselineOutcomes).filter((o) => !enteredScaleIds.has(o.id));
 
   // Adapter payload for reusing Assessment's OutcomeMeasuresBlock on progress reviews
   const syntheticAssessmentPayload: AssessmentPayloadV14 = {
@@ -661,6 +692,15 @@ export function SessionMeasuresCard({
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
                   Outcome measures
                 </p>
+                {rescoreEntries.length > 0 && !readOnly && (
+                  <Button
+                    type="button"
+                    className={`${revealChipCls} mb-2`}
+                    onClick={() => onChangeOutcomes([...outcomes, ...rescoreEntries])}
+                  >
+                    + Re-score assessment scales ({rescoreEntries.length})
+                  </Button>
+                )}
                 <AssessmentUndoProvider>
                   <OutcomeMeasuresBlock
                     payload={syntheticAssessmentPayload}

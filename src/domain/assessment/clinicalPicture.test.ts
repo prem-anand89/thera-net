@@ -3,7 +3,14 @@ import type { ConsultationNote } from '../types';
 import { emptySessionPayload } from '../sessionNote';
 import { emptyPayloadV14 } from './catalogs';
 import { makePinId } from './pins';
-import { clinicalPicture, PICTURE_MAX_GOALS, reassessmentDue } from './clinicalPicture';
+import {
+  clinicalDateFor,
+  clinicalPicture,
+  dateInZone,
+  PICTURE_MAX_GOALS,
+  progressReviewStatus,
+  reassessmentDue,
+} from './clinicalPicture';
 import type { AssessmentPayloadV14 } from './payload';
 
 const TODAY = '2026-11-30';
@@ -107,8 +114,8 @@ describe('clinicalPicture', () => {
     const pic = clinicalPicture(
       [
         note('a', '2026-10-02T09:00:00Z', kneePayload(90)),
-        session('s1', '2026-11-21T09:00:00Z', 4, { assessment: 'unchanged', plan: 'continue' }),
-        session('s2', '2026-11-26T09:00:00Z', 3, { assessment: 'improving', plan: 'progress', subjective: { painNrs: 3, oneLiner: ' Step-downs easier ' } }),
+        session('s1', '2026-11-21T09:00:00Z', 4, { noteDepth: 'progress', assessment: 'unchanged', plan: 'continue' }),
+        session('s2', '2026-11-26T09:00:00Z', 3, { noteDepth: 'progress', assessment: 'improving', plan: 'progress', subjective: { painNrs: 3, oneLiner: ' Step-downs easier ' } }),
         session('draft', '2026-11-28T09:00:00Z', 2),
       ].map((n) => (n.id === 'draft' ? { ...n, status: 'draft' as const } : n)),
       TODAY
@@ -271,5 +278,37 @@ describe('reassessmentDue', () => {
     // Only s-new (Nov 28) is after the Nov 25 progress review; retroOld (Nov 10) does not count.
     expect(pic?.progressReviewDue?.visitsSince).toBe(1);
     expect(pic?.progressReviewDue?.daysSince).toBe(6);
+  });
+});
+
+describe('progressReviewStatus: only a v1.1 review anchors the cadence (A1)', () => {
+  const assess = note('a', '2026-11-01T09:00:00Z', kneePayload(90));
+  const legacy = (id: string, at: string) =>
+    note(id, at, { version: '1.0', kind: 'session', enrollmentId: 'e', subjective: { painNrs: 3, oneLiner: '' }, objective: '', intervention: { treatments: ['IFT'] }, assessment: 'improving', plan: 'continue' }, { noteMode: 'session' });
+  const v11 = (id: string, at: string, noteDepth: 'visit' | 'progress') =>
+    note(id, at, { ...emptySessionPayload('e'), noteDepth }, { noteMode: 'session' });
+
+  it('a legacy v1.0 session is not a review: the cadence still counts from the assessment', () => {
+    const st = progressReviewStatus([assess, legacy('l1', '2026-11-10T09:00:00Z'), legacy('l2', '2026-11-20T09:00:00Z')], '2026-11-25');
+    expect(st.visitsSince).toBe(2);
+    expect(st.daysSince).toBe(24);
+  });
+
+  it('a v1.1 progress-depth session is the anchor', () => {
+    const st = progressReviewStatus(
+      [assess, v11('r1', '2026-11-10T09:00:00Z', 'progress'), v11('v2', '2026-11-20T09:00:00Z', 'visit')],
+      '2026-11-25'
+    );
+    expect(st.visitsSince).toBe(1);
+    expect(st.daysSince).toBe(15);
+  });
+});
+
+describe('clinic time zone for note dates (A8)', () => {
+  it('reads an early-morning IST save as that IST day, not the UTC day before', () => {
+    // 2026-11-30 05:00 IST = 2026-11-29T23:30:00Z
+    expect(clinicalDateFor({ visitId: null, updatedAt: '2026-11-29T23:30:00Z' })).toBe('2026-11-29');
+    expect(clinicalDateFor({ visitId: null, updatedAt: '2026-11-29T23:30:00Z' }, undefined, 'Asia/Kolkata')).toBe('2026-11-30');
+    expect(dateInZone('2026-11-29T23:30:00Z', 'Asia/Kolkata')).toBe('2026-11-30');
   });
 });

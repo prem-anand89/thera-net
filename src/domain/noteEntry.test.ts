@@ -26,6 +26,7 @@ describe('noteSummary', () => {
   it('session note: pain · response · plan · one-liner, else first treatments', () => {
     const s = emptySessionPayload('e');
     s.subjective = { painNrs: 3, oneLiner: 'Step-downs easier' };
+    s.noteDepth = 'progress';
     s.assessment = 'improving';
     s.plan = 'progress';
     const n = (payload: unknown) => note('s', { noteMode: 'session', assessmentPayload: payload as Record<string, unknown> });
@@ -34,6 +35,27 @@ describe('noteSummary', () => {
     t.intervention.treatments = ['IFT', 'Strengthening', 'Gait', 'Taping'];
     expect(noteSummary(n(t))).toBe('IFT, Strengthening, Gait');
     expect(noteSummary(n(emptySessionPayload('e')))).toBe('');
+  });
+});
+
+describe('noteSummary: progress-review wording (A10, A12)', () => {
+  const n = (payload: unknown) => note('s', { noteMode: 'session', assessmentPayload: payload as Record<string, unknown> });
+
+  it('names a progress-review impression such as "On track"', () => {
+    const s = emptySessionPayload('e');
+    s.noteDepth = 'progress';
+    s.assessment = 'on_track';
+    s.plan = 'continue';
+    expect(noteSummary(n(s))).toBe('on track · plan: continue');
+  });
+
+  it('ignores review fields left on a note whose review was removed', () => {
+    const s = emptySessionPayload('e');
+    s.noteDepth = 'visit';
+    s.assessment = 'plateaued';
+    s.plan = 'discharge';
+    s.intervention.treatments = ['IFT'];
+    expect(noteSummary(n(s))).toBe('IFT');
   });
 });
 

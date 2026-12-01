@@ -8,6 +8,7 @@
  */
 import { DEFAULT_PROGRESS_CADENCE, type ConsultationNote, type ProgressReviewCadence } from '../types';
 import {
+  isProgressReviewPayload,
   upcastSessionPayload,
   type SessionAssessment,
   type SessionPlan,
@@ -84,21 +85,36 @@ export interface ClinicalPicture {
   progressReviewDue?: ProgressReviewDue;
 }
 
-/** Clinical date (YYYY-MM-DD) for a note: linked visit's date when known, else the note's updatedAt date. */
+/** The calendar date (YYYY-MM-DD) of an instant in the given IANA zone (the clinic's), not UTC or the device's zone. */
+export function dateInZone(instant: Date | string, timeZone: string): string {
+  const d = typeof instant === 'string' ? new Date(instant) : instant;
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+/**
+ * Clinical date (YYYY-MM-DD) for a note: linked visit's date when known, else the date of the note's updatedAt. With
+ * `timeZone` (the clinic's) that date is read in the clinic's zone, not UTC (an early-morning IST save is still "today");
+ * without it the UTC date is used, as before.
+ */
 export function clinicalDateFor(
   note: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
-  visitDates?: ReadonlyMap<string, string>
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
 ): string {
-  return (note.visitId && visitDates?.get(note.visitId)) || note.updatedAt.slice(0, 10);
+  const fromVisit = note.visitId && visitDates?.get(note.visitId);
+  if (fromVisit) return fromVisit;
+  if (timeZone && !Number.isNaN(new Date(note.updatedAt).getTime())) return dateInZone(note.updatedAt, timeZone);
+  return note.updatedAt.slice(0, 10);
 }
 
 /** Sort newest clinical date first, breaking same-day ties by updatedAt descending. */
 export function compareNotesByClinicalDateDesc(
   a: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
   b: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
-  visitDates?: ReadonlyMap<string, string>
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
 ): number {
-  const dateCmp = clinicalDateFor(b, visitDates).localeCompare(clinicalDateFor(a, visitDates));
+  const dateCmp = clinicalDateFor(b, visitDates, timeZone).localeCompare(clinicalDateFor(a, visitDates, timeZone));
   if (dateCmp !== 0) return dateCmp;
   return b.updatedAt.localeCompare(a.updatedAt);
 }
@@ -106,9 +122,10 @@ export function compareNotesByClinicalDateDesc(
 function isStrictlyNewerClinical(
   a: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
   b: Pick<ConsultationNote, 'visitId' | 'updatedAt'>,
-  visitDates?: ReadonlyMap<string, string>
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
 ): boolean {
-  return compareNotesByClinicalDateDesc(a, b, visitDates) < 0;
+  return compareNotesByClinicalDateDesc(a, b, visitDates, timeZone) < 0;
 }
 
 function regionWithSide(p: AssessmentPayloadV14): string {
@@ -144,26 +161,28 @@ export function progressReviewStatus(
   notes: readonly ConsultationNote[],
   today: string,
   cadence: ProgressReviewCadence | null | undefined = DEFAULT_PROGRESS_CADENCE,
-  visitDates?: ReadonlyMap<string, string>
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
 ): ProgressReviewDue {
   const completed = notes
     .filter((n) => n.status === 'completed')
     .slice()
-    .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates));
+    .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, timeZone));
   const latestAssessment = completed.find((n) => n.noteMode !== 'session' && n.assessmentPayload);
   const completedSessions = completed.filter((n) => n.noteMode === 'session' && n.assessmentPayload);
-  const latestReview = completedSessions.find((n) => upcastSessionPayload(n.assessmentPayload!).noteDepth === 'progress');
+  // Only a v1.1 note with the review on counts: a v1.0 note is upcast to depth 'progress' but is not a review.
+  const latestReview = completedSessions.find((n) => isProgressReviewPayload(upcastSessionPayload(n.assessmentPayload!)));
 
   // Anchor is the latest completed progress review, or the latest completed assessment if newer / no review yet.
   const anchor =
     latestReview &&
-    (!latestAssessment || compareNotesByClinicalDateDesc(latestReview, latestAssessment, visitDates) <= 0)
+    (!latestAssessment || compareNotesByClinicalDateDesc(latestReview, latestAssessment, visitDates, timeZone) <= 0)
       ? latestReview
       : latestAssessment;
-  const anchorDate = anchor ? clinicalDateFor(anchor, visitDates) : today;
+  const anchorDate = anchor ? clinicalDateFor(anchor, visitDates, timeZone) : today;
 
   const visitsSince = anchor
-    ? completedSessions.filter((n) => isStrictlyNewerClinical(n, anchor, visitDates)).length
+    ? completedSessions.filter((n) => isStrictlyNewerClinical(n, anchor, visitDates, timeZone)).length
     : completedSessions.length;
   const daysSince = anchor ? Math.max(0, daysBetween(anchorDate, today)) : 0;
 
@@ -185,12 +204,13 @@ export function clinicalPicture(
   notes: readonly ConsultationNote[],
   today: string,
   cadence?: ProgressReviewCadence | null,
-  visitDates?: ReadonlyMap<string, string>
+  visitDates?: ReadonlyMap<string, string>,
+  timeZone?: string
 ): ClinicalPicture | null {
   const completed = notes
     .filter((n) => n.status === 'completed')
     .slice()
-    .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates));
+    .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates, timeZone));
   const assessments = completed.filter((n) => n.noteMode !== 'session' && n.assessmentPayload);
   const [latest, before] = assessments;
   if (!latest?.assessmentPayload) return null;
@@ -214,7 +234,7 @@ export function clinicalPicture(
     const memo = typeof s.nextVisitMemo === 'string' ? s.nextVisitMemo.trim() : '';
     lastSession = {
       noteId: session.id,
-      date: clinicalDateFor(session, visitDates),
+      date: clinicalDateFor(session, visitDates, timeZone),
       therapistId: session.therapistId,
       painNrs: s.subjective.painNrs ?? session.nrsScore ?? null,
       response: s.assessment,
@@ -226,7 +246,7 @@ export function clinicalPicture(
     if (
       s.measures &&
       s.measures.length > 0 &&
-      compareNotesByClinicalDateDesc(session, latest, visitDates) <= 0
+      compareNotesByClinicalDateDesc(session, latest, visitDates, timeZone) <= 0
     ) {
       const byPin = new Map(s.measures.map((m) => [m.findingId ?? m.name, m]));
       for (let i = 0; i < pins.length; i++) {
@@ -250,7 +270,7 @@ export function clinicalPicture(
     .map((n) => n.nrsScore as number)
     .reverse();
 
-  const asOf = clinicalDateFor(latest, visitDates);
+  const asOf = clinicalDateFor(latest, visitDates, timeZone);
   const impression = (p.impression?.workingDiagnosis ?? '').trim() || (p.chiefComplaint.presentingProblem ?? '').trim();
   const precautions = (p.impression?.precautions ?? '').trim();
   return {
@@ -270,6 +290,6 @@ export function clinicalPicture(
     ...(lastSession ? { lastSession } : {}),
     painTrend: pain.length >= 2 ? pain : [],
     reassessDue: reassessmentDue(asOf, p.plan?.nextReview, today),
-    progressReviewDue: progressReviewStatus(notes, today, cadence, visitDates),
+    progressReviewDue: progressReviewStatus(notes, today, cadence, visitDates, timeZone),
   };
 }

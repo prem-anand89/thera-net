@@ -6,7 +6,7 @@
  * Pure: reads notes already loaded. (Claude, 2026-11-30)
  */
 import type { ConsultationNote, UUID } from './types';
-import { SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS, upcastSessionPayload } from './sessionNote';
+import { ALL_SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS, upcastSessionPayload } from './sessionNote';
 import { upcastToV14 } from './assessment/upcast';
 
 const isAssessment = (n: ConsultationNote) => n.noteMode !== 'session';
@@ -29,7 +29,7 @@ export function noteSummary(note: ConsultationNote): string {
   const parts: string[] = [];
   const pain = s.subjective.painNrs ?? note.nrsScore;
   if (typeof pain === 'number') parts.push(`Pain ${pain}/10`);
-  const response = labelOf(SESSION_ASSESSMENT_OPTIONS, s.assessment);
+  const response = labelOf(ALL_SESSION_ASSESSMENT_OPTIONS, s.assessment);
   if (response) parts.push(response.toLowerCase());
   const plan = labelOf(SESSION_PLAN_OPTIONS, s.plan);
   if (plan) parts.push(`plan: ${plan.toLowerCase()}`);

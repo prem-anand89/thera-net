@@ -110,8 +110,18 @@ export interface SessionMeasureEntry {
 }
 
 export interface SessionGoalCheckin {
+  /** Stable key from `goalCheckinId` (older check-ins used the goal's description itself). */
   goalId: string;
+  /** The goal's wording at the time of the check-in, so a printed review needs no second note. */
+  description?: string;
   status: 'on_track' | 'achieved' | 'behind';
+}
+
+/** Stable key for a goal check-in: the goal's position in the plan plus a short hash of its wording (the plan has no goal ids). */
+export function goalCheckinId(goal: { description: string }, index: number): string {
+  let h = 5381;
+  for (let i = 0; i < goal.description.length; i++) h = ((h * 33) ^ goal.description.charCodeAt(i)) >>> 0;
+  return `goal-${index}-${h.toString(36)}`;
 }
 
 export interface SessionPlanOfCare {
@@ -196,10 +206,14 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
     stored.noteDepth === 'visit' || stored.noteDepth === 'progress'
       ? stored.noteDepth
       : 'progress';
+  // A note written before v1.1 carries no marker of its own: it keeps `version: '1.0'` so it is never read as a periodic
+  // progress review (see `isProgressReviewPayload`), even though its assessment and plan stay visible as noteDepth 'progress'.
+  const isV11 = stored.version === '1.1' || stored.noteDepth === 'visit' || stored.noteDepth === 'progress';
 
-  return {
+  const merged: SessionNotePayload = {
     ...base,
     ...(stored as Partial<SessionNotePayload>),
+    version: isV11 ? '1.1' : '1.0',
     kind: 'session',
     noteDepth,
     subjective: {
@@ -211,6 +225,27 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
       ...(rawInt as Partial<SessionNotePayload['intervention']>),
     },
   };
+  return noteDepth === 'progress' ? merged : withoutReviewFields(merged);
+}
+
+/**
+ * True for a real periodic progress review: a v1.1 note with the review switched on. A v1.0 note is upcast to
+ * noteDepth 'progress' only so its assessment and plan stay visible; it is NOT a review (print, cadence anchor).
+ */
+export function isProgressReviewPayload(p: Pick<SessionNotePayload, 'version' | 'noteDepth'>): boolean {
+  return p.version === '1.1' && p.noteDepth === 'progress';
+}
+
+/**
+ * Drops the fields only a progress review owns. A visit-depth note (the review was removed) must not print, summarise
+ * or feed the clinical picture with stale review content left from before it was removed.
+ */
+export function withoutReviewFields(p: SessionNotePayload): SessionNotePayload {
+  const { goalCheckins: _g, planOfCare: _c, outcomes: _o, ...rest } = p;
+  void _g;
+  void _c;
+  void _o;
+  return { ...rest, assessment: '', plan: '' };
 }
 
 /** A session note has no PSFS and no red-flag screening columns — only nrsScore. */

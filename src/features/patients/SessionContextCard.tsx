@@ -10,7 +10,7 @@ import { SESSION_SINCE_LAST_OPTIONS, type SessionNotePayload } from '@/domain/se
 import type { ConsultationNote, EpisodeCareSetting, ProgressReviewCadence } from '@/domain/types';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 
-const CADENCE_OPTIONS: { value: string; label: string; cadence: ProgressReviewCadence }[] = [
+export const CADENCE_OPTIONS: { value: string; label: string; cadence: ProgressReviewCadence }[] = [
   { value: '6:14', label: 'Every 6 sessions / 2 weeks', cadence: { visits: 6, days: 14 } },
   { value: '4:null', label: 'Every 4 sessions', cadence: { visits: 4, days: null } },
   { value: '8:null', label: 'Every 8 sessions', cadence: { visits: 8, days: null } },
@@ -41,7 +41,7 @@ export function SessionContextCard({
   backTo?: PatientProfileBackTarget;
   picture: ClinicalPicture | null;
   latestAssessment: AssessmentPayloadV14 | null;
-  previousSession: { note: ConsultationNote; payload: SessionNotePayload } | null;
+  previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate?: string } | null;
   careSetting: EpisodeCareSetting;
   progressEvery: ProgressReviewCadence;
   visitDate: string | null;
@@ -112,7 +112,7 @@ export function SessionContextCard({
       {previousSession && (
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
-            Last visit ({formatDateDM(previousSession.note.updatedAt.slice(0, 10))})
+            Last visit ({formatDateDM(previousSession.clinicalDate ?? previousSession.note.updatedAt.slice(0, 10))})
           </p>
           <p className="mt-0.5 text-[var(--ink)]">
             {[
