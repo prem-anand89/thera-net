@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { Department } from '@/domain/departments';
 import type { Invoice, Patient, Payment, PaymentStatus, Therapist, Visit } from '@/domain/types';
@@ -483,7 +483,14 @@ import { CreditsTab } from './CreditsTab';
 import { LedgerPage } from './LedgerPage';
 
 describe('Ledger department scoping (G4)', () => {
+  // The fixtures are dated 9 Nov 2026 and the Invoices page opens on the current month: pin "today" so the test does
+  // not break when the calendar month changes (it failed on 1 Dec 2026).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T12:00:00+05:30'));
+  });
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     currentPayments = [...mockPayments];
   });
