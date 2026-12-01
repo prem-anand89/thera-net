@@ -14,6 +14,7 @@ let mockExistingNote: ConsultationNote | undefined;
 let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
 const saveSessionNoteMock = vi.fn();
+const putEnrollmentMock = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   useBlocker: () => undefined,
@@ -86,6 +87,19 @@ vi.mock('@/services', () => ({
     visits: {
       get: async () => mockVisit,
     },
+    patientModuleEnrollments: {
+      get: async (id: string) => ({
+        id,
+        clinicId: 'c1',
+        patientId: 'p1',
+        moduleKey: 'consultation_notes',
+        status: 'active',
+        careSetting: 'clinic',
+        enrolledAt: '2026-11-01T00:00:00Z',
+        updatedAt: '2026-11-01T00:00:00Z',
+      }),
+      put: (...args: unknown[]) => putEnrollmentMock(...args),
+    },
   },
   consultationNoteService: {
     getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
@@ -108,6 +122,10 @@ function Harness({ visitId = null, noteId }: { visitId?: string | null; noteId?:
       <div data-testid="therapist-id">{editor.therapistId}</div>
       <div data-testid="read-only">{String(editor.readOnly)}</div>
       <div data-testid="read-only-banner">{editor.readOnlyBanner ?? ''}</div>
+      <div data-testid="editor-error">{editor.error ?? ''}</div>
+      <button type="button" onClick={() => void editor.updateEnrollmentSettings({ careSetting: 'home' })}>
+        Switch to home
+      </button>
       <div data-testid="can-change-therapist">{String(editor.canChangeTherapist)}</div>
       <div data-testid="can-start-own">{String(editor.canStartOwnDraft)}</div>
       <div data-testid="save-indicator">{editor.saveIndicator}</div>
@@ -239,5 +257,19 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     });
     expect(saveSessionNoteMock).toHaveBeenCalledTimes(1);
     expect(saveSessionNoteMock.mock.calls[0][0]).toMatchObject({ therapistId: 'th-2' });
+  });
+
+  it('surfaces an explicit error when saving episode settings fails', async () => {
+    mockIsAdmin = true;
+    mockMyTherapistId = 'th-1';
+    putEnrollmentMock.mockRejectedValueOnce(new Error('disk full'));
+
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to home' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('editor-error').textContent).toMatch(/Could not save episode settings/i)
+    );
   });
 });

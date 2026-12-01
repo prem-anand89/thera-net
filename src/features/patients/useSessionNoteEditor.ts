@@ -9,7 +9,11 @@ import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
-import { clinicalPicture, type ClinicalPicture } from '@/domain/assessment/clinicalPicture';
+import {
+  clinicalPicture,
+  compareNotesByClinicalDateDesc,
+  type ClinicalPicture,
+} from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { toLocalDateStr } from '@/domain/schedule';
@@ -73,7 +77,7 @@ export interface SessionNoteEditor {
   updateEnrollmentSettings: (patch: {
     careSetting?: EpisodeCareSetting;
     progressEvery?: ProgressReviewCadence;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   notes: ConsultationNote[];
   picture: ClinicalPicture | null;
   latestAssessment: AssessmentPayloadV14 | null;
@@ -97,7 +101,7 @@ export interface SessionNoteEditor {
   setError: (e: string | null) => void;
   saveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed';
   syncError: string | null;
-  save: (nextStatus: 'draft' | 'completed') => Promise<void>;
+  save: (nextStatus: 'draft' | 'completed', overridePayload?: SessionNotePayload) => Promise<void>;
   flushDraft: () => Promise<boolean>;
 }
 
@@ -414,9 +418,17 @@ export function useSessionNoteEditor({
   }, [clinic.id, patientId, myTherapistId]);
 
   const persistDraft = useCallback(
-    async (options: { nextStatus: 'draft' | 'completed'; explicit: boolean }) => {
-      const { nextStatus, explicit } = options;
+    async (options: {
+      nextStatus: 'draft' | 'completed';
+      explicit: boolean;
+      overridePayload?: SessionNotePayload;
+    }) => {
+      const { nextStatus, explicit, overridePayload } = options;
       if (readOnly || !enrollmentId || !therapistId) return false;
+      const effectivePayload = overridePayload ?? payload;
+      if (overridePayload) {
+        setPayload(overridePayload);
+      }
       if (explicit) {
         setBusy(true);
       } else {
@@ -436,12 +448,12 @@ export function useSessionNoteEditor({
             enrollmentId,
             authorizedSessionCount: null,
           },
-          payload,
+          effectivePayload,
           nextStatus
         );
         setPersistedNoteId(saved.id);
         hydratedNoteIdRef.current = saved.id;
-        savedSnapshotRef.current = JSON.stringify({ payload, therapistId });
+        savedSnapshotRef.current = JSON.stringify({ payload: effectivePayload, therapistId });
         isDirtyRef.current = false;
         setSaveIndicator('saved');
         if (nextStatus === 'completed') {
@@ -497,8 +509,8 @@ export function useSessionNoteEditor({
   }, [payload, ready, readOnly, enrollmentId, therapistId, persistDraft]);
 
   const save = useCallback(
-    async (nextStatus: 'draft' | 'completed') => {
-      await persistDraft({ nextStatus, explicit: true });
+    async (nextStatus: 'draft' | 'completed', overridePayload?: SessionNotePayload) => {
+      await persistDraft({ nextStatus, explicit: true, overridePayload });
     },
     [persistDraft]
   );
@@ -513,30 +525,52 @@ export function useSessionNoteEditor({
 
   const updateEnrollmentSettings = useCallback(
     async (patch: { careSetting?: EpisodeCareSetting; progressEvery?: ProgressReviewCadence }) => {
-      if (!enrollment || !repos.patientModuleEnrollments?.put) return;
-      await repos.patientModuleEnrollments.put({
-        ...enrollment,
-        ...patch,
-        updatedAt: new Date().toISOString(),
-      });
+      if (!enrollment || !repos.patientModuleEnrollments?.put) return false;
+      setError(null);
+      try {
+        await repos.patientModuleEnrollments.put({
+          ...enrollment,
+          ...patch,
+          updatedAt: new Date().toISOString(),
+        });
+        return true;
+      } catch (e) {
+        setError(`Could not save episode settings: ${toFriendlyMessage(e)}`);
+        return false;
+      }
     },
     [enrollment]
   );
 
+  const patientVisits = useLiveQuery(
+    () =>
+      repos.visits?.list
+        ? repos.visits.list({ clinicId: clinic.id, patientId })
+        : Promise.resolve([]),
+    [clinic.id, patientId]
+  );
+  const visitDates = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of patientVisits ?? []) {
+      if (v.id && v.visitDate) map.set(v.id, v.visitDate);
+    }
+    return map;
+  }, [patientVisits]);
+
   const notes = useMemo(() => allNotes ?? [], [allNotes]);
   const todayIso = toLocalDateStr(new Date());
   const picture = useMemo(
-    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery) : null),
-    [notes, todayIso, progressEvery]
+    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery, visitDates) : null),
+    [notes, todayIso, progressEvery, visitDates]
   );
 
   const latestAssessment = useMemo(() => {
     const completedAssess = notes
       .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
       .slice()
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates))[0];
     return completedAssess?.assessmentPayload ? upcastToV14(completedAssess.assessmentPayload) : null;
-  }, [notes]);
+  }, [notes, visitDates]);
 
   const completedSessions = useMemo(
     () =>
@@ -549,8 +583,8 @@ export function useSessionNoteEditor({
             n.id !== persistedNoteId
         )
         .slice()
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    [notes, persistedNoteId]
+        .sort((a, b) => compareNotesByClinicalDateDesc(a, b, visitDates)),
+    [notes, persistedNoteId, visitDates]
   );
 
   const previousSession = useMemo(() => {

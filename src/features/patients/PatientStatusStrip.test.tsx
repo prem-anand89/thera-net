@@ -292,4 +292,25 @@ describe('PatientStatusStrip', () => {
     expect(screen.queryByTestId('status-col-attention')).toBeNull();
     expect(screen.queryByTestId('status-col-stay')).toBeNull();
   });
+
+  it('toggles mobile Billed & collected disclosure while keeping a single Collect button', () => {
+    render(
+      <PatientStatusStrip
+        patientId="p1"
+        roles={{ clinical: false, canCollect: true, canBill: true }}
+        payments={{ ...basePayments, onCollect: vi.fn() }}
+        packages={[]}
+        schedule={null}
+        stay={null}
+        attention={null}
+      />
+    );
+
+    const payCol = within(screen.getByTestId('status-col-payments'));
+    expect(payCol.getAllByRole('button', { name: 'Collect ₹1,500' })).toHaveLength(1);
+    const toggle = payCol.getByRole('button', { name: 'Show billed & collected' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(payCol.getByRole('button', { name: 'Hide billed & collected' })).toHaveAttribute('aria-expanded', 'true');
+  });
 });

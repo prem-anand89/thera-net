@@ -2843,13 +2843,25 @@ Only `'consultation_notes'` is actually written client-side today
 (matching the five region-module response tables above) but nothing in
 `src/` creates an enrollment with them. Session notes (`SessionNotePayload`
 v1.1 in `src/domain/sessionNote.ts`) support routine **S · O · I · P**
-visits (`noteDepth: 'visit'`), periodic **Progress reviews** (`noteDepth:
-'progress'`, adding an **A — Progress review** evidence/impression/plan-of-care
-card), home-visit blocks when `care_setting = 'home'`, pinned-measure
-re-checks, `nextVisitMemo` (surfaced as `"Memo for today"` on
-`PatientClinicalPicture` and `"Planned focus"` on the next session), and
-highlighted Progress review blocks in `SessionLogPrintPage` /
-`InsurerPacketPage`.
+visits (`noteDepth: 'visit'`) and periodic **Progress reviews** (`noteDepth:
+'progress'`, placing **A — Progress review** directly below **O — Objective**
+so measures and clinical interpretation sit together). **S — Subjective**
+opens with `"How are they doing?"` (`sinceLast`) and an always-visible
+subjective note (`subjective.oneLiner`), with `Pain (NRS 0–10)` collapsed
+behind `+ Pain (0–10)` by default unless already scored. **O — Objective**
+shows pinned assessment measures (`☆`) when present plus `+ Add measure`
+quick pills (`ROM`, `Strength / MMT`, `Functional test`, `Balance`, `Tone (MAS)`,
+`Special test`, and `+ Custom measure`) with optional post-treatment values. **I — Intervention**
+supports standard pills, custom `+ Other` tags, free-text `intervention.note`
+(sufficient on its own for completion), `Repeat last session` carry-forward
+for both pills and note, and optional `+ Progression / response`. Clinical
+picture recency, progress-review cadence, and `SessionLogPrintPage` order
+notes by clinical visit date (`visitDate` via `visitId`, falling back to
+`updatedAt`) and surface retrospective `(edited DD/MM/YYYY)` annotations.
+Home-visit blocks appear when `care_setting = 'home'`, `nextVisitMemo`
+surfaces as `"Memo for today"` on `PatientClinicalPicture` and `"Planned focus"`
+on the next session, and `PatientStatusStrip` collapses Billed/Collected into
+a mobile disclosure below Outstanding on narrow screens.
 
 #### `ai_generation_log`
 ```sql

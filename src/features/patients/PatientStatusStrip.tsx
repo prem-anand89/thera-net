@@ -88,6 +88,7 @@ export function PatientStatusStrip({
   const clinic = useClinic();
   const [expandedPkgIds, setExpandedPkgIds] = useState<Set<string>>(() => new Set());
   const [showAllPackages, setShowAllPackages] = useState(false);
+  const [showPaymentTotals, setShowPaymentTotals] = useState(false);
 
   const showPaymentsCol = Boolean(payments) || packages.length > 0;
   const showScheduleCol = Boolean(schedule || followUp || onBook);
@@ -141,45 +142,67 @@ export function PatientStatusStrip({
 
             {payments && (
               <>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-2">
-                    <div className="text-[11px] text-[var(--muted)]">Billed</div>
-                    <div className="font-num mt-0.5 text-sm font-semibold text-[var(--ink)]">
-                      {formatAmount(payments.billedPaise)}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-[var(--teal-light)] bg-[var(--teal-mist)] p-2">
-                    <div className="text-[11px] text-[var(--teal-strong)]">Collected</div>
-                    <div className="font-num mt-0.5 text-sm font-semibold text-[var(--teal-strong)]">
-                      {formatAmount(payments.collectedPaise)}
-                    </div>
-                  </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="payments-tiles">
                   <div
-                    className={`rounded-lg border p-2 ${
+                    className={`col-span-2 flex items-center justify-between gap-2 rounded-lg border p-2.5 sm:order-3 sm:col-span-1 sm:block sm:p-2 ${
                       payments.outstandingPaise > 0
                         ? 'border-[var(--rust)]/30 bg-[var(--rust-light)]/50'
                         : 'border-[var(--border)] bg-[var(--paper)]/60'
                     }`}
                   >
-                    <div
-                      className={`text-[11px] ${
-                        payments.outstandingPaise > 0 ? 'text-[var(--rust)]' : 'text-[var(--muted)]'
-                      }`}
-                    >
-                      Outstanding
-                    </div>
-                    <div
-                      className={`font-num mt-0.5 text-sm font-semibold ${
-                        payments.outstandingPaise > 0 ? 'text-[var(--rust)]' : 'text-[var(--ink)]'
-                      }`}
-                    >
-                      {formatAmount(payments.outstandingPaise)}
+                    <div>
+                      <div
+                        className={`text-[11px] ${
+                          payments.outstandingPaise > 0 ? 'text-[var(--rust)]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        Outstanding
+                      </div>
+                      <div
+                        className={`font-num mt-0.5 text-base font-semibold sm:text-sm ${
+                          payments.outstandingPaise > 0 ? 'text-[var(--rust)]' : 'text-[var(--ink)]'
+                        }`}
+                      >
+                        {formatAmount(payments.outstandingPaise)}
+                      </div>
                     </div>
                     {payments.outstandingPaise > 0 && roles.canCollect && payments.onCollect && (
-                      <Button type="button" className={`${pillSmDue} mt-1.5`} onClick={payments.onCollect}>
+                      <Button type="button" className={`${pillSmDue} sm:mt-1.5`} onClick={payments.onCollect}>
                         Collect {formatAmount(payments.outstandingPaise)}
                       </Button>
                     )}
+                  </div>
+
+                  <div className="col-span-2 sm:hidden">
+                    <Button
+                      type="button"
+                      aria-expanded={showPaymentTotals}
+                      onClick={() => setShowPaymentTotals((v) => !v)}
+                      className="text-xs font-medium text-[var(--teal)] hover:underline"
+                    >
+                      {showPaymentTotals ? 'Hide billed & collected' : 'Show billed & collected'}
+                    </Button>
+                  </div>
+
+                  <div
+                    className={`${
+                      showPaymentTotals ? 'block' : 'hidden'
+                    } rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-2 sm:order-1 sm:block`}
+                  >
+                    <div className="text-[11px] text-[var(--muted)]">Billed</div>
+                    <div className="font-num mt-0.5 text-sm font-semibold text-[var(--ink)]">
+                      {formatAmount(payments.billedPaise)}
+                    </div>
+                  </div>
+                  <div
+                    className={`${
+                      showPaymentTotals ? 'block' : 'hidden'
+                    } rounded-lg border border-[var(--teal-light)] bg-[var(--teal-mist)] p-2 sm:order-2 sm:block`}
+                  >
+                    <div className="text-[11px] text-[var(--teal-strong)]">Collected</div>
+                    <div className="font-num mt-0.5 text-sm font-semibold text-[var(--teal-strong)]">
+                      {formatAmount(payments.collectedPaise)}
+                    </div>
                   </div>
                 </div>
 

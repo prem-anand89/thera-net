@@ -210,4 +210,66 @@ describe('reassessmentDue', () => {
       daysSince: 0,
     });
   });
+
+  it('orders retrospective notes by clinical visitDate instead of updatedAt', () => {
+    const assess = note(
+      'a1',
+      '2026-11-01T10:00:00Z',
+      {
+        version: '1.4',
+        chiefComplaint: { presentingProblem: 'Knee pain', anatomicalRegion: 'knee' },
+        plan: { goals: [] },
+      },
+      { visitId: 'v-assess' }
+    );
+    const review = note(
+      'r1',
+      '2026-11-25T10:00:00Z',
+      {
+        version: '1.1',
+        kind: 'session',
+        noteDepth: 'progress',
+        subjective: { painNrs: 3, oneLiner: 'Review visit' },
+      },
+      { noteMode: 'session', visitId: 'v-review' }
+    );
+    // Written retrospectively on Dec 1 for an older Nov 10 visit:
+    const retroOld = note(
+      's-retro',
+      '2026-12-01T18:00:00Z',
+      {
+        version: '1.1',
+        kind: 'session',
+        noteDepth: 'visit',
+        subjective: { painNrs: 6, oneLiner: 'Old retro note' },
+      },
+      { noteMode: 'session', visitId: 'v-old' }
+    );
+    const newerVisit = note(
+      's-new',
+      '2026-11-28T11:00:00Z',
+      {
+        version: '1.1',
+        kind: 'session',
+        noteDepth: 'visit',
+        subjective: { painNrs: 2, oneLiner: 'Latest clinical visit' },
+      },
+      { noteMode: 'session', visitId: 'v-new' }
+    );
+
+    const visitDates = new Map<string, string>([
+      ['v-assess', '2026-11-01'],
+      ['v-old', '2026-11-10'],
+      ['v-review', '2026-11-25'],
+      ['v-new', '2026-11-28'],
+    ]);
+
+    const pic = clinicalPicture([assess, review, retroOld, newerVisit], '2026-12-01', undefined, visitDates);
+    expect(pic?.lastSession?.noteId).toBe('s-new');
+    expect(pic?.lastSession?.date).toBe('2026-11-28');
+    expect(pic?.lastSession?.oneLiner).toBe('Latest clinical visit');
+    // Only s-new (Nov 28) is after the Nov 25 progress review; retroOld (Nov 10) does not count.
+    expect(pic?.progressReviewDue?.visitsSince).toBe(1);
+    expect(pic?.progressReviewDue?.daysSince).toBe(6);
+  });
 });

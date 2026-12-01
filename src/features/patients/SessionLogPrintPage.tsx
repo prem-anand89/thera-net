@@ -6,6 +6,7 @@ import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedSectionNotice } from '@/features/settings/settingsShared';
+import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
@@ -28,14 +29,21 @@ const SINCE_LAST_LABEL = new Map(SESSION_SINCE_LAST_OPTIONS.map((o) => [o.value,
 
 function formatTreatmentsWithParams(payload: SessionNotePayload): string {
   const params = payload.intervention.params ?? {};
-  return payload.intervention.treatments
-    .map((tx) => (params[tx]?.trim() ? `${tx} (${params[tx].trim()})` : tx))
-    .join(', ');
+  const list = payload.intervention.treatments.map((tx) =>
+    params[tx]?.trim() ? `${tx} (${params[tx].trim()})` : tx
+  );
+  const note = payload.intervention.note?.trim();
+  if (note) list.push(note);
+  return list.join(', ');
 }
 
 export interface SessionLogSession {
   note: ConsultationNote;
   payload: SessionNotePayload;
+  /** Clinical visit date (YYYY-MM-DD) if linked to a visit, else note.updatedAt date. */
+  clinicalDate: string;
+  /** Last-edited date (YYYY-MM-DD) from note.updatedAt. */
+  editedDate: string;
 }
 
 /** Shared derivation for both this page and InsurerPacketPage.tsx — one
@@ -43,7 +51,8 @@ export interface SessionLogSession {
  *  therapist who treated across them. */
 export function buildSessionLog(
   enrollmentNotes: readonly ConsultationNote[],
-  therapists: readonly Therapist[]
+  therapists: readonly Therapist[],
+  visitDates?: ReadonlyMap<string, string>
 ): {
   sessions: SessionLogSession[];
   therapistById: Map<string, Therapist>;
@@ -51,7 +60,17 @@ export function buildSessionLog(
 } {
   const sessions = enrollmentNotes
     .filter((n) => n.noteMode === 'session' && n.status === 'completed')
-    .map((n) => ({ note: n, payload: upcastSessionPayload(n.assessmentPayload ?? {}) }));
+    .map((n) => ({
+      note: n,
+      payload: upcastSessionPayload(n.assessmentPayload ?? {}),
+      clinicalDate: clinicalDateFor(n, visitDates),
+      editedDate: n.updatedAt.slice(0, 10),
+    }))
+    .sort(
+      (a, b) =>
+        a.clinicalDate.localeCompare(b.clinicalDate) ||
+        a.note.updatedAt.localeCompare(b.note.updatedAt)
+    );
   const therapistById = new Map(therapists.map((t) => [t.id, t]));
   const seen = new Map<string, Therapist>();
   for (const { note } of sessions) {
@@ -131,10 +150,15 @@ export function SessionLogContent({
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.map(({ note, payload }) => (
+                  {sessions.map(({ note, payload, clinicalDate, editedDate }) => (
                     <tr key={note.id} className="border-t border-[var(--border)]">
                       <td className="py-1 pr-2 text-[var(--ink)]">
-                        {formatDateDMY(note.updatedAt)}
+                        {formatDateDMY(clinicalDate)}
+                        {editedDate !== clinicalDate && (
+                          <span className="ml-1 text-[10px] text-[var(--muted)]">
+                            (edited {formatDateDMY(editedDate)})
+                          </span>
+                        )}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
                         {therapistById.get(note.therapistId)?.name ?? '—'}
@@ -179,13 +203,15 @@ export function SessionLogContent({
                       payload.noteDepth === 'progress' &&
                       (payload.measures?.length || payload.goalCheckins?.length || payload.planOfCare || payload.assessment)
                   )
-                  .map(({ note, payload }) => (
+                  .map(({ note, payload, clinicalDate, editedDate }) => (
                     <div
                       key={`rev-${note.id}`}
                       className="break-inside-avoid rounded-lg border border-[var(--teal)]/30 bg-[var(--teal-mist)]/50 p-3 text-xs"
                     >
                       <p className="font-semibold text-[var(--teal-strong)]">
-                        {formatDateDMY(note.updatedAt)} · {therapistById.get(note.therapistId)?.name ?? '—'}
+                        {formatDateDMY(clinicalDate)}
+                        {editedDate !== clinicalDate ? ` (edited ${formatDateDMY(editedDate)})` : ''} ·{' '}
+                        {therapistById.get(note.therapistId)?.name ?? '—'}
                       </p>
                       {payload.measures && payload.measures.length > 0 && (
                         <p className="mt-1 text-[var(--ink)]">
@@ -227,10 +253,11 @@ export function SessionLogContent({
               <div className="mt-2 space-y-3">
                 {sessions
                   .filter(({ payload }) => payload.subjective.oneLiner)
-                  .map(({ note, payload }) => (
+                  .map(({ note, payload, clinicalDate, editedDate }) => (
                     <div key={note.id} className="break-inside-avoid text-sm">
                       <p className="text-xs text-[var(--muted)]">
-                        {formatDateDMY(note.updatedAt)} ·{' '}
+                        {formatDateDMY(clinicalDate)}
+                        {editedDate !== clinicalDate ? ` (edited ${formatDateDMY(editedDate)})` : ''} ·{' '}
                         {therapistById.get(note.therapistId)?.name ?? '—'}
                       </p>
                       <p className="text-[var(--ink)]">{payload.subjective.oneLiner}</p>
@@ -304,6 +331,17 @@ export function SessionLogPrintPage() {
     () => repos.consultationNotes.listByEnrollment(enrollmentId),
     [enrollmentId]
   );
+  const patientVisits = useLiveQuery(
+    () => (repos.visits?.list ? repos.visits.list({ clinicId: clinic.id, patientId }) : Promise.resolve([])),
+    [clinic.id, patientId]
+  );
+  const visitDates = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of patientVisits ?? []) {
+      if (v.id && v.visitDate) map.set(v.id, v.visitDate);
+    }
+    return map;
+  }, [patientVisits]);
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
@@ -320,8 +358,8 @@ export function SessionLogPrintPage() {
   }, [patient]);
 
   const { sessions, therapistById, treatingTherapists } = useMemo(
-    () => buildSessionLog(enrollmentNotes ?? [], therapists ?? []),
-    [enrollmentNotes, therapists]
+    () => buildSessionLog(enrollmentNotes ?? [], therapists ?? [], visitDates),
+    [enrollmentNotes, therapists, visitDates]
   );
 
   if (!canPrintNotes) {

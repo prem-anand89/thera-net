@@ -283,4 +283,132 @@ describe('SessionNoteEditor (Step 2)', () => {
     expect(await screen.findByDisplayValue('Less stiff')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '+ Patient report' })).toBeNull();
   });
+
+  it('starts with Pain collapsed, Subjective note open, and allows note-only Intervention + custom tags', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+
+    // Pain starts collapsed; Subjective note is immediately visible
+    expect(screen.getByRole('button', { name: '+ Pain (0–10)' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Subjective note')).toBeInTheDocument();
+
+    // Expanding Pain shows the 0–10 scale
+    fireEvent.click(screen.getByRole('button', { name: '+ Pain (0–10)' }));
+    expect(screen.getByText('Pain (NRS 0–10)')).toBeInTheDocument();
+
+    // Add a custom technique via + Other
+    fireEvent.click(screen.getByRole('button', { name: '+ Other' }));
+    fireEvent.change(screen.getByLabelText('Custom technique'), { target: { value: 'Mulligan MWM' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getByRole('button', { name: 'Mulligan MWM' })).toBeInTheDocument();
+
+    // Mark safety clear and complete with intervention note
+    fireEvent.change(screen.getByLabelText('Intervention note'), { target: { value: '3x10 step-downs' } });
+    fireEvent.click(screen.getByRole('button', { name: '✓ No concerns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect(saveSessionNoteMock.mock.calls[0][1].intervention).toMatchObject({
+      treatments: ['Mulligan MWM'],
+      note: '3x10 step-downs',
+    });
+  });
+
+  it('clears carried markers on measures synchronously before persisting completed note', async () => {
+    mockOpenDraft = {
+      id: 'd-carried',
+      clinicId: 'c1',
+      patientId: 'p1',
+      therapistId: 'th-1',
+      visitId: 'v1',
+      enrollmentId: 'enr-1',
+      authorizedSessionCount: null,
+      notesText: '',
+      assessmentPayload: {
+        version: '1.1',
+        kind: 'session',
+        enrollmentId: 'enr-1',
+        noteDepth: 'visit',
+        subjective: { painNrs: null, oneLiner: '' },
+        safety: { ok: true, flags: [] },
+        objective: '',
+        measures: [{ findingId: 'f1', name: 'Knee flexion', value: '112°', carried: true }],
+        intervention: { treatments: [], note: 'Exercise only' },
+        assessment: '',
+        plan: '',
+      },
+      noteMode: 'session',
+      nrsScore: null,
+      psfsMean: null,
+      redFlagCount: 0,
+      status: 'draft',
+      updatedAt: '2026-11-30T09:00:00Z',
+    } as ConsultationNote;
+
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    const savedPayload = saveSessionNoteMock.mock.calls[0][1];
+    expect(savedPayload.measures?.[0]?.carried).toBe(false);
+  });
+
+  it('renders A — Progress review directly below O — Objective and before I — Intervention', async () => {
+    mockOpenDraft = {
+      id: 'd-rev',
+      clinicId: 'c1',
+      patientId: 'p1',
+      therapistId: 'th-1',
+      visitId: 'v1',
+      enrollmentId: 'enr-1',
+      authorizedSessionCount: null,
+      notesText: '',
+      assessmentPayload: {
+        version: '1.1',
+        kind: 'session',
+        enrollmentId: 'enr-1',
+        noteDepth: 'progress',
+        subjective: { painNrs: null, oneLiner: '' },
+        objective: '',
+        intervention: { treatments: [] },
+        assessment: '',
+        plan: '',
+      },
+      noteMode: 'session',
+      nrsScore: null,
+      psfsMean: null,
+      redFlagCount: 0,
+      status: 'draft',
+      updatedAt: '2026-11-30T09:00:00Z',
+    } as ConsultationNote;
+
+    render(<SessionNoteEditorPage />);
+    const secO = await screen.findByLabelText('O — Objective');
+    const secA = screen.getByLabelText('A — Progress review');
+    const secI = screen.getByLabelText('I — Intervention');
+    expect(secO.compareDocumentPosition(secA) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(secA.compareDocumentPosition(secI) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('offers quick-measure pills and custom measures in Objective even with no pinned measures', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('O — Objective');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add measure' }));
+    expect(screen.getByRole('button', { name: '+ ROM' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Functional test' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Custom measure' }));
+    fireEvent.change(screen.getByLabelText('Custom measure name'), { target: { value: '10MWT' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.change(screen.getByLabelText('10MWT'), { target: { value: '16.5 s' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '✓ No concerns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    expect(saveSessionNoteMock.mock.calls[0][1].measures).toEqual([
+      { carried: false, name: '10MWT', value: '16.5 s' },
+    ]);
+  });
 });

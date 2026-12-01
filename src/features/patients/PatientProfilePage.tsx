@@ -652,9 +652,16 @@ export function PatientProfilePage() {
         )
       )
     : 0;
+  const visitDates = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of visits ?? []) {
+      if (v.id && v.visitDate) map.set(v.id, v.visitDate);
+    }
+    return map;
+  }, [visits]);
   const picture = useMemo(
-    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso) : null),
-    [canViewClinicalNotes, notes, todayIso]
+    () => (canViewClinicalNotes ? clinicalPicture(notes ?? [], todayIso, undefined, visitDates) : null),
+    [canViewClinicalNotes, notes, todayIso, visitDates]
   );
 
   useEffect(() => {

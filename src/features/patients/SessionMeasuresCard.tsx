@@ -38,6 +38,14 @@ function inferUnit(pin: PinnedMeasure): string {
 
 const FUNC_CHIPS = ['Poor', 'Fair', 'Good'] as const;
 const MMT_CHIPS = ['0', '1', '2', '3', '4', '5'] as const;
+const QUICK_MEASURE_PILLS = [
+  { name: 'ROM', unit: '°', placeholder: 'e.g. 115°' },
+  { name: 'Strength / MMT', unit: '/5', placeholder: 'e.g. 4/5 or 190 N' },
+  { name: 'Functional test', unit: '', placeholder: 'e.g. Good / 18 s' },
+  { name: 'Balance', unit: '', placeholder: 'e.g. SLS 20 s' },
+  { name: 'Tone (MAS)', unit: '', placeholder: 'e.g. 1+' },
+  { name: 'Special test', unit: '', placeholder: 'e.g. Neg / Pos' },
+] as const;
 
 export function SessionMeasuresCard({
   pins,
@@ -68,6 +76,8 @@ export function SessionMeasuresCard({
     () => isProgressReview || measures.length > 0 || objectiveText.trim().length > 0
   );
   const [showExamNote, setShowExamNote] = useState(() => objectiveText.trim().length > 0);
+  const [showAddCustom, setShowAddCustom] = useState(false);
+  const [customMeasureName, setCustomMeasureName] = useState('');
   const [recheckOpen, setRecheckOpen] = useState<Set<string>>(() => {
     const s = new Set<string>();
     for (const m of measures) if (m.afterValue) s.add(m.findingId ?? m.name);
@@ -76,6 +86,8 @@ export function SessionMeasuresCard({
 
   const prevByPin = new Map((previousMeasures ?? []).map((m) => [m.findingId ?? m.name, m]));
   const entryByPin = new Map(measures.map((m) => [m.findingId ?? m.name, m]));
+  const pinIds = new Set(pins.map((p) => p.id));
+  const adHocMeasures = measures.filter((m) => !m.findingId || !pinIds.has(m.findingId));
   const isOpen = isProgressReview || expanded;
   const isKneeCase = /knee/i.test(assessmentRegion);
 
@@ -120,6 +132,7 @@ export function SessionMeasuresCard({
 
   function repeatLastValues() {
     const filled: SessionMeasureEntry[] = [];
+    const seen = new Set<string>();
     for (const pin of pins) {
       const lastVal = prevByPin.get(pin.id)?.value || pin.value;
       if (lastVal) {
@@ -130,9 +143,52 @@ export function SessionMeasuresCard({
           value: lastVal,
           carried: true,
         });
+        seen.add(pin.id);
       }
     }
+    for (const prev of previousMeasures ?? []) {
+      const key = prev.findingId ?? prev.name;
+      if (seen.has(key) || !prev.value) continue;
+      filled.push({
+        ...(prev.findingId ? { findingId: prev.findingId } : {}),
+        name: prev.name,
+        ...(prev.unit ? { unit: prev.unit } : {}),
+        value: prev.value,
+        carried: true,
+      });
+    }
     onChangeMeasures(filled);
+  }
+
+  function addAdHocMeasure(name: string, unit = '') {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setExpanded(true);
+    if (measures.some((m) => m.name.toLowerCase() === trimmed.toLowerCase())) return;
+    onChangeMeasures([
+      ...measures,
+      {
+        name: trimmed,
+        ...(unit ? { unit } : {}),
+        value: '',
+      },
+    ]);
+  }
+
+  function updateAdHocMeasure(name: string, patch: Partial<SessionMeasureEntry>) {
+    onChangeMeasures(
+      measures.map((m) =>
+        m.name === name && (!m.findingId || !pinIds.has(m.findingId))
+          ? { ...m, ...patch, carried: patch.carried ?? false }
+          : m
+      )
+    );
+  }
+
+  function removeAdHocMeasure(name: string) {
+    onChangeMeasures(
+      measures.filter((m) => !(m.name === name && (!m.findingId || !pinIds.has(m.findingId))))
+    );
   }
 
   // Adapter payload for reusing Assessment's OutcomeMeasuresBlock on progress reviews
@@ -162,7 +218,7 @@ export function SessionMeasuresCard({
             </span>
           )}
         </div>
-        {isOpen && pins.length > 0 && !readOnly && (
+        {isOpen && (pins.length > 0 || (previousMeasures?.length ?? 0) > 0) && !readOnly && (
           <Button type="button" className={pillAccent} onClick={repeatLastValues}>
             Repeat last values
           </Button>
@@ -172,8 +228,13 @@ export function SessionMeasuresCard({
       <div className="space-y-3 p-4">
         {!isOpen ? (
           <div className="flex flex-wrap items-center gap-2">
+            {pins.length > 0 && (
+              <Button type="button" className={revealChipCls} onClick={() => setExpanded(true)}>
+                + Measure key signs ({pins.length})
+              </Button>
+            )}
             <Button type="button" className={revealChipCls} onClick={() => setExpanded(true)}>
-              + Measure key signs{pins.length > 0 ? ` (${pins.length})` : ''}
+              + Add measure
             </Button>
             <Button
               type="button"
@@ -188,11 +249,12 @@ export function SessionMeasuresCard({
           </div>
         ) : (
           <>
-            {pins.length === 0 ? (
+            {pins.length === 0 && adHocMeasures.length === 0 && (
               <p className="text-xs text-[var(--muted)]">
-                No pinned measures from assessment yet. Use the exam note below for today&apos;s findings.
+                No pinned measures from assessment yet — tap a measure pill below or use the exam note.
               </p>
-            ) : (
+            )}
+            {pins.length > 0 && (
               <div className="space-y-2.5">
                 {pins.map((pin) => {
                   const entry = entryByPin.get(pin.id);
@@ -408,6 +470,189 @@ export function SessionMeasuresCard({
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Ad-hoc / session-added measures */}
+            {adHocMeasures.length > 0 && (
+              <div className="space-y-2">
+                {adHocMeasures.map((m) => {
+                  const key = m.findingId ?? m.name;
+                  const lastStr = prevByPin.get(key)?.value;
+                  const preset = QUICK_MEASURE_PILLS.find((q) => q.name === m.name);
+                  const showAfter = recheckOpen.has(key);
+                  return (
+                    <div
+                      key={m.name}
+                      className={`rounded-lg border p-3 ${
+                        m.carried
+                          ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)]/50'
+                          : 'border-[var(--border)] bg-[var(--paper)]/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
+                            <span>{m.name}</span>
+                            {m.carried && (
+                              <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
+                                Carried
+                              </span>
+                            )}
+                          </div>
+                          {lastStr && (
+                            <div className="text-xs text-[var(--muted)]">
+                              Last: <strong className="font-num text-[var(--ink)]">{lastStr}</strong>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            type="text"
+                            aria-label={m.name}
+                            disabled={readOnly}
+                            value={m.value}
+                            placeholder={preset?.placeholder ?? 'Value'}
+                            onChange={(e) => updateAdHocMeasure(m.name, { value: e.target.value })}
+                            className="font-num min-h-8 w-36 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                          />
+                          <Button
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={Boolean(m.painful)}
+                            onClick={() => updateAdHocMeasure(m.name, { painful: !m.painful })}
+                            className={
+                              m.painful
+                                ? pillSmDanger
+                                : 'min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--rust)]'
+                            }
+                          >
+                            Painful
+                          </Button>
+                          {!readOnly && (
+                            <>
+                              <Button
+                                type="button"
+                                onClick={() =>
+                                  setRecheckOpen((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(key)) next.delete(key);
+                                    else next.add(key);
+                                    return next;
+                                  })
+                                }
+                                className={revealChipCls}
+                              >
+                                + Post-treatment
+                              </Button>
+                              <Button
+                                type="button"
+                                aria-label={`Remove ${m.name}`}
+                                onClick={() => removeAdHocMeasure(m.name)}
+                                className="px-1.5 text-sm font-bold text-[var(--muted)] hover:text-[var(--rust)]"
+                              >
+                                ×
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {showAfter && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-dashed border-[var(--border)] pt-2 text-xs">
+                          <span className="font-medium text-[var(--muted)]">Post-treatment:</span>
+                          <input
+                            type="text"
+                            aria-label={`${m.name} post-treatment`}
+                            disabled={readOnly}
+                            value={m.afterValue ?? ''}
+                            placeholder="Post value"
+                            onChange={(e) => updateAdHocMeasure(m.name, { afterValue: e.target.value })}
+                            className="font-num min-h-8 w-36 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Pills to add other measures */}
+            {!readOnly && (
+              <div>
+                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                  Add measure
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_MEASURE_PILLS.map((pill) => {
+                    const alreadyAdded = measures.some((m) => m.name === pill.name);
+                    return (
+                      <Button
+                        key={pill.name}
+                        type="button"
+                        disabled={alreadyAdded}
+                        onClick={() => addAdHocMeasure(pill.name, pill.unit)}
+                        className={`min-h-8 rounded-full border px-3 text-xs font-medium ${
+                          alreadyAdded
+                            ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                        }`}
+                      >
+                        + {pill.name}
+                      </Button>
+                    );
+                  })}
+                  {!showAddCustom && (
+                    <Button
+                      type="button"
+                      className={revealChipCls}
+                      onClick={() => setShowAddCustom(true)}
+                    >
+                      + Custom measure
+                    </Button>
+                  )}
+                </div>
+                {showAddCustom && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="text"
+                      aria-label="Custom measure name"
+                      value={customMeasureName}
+                      onChange={(e) => setCustomMeasureName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addAdHocMeasure(customMeasureName);
+                          setCustomMeasureName('');
+                          setShowAddCustom(false);
+                        }
+                      }}
+                      placeholder="e.g., Cervical rot R, 10MWT, Grip strength…"
+                      className="min-w-[12rem] flex-1 max-w-[24rem] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                    />
+                    <Button
+                      type="button"
+                      className={pillAccent}
+                      onClick={() => {
+                        addAdHocMeasure(customMeasureName);
+                        setCustomMeasureName('');
+                        setShowAddCustom(false);
+                      }}
+                    >
+                      Add
+                    </Button>
+                    <Button
+                      type="button"
+                      className="text-xs text-[var(--muted)] hover:text-[var(--ink)]"
+                      onClick={() => {
+                        setShowAddCustom(false);
+                        setCustomMeasureName('');
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
 
