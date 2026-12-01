@@ -6,8 +6,13 @@
  * zone). The home program's adherence is NOT here: the card reads it from the existing HEP data (`computeProgramAdherence`).
  * (Claude, 2026-11-30)
  */
-import type { ConsultationNote } from '../types';
-import { upcastSessionPayload, type SessionAssessment, type SessionPlan } from '../sessionNote';
+import { DEFAULT_PROGRESS_CADENCE, type ConsultationNote, type ProgressReviewCadence } from '../types';
+import {
+  upcastSessionPayload,
+  type SessionAssessment,
+  type SessionPlan,
+  type SessionSinceLast,
+} from '../sessionNote';
 import type { AssessmentPayloadV14, GoalV14 } from './payload';
 import { pinnedMeasures, type PinnedMeasure } from './pins';
 import { regionLabel } from './regions';
@@ -32,11 +37,20 @@ export interface PictureLastSession {
   date: string;
   therapistId: string;
   painNrs: number | null;
-  /** '' when not recorded. Labels: SESSION_ASSESSMENT_OPTIONS. */
+  /** '' when not recorded. Labels: SESSION_ASSESSMENT_OPTIONS / PROGRESS_ASSESSMENT_OPTIONS. */
   response: SessionAssessment;
-  /** '' when not recorded. Labels: SESSION_PLAN_OPTIONS. */
+  /** '' when not recorded. Labels: SESSION_PLAN_OPTIONS / PROGRESS_PLAN_OPTIONS. */
   plan: SessionPlan;
   oneLiner: string;
+  sinceLast?: SessionSinceLast | null;
+  nextVisitMemo?: string;
+}
+
+export interface ProgressReviewDue {
+  due: boolean;
+  reason: 'visits' | 'days' | 'both' | null;
+  visitsSince: number;
+  daysSince: number;
 }
 
 export type ReassessReason = 'review-date-passed' | 'over-6-weeks';
@@ -66,6 +80,8 @@ export interface ClinicalPicture {
   painTrend: number[];
   /** Why a re-assessment is due, or null. */
   reassessDue: ReassessReason | null;
+  /** Whether a periodic progress review is due based on the episode's cadence. */
+  progressReviewDue?: ProgressReviewDue;
 }
 
 const byNewest = (a: ConsultationNote, b: ConsultationNote) => b.updatedAt.localeCompare(a.updatedAt);
@@ -96,10 +112,51 @@ export function reassessmentDue(asOf: string, nextReview: string | undefined, to
 }
 
 /**
+ * How many sessions and days have elapsed since the latest completed progress review
+ * (or since the latest completed assessment if none), and whether a review is due.
+ */
+export function progressReviewStatus(
+  notes: readonly ConsultationNote[],
+  today: string,
+  cadence: ProgressReviewCadence | null | undefined = DEFAULT_PROGRESS_CADENCE
+): ProgressReviewDue {
+  const completed = notes.filter((n) => n.status === 'completed').slice().sort(byNewest);
+  const latestAssessment = completed.find((n) => n.noteMode !== 'session' && n.assessmentPayload);
+  const completedSessions = completed.filter((n) => n.noteMode === 'session' && n.assessmentPayload);
+  const latestReview = completedSessions.find((n) => upcastSessionPayload(n.assessmentPayload!).noteDepth === 'progress');
+
+  // Anchor is the latest completed progress review, or the latest completed assessment if newer / no review yet.
+  const anchor =
+    latestReview && (!latestAssessment || latestReview.updatedAt >= latestAssessment.updatedAt)
+      ? latestReview
+      : latestAssessment;
+  const anchorIso = anchor ? anchor.updatedAt : null;
+  const anchorDate = anchorIso ? anchorIso.slice(0, 10) : today;
+
+  const visitsSince = anchorIso
+    ? completedSessions.filter((n) => n.updatedAt > anchorIso).length
+    : completedSessions.length;
+  const daysSince = anchorIso ? Math.max(0, daysBetween(anchorDate, today)) : 0;
+
+  if (cadence === 'off') {
+    return { due: false, reason: null, visitsSince, daysSince };
+  }
+  const effective = cadence ?? DEFAULT_PROGRESS_CADENCE;
+  const byVisits = effective.visits != null && visitsSince >= effective.visits;
+  const byDays = effective.days != null && daysSince >= effective.days;
+  const reason = byVisits && byDays ? 'both' : byVisits ? 'visits' : byDays ? 'days' : null;
+  return { due: reason !== null, reason, visitsSince, daysSince };
+}
+
+/**
  * The picture, or null when the patient has no completed assessment (the card is then hidden and the header's
  * New assessment leads). `today` is the clinic-zone date (YYYY-MM-DD).
  */
-export function clinicalPicture(notes: readonly ConsultationNote[], today: string): ClinicalPicture | null {
+export function clinicalPicture(
+  notes: readonly ConsultationNote[],
+  today: string,
+  cadence?: ProgressReviewCadence | null
+): ClinicalPicture | null {
   const completed = notes.filter((n) => n.status === 'completed').slice().sort(byNewest);
   const assessments = completed.filter((n) => n.noteMode !== 'session' && n.assessmentPayload);
   const [latest, before] = assessments;
@@ -121,6 +178,7 @@ export function clinicalPicture(notes: readonly ConsultationNote[], today: strin
   let lastSession: PictureLastSession | undefined;
   if (session?.assessmentPayload) {
     const s = upcastSessionPayload(session.assessmentPayload);
+    const memo = typeof s.nextVisitMemo === 'string' ? s.nextVisitMemo.trim() : '';
     lastSession = {
       noteId: session.id,
       date: session.updatedAt.slice(0, 10),
@@ -129,7 +187,24 @@ export function clinicalPicture(notes: readonly ConsultationNote[], today: strin
       response: s.assessment,
       plan: s.plan,
       oneLiner: s.subjective.oneLiner.trim(),
+      ...(s.sinceLast ? { sinceLast: s.sinceLast } : {}),
+      ...(memo ? { nextVisitMemo: memo } : {}),
     };
+    if (s.measures && s.measures.length > 0 && session.updatedAt >= latest.updatedAt) {
+      const byPin = new Map(s.measures.map((m) => [m.findingId ?? m.name, m]));
+      for (let i = 0; i < pins.length; i++) {
+        const m = byPin.get(pins[i].id);
+        if (m?.value) {
+          const baselineVal = pins[i].value;
+          pins[i] = {
+            ...pins[i],
+            value: m.value,
+            ...(baselineVal && baselineVal !== m.value ? { previousValue: baselineVal } : {}),
+            changed: Boolean(baselineVal && baselineVal !== m.value),
+          };
+        }
+      }
+    }
   }
 
   const pain = completed
@@ -158,5 +233,6 @@ export function clinicalPicture(notes: readonly ConsultationNote[], today: strin
     ...(lastSession ? { lastSession } : {}),
     painTrend: pain.length >= 2 ? pain : [],
     reassessDue: reassessmentDue(asOf, p.plan?.nextReview, today),
+    progressReviewDue: progressReviewStatus(notes, today, cadence),
   };
 }

@@ -135,6 +135,7 @@ export function SessionNoteBatchPage() {
         visitId={currentVisitId}
         noteId={resolvedNoteId}
         backTo={backTo}
+        batchMode={true}
         onNoteIdResolved={(id) => {
           setNoteIdByVisit((prev) =>
             prev[currentVisitId] === id ? prev : { ...prev, [currentVisitId]: id }

@@ -155,4 +155,59 @@ describe('reassessmentDue', () => {
     expect(reassessmentDue('2026-11-20', TODAY, TODAY)).toBeNull();
     expect(reassessmentDue('2026-11-20', '2026-12-10', TODAY)).toBeNull();
   });
+
+  it('exposes lastSession.nextVisitMemo, sinceLast, and progressReviewDue cadence', () => {
+    const assess = note(
+      'a1',
+      '2026-11-20T09:00:00Z',
+      { version: '1.4', chiefComplaint: { presentingProblem: 'Knee' }, impression: { workingDiagnosis: 'OA' } },
+      { noteMode: 'initial' }
+    );
+    const sessions = Array.from({ length: 6 }, (_, i) =>
+      note(
+        `s${i + 1}`,
+        `2026-11-${String(21 + i).padStart(2, '0')}T10:00:00Z`,
+        {
+          version: '1.1',
+          kind: 'session',
+          noteDepth: 'visit',
+          subjective: { painNrs: 4, oneLiner: '' },
+          sinceLast: 'improved',
+          nextVisitMemo: i === 5 ? 'Re-check flexion' : undefined,
+        },
+        { noteMode: 'session' }
+      )
+    );
+    const pic = clinicalPicture([assess, ...sessions], '2026-11-27');
+    expect(pic?.lastSession?.nextVisitMemo).toBe('Re-check flexion');
+    expect(pic?.lastSession?.sinceLast).toBe('improved');
+    expect(pic?.progressReviewDue).toEqual({
+      due: true,
+      reason: 'visits',
+      visitsSince: 6,
+      daysSince: 7,
+    });
+
+    // Respects 'off' cadence.
+    expect(clinicalPicture([assess, ...sessions], '2026-11-27', 'off')?.progressReviewDue).toEqual({
+      due: false,
+      reason: null,
+      visitsSince: 6,
+      daysSince: 7,
+    });
+
+    // Resets count once a progress review is completed.
+    const review = note(
+      'r1',
+      '2026-11-27T11:00:00Z',
+      { version: '1.1', kind: 'session', noteDepth: 'progress', subjective: { painNrs: 3, oneLiner: '' } },
+      { noteMode: 'session' }
+    );
+    expect(clinicalPicture([assess, ...sessions, review], '2026-11-27')?.progressReviewDue).toEqual({
+      due: false,
+      reason: null,
+      visitsSince: 0,
+      daysSince: 0,
+    });
+  });
 });

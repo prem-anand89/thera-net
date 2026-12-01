@@ -208,7 +208,7 @@ describe('PatientStatusStrip', () => {
         attention={null}
       />
     );
-    expect(within(screen.getByTestId('status-col-schedule')).getByText('none')).toBeInTheDocument();
+    expect(within(screen.getByTestId('status-col-schedule')).queryByText('Next appointment')).toBeNull();
     expect(within(screen.getByTestId('status-col-schedule')).getByText('No visits yet')).toBeInTheDocument();
   });
 
@@ -242,7 +242,7 @@ describe('PatientStatusStrip', () => {
     const addLink = att.getByRole('link', { name: 'Add notes' });
     expect(addLink).toHaveAttribute('data-search', JSON.stringify({ visitIds: ['v1'], from: '/patients' }));
 
-    fireEvent.click(att.getByRole('button', { name: 'Notes tab' }));
+    fireEvent.click(att.getByRole('button', { name: 'Notes tab →' }));
     expect(onOpenNotesTab).toHaveBeenCalledTimes(1);
 
     fireEvent.click(att.getByRole('button', { name: 'Review' }));

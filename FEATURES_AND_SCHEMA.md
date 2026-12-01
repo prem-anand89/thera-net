@@ -2834,12 +2834,22 @@ module_type     text NOT NULL, CHECK in ('gut_screening', 'return_to_sport',
                  'consultation_notes')
 status          text NOT NULL — episode open/closed state
 created_by, updated_by  uuid (NULLABLE)
+care_setting            text (NULLABLE, CHECK in ('clinic', 'home', 'rehab'); default 'clinic') — migration `20261201100000_enrollment_session_settings.sql`
+progress_every          jsonb (NULLABLE, `{visits, days}` or `'off'`; NULL = default 6 sessions / 14 days) — migration `20261201100000_enrollment_session_settings.sql`
 enrolled_at, updated_at  timestamptz NOT NULL
 ```
 Only `'consultation_notes'` is actually written client-side today
 (`consultationNoteService.ts`) — the other five values are schema-permitted
 (matching the five region-module response tables above) but nothing in
-`src/` creates an enrollment with them.
+`src/` creates an enrollment with them. Session notes (`SessionNotePayload`
+v1.1 in `src/domain/sessionNote.ts`) support routine **S · O · I · P**
+visits (`noteDepth: 'visit'`), periodic **Progress reviews** (`noteDepth:
+'progress'`, adding an **A — Progress review** evidence/impression/plan-of-care
+card), home-visit blocks when `care_setting = 'home'`, pinned-measure
+re-checks, `nextVisitMemo` (surfaced as `"Memo for today"` on
+`PatientClinicalPicture` and `"Planned focus"` on the next session), and
+highlighted Progress review blocks in `SessionLogPrintPage` /
+`InsurerPacketPage`.
 
 #### `ai_generation_log`
 ```sql

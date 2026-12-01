@@ -288,65 +288,65 @@ export function PatientStatusStrip({
               )}
             </div>
 
-            <dl className="space-y-2 text-xs">
-              {schedule && (
-                <div>
-                  <dt className="text-[11px] text-[var(--muted)]">Next appointment</dt>
+            <dl className="divide-y divide-[var(--border)]/60 text-xs">
+              {schedule?.next && (
+                <div className="pb-2">
+                  <dt className="text-[11px] font-medium text-[var(--muted)]">Next appointment</dt>
                   <dd className="mt-0.5 text-[var(--ink)]">
-                    {schedule.next ? (
-                      <span className="inline-flex flex-wrap items-center gap-1.5">
-                        <strong className="font-num font-semibold">
-                          {formatAppointmentWhen(schedule.next.scheduledAt, clinicTimezone(clinic))}
-                        </strong>
-                        {schedule.nextPlace && <Pill tone="slate">{schedule.nextPlace}</Pill>}
-                        {schedule.nextTherapist && <span className="text-[var(--muted)]">· {schedule.nextTherapist}</span>}
-                        <Link
-                          to="/schedule"
-                          search={{ date: schedule.next.scheduledAt.slice(0, 10) }}
-                          className="font-medium text-[var(--teal)] hover:underline"
-                        >
-                          View in schedule →
-                        </Link>
-                        {schedule.nextMore > 0 && (
-                          <span className="text-[var(--muted)]">+{schedule.nextMore} more booked</span>
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-[var(--muted)]">none</span>
-                    )}
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <strong className="font-num font-semibold">
+                        {formatAppointmentWhen(schedule.next.scheduledAt, clinicTimezone(clinic))}
+                      </strong>
+                      {schedule.nextPlace && <Pill tone="slate">{schedule.nextPlace}</Pill>}
+                      {schedule.nextTherapist && <span className="text-[var(--muted)]">· {schedule.nextTherapist}</span>}
+                      <Link
+                        to="/schedule"
+                        search={{ date: schedule.next.scheduledAt.slice(0, 10) }}
+                        className="font-medium text-[var(--teal)] hover:underline"
+                      >
+                        View in schedule →
+                      </Link>
+                      {schedule.nextMore > 0 && (
+                        <span className="text-[var(--muted)]">+{schedule.nextMore} more booked</span>
+                      )}
+                    </span>
                   </dd>
                 </div>
               )}
 
               {followUp && (
-                <div>
-                  <dt className="text-[11px] text-[var(--muted)]">Follow-up</dt>
-                  <dd className="mt-0.5">{followUp}</dd>
+                <div className={schedule?.next ? 'py-2' : 'pb-2'}>
+                  <dt className="text-[11px] font-medium text-[var(--muted)]">Follow-up</dt>
+                  <dd className="mt-0.5 [&>*]:mt-0">{followUp}</dd>
                 </div>
               )}
 
               {schedule && (
-                <div>
-                  <dt className="text-[11px] text-[var(--muted)]">Last visit</dt>
-                  <dd className="mt-0.5 text-[var(--ink)]">
+                <div className={schedule.next || followUp ? 'py-2' : 'pb-2'}>
+                  <dt className="text-[11px] font-medium text-[var(--muted)]">Last visit</dt>
+                  <dd className="mt-0.5 text-[var(--muted)]">
                     {schedule.lastVisit ? (
                       <>
-                        <span className="font-num">{formatDateDM(schedule.lastVisit.date)}</span> ·{' '}
-                        {daysAgoText(schedule.lastVisit.daysAgo)} · {schedule.lastVisit.therapist}
+                        <strong className="font-num font-semibold text-[var(--ink)]">
+                          {formatDateDM(schedule.lastVisit.date)}
+                        </strong>{' '}
+                        · {daysAgoText(schedule.lastVisit.daysAgo)} · {schedule.lastVisit.therapist}
                       </>
                     ) : (
-                      <span className="text-[var(--muted)]">No visits yet</span>
+                      <span>No visits yet</span>
                     )}
                   </dd>
                 </div>
               )}
 
               {schedule && schedule.totalVisits > 0 && (
-                <div>
-                  <dt className="text-[11px] text-[var(--muted)]">Visits</dt>
-                  <dd className="font-num mt-0.5 text-[var(--ink)]">
-                    {schedule.totalVisits} in total
-                    {schedule.firstVisitOn ? ` · first ${formatDateDMY(schedule.firstVisitOn)}` : ''}
+                <div className="pt-2">
+                  <dt className="text-[11px] font-medium text-[var(--muted)]">Visits</dt>
+                  <dd className="mt-0.5 text-[var(--muted)]">
+                    <strong className="font-num font-semibold text-[var(--ink)]">{schedule.totalVisits} in total</strong>
+                    {schedule.firstVisitOn ? (
+                      <span className="font-num"> · first {formatDateDMY(schedule.firstVisitOn)}</span>
+                    ) : null}
                   </dd>
                 </div>
               )}
@@ -392,16 +392,17 @@ export function PatientStatusStrip({
               )}
 
               {attention.olderMissing > 0 && (
-                <li className="flex flex-wrap items-center gap-1.5 text-[var(--muted)]">
+                <li className="flex flex-wrap items-center justify-between gap-2 text-[var(--muted)]">
                   <span>
-                    <span className="font-num">{attention.olderMissing}</span> older without a note ·
+                    <strong className="font-num font-semibold text-[var(--ink)]">{attention.olderMissing}</strong>{' '}
+                    older without a note
                   </span>
                   <Button
                     type="button"
                     className={linkChip}
                     onClick={attention.onOpenNotesTab}
                   >
-                    Notes tab
+                    Notes tab →
                   </Button>
                 </li>
               )}

@@ -1,5 +1,5 @@
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
@@ -9,12 +9,25 @@ import { syncFailureHeadline } from '@/domain/syncCopy';
 import { db } from '@/lib/db';
 import { repos, consultationNoteService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
+import { clinicalPicture, type ClinicalPicture } from '@/domain/assessment/clinicalPicture';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { upcastToV14 } from '@/domain/assessment/upcast';
+import { toLocalDateStr } from '@/domain/schedule';
 import {
   emptySessionPayload,
   upcastSessionPayload,
   type SessionNotePayload,
 } from '@/domain/sessionNote';
-import type { Patient, Therapist } from '@/domain/types';
+import {
+  DEFAULT_PROGRESS_CADENCE,
+  type Appointment,
+  type ConsultationNote,
+  type EpisodeCareSetting,
+  type Patient,
+  type PatientModuleEnrollment,
+  type ProgressReviewCadence,
+  type Therapist,
+} from '@/domain/types';
 
 export interface UseSessionNoteEditorArgs {
   patientId: string;
@@ -22,6 +35,8 @@ export interface UseSessionNoteEditorArgs {
    *  `visitId` search param; for the batch editor, the queue's current
    *  visit id. */
   visitId: string | null;
+  /** Optional appointment id when opened directly from an Arrived appointment. */
+  appointmentId?: string | null;
   /** A known note id — set when arriving via the mode-dispatched
    *  `/notes/$noteId` route (single-visit editor only). The batch editor
    *  never passes this; it always resolves per-visit via `getOpenDraft`. */
@@ -35,7 +50,7 @@ export interface UseSessionNoteEditorArgs {
   onNoteIdResolved?: (noteId: string) => void;
   /** Fires after an explicit Save (draft or complete) persists
    *  successfully — never after a background autosave. */
-  onSaved: () => void;
+  onSaved: (nextStatus?: 'draft' | 'completed') => void;
 }
 
 export interface SessionNoteEditor {
@@ -43,11 +58,31 @@ export interface SessionNoteEditor {
   patient: Patient | undefined;
   therapists: Therapist[] | undefined;
   canViewClinicalNotes: boolean;
+  canPrintNotes: boolean;
+  canUseExercises: boolean;
   therapistId: string;
   setTherapistId: (id: string) => void;
   payload: SessionNotePayload;
   update: <K extends keyof SessionNotePayload>(key: K, value: SessionNotePayload[K]) => void;
+  setPayload: React.Dispatch<React.SetStateAction<SessionNotePayload>>;
+  persistedNoteId: string | undefined;
+  enrollmentId: string | null;
+  enrollment: PatientModuleEnrollment | undefined;
+  careSetting: EpisodeCareSetting;
+  progressEvery: ProgressReviewCadence;
+  updateEnrollmentSettings: (patch: {
+    careSetting?: EpisodeCareSetting;
+    progressEvery?: ProgressReviewCadence;
+  }) => Promise<void>;
+  notes: ConsultationNote[];
+  picture: ClinicalPicture | null;
+  latestAssessment: AssessmentPayloadV14 | null;
+  previousSession: { note: ConsultationNote; payload: SessionNotePayload } | null;
+  previousReview: { note: ConsultationNote; payload: SessionNotePayload } | null;
+  visitNumber: number;
   status: 'draft' | 'completed';
+  justCompleted: boolean;
+  setJustCompleted: (v: boolean) => void;
   readOnly: boolean;
   readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null;
   readOnlyBanner: string | null;
@@ -56,12 +91,14 @@ export interface SessionNoteEditor {
   startOwnDraft: () => Promise<void>;
   /** The date of the visit this note documents, for starting a home program on that day. */
   visitDate: string | null;
+  completeVisitAppointment: Appointment | null;
   busy: boolean;
   error: string | null;
   setError: (e: string | null) => void;
   saveIndicator: 'saved' | 'saving' | 'unsaved' | 'failed';
   syncError: string | null;
   save: (nextStatus: 'draft' | 'completed') => Promise<void>;
+  flushDraft: () => Promise<boolean>;
 }
 
 /**
@@ -75,12 +112,13 @@ export interface SessionNoteEditor {
 export function useSessionNoteEditor({
   patientId,
   visitId,
+  appointmentId = null,
   noteId,
   onNoteIdResolved,
   onSaved,
 }: UseSessionNoteEditorArgs): SessionNoteEditor {
   const clinic = useClinic();
-  const { canViewClinicalNotes } = usePermissions();
+  const { canViewClinicalNotes, canCollectPayment, canPrintNotes, canUseExercises } = usePermissions();
   const { isAdmin, myTherapistId, isUnlinkedTherapist } = useWorkspaceScope();
 
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
@@ -89,17 +127,40 @@ export function useSessionNoteEditor({
     () => (noteId ? repos.consultationNotes.get(noteId) : Promise.resolve(undefined)),
     [noteId]
   );
+  const allNotes = useLiveQuery(
+    () =>
+      consultationNoteService?.listByPatient
+        ? consultationNoteService.listByPatient(clinic.id, patientId)
+        : Promise.resolve([] as ConsultationNote[]),
+    [clinic.id, patientId]
+  );
 
   const linkedVisitId = existingNote?.visitId ?? visitId ?? null;
   const linkedVisit = useLiveQuery(
     () => (linkedVisitId ? repos.visits.get(linkedVisitId) : undefined),
     [linkedVisitId]
   );
+  const linkedAppointment = useLiveQuery(
+    async () => {
+      if (!appointmentId || !repos.appointments?.listByClinic) return undefined;
+      const list = await repos.appointments.listByClinic(clinic.id);
+      return list.find((a) => a.id === appointmentId);
+    },
+    [appointmentId, clinic.id]
+  );
 
   const [therapistId, setTherapistIdState] = useState('');
   const [enrollmentId, setEnrollmentId] = useState<string | null>(null);
+  const enrollment = useLiveQuery(
+    () =>
+      enrollmentId && repos.patientModuleEnrollments?.get
+        ? repos.patientModuleEnrollments.get(enrollmentId)
+        : Promise.resolve(undefined),
+    [enrollmentId]
+  );
   const [payload, setPayload] = useState<SessionNotePayload>(emptySessionPayload(''));
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
+  const [justCompleted, setJustCompleted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -145,16 +206,18 @@ export function useSessionNoteEditor({
   const hydratedNoteIdRef = useRef<string | null>(null);
 
   // Dedupes onNoteIdResolved so it fires exactly once per note id, not on
-  // every autosave tick once a note already has one.
+  // every autosave tick once a note already has one. Stored in refs so
+  // inline callbacks from SessionNoteEditorPage never re-trigger init().
+  const onNoteIdResolvedRef = useRef(onNoteIdResolved);
+  onNoteIdResolvedRef.current = onNoteIdResolved;
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
   const notifiedNoteIdRef = useRef<string | null>(noteId ?? null);
-  const notifyNoteId = useCallback(
-    (id: string) => {
-      if (notifiedNoteIdRef.current === id) return;
-      notifiedNoteIdRef.current = id;
-      onNoteIdResolved?.(id);
-    },
-    [onNoteIdResolved]
-  );
+  const notifyNoteId = useCallback((id: string) => {
+    if (notifiedNoteIdRef.current === id) return;
+    notifiedNoteIdRef.current = id;
+    onNoteIdResolvedRef.current?.(id);
+  }, []);
 
   const savedSnapshotRef = useRef<string>(
     JSON.stringify({ payload: emptySessionPayload(''), therapistId: '' })
@@ -369,6 +432,7 @@ export function useSessionNoteEditor({
             patientId,
             therapistId,
             visitId: existingNote?.visitId ?? visitId ?? null,
+            appointmentId: existingNote?.appointmentId ?? appointmentId ?? null,
             enrollmentId,
             authorizedSessionCount: null,
           },
@@ -380,9 +444,13 @@ export function useSessionNoteEditor({
         savedSnapshotRef.current = JSON.stringify({ payload, therapistId });
         isDirtyRef.current = false;
         setSaveIndicator('saved');
+        if (nextStatus === 'completed') {
+          setStatus('completed');
+          setJustCompleted(true);
+        }
         notifyNoteId(saved.id);
         if (explicit) {
-          onSaved();
+          onSavedRef.current(nextStatus);
         }
         return true;
       } catch (e) {
@@ -411,8 +479,8 @@ export function useSessionNoteEditor({
       clinic.id,
       patientId,
       visitId,
+      appointmentId,
       notifyNoteId,
-      onSaved,
     ]
   );
 
@@ -435,6 +503,90 @@ export function useSessionNoteEditor({
     [persistDraft]
   );
 
+  const flushDraft = useCallback(async () => {
+    if (readOnly || !isDirtyRef.current) return true;
+    return persistDraft({ nextStatus: 'draft', explicit: false });
+  }, [readOnly, persistDraft]);
+
+  const careSetting: EpisodeCareSetting = enrollment?.careSetting ?? 'clinic';
+  const progressEvery: ProgressReviewCadence = enrollment?.progressEvery ?? DEFAULT_PROGRESS_CADENCE;
+
+  const updateEnrollmentSettings = useCallback(
+    async (patch: { careSetting?: EpisodeCareSetting; progressEvery?: ProgressReviewCadence }) => {
+      if (!enrollment || !repos.patientModuleEnrollments?.put) return;
+      await repos.patientModuleEnrollments.put({
+        ...enrollment,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [enrollment]
+  );
+
+  const notes = useMemo(() => allNotes ?? [], [allNotes]);
+  const todayIso = toLocalDateStr(new Date());
+  const picture = useMemo(
+    () => (notes.length > 0 ? clinicalPicture(notes, todayIso, progressEvery) : null),
+    [notes, todayIso, progressEvery]
+  );
+
+  const latestAssessment = useMemo(() => {
+    const completedAssess = notes
+      .filter((n) => n.status === 'completed' && n.noteMode !== 'session' && n.assessmentPayload)
+      .slice()
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    return completedAssess?.assessmentPayload ? upcastToV14(completedAssess.assessmentPayload) : null;
+  }, [notes]);
+
+  const completedSessions = useMemo(
+    () =>
+      notes
+        .filter(
+          (n) =>
+            n.status === 'completed' &&
+            n.noteMode === 'session' &&
+            n.assessmentPayload &&
+            n.id !== persistedNoteId
+        )
+        .slice()
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [notes, persistedNoteId]
+  );
+
+  const previousSession = useMemo(() => {
+    const prev = completedSessions[0];
+    return prev?.assessmentPayload ? { note: prev, payload: upcastSessionPayload(prev.assessmentPayload) } : null;
+  }, [completedSessions]);
+
+  const previousReview = useMemo(() => {
+    const prev = completedSessions.find(
+      (n) => upcastSessionPayload(n.assessmentPayload!).noteDepth === 'progress'
+    );
+    return prev?.assessmentPayload ? { note: prev, payload: upcastSessionPayload(prev.assessmentPayload) } : null;
+  }, [completedSessions]);
+
+  const visitNumber = useMemo(() => {
+    const inEnrollment = notes.filter(
+      (n) =>
+        n.noteMode === 'session' &&
+        n.status === 'completed' &&
+        (!enrollmentId || n.enrollmentId === enrollmentId)
+    );
+    if (status === 'completed' && persistedNoteId) {
+      const idx = inEnrollment
+        .slice()
+        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+        .findIndex((n) => n.id === persistedNoteId);
+      if (idx >= 0) return idx + 1;
+    }
+    return inEnrollment.length + 1;
+  }, [notes, enrollmentId, status, persistedNoteId]);
+
+  const completeVisitAppointment =
+    canCollectPayment && linkedAppointment && !linkedAppointment.visitId && !linkedVisitId
+      ? linkedAppointment
+      : null;
+
   function update<K extends keyof SessionNotePayload>(key: K, value: SessionNotePayload[K]) {
     setPayload((p) => ({ ...p, [key]: value }));
   }
@@ -444,24 +596,43 @@ export function useSessionNoteEditor({
     patient,
     therapists,
     canViewClinicalNotes,
+    canPrintNotes: Boolean(canPrintNotes),
+    canUseExercises: Boolean(canUseExercises),
     therapistId,
     setTherapistId,
     payload,
     update,
+    setPayload,
+    persistedNoteId,
+    enrollmentId,
+    enrollment,
+    careSetting,
+    progressEvery,
+    updateEnrollmentSettings,
+    notes,
+    picture,
+    latestAssessment,
+    previousSession,
+    previousReview,
+    visitNumber,
     status,
+    justCompleted,
+    setJustCompleted,
     readOnly,
     readOnlyReason,
     readOnlyBanner,
     canChangeTherapist,
     canStartOwnDraft,
     startOwnDraft,
-    /** The date of the visit this note documents (for starting a home program on that day). */
+    /** The date of the visit this note documents, for starting a home program on that day. */
     visitDate: linkedVisit?.visitDate ?? null,
+    completeVisitAppointment,
     busy,
     error,
     setError,
     saveIndicator: effectiveSaveIndicator,
     syncError,
     save,
+    flushDraft,
   };
 }

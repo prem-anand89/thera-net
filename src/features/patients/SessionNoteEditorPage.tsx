@@ -1,23 +1,17 @@
-import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
-import { repos } from '@/services';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { SessionNoteEditorBody } from './SessionNoteEditorBody';
+import { Button } from '@/components/Button';
+import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
+import { formatDateDM } from '@/domain/fiscalYear';
+import { SessionNoteEditorView } from './SessionNoteEditorBody';
+import { useSessionNoteEditor } from './useSessionNoteEditor';
 
 /**
- * Light per-session SOAP note editor — /patients/$patientId/notes/new-session
- * (no note yet) and, via the mode-dispatched /notes/$noteId, an existing
- * session draft/completed note. Deliberately a small single-screen form,
- * not built on NoteEditorPage's accordion/jump-nav machinery — 5 fields vs.
- * ~40+. See Billing & Notes Rebuild Phase 2 plan for C4's field list and
- * why this stays intentionally minimal: every stakeholder will want one
- * more field on it, and past one screen this rebuilds the problem it set
- * out to solve.
- *
- * A thin route wrapper — SessionNoteEditorBody owns the actual form/
- * autosave logic and is shared with the batch (Save & Next) flow in
- * SessionNoteBatchPage.tsx.
+ * Redesigned Session Note editor (/patients/$patientId/notes/new-session and
+ * mode-dispatched /notes/$noteId). Mirrors AssessmentEditorPage's 1-row sticky
+ * header, `html[data-editor-focus]` mobile nav hiding, silent draft flush on ←,
+ * Context drawer/card toggle, and ⋯ overflow actions.
  */
 export function SessionNoteEditorPage() {
   const navigate = useNavigate();
@@ -25,53 +19,247 @@ export function SessionNoteEditorPage() {
     patientId: string;
     noteId?: string;
   };
-  const { visitId: promptedVisitId, from: backTo } = useSearch({ strict: false }) as {
+  const {
+    visitId: promptedVisitId,
+    appointmentId: promptedAppointmentId,
+    from: backTo,
+  } = useSearch({ strict: false }) as {
     visitId?: string;
+    appointmentId?: string;
     from?: PatientProfileBackTarget;
   };
-  const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
 
-  if (patient === undefined) return null;
+  const [contextOpen, setContextOpen] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [exitToast, setExitToast] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.editorFocus = '1';
+    return () => {
+      delete document.documentElement.dataset.editorFocus;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
+  const editor = useSessionNoteEditor({
+    patientId,
+    visitId: promptedVisitId ?? null,
+    appointmentId: promptedAppointmentId ?? null,
+    noteId,
+    onNoteIdResolved: (resolvedId) => {
+      void navigate({
+        to: '/patients/$patientId/notes/$noteId',
+        params: { patientId, noteId: resolvedId },
+        replace: true,
+        search: {
+          ...(promptedVisitId ? { visitId: promptedVisitId } : {}),
+          ...(promptedAppointmentId ? { appointmentId: promptedAppointmentId } : {}),
+          ...(backTo ? { from: backTo } : {}),
+        },
+      });
+    },
+    onSaved: (nextStatus) => {
+      if (nextStatus === 'draft') {
+        void navigate({
+          to: '/patients/$patientId',
+          params: { patientId },
+          search: backTo ? { from: backTo } : undefined,
+        });
+      }
+      // On 'completed', stay on the note to show SessionCompletedBanner!
+    },
+  });
+
+  if (editor.patient === undefined) return null;
+
+  const alerts = editor.latestAssessment ? safetyAlerts(editor.latestAssessment) : [];
+  const hasRedAlert = alerts.some((a) => a.label === 'Red flag');
+  const dateLabel = formatDateDM(
+    (editor.visitDate ?? new Date().toISOString().slice(0, 10)).slice(0, 10)
+  );
+  const isProgress = editor.payload.noteDepth === 'progress';
+
+  async function handleExit() {
+    const ok = await editor.flushDraft();
+    if (!ok) return;
+    setExitToast(true);
+    void navigate({
+      to: '/patients/$patientId',
+      params: { patientId },
+      search: backTo ? { from: backTo } : undefined,
+    });
+  }
 
   return (
-    <div>
-      <header className="app-header">
-        <Link
-          to="/patients/$patientId"
-          params={{ patientId }}
-          search={backTo ? { from: backTo } : undefined}
-          className="btn-secondary"
-          style={{ marginBottom: 8, display: 'inline-block', textDecoration: 'none' }}
-        >
-          ← {patient?.name ?? 'Patient'}
-        </Link>
-        <h1 className="screen-title">Session Note</h1>
-        {patient && <PatientFollowUpLine patient={patient} />}
+    <div className="min-h-screen bg-[var(--paper)]">
+      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 tab:px-5">
+        <div className="mx-auto flex max-w-5xl flex-nowrap items-center gap-2">
+          <Button
+            type="button"
+            disabled={editor.busy}
+            aria-label={`Back to ${editor.patient.name}`}
+            title="Back (saves draft)"
+            onClick={() => void handleExit()}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+          >
+            ←
+          </Button>
+
+          <div className="flex min-w-0 shrink items-center gap-1.5">
+            <h1 className="font-display truncate text-sm font-semibold text-[var(--ink)]">
+              {editor.patient.name}
+            </h1>
+            <span className="font-num shrink-0 rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)]">
+              Visit {editor.visitNumber} · {dateLabel}
+            </span>
+            {editor.careSetting === 'home' && (
+              <span className="shrink-0 rounded-full bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)]">
+                Home
+              </span>
+            )}
+            {alerts.length > 0 && (
+              <span
+                title={alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                  hasRedAlert
+                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
+                    : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                }`}
+              >
+                <span aria-hidden="true">⚠</span>
+                <span className="hidden max-w-[160px] truncate tab:inline">
+                  {alerts[0].label}: {alerts[0].text}
+                </span>
+              </span>
+            )}
+          </div>
+
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {exitToast && (
+              <span className="text-[11px] font-medium text-[var(--moss-strong)]">Draft saved</span>
+            )}
+            <Button
+              type="button"
+              aria-pressed={contextOpen}
+              onClick={() => setContextOpen((v) => !v)}
+              className={`inline-flex min-h-8 items-center rounded-lg border px-2.5 text-xs font-medium ${
+                contextOpen
+                  ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+              }`}
+            >
+              Context
+            </Button>
+
+            {editor.canPrintNotes && editor.enrollmentId && (
+              <Link
+                to="/patients/$patientId/session-log/$enrollmentId"
+                params={{ patientId, enrollmentId: editor.enrollmentId }}
+                search={backTo ? { from: backTo } : undefined}
+                className="hidden min-h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] tab:inline-flex"
+              >
+                Print
+              </Link>
+            )}
+
+            <div ref={menuRef} className="relative">
+              <Button
+                type="button"
+                aria-label="More session actions"
+                title="More actions"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((o) => !o)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm text-[var(--muted)] hover:border-[var(--teal)]"
+              >
+                ⋯
+              </Button>
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-30 mt-1.5 min-w-[220px] space-y-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg"
+                >
+                  {editor.canChangeTherapist && (
+                    <label className="block px-2 py-1 text-[11px] font-medium text-[var(--muted)]">
+                      Attending therapist
+                      <select
+                        aria-label="Attending therapist"
+                        value={editor.therapistId}
+                        onChange={(e) => editor.setTherapistId(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--ink)]"
+                      >
+                        {(editor.therapists ?? []).map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {!editor.readOnly && (
+                    <Button
+                      type="button"
+                      role="menuitem"
+                      className="flex min-h-9 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+                      onClick={() => {
+                        editor.update('noteDepth', isProgress ? 'visit' : 'progress');
+                        setMenuOpen(false);
+                      }}
+                    >
+                      {isProgress ? 'Remove progress review' : 'Add progress review'}
+                    </Button>
+                  )}
+                  {!noteId && (
+                    <Link
+                      to="/patients/$patientId/notes/new"
+                      params={{ patientId }}
+                      search={{
+                        ...(promptedVisitId ? { visitId: promptedVisitId } : {}),
+                        ...(backTo ? { from: backTo } : {}),
+                      }}
+                      role="menuitem"
+                      className="flex min-h-9 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-[var(--teal-strong)] hover:bg-[var(--paper)]"
+                    >
+                      Switch to full assessment →
+                    </Link>
+                  )}
+                  <Link
+                    to="/patients/$patientId/notes/new"
+                    params={{ patientId }}
+                    search={backTo ? { from: backTo } : undefined}
+                    role="menuitem"
+                    className="flex min-h-9 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--paper)]"
+                  >
+                    Start re-assessment
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </header>
 
-      <SessionNoteEditorBody
+      <SessionNoteEditorView
         patientId={patientId}
-        visitId={promptedVisitId ?? null}
-        noteId={noteId}
+        editor={editor}
         backTo={backTo}
-        onNoteIdResolved={(resolvedId) => {
-          void navigate({
-            to: '/patients/$patientId/notes/$noteId',
-            params: { patientId, noteId: resolvedId },
-            replace: true,
-            search: {
-              ...(promptedVisitId ? { visitId: promptedVisitId } : {}),
-              ...(backTo ? { from: backTo } : {}),
-            },
-          });
-        }}
-        onSaved={() => {
-          void navigate({
-            to: '/patients/$patientId',
-            params: { patientId },
-            search: backTo ? { from: backTo } : undefined,
-          });
-        }}
+        contextOpen={contextOpen}
       />
     </div>
   );

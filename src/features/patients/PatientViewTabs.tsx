@@ -44,7 +44,7 @@ export function PatientViewTabs({
   if (showHomeProgram) tabs.push(['home-program', 'Home program']);
   const keys = tabs.map(([k]) => k);
   return (
-    <div role="tablist" aria-label="Patient records" className="flex items-center gap-1 border-b border-[var(--border)]">
+    <div role="tablist" aria-label="Patient records" className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border)]">
       {tabs.map(([key, label]) => (
         <button
           key={key}
@@ -54,7 +54,7 @@ export function PatientViewTabs({
           aria-selected={active === key}
           aria-label={key === 'home-program' && homeProgramDot ? 'Home program, a pain report is waiting' : undefined}
           tabIndex={active === key ? 0 : -1}
-          className={`-mb-px min-h-10 border-b-2 px-3 text-sm font-medium ${
+          className={`-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-2.5 text-xs font-medium tab:px-3 tab:text-sm ${
             active === key
               ? 'border-[var(--teal)] text-[var(--teal)]'
               : 'border-transparent text-[var(--muted)] hover:text-[var(--ink)]'

@@ -13,15 +13,25 @@ import { printedRegistrationNo } from '@/domain/documentIdentity';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import {
-  upcastSessionPayload,
-  SESSION_ASSESSMENT_OPTIONS,
+  ALL_SESSION_ASSESSMENT_OPTIONS,
+  PROGRESS_PLAN_OPTIONS,
   SESSION_PLAN_OPTIONS,
+  SESSION_SINCE_LAST_OPTIONS,
+  upcastSessionPayload,
   type SessionNotePayload,
 } from '@/domain/sessionNote';
 import type { Clinic, ConsultationNote, Patient, Therapist } from '@/domain/types';
 
-const ASSESSMENT_LABEL = new Map(SESSION_ASSESSMENT_OPTIONS.map((o) => [o.value, o.label]));
-const PLAN_LABEL = new Map(SESSION_PLAN_OPTIONS.map((o) => [o.value, o.label]));
+const ASSESSMENT_LABEL = new Map(ALL_SESSION_ASSESSMENT_OPTIONS.map((o) => [o.value, o.label]));
+const PLAN_LABEL = new Map([...SESSION_PLAN_OPTIONS, ...PROGRESS_PLAN_OPTIONS].map((o) => [o.value, o.label]));
+const SINCE_LAST_LABEL = new Map(SESSION_SINCE_LAST_OPTIONS.map((o) => [o.value, o.label]));
+
+function formatTreatmentsWithParams(payload: SessionNotePayload): string {
+  const params = payload.intervention.params ?? {};
+  return payload.intervention.treatments
+    .map((tx) => (params[tx]?.trim() ? `${tx} (${params[tx].trim()})` : tx))
+    .join(', ');
+}
 
 export interface SessionLogSession {
   note: ConsultationNote;
@@ -135,13 +145,15 @@ export function SessionLogContent({
                           : '—'}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
-                        {payload.assessment ? ASSESSMENT_LABEL.get(payload.assessment) : '—'}
+                        {(payload.assessment && ASSESSMENT_LABEL.get(payload.assessment)) ||
+                          (payload.sinceLast && SINCE_LAST_LABEL.get(payload.sinceLast)) ||
+                          '—'}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
                         {payload.plan ? PLAN_LABEL.get(payload.plan) : '—'}
                       </td>
                       <td className="py-1 text-[var(--ink)]">
-                        {payload.intervention.treatments.join(', ') || '—'}
+                        {formatTreatmentsWithParams(payload) || '—'}
                       </td>
                     </tr>
                   ))}
@@ -149,6 +161,61 @@ export function SessionLogContent({
               </table>
             </div>
           </section>
+
+          {/* Highlighted Progress Reviews (v1.1 noteDepth === 'progress' with review fields) */}
+          {sessions.some(
+            ({ payload }) =>
+              payload.noteDepth === 'progress' &&
+              (payload.measures?.length || payload.goalCheckins?.length || payload.planOfCare || payload.assessment)
+          ) && (
+            <section className="mt-5">
+              <h2 className="border-b border-[var(--border)] pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                Progress reviews
+              </h2>
+              <div className="mt-2 space-y-3">
+                {sessions
+                  .filter(
+                    ({ payload }) =>
+                      payload.noteDepth === 'progress' &&
+                      (payload.measures?.length || payload.goalCheckins?.length || payload.planOfCare || payload.assessment)
+                  )
+                  .map(({ note, payload }) => (
+                    <div
+                      key={`rev-${note.id}`}
+                      className="break-inside-avoid rounded-lg border border-[var(--teal)]/30 bg-[var(--teal-mist)]/50 p-3 text-xs"
+                    >
+                      <p className="font-semibold text-[var(--teal-strong)]">
+                        {formatDateDMY(note.updatedAt)} · {therapistById.get(note.therapistId)?.name ?? '—'}
+                      </p>
+                      {payload.measures && payload.measures.length > 0 && (
+                        <p className="mt-1 text-[var(--ink)]">
+                          <strong>Measures:</strong>{' '}
+                          {payload.measures
+                            .map((m) =>
+                              m.afterValue
+                                ? `${m.name}: ${m.value} → ${m.afterValue}`
+                                : `${m.name}: ${m.value}`
+                            )
+                            .join(' · ')}
+                        </p>
+                      )}
+                      {payload.assessment && (
+                        <p className="mt-1 text-[var(--ink)]">
+                          <strong>Impression:</strong> {ASSESSMENT_LABEL.get(payload.assessment) ?? payload.assessment}
+                        </p>
+                      )}
+                      {payload.plan && (
+                        <p className="mt-1 text-[var(--ink)]">
+                          <strong>Plan of care:</strong> {PLAN_LABEL.get(payload.plan) ?? payload.plan}
+                          {payload.planOfCare?.frequencyPerWeek ? ` (${payload.planOfCare.frequencyPerWeek}×/wk)` : ''}
+                          {payload.planOfCare?.dischargeReason ? ` — ${payload.planOfCare.dischargeReason}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+              </div>
+            </section>
+          )}
 
           {/* Narrative blocks — only sessions with a one-liner produce a
               block; a session documented purely by taps produces none. */}

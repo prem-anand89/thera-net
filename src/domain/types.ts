@@ -1171,6 +1171,15 @@ export type EnrollmentStatus = 'active' | 'completed' | 'discharged';
  * not an FK to a modules table. Only 'consultation_notes' is written by any
  * client code today; the other five values are schema-permitted but unused.
  */
+export type EpisodeCareSetting = 'clinic' | 'home' | 'rehab';
+
+export type ProgressReviewCadence = { visits: number | null; days: number | null } | 'off';
+
+export const DEFAULT_PROGRESS_CADENCE: { visits: number; days: number } = {
+  visits: 6,
+  days: 14,
+};
+
 export interface PatientModuleEnrollment {
   id: UUID;
   clinicId: UUID;
@@ -1187,6 +1196,10 @@ export interface PatientModuleEnrollment {
   updatedAt: string;
   createdBy?: UUID | null;
   updatedBy?: UUID | null;
+  /** Episode care setting (default 'clinic' when null/absent). */
+  careSetting?: EpisodeCareSetting | null;
+  /** Progress-review cadence ({visits, days} or 'off'; null/absent = default 6 sessions / 14 days). */
+  progressEvery?: ProgressReviewCadence | null;
 }
 
 export type PlanTier = 'lite' | 'solo' | 'clinic' | 'clinic_plus';

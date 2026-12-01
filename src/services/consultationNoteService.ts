@@ -242,6 +242,8 @@ export function createConsultationNoteService(repos: Repos) {
         patientId: UUID;
         therapistId: UUID;
         visitId: UUID | null;
+        /** Arrived appointment / walk-in the note was started from before a visit existed (same as the assessment saves). */
+        appointmentId?: UUID | null;
         enrollmentId: UUID;
         authorizedSessionCount: number | null;
       },
@@ -255,6 +257,7 @@ export function createConsultationNoteService(repos: Repos) {
         patientId: note.patientId,
         therapistId: note.therapistId,
         visitId: note.visitId,
+        appointmentId: note.appointmentId ?? null,
         enrollmentId: note.enrollmentId,
         authorizedSessionCount: note.authorizedSessionCount,
         notesText: payload.subjective.oneLiner || null,

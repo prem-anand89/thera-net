@@ -4,7 +4,11 @@ import type { PatientProfileBackTarget } from '@/app/router';
 import { Pill, linkChip } from '@/components/ui';
 import type { ClinicalPicture } from '@/domain/assessment/clinicalPicture';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
-import { SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS } from '@/domain/sessionNote';
+import {
+  ALL_SESSION_ASSESSMENT_OPTIONS,
+  PROGRESS_PLAN_OPTIONS,
+  SESSION_PLAN_OPTIONS,
+} from '@/domain/sessionNote';
 
 export interface HomeProgramSummary {
   habitPercent: number | null;
@@ -122,9 +126,9 @@ export function PatientClinicalPicture({
   const lastSessionParts: string[] = [];
   if (picture.lastSession) {
     lastSessionParts.push(`Last ${formatDateDM(picture.lastSession.date)}`);
-    const resp = labelOf(SESSION_ASSESSMENT_OPTIONS, picture.lastSession.response);
+    const resp = labelOf(ALL_SESSION_ASSESSMENT_OPTIONS, picture.lastSession.response);
     if (resp) lastSessionParts.push(resp);
-    const plan = labelOf(SESSION_PLAN_OPTIONS, picture.lastSession.plan);
+    const plan = labelOf([...SESSION_PLAN_OPTIONS, ...PROGRESS_PLAN_OPTIONS], picture.lastSession.plan);
     if (plan) lastSessionParts.push(`Plan: ${plan}`);
   }
 
@@ -136,6 +140,7 @@ export function PatientClinicalPicture({
 
   const hasChips = Boolean(
     picture.reassessDue ||
+      picture.progressReviewDue?.due ||
       picture.precautions ||
       picture.painTrend.length >= 2 ||
       lastSessionParts.length > 0 ||
@@ -213,6 +218,15 @@ export function PatientClinicalPicture({
             </span>
           )}
 
+          {picture.progressReviewDue?.due && (
+            <span
+              title={`${picture.progressReviewDue.visitsSince} sessions · ${picture.progressReviewDue.daysSince} days since last review`}
+              className="inline-flex items-center rounded-full border border-[var(--amber)]/50 bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-medium text-[var(--amber-strong)]"
+            >
+              Progress review due
+            </span>
+          )}
+
           {picture.precautions && (
             <span
               title={picture.precautions}
@@ -257,6 +271,16 @@ export function PatientClinicalPicture({
             )
           )}
         </div>
+      )}
+
+      {picture.lastSession?.nextVisitMemo && (
+        <p
+          data-testid="clinical-picture-memo"
+          className="mt-2 rounded-lg bg-[var(--teal-mist)] px-3 py-1.5 text-xs text-[var(--ink)]"
+        >
+          <span className="font-semibold text-[var(--teal-strong)]">Memo for today: </span>
+          “{picture.lastSession.nextVisitMemo}”
+        </p>
       )}
 
       {/* Collapsible Details (closed by default, persisted in localStorage per user) */}
