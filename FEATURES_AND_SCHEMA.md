@@ -1089,7 +1089,7 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
   and bulk visit selection for issuing one invoice across several visits.
   Above the list, a single `Select unbilled ▾` `linkChip` menu offers "All unbilled", "This month", "Last month", and "Clear" (`unbilledInRange`; only what
   `selectableForBilling` allows: not yet invoiced, not wholly paid at the partner's counter, and never a ₹0 session of a
-  package), shown only when `selectableIds.size > 0`. Visits, Notes, and Invoices lists each paginate via `usePagination` + `<Pager>` (default 25 rows, 10/25 options, hidden for ≤ 10 rows). Visit columns default by role via `DEFAULT_VISIT_COLUMNS_BY_ROLE` (`front_desk`: Service; `clinical`: Therapist, Treatments) when the user has no saved preference in `useVisitColumnPrefs`.
+  package), shown only when `selectableIds.size > 0`. Visits, Notes, and Invoices lists each paginate via `usePagination` + `<Pager>` (default 25 rows, 10 / 25 / 50 options, hidden for ≤ 10 rows). Visit columns default by role via `DEFAULT_VISIT_COLUMNS_BY_ROLE` (`front_desk`: Service; `clinical`: Therapist, Treatments) when the user has no saved preference in `useVisitColumnPrefs`.
   package that is already invoiced). A selection that adds to ₹0 cannot be issued ("These visits have no charge to
   bill"). The review step shows the clinical details that will print, the treatment period and what "Collected now"
   will record

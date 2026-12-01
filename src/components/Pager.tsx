@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { chipSelect, chipSelectChevron } from '@/components/ui';
 
-export const PAGE_SIZES = [10, 25] as const;
+export const PAGE_SIZES = [10, 25, 50] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
 function readSize(storageKey: string, fallback: PageSize): PageSize {

@@ -77,9 +77,11 @@ describe('Pager', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
   });
 
-  it('switches rows per page between 10 and 25', () => {
+  it('switches rows per page between 10, 25 and 50', () => {
     render(<Harness n={60} />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Rows per page' }), { target: { value: '25' } });
     expect(screen.getAllByRole('listitem')).toHaveLength(25);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Rows per page' }), { target: { value: '50' } });
+    expect(screen.getAllByRole('listitem')).toHaveLength(50);
   });
 });
