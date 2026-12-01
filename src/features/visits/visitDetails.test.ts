@@ -22,8 +22,8 @@ describe('buildVisitDetails', () => {
       { name: 'Dry needling', assistantName: 'Dr S' },
     ]);
     expect(d.shares).toEqual([
-      { name: 'Dr R', amountPaise: 86700 },
-      { name: 'Dr S', amountPaise: 43300 },
+      { therapistId: 'p', name: 'Dr R', amountPaise: 86700 },
+      { therapistId: 's', name: 'Dr S', amountPaise: 43300 },
     ]);
   });
   it('attaches therapist colours when colorOf is provided', () => {
@@ -35,8 +35,8 @@ describe('buildVisitDetails', () => {
       (id) => (id === 'p' ? '#0f766e' : '#2563eb')
     ).get('v1')!;
     expect(d.shares).toEqual([
-      { name: 'Dr R', amountPaise: 70000, color: '#0f766e' },
-      { name: 'Dr S', amountPaise: 30000, color: '#2563eb' },
+      { therapistId: 'p', name: 'Dr R', amountPaise: 70000, color: '#0f766e' },
+      { therapistId: 's', name: 'Dr S', amountPaise: 30000, color: '#2563eb' },
     ]);
   });
   it('shows no shares for a single row or when split is off, and nothing for a visit without lines', () => {
@@ -53,8 +53,8 @@ describe('legacy visits and share rows', () => {
     const d = buildVisitDetails([], [credit('p', 60000), credit('s', 40000)], nameOf, true).get('v1')!;
     expect(d.services).toEqual([]);
     expect(d.shares).toEqual([
-      { name: 'Dr R', amountPaise: 60000 },
-      { name: 'Dr S', amountPaise: 40000 },
+      { therapistId: 'p', name: 'Dr R', amountPaise: 60000 },
+      { therapistId: 's', name: 'Dr S', amountPaise: 40000 },
     ]);
     expect(d.hasShareRows).toBe(true);
   });

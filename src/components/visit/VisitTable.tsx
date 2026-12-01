@@ -316,6 +316,7 @@ export function VisitTable({
                             {row.details?.shares && (
                               <SharesRing
                                 shares={row.details.shares}
+                                primaryId={row.therapistId}
                                 primaryName={row.therapistName}
                                 edited={row.creditsManual}
                                 services={row.details?.services}

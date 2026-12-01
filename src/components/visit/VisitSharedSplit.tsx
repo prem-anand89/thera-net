@@ -1,19 +1,5 @@
-import { currencySymbol } from '@/domain/money';
+import { formatAmount } from '@/domain/money';
 import { ShareRing } from '@/components/ShareRing';
-
-/** Percentage ring for the shared-split line under a therapist's name, rendered via `ShareRing`. */
-export function IconSplit({
-  pct,
-  color = 'var(--teal)',
-  size = 18,
-}: {
-  pct: number;
-  color?: string;
-  className?: string;
-  size?: 18 | 22;
-}) {
-  return <ShareRing pct={pct} color={color} size={size} />;
-}
 
 /** Compact "N% → colleague" line shown under a therapist's name for legacy single-assistant visits. */
 export function SharedSplitLine({ pct, name }: { pct: number; name: string }) {
@@ -44,23 +30,30 @@ export function assistantNamesShort(names: string[], maxChars = 14): string {
  *  With `onEdit` it is a button that opens the split editor; `edited` marks a split set manually. */
 export function SharesRing({
   shares,
+  primaryId,
   primaryName,
   onEdit,
   edited,
   services,
 }: {
-  shares: { name: string; amountPaise: number; color?: string }[];
-  primaryName: string;
+  shares: { therapistId?: string; name: string; amountPaise: number; color?: string }[];
+  /** Who the primary is, by id (two therapists can share a display name). Preferred over `primaryName`. */
+  primaryId?: string;
+  /** Fallback when the caller has no id: matches by name. */
+  primaryName?: string;
   onEdit?: () => void;
   edited?: boolean;
   /** The visit's services, to say which assistant did what when the split follows them. */
   services?: { name: string; assistantName: string | null }[];
 }) {
+  const isPrimary = (s: { therapistId?: string; name: string }) =>
+    primaryId !== undefined && s.therapistId !== undefined ? s.therapistId === primaryId : s.name === primaryName;
+  const keyOf = (s: { therapistId?: string; name: string }, i: number) => s.therapistId ?? `${s.name}-${i}`;
   const total = shares.reduce((sum, s) => sum + s.amountPaise, 0);
   if (total <= 0) return null;
-  const primary = shares.find((s) => s.name === primaryName)?.amountPaise ?? 0;
+  const primary = shares.find(isPrimary)?.amountPaise ?? 0;
   const pct = Math.round(((total - primary) / total) * 100);
-  const line = shares.map((s) => `${s.name} ${currencySymbol()}${Math.round(s.amountPaise / 100).toLocaleString('en-IN')}`).join(' · ');
+  const line = shares.map((s) => `${s.name} ${formatAmount(s.amountPaise)}`).join(' · ');
   const tagged = (services ?? [])
     .filter((x) => x.assistantName)
     .map((x) => `${x.assistantName}: ${x.name}`)
@@ -71,16 +64,16 @@ export function SharesRing({
       ? `Split from services — ${tagged}`
       : 'Split from services';
   const title = `${why}\nRevenue share — ${line}${onEdit ? '\nClick to edit.' : ''}`;
-  const colleagueShares = shares.filter((s) => s.name !== primaryName && s.amountPaise > 0);
+  const colleagueShares = shares.filter((s) => !isPrimary(s) && s.amountPaise > 0);
   const others = assistantNamesShort(colleagueShares.map((s) => s.name));
   const label = `Revenue share: ${pct}% to others`;
   const body =
     colleagueShares.length > 1 ? (
       <span className="flex flex-col items-start gap-0.5">
-        {colleagueShares.map((s) => {
+        {colleagueShares.map((s, i) => {
           const sharePct = Math.round((s.amountPaise / total) * 100);
           return (
-            <span key={s.name} className="inline-flex items-center gap-1.5">
+            <span key={keyOf(s, i)} className="inline-flex items-center gap-1.5">
               <ShareRing pct={sharePct} color={s.color ?? 'var(--teal)'} size={18} />
               <span className="font-num font-medium text-[var(--ink)]">{sharePct}%</span>
               <span className="max-w-[9rem] truncate text-[var(--muted)]">· {assistantNamesShort([s.name])}</span>

@@ -51,11 +51,13 @@ function Harness(props: {
   onAddService?: (name: string, rowKey: string) => void;
   askAdminToAdd?: boolean;
   visitDate?: string;
+  billPaise?: number;
 }) {
   const [rows, setRows] = useState(props.initial);
   return (
     <ServiceRows
       rows={rows}
+      billPaise={props.billPaise}
       onChange={(next) => {
         setRows(next);
         props.onRows?.(next);
@@ -491,6 +493,13 @@ describe('sharing a service', () => {
     render(<Harness initial={[row('a', 'assess', { sessionShare: { therapistId: 't2', pct: 30 } })]} />);
     // Assessment is ₹800 in the test catalog: 30% = ₹240.
     expect(screen.getByText(/≈ ₹240/)).toBeInTheDocument();
+  });
+
+  it('previews the share of the line NET when the visit is discounted (not the list price)', () => {
+    // Assessment lists at ₹800 but the visit is billed ₹640: 30% of the net = ₹192, not ₹240.
+    render(<Harness billPaise={64000} initial={[row('a', 'assess', { sessionShare: { therapistId: 't2', pct: 30 } })]} />);
+    expect(screen.getByText(/≈ ₹192/)).toBeInTheDocument();
+    expect(screen.queryByText(/≈ ₹240/)).toBeNull();
   });
 
   it('shows package wording and removes the share on a package row', () => {

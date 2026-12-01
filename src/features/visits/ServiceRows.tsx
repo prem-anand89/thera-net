@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatAmount, roundToRupeeHalfUp, currencySymbol } from '@/domain/money';
 import { type CatalogItem, type Therapist, type UUID, type VisitItem } from '@/domain/types';
+import { lineNets } from '@/domain/visitLines';
 import { orderedServices, perSessionLabel, serviceSubline } from '@/domain/catalogDisplay';
 import {
   applyShareChoice,
@@ -205,6 +206,8 @@ export interface ServiceRowsProps {
   askAdminToAdd?: boolean;
   /** The date being logged (expiry is judged against it, so a backdated visit isn't warned). Default today. */
   visitDate?: string;
+  /** The visit's bill after any discount. When given, the "≈ amount" on a Helped % chip uses the line's NET (the bill spread pro rata, like the real credit), not its list price. */
+  billPaise?: number;
 }
 
 /**
@@ -226,8 +229,14 @@ export function ServiceRows({
   onAddService,
   askAdminToAdd = false,
   visitDate,
+  billPaise,
 }: ServiceRowsProps) {
   // Which row's service picker is open for a change, which row's assistant picker, and which to focus.
+  // Each row's net of the bill (discount spread pro rata): what a Helped % is really a share of.
+  const netByKey = useMemo(
+    () => (billPaise === undefined ? null : lineNets(draftLinesToItems(rows, catalog), billPaise)),
+    [rows, catalog, billPaise]
+  );
   const [changing, setChanging] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // Rows where staff confirmed "yes, a new package" while the same one still has a session open.
@@ -516,7 +525,7 @@ export function ServiceRows({
                   row={row}
                   primaryId={primaryId}
                   therapists={therapists}
-                  pricePaise={rowPricePaise(row, catalog)}
+                  pricePaise={netByKey?.get(row.key) ?? rowPricePaise(row, catalog)}
                   isPackage={isPackageRow(row, catalog)}
                   onApply={(nextFields) =>
                     update(row.key, {

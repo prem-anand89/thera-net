@@ -109,7 +109,7 @@ export type InsightsTrendSearch = {
   period?: InsightsTrendPeriodMode;
   year?: number;
   month?: number;
-  /** Attribution audit: open filtered to this therapist. */
+  /** Legacy link param (the Attribution audit page was folded into Ledger → Credits): the therapist to open there. */
   therapist?: string;
 };
 

@@ -40,7 +40,7 @@ export function MonthlyReportTable({
   own?: string;
   partner?: string;
   /** When set, a row whose Net is negative gets a "Why?" link straight to
-   *  that visit's entry in the Attribution Audit tab — a zero-visit,
+   *  that visit's entry in Ledger → Credits — a zero-visit,
    *  negative-Net row (a colleague ran this period's session of a package
    *  this therapist billed) reads as a bug to anyone who hasn't read
    *  reportService's own packageAttributionDeltas doc. Omit on print
@@ -81,8 +81,8 @@ export function MonthlyReportTable({
           <Link
             to="/ledger"
             search={{ tab: 'credits', year: auditLinkMonth.year, month: auditLinkMonth.month, therapist: r.therapistId, bill: 1 }}
-            aria-label="Why is net negative? See attribution audit"
-            title="See attribution audit"
+            aria-label="Why is net negative? See Credits"
+            title="See Credits"
             className="mr-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] align-middle text-[11px] font-semibold text-[var(--teal)] hover:border-[var(--teal)] hover:bg-[var(--teal-light)]/30"
           >
             ?

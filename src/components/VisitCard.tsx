@@ -75,6 +75,7 @@ function VisitCardDetails({ data, onSplit }: { data: VisitCardData; onSplit?: ()
             {data.details?.shares && (
               <SharesRing
                 shares={data.details.shares}
+                primaryId={data.therapistId}
                 primaryName={data.therapistName}
                 edited={data.creditsManual}
                 services={data.details?.services}

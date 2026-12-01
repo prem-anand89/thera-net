@@ -483,6 +483,20 @@ describe('a helper given part of a package session', () => {
     expect(attributionMovements(input(all, all, { items: itemsFor('hs', share(AISH, 40)), credits: credits('hs'), splitEnabled: false }))).toEqual([]);
   });
 
+  it('a stored percentage outside 0..100 is clamped: 150 gives the helper the whole share, -5 or NaN moves nothing', () => {
+    const all = package3('hu', { therapistId: AISH }, {});
+    const move = (pct: number) =>
+      attributionMovements(input(all, all, { items: itemsFor('hu', { assistingTherapistId: AISH, ...share(RAVI, pct) }), credits: credits('hu') }));
+    const over = move(150);
+    expect(over.find((m) => m.toTherapistId === RAVI)?.postTaxPaise).toBe(rs(675));
+    expect(over.some((m) => m.toTherapistId === AISH)).toBe(false);
+    for (const bad of [-5, Number.NaN]) {
+      const m = move(bad);
+      expect(m).toHaveLength(1);
+      expect(m[0]).toMatchObject({ toTherapistId: AISH, postTaxPaise: rs(675) });
+    }
+  });
+
   it('a session with no part is unchanged', () => {
     const all = package3('ht', { therapistId: AISH }, {});
     const movements = attributionMovements(input(all, all, { items: itemsFor('ht', { assistingTherapistId: AISH }), credits: credits('ht') }));

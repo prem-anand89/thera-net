@@ -7,7 +7,7 @@ import type { UUID, VisitCredit, VisitItem } from '@/domain/types';
 export interface VisitDetails {
   services: { name: string; assistantName: string | null }[];
   /** Only when the bill is shared between several therapists; null otherwise. */
-  shares: { name: string; amountPaise: number; color?: string }[] | null;
+  shares: { therapistId: UUID; name: string; amountPaise: number; color?: string }[] | null;
   /** The visit has share rows at all (even a single one): then the old shared_* columns are not shown. */
   hasShareRows: boolean;
 }
@@ -56,6 +56,7 @@ export function buildVisitDetails(
       shares:
         splitEnabled && shares.length > 1
           ? shares.map((c) => ({
+              therapistId: c.therapistId,
               name: nameOf(c.therapistId),
               amountPaise: c.amountPaise,
               ...(colorOf ? { color: colorOf(c.therapistId) } : {}),

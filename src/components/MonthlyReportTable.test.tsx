@@ -92,7 +92,7 @@ describe('MonthlyReportTable assisted column', () => {
     const tr = screen.getByText('Dr Aishwarya').closest('tr') as HTMLElement;
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
     const netCell = within(tr).getAllByRole('cell')[heads.findIndex((h) => h.includes('Net'))]!;
-    const link = within(netCell).getByLabelText('Why is net negative? See attribution audit');
+    const link = within(netCell).getByLabelText('Why is net negative? See Credits');
     expect(link).toHaveTextContent('?');
     // Marker is first child; amount text is last child so figures align flush right.
     expect(netCell.firstElementChild).toBe(link);

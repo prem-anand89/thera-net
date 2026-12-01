@@ -8,6 +8,7 @@ const monthly = vi.fn();
 let mockSearch: Record<string, unknown> = {};
 let mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: true };
 let mockCanViewPayouts = true;
+let mockTherapistColor = '#2563eb';
 
 vi.mock('dexie-react-hooks', async () => {
   const React = await import('react');
@@ -57,7 +58,7 @@ vi.mock('@/services', () => ({
     therapists: {
       list: async () => [
         { id: 'me', name: 'Meera', active: true, color: '#0f766e' },
-        { id: 'bm', name: 'BM', active: true, color: '#2563eb' },
+        { id: 'bm', name: 'BM', active: true, color: mockTherapistColor },
       ],
     },
     patients: { list: async () => [{ id: 'p1', name: 'Sulochana' }] },
@@ -71,6 +72,7 @@ beforeEach(() => {
   mockSearch = {};
   mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: true };
   mockCanViewPayouts = true;
+  mockTherapistColor = '#2563eb';
 });
 
 afterEach(() => {
@@ -113,7 +115,8 @@ describe('CreditsTab (Brief C — merged Credits + Audit)', () => {
     expect(footer).toHaveTextContent('Gave −₹1,800');
     expect(footer).toHaveTextContent('Received +₹0');
     expect(footer).toHaveTextContent('Net credit −₹1,800');
-    expect(footer).toHaveTextContent('Matches the Shared figure in the Monthly statement');
+    expect(footer).toHaveTextContent('Matches the change in Net in the Monthly statement');
+    expect(footer).not.toHaveTextContent('Shared figure');
     // Switch absent and no package/bill amounts in DOM.
     expect(screen.queryByRole('button', { name: /Show bill amounts/ })).toBeNull();
     expect(screen.queryByTestId('credit-bill-detail')).toBeNull();
@@ -170,6 +173,78 @@ describe('CreditsTab (Brief C — merged Credits + Audit)', () => {
     expect(screen.getByText('Sep 2026')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Show bill amounts/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('credit-bill-detail')).toHaveTextContent('Package ₹5,400');
+  });
+
+  it('a bill=1 deep link applies once entitlements load (cold start); a later user toggle wins', async () => {
+    mockSearch = { bill: 1 };
+    mockCanViewPayouts = false; // entitlements not loaded yet
+    monthly.mockResolvedValue([entry]);
+    const { rerender } = render(<CreditsTab myTherapistId="me" isAdmin />);
+    expect(await screen.findByText('Net this month')).toBeInTheDocument();
+    expect(screen.queryByTestId('credit-bill-detail')).toBeNull();
+    mockCanViewPayouts = true;
+    rerender(<CreditsTab myTherapistId="me" isAdmin />);
+    const toggle = await screen.findByRole('button', { name: /Show bill amounts/ });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('credit-bill-detail')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('credit-bill-detail')).toBeNull();
+    rerender(<CreditsTab myTherapistId="me" isAdmin />);
+    expect(screen.queryByTestId('credit-bill-detail')).toBeNull();
+  });
+
+  it('shows nothing to a non-admin without a therapist row (no whole-clinic leak)', async () => {
+    monthly.mockResolvedValue([entry]);
+    const { container } = render(<CreditsTab isAdmin={false} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(container).toBeEmptyDOMElement();
+    expect(monthly).not.toHaveBeenCalled();
+  });
+
+  it('Download CSV follows the Show-bill switch: no Basis/Gross columns while it is off', async () => {
+    const parts: string[] = [];
+    const RealBlob = globalThis.Blob;
+    globalThis.Blob = class {
+      constructor(p: unknown[]) {
+        parts.push(String(p[0]));
+      }
+    } as unknown as typeof Blob;
+    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => 'blob:x';
+    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => {};
+    try {
+      monthly.mockResolvedValue([{ ...entry, mechanism: 'line_share', grossPaise: 540000, visitBillPaise: 540000 }]);
+      render(<CreditsTab isAdmin />);
+      const dl = await screen.findByRole('button', { name: 'Download CSV' });
+      fireEvent.click(dl);
+      expect(parts[0]).not.toMatch(/Basis|Gross|5400/);
+      fireEvent.click(screen.getByRole('button', { name: /Show bill amounts/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+      expect(parts[1]).toMatch(/Basis/);
+      expect(parts[1]).toMatch(/5400/);
+    } finally {
+      globalThis.Blob = RealBlob;
+    }
+  });
+
+  it('re-seeds the month and view when the URL search changes while mounted', async () => {
+    monthly.mockResolvedValue([entry]);
+    mockSearch = { year: 2026, month: 9, therapist: 'bm' };
+    const { rerender } = render(<CreditsTab isAdmin />);
+    expect(await screen.findByText('Sep 2026')).toBeInTheDocument();
+    mockSearch = { year: 2026, month: 8, therapist: 'me' };
+    rerender(<CreditsTab isAdmin />);
+    expect(await screen.findByText('Aug 2026')).toBeInTheDocument();
+  });
+
+  it('paints an invalid therapist colour as the teal fallback', async () => {
+    mockTherapistColor = 'not-a-colour';
+    monthly.mockResolvedValue([entry]);
+    render(<CreditsTab myTherapistId="me" isAdmin={false} />);
+    await screen.findByText('To BM');
+    const dots = document.querySelectorAll<HTMLElement>('span[aria-hidden="true"].rounded-full');
+    expect(dots.length).toBeGreaterThan(0);
+    for (const d of dots) expect(d.style.background).toBe('var(--teal)');
   });
 
   it('ReportsPage no longer lists the Attribution audit tab', () => {

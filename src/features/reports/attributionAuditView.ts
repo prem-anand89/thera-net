@@ -29,19 +29,6 @@ export function basisText(e: AttributionEntry, nameOf: (id: UUID) => string): st
   }
 }
 
-/** Entries where `therapistId` gave or received money, and whose patient name contains `query`. */
-export function filterEntries(
-  entries: AttributionEntry[],
-  opts: { therapistId?: UUID | ''; query?: string; patientName: (id: UUID) => string }
-): AttributionEntry[] {
-  const q = (opts.query ?? '').trim().toLowerCase();
-  return entries.filter(
-    (e) =>
-      (!opts.therapistId || e.fromTherapistId === opts.therapistId || e.toTherapistId === opts.therapistId) &&
-      (!q || opts.patientName(e.patientId).toLowerCase().includes(q))
-  );
-}
-
 /** Per therapist: post-tax money given away and received. The two columns net to each therapist's Net change. */
 export function summarize(entries: AttributionEntry[]): { therapistId: UUID; given: Paise; received: Paise }[] {
   const m = new Map<UUID, { given: Paise; received: Paise }>();
@@ -58,21 +45,27 @@ export function summarize(entries: AttributionEntry[]): { therapistId: UUID; giv
 
 const csvCell = csvMinimal;
 
+/**
+ * The entries as CSV. With `includeBill` false (the default) it carries no bill amount or package price:
+ * the reason is the bill-free `myBasisText` and there is no Gross column. Pass true only where the
+ * viewer has chosen to see bill amounts.
+ */
 export function toAuditCsv(
   entries: AttributionEntry[],
   nameOf: (id: UUID) => string,
-  patientName: (id: UUID) => string
+  patientName: (id: UUID) => string,
+  includeBill = false
 ): string {
+  const head = ['Date', 'Patient', 'From', 'To', 'Mechanism', ...(includeBill ? ['Basis', `Gross (${currencySymbol()})`] : ['Reason']), `Post-tax (${currencySymbol()})`];
   const rows = [
-    ['Date', 'Patient', 'From', 'To', 'Mechanism', 'Basis', `Gross (${currencySymbol()})`, `Post-tax (${currencySymbol()})`],
+    head,
     ...entries.map((e) => [
       e.visitDate,
       patientName(e.patientId),
       nameOf(e.fromTherapistId),
       nameOf(e.toTherapistId),
       MECHANISM_LABEL[e.mechanism] + (e.repaired ? ' (repaired)' : ''),
-      basisText(e, nameOf),
-      e.grossPaise == null ? '' : e.grossPaise / 100,
+      ...(includeBill ? [basisText(e, nameOf), e.grossPaise == null ? '' : e.grossPaise / 100] : [myBasisText(e, nameOf)]),
       e.postTaxPaise / 100,
     ]),
   ];

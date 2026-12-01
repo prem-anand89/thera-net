@@ -1,7 +1,7 @@
 import type { UUID, Visit, VisitCredit, VisitItem } from './types';
 import type { Paise } from './money';
 import { largestRemainderRupees, roundToRupeeHalfUp } from './money';
-import { autoCredits, deliverer, lineNets } from './visitLines';
+import { autoCredits, clampSharePct, deliverer, lineNets } from './visitLines';
 
 /**
  * Pay base — the ONE place that decides how much of each visit's money
@@ -139,8 +139,10 @@ function sessionShareOf(
   visitId: UUID
 ): { therapistId: UUID; pct: number } | undefined {
   const line = packageLineOf(items, visitId);
-  if (!line?.sessionShareTherapistId || !line.sessionSharePct) return undefined;
-  return { therapistId: line.sessionShareTherapistId, pct: line.sessionSharePct };
+  // A stored percentage outside 0..100 (or not a number) must never hand out more than the session or a negative part.
+  const pct = clampSharePct(line?.sessionSharePct);
+  if (!line?.sessionShareTherapistId || pct <= 0) return undefined;
+  return { therapistId: line.sessionShareTherapistId, pct };
 }
 
 /**

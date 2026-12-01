@@ -45,8 +45,8 @@ export interface Permissions {
   /**
    * Reports → Monthly statement. Admin on every plan: with no partner or
    * therapist split configured (Lite/Solo cannot set one) the page is just
-   * billed totals, visits and patients. The split-shaped Attribution audit
-   * stays on `canViewPayouts`.
+   * billed totals, visits and patients. The split-shaped Ledger → Credits
+   * bill detail stays on `canViewPayouts`.
    */
   canViewMonthlyStatement: boolean;
   /**
@@ -89,8 +89,8 @@ export function usePermissions(): Permissions {
     role: scope.role,
     isAdmin: scope.isAdmin,
     canEditSettings: scope.isAdmin,
-    // Attribution Audit is a Clinic/Clinic+ feature regardless of role —
-    // an admin on Lite/Solo doesn't get it either.
+    // Revenue-split money detail (Ledger → Credits bill amounts) is a Clinic/Clinic+ feature
+    // regardless of role — an admin on Lite/Solo doesn't get it either.
     canViewPayouts: scope.isAdmin && entitlements.can('revenueSplit'),
     canViewClinicalNotes: !scope.isFrontDesk,
     canUseExercises: (scope.role === 'admin' || scope.role === 'therapist') && hepAvailableForClinic(clinic),

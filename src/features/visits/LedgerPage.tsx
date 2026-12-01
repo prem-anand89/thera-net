@@ -1411,7 +1411,7 @@ export function LedgerPage() {
       {recordsView === 'patients' && <PatientsList />}
       {recordsView === 'invoices' && <InvoicesPage canIssue={canBill} />}
       {recordsView === 'daybook' && <DaybookPage />}
-      {recordsView === 'credits' && <CreditsTab myTherapistId={myTherapistId} isAdmin={isAdmin} />}
+      {recordsView === 'credits' && canViewCredits && <CreditsTab myTherapistId={myTherapistId} isAdmin={isAdmin} />}
 
       {invoicing && (
         <IssueInvoiceDialog

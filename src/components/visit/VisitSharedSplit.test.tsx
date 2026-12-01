@@ -60,6 +60,36 @@ describe('assistantNamesShort', () => {
   });
 });
 
+describe('SharesRing identifies people by id', () => {
+  it('two therapists with the same name: the primary is told apart by id', () => {
+    const two = [
+      { therapistId: 'a', name: 'Dr Rao', amountPaise: 160000 },
+      { therapistId: 'b', name: 'Dr Rao', amountPaise: 40000 },
+    ];
+    render(<SharesRing shares={two} primaryId="a" primaryName="Dr Rao" />);
+    expect(screen.getByText('20%')).toBeTruthy();
+    cleanup();
+    render(<SharesRing shares={two} primaryId="b" primaryName="Dr Rao" />);
+    expect(screen.getByText('80%')).toBeTruthy();
+  });
+  it('a helper named like the primary gets no duplicate-key warning and the right split', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const three = [
+      { therapistId: 'a', name: 'Dr Rao', amountPaise: 100000 },
+      { therapistId: 'b', name: 'Dr Rao', amountPaise: 50000 },
+      { therapistId: 'c', name: 'Dr Rao', amountPaise: 50000 },
+    ];
+    render(<SharesRing shares={three} primaryId="a" />);
+    expect(screen.getAllByText('25%')).toHaveLength(2);
+    expect(err.mock.calls.flat().join(' ')).not.toContain('same key');
+    err.mockRestore();
+  });
+  it('builds the hover money with formatAmount', () => {
+    render(<SharesRing shares={[{ therapistId: 'a', name: 'P', amountPaise: 123400000 }, { therapistId: 'b', name: 'Q', amountPaise: 100 }]} primaryId="a" />);
+    expect(screen.getByLabelText(/Revenue share/).getAttribute('title')).toContain('P ₹12,34,000');
+  });
+});
+
 describe('SharesRing hover reason', () => {
   it('says whether the split follows services or was set manually', () => {
     const services = [{ name: 'Kinesio Taping', assistantName: 'BM' }];

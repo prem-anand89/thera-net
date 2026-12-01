@@ -2157,6 +2157,7 @@ export function NewVisitPage() {
             onAddService={isAdmin ? (name, rowKey) => setAddService({ name, rowKey }) : undefined}
             askAdminToAdd={!isAdmin}
             visitDate={visitDate}
+            billPaise={billPaise}
           />
 
           {showAssistant && (

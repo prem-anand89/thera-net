@@ -11,6 +11,7 @@ import { monthName } from '@/domain/fiscalYear';
 import { clinicBillingConfig, type UUID } from '@/domain/types';
 import { LoadingRows, Pill, inputCls, pillSmNeutral } from '@/components/ui';
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
+import { safeRingColor } from '@/components/ShareRing';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import { myRows, toAuditCsv } from '@/features/reports/attributionAuditView';
 import { MonthStepper } from './MonthStepper';
@@ -51,6 +52,21 @@ type CreditsSearch = {
  * admins with revenue split also get the View menu and an opt-in "Show bill amounts" switch (off by default).
  */
 export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; isAdmin: boolean }) {
+  const rawSearch = useSearch({ strict: false }) as CreditsSearch | undefined;
+  const s = rawSearch ?? {};
+  // A non-admin with no therapist row would otherwise fall into the whole-clinic branch and see everyone's amounts.
+  if (!isAdmin && !myTherapistId) return null;
+  // Keyed on the URL's month / therapist / bill so a changed link re-seeds the page's state.
+  return (
+    <CreditsTabBody
+      key={`${s.year ?? ''}-${s.month ?? ''}-${s.therapist ?? ''}-${s.bill ?? ''}`}
+      myTherapistId={myTherapistId}
+      isAdmin={isAdmin}
+    />
+  );
+}
+
+function CreditsTabBody({ myTherapistId, isAdmin }: { myTherapistId?: UUID; isAdmin: boolean }) {
   const clinic = useClinic();
   const { canViewPayouts } = usePermissions();
   const { therapistSplit } = clinicBillingConfig(clinic);
@@ -112,10 +128,9 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
   const subjectId = view === 'me' ? myTherapistId : view === 'clinic' ? undefined : (view as UUID);
   const isSelf = subjectId !== undefined && subjectId === myTherapistId;
 
-  const [showBillState, setShowBillState] = useState<boolean>(
-    Boolean(canShowBillToggle && search.bill === 1)
-  );
-  const showBill = canShowBillToggle && showBillState;
+  // `null` until the user flips the switch, so a `bill=1` deep link still applies once entitlements load.
+  const [billChoice, setBillChoice] = useState<boolean | null>(null);
+  const showBill = canShowBillToggle && (billChoice ?? search.bill === 1);
 
   const { department } = useDepartment();
   const entries = useLiveQuery(
@@ -179,7 +194,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
 
   function downloadCsv() {
     if (!deptEntries) return;
-    const blob = new Blob([toAuditCsv(deptEntries, nameOf, patientName)], { type: 'text/csv' });
+    const blob = new Blob([toAuditCsv(deptEntries, nameOf, patientName, showBill)], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -192,7 +207,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
     <button
       type="button"
       aria-pressed={showBill}
-      onClick={() => setShowBillState((v) => !v)}
+      onClick={() => setBillChoice(!showBill)}
       className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
     >
       <span>Show bill amounts</span>
@@ -282,7 +297,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
                         <span
                           aria-hidden="true"
                           className="mr-1 inline-block h-2 w-2 rounded-full align-middle"
-                          style={{ background: colorOf(dotId) }}
+                          style={{ background: safeRingColor(colorOf(dotId)) }}
                         />
                         {row.direction === 'from' ? 'From' : 'To'} {nameOf(row.colleagueId)}
                       </Pill>
@@ -291,14 +306,14 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
                         <span
                           aria-hidden="true"
                           className="inline-block h-2 w-2 rounded-full"
-                          style={{ background: colorOf(row.fromTherapistId) }}
+                          style={{ background: safeRingColor(colorOf(row.fromTherapistId)) }}
                         />
                         <span>{nameOf(row.fromTherapistId)}</span>
                         <span aria-hidden="true" className="text-[var(--muted)]">→</span>
                         <span
                           aria-hidden="true"
                           className="inline-block h-2 w-2 rounded-full"
-                          style={{ background: colorOf(row.toTherapistId) }}
+                          style={{ background: safeRingColor(colorOf(row.toTherapistId)) }}
                         />
                         <span>{nameOf(row.toTherapistId)}</span>
                       </span>
@@ -340,7 +355,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-[var(--muted)]">
-              Matches the Shared figure in the Monthly statement
+              Matches the change in Net in the Monthly statement
             </p>
           </div>
         )}
@@ -386,7 +401,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
                           <span
                             aria-hidden="true"
                             className="inline-block h-2 w-2 rounded-full"
-                            style={{ background: colorOf(r.therapistId) }}
+                            style={{ background: safeRingColor(colorOf(r.therapistId)) }}
                           />
                           <span>
                             {nameOf(r.therapistId)}
@@ -420,7 +435,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
                   <button
                     type="button"
                     className="font-medium text-[var(--teal)] hover:underline"
-                    onClick={() => setShowBillState(true)}
+                    onClick={() => setBillChoice(true)}
                   >
                     Full audit with bill amounts
                   </button>
@@ -463,7 +478,7 @@ export function CreditsTab({ myTherapistId, isAdmin }: { myTherapistId?: UUID; i
                       <span
                         aria-hidden="true"
                         className="inline-block h-2 w-2 rounded-full"
-                        style={{ background: colorOf(c.colleagueId) }}
+                        style={{ background: safeRingColor(colorOf(c.colleagueId)) }}
                       />
                       <span>{nameOf(c.colleagueId)}</span>
                     </span>

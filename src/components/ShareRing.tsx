@@ -13,6 +13,11 @@ export interface ShareRingProps {
   label?: string;
 }
 
+/** A colour safe to paint with: the given hex when valid and readable, else the teal token. */
+export function safeRingColor(color: string | undefined | null): string {
+  return typeof color === 'string' && isHexColor(color) && isReadableColor(color) ? color : 'var(--teal)';
+}
+
 /**
  * Compact SVG ring showing a colleague's share of a service (filled to `pct`%, full at 100%)
  * in the colleague's own Schedule colour against a neutral `--border` track.
@@ -20,7 +25,7 @@ export interface ShareRingProps {
 export function ShareRing({ pct, color, size = 18, label }: ShareRingProps) {
   const clamped = Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
   const filled = (clamped / 100) * CIRCUMFERENCE;
-  const safeColor = isHexColor(color) && isReadableColor(color) ? color : 'var(--teal)';
+  const safeColor = safeRingColor(color);
 
   return (
     <svg

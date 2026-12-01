@@ -642,6 +642,7 @@ export function EditVisitModal({
                     showAssistant={showAssistant}
                     errors={rowErrors}
                     patientName={patient?.name}
+                    billPaise={billPaise}
                   />
                 )}
 

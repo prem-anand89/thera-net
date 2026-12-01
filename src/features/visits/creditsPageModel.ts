@@ -121,7 +121,7 @@ export interface CreditsTotals {
   net: Paise;
 }
 
-/** The footer figures. For one therapist they are exactly `summarize()`'s given / received, i.e. the audit and the Monthly statement. */
+/** The footer figures. For one therapist they are exactly `summarize()`'s given / received, i.e. Credits received / given. `net` equals the change in the Monthly statement's Net (post-tax Net minus the therapist's own visits' post-tax). It does NOT match the statement's Shared column, which is gross and bill-level. */
 export function creditsTotals(entries: AttributionEntry[], subjectId?: UUID): CreditsTotals {
   if (subjectId) {
     const s = creditsSummary(myRows(entries, subjectId));
