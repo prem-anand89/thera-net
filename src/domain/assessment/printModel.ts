@@ -238,6 +238,7 @@ function chiefComplaintSection(p: AssessmentPayloadV14, ctx: PrintContext): Prin
     push(nrs.worst, 'worst');
     const rest = x.pain
       .replace(/^pain is \d+\/10(?: \([^)]*\))?/, '')
+      .replace(/^pain \d+\/10 \(NRS[^)]*\)/, '')
       .replace(/^pain: (?:best \d+)?(?:, )?(?:worst \d+)?/, '')
       .replace(/^,\s*/, '');
     const tail = rest ? [t(`${scores.length ? ' · ' : ''}${rest}`)] : [];

@@ -1,6 +1,8 @@
 import { outcomesFoldText } from '../outcomes';
 import type { AssessmentPayloadV14, HeadFaceProblem, RegionKey } from '../payload';
+import { cleanAreas } from '../complaintAreas';
 import { regionPhrase } from '../regions';
+import { complaintSubject, courseClause, onsetClause, siteCoveredBy } from './complaintSite';
 import {
   andList,
   dmy,
@@ -278,11 +280,14 @@ export function chiefComplaintParts(
         ? 'not disturbing sleep'
         : ''
     : '';
-  const painLine = [
-    pain !== undefined ? `pain is ${pain}/10${bw ? ` (${bw})` : ''}` : bw ? `pain: ${bw}` : '',
+  const painRest = [
     full && ppf?.pattern ? ppf.pattern.toLowerCase() : '',
     when24.length ? `worse ${andList(when24)}` : '',
     sleep,
+  ];
+  const painLine = [
+    pain !== undefined ? `pain is ${pain}/10${bw ? ` (${bw})` : ''}` : bw ? `pain: ${bw}` : '',
+    ...painRest,
   ]
     .filter(Boolean)
     .join(', ');
@@ -350,7 +355,7 @@ export function chiefComplaintParts(
 
   const subjNotes = (p.notes?.subjective ?? '').trim();
 
-  return {
+  const base: ChiefComplaintParts = {
     presenting: pp ? `presenting problem: ${pp}` : '',
     hpi,
     course,
@@ -375,5 +380,34 @@ export function chiefComplaintParts(
     psychosocial: yellowSummary(p),
     subjectiveNotesStub: !full && subjNotes ? 'subjective notes added' : '',
     outcomes: !full ? outcomesFoldText(p.outcomes) : '',
+  };
+
+  // Complaint areas (2026-12-02): notes that record areas get the clinical framing. Notes without areas return
+  // `base` unchanged, so older and signed notes reprint word for word.
+  const areas = cleanAreas(cc.complaintAreas);
+  if (!areas.length) return base;
+  const syms = cc.primaryComplaint ?? [];
+  const hfInSubject = areas.includes('head') || areas.includes('face');
+  const subj = complaintSubject(cc, syms, hfInSubject ? (cc.headFaceProblems ?? []) : []);
+  const lead = iLead ? andList(sysL) + whereOf : siteCoveredBy(pp, cc, syms) ? '' : subj;
+  const painy = syms.includes('Pain') || syms.includes('Radiating pain');
+  const painNew = painy
+    ? [
+        pain !== undefined ? `pain ${pain}/10 (NRS${bw ? `; ${bw}` : ''})` : bw ? `pain: ${bw}` : '',
+        ...painRest,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+  return {
+    ...base,
+    presenting: pp,
+    hpi: [lead, onsetClause(cc.onset, cc.since, cc.sinceExact), courseClause(cc.episodePattern, cc.trend)]
+      .filter(Boolean)
+      .join('; '),
+    course: '',
+    headFace: hfInSubject ? '' : base.headFace,
+    pain: painNew,
+    associated: iLead ? (subj ? `associated ${subj}` : '') : base.associated,
   };
 }

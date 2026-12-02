@@ -1,5 +1,7 @@
 import type { AssessmentPayloadV14, SinceUnit } from '../payload';
+import { cleanAreas } from '../complaintAreas';
 import { regionPhrase } from '../regions';
+import { complaintSubject, courseClause, onsetClause } from './complaintSite';
 
 const MON = [
   'Jan',
@@ -131,7 +133,12 @@ export function secondaryItems(
         : sideV && sideV !== 'N/A'
           ? sideV.toLowerCase()
           : '';
-      const head = place ? place + (sy.length ? ' ' + andList(sy) : ' symptoms') : andList(sy);
+      const withAreas = cleanAreas(row.complaintAreas).length > 0;
+      const head = withAreas
+        ? complaintSubject(row, row.symptoms ?? [])
+        : place
+          ? place + (sy.length ? ' ' + andList(sy) : ' symptoms')
+          : andList(sy);
       const prefix = 'secondary complaint' + (all.length > 1 ? ' ' + (i + 1) : '') + ': ';
 
       if (!full) return head ? { prefix, body: head } : null;
@@ -152,11 +159,17 @@ export function secondaryItems(
       const ease = (row.easing ?? []).map((e) => lowerFirst(e.trim())).filter(Boolean);
       const trend = row.trend ? (SECONDARY_TREND[row.trend] ?? '') : '';
 
-      const bits = [head, desc, sev, on, began, rel].filter(Boolean).join(', ');
+      const bits = (
+        withAreas
+          ? [head, desc, sev, onsetClause(row.onset === 'Insidious' || row.onset === 'Sudden' || row.onset === 'Post-Surgical' || row.onset === 'Flare-up' ? row.onset : undefined, row.since, row.sinceExact), rel]
+          : [head, desc, sev, on, began, rel]
+      )
+        .filter(Boolean)
+        .join(', ');
       const tail = [
         agg.length ? 'aggravated by ' + andList(agg) : '',
         ease.length ? 'eased by ' + andList(ease) : '',
-        trend ? 'it is ' + trend : '',
+        withAreas ? courseClause(undefined, row.trend) : trend ? 'it is ' + trend : '',
       ]
         .filter(Boolean)
         .join('; ');
