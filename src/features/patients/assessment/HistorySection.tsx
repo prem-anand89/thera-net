@@ -9,14 +9,21 @@ import {
   yearFromYearsAgo,
   yearsAgoFromYear,
 } from '@/domain/assessment/partialDate';
+import {
+  COMPLAINT_AREA_GROUPS,
+  COMPLAINT_AREAS,
+  historyAreaFields,
+} from '@/domain/assessment/complaintAreas';
 import { secondaryFromPainRow } from '@/domain/assessment/complaintSiteEdit';
 import {
+  COMPLAINT_AREA_KEYS,
   RESIDUAL_TAGS,
+  type ComplaintAreaKey,
   type AssessmentPayloadV14,
   type HistoryV14,
   type ResidualTag,
 } from '@/domain/assessment/payload';
-import { REGION_OPTIONS } from '@/domain/assessment/regions';
+import { regionLabel } from '@/domain/assessment/regions';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { clinicToday } from '@/features/hep/useHepData';
 import {
@@ -40,11 +47,6 @@ type RecoveryValue = 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
 type PainStatusValue = 'Resolved' | 'Ongoing intermittent' | 'Ongoing constant';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-const HIST_REGIONS: readonly { key: string; label: string }[] = [
-  ...REGION_OPTIONS,
-  { key: 'Other', label: 'Other' },
-];
 
 const SIDE_CHOICES = ['Left', 'Right', 'Bilateral', 'N/A'] as const;
 /** Recovery as three pills (stored values unchanged); 'Unknown' is only shown on an old row that already has it. */
@@ -457,6 +459,7 @@ interface UnifiedRow {
   index: number;
   date?: string;
   region?: string;
+  area?: ComplaintAreaKey;
   side?: string;
   detail?: string;
   recovery?: string;
@@ -544,6 +547,7 @@ export function HistorySection({
         index,
         date: s.date,
         region: s.region,
+        area: s.area,
         side: s.side,
         detail: s.detail,
         recovery: s.recovery,
@@ -555,6 +559,7 @@ export function HistorySection({
         index,
         date: t.date,
         region: t.region,
+        area: t.area,
         side: t.side,
         detail: t.detail,
         recovery: t.recovery,
@@ -566,6 +571,7 @@ export function HistorySection({
         index,
         date: typeof r.date === 'string' ? r.date : undefined,
         region: typeof r.region === 'string' ? r.region : undefined,
+        area: typeof r.area === 'string' ? (r.area as ComplaintAreaKey) : undefined,
         side: typeof r.side === 'string' ? r.side : undefined,
         detail: typeof r.detail === 'string' ? r.detail : undefined,
         status: typeof r.status === 'string' ? r.status : undefined,
@@ -932,20 +938,37 @@ export function HistorySection({
                       <select
                         aria-label={`${meta.label} ${row.index + 1} region`}
                         disabled={readOnly}
-                        value={row.region ?? ''}
-                        onChange={(e) =>
-                          patchTimelineRow(row.kind, row.index, {
-                            region: e.target.value || undefined,
-                          })
-                        }
+                        value={row.area ?? (row.region ? (row.region === 'Other' ? 'Other' : '__older') : '')}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === '__older') return;
+                          // An area (the same 25 as the complaint) is stored with the exam region derived from it.
+                          patchTimelineRow(
+                            row.kind,
+                            row.index,
+                            v === '' || v === 'Other'
+                              ? { area: undefined, region: v || undefined }
+                              : historyAreaFields(v as ComplaintAreaKey),
+                          );
+                        }}
                         className={`${assessmentSelectCls} order-5 text-xs tab:order-3 tab:col-start-3 tab:row-start-1 tab:w-full`}
                       >
-                        <option value="">Region…</option>
-                        {HIST_REGIONS.map((r) => (
-                          <option key={r.key} value={r.key}>
-                            {r.label}
+                        <option value="">Area…</option>
+                        {row.region && !row.area && row.region !== 'Other' && (
+                          <option value="__older" disabled>
+                            {regionLabel(row.region)} (older entry — pick an area)
                           </option>
+                        )}
+                        {COMPLAINT_AREA_GROUPS.map((g) => (
+                          <optgroup key={g.key} label={g.label}>
+                            {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === g.key).map((k) => (
+                              <option key={k} value={k}>
+                                {COMPLAINT_AREAS[k].label}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
+                        <option value="Other">Other</option>
                       </select>
 
                       <select

@@ -75,7 +75,7 @@ function isMidline(a: ComplaintAreaKey): boolean {
 }
 
 /** "right" for a limb, "right-sided" for the spine / head, "bilateral", "central", or ''. */
-function sideWord(main: ComplaintAreaKey, side: string | undefined): string {
+export function sideWord(main: ComplaintAreaKey, side: string | undefined): string {
   if (side === 'Left' || side === 'Right') return isMidline(main) ? `${side.toLowerCase()}-sided` : side.toLowerCase();
   if (side === 'Bilateral') return 'bilateral';
   if (side === 'Central') return 'central';

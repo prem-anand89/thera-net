@@ -4,6 +4,7 @@
  * adherent scar marked, Recovered / Resolved quiet.
  */
 import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
+import { cleanAreas, COMPLAINT_AREAS } from '../assessment/complaintAreas';
 import type { HistoryV14, RegionKey } from '../assessment/payload';
 import type { FmSegment } from './fmPayload';
 
@@ -29,7 +30,10 @@ const RECOVERY_LABEL: Readonly<Record<string, string>> = {
   Unknown: 'Unknown',
 };
 
-function segmentsFor(region: string | undefined): FmSegment[] {
+/** An area names one segment; an older row with only a region falls back to that region's segments. */
+function segmentsFor(region: string | undefined, area?: unknown): FmSegment[] {
+  const a = cleanAreas([area])[0];
+  if (a) return [COMPLAINT_AREAS[a].segment];
   const codes = REGION_TO_SEGMENTS[region as RegionKey];
   return (codes ?? []).map((c) => (c === 'CP' ? 'CP' : (c as FmSegment)));
 }
@@ -45,7 +49,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
       kind: 'Surgery', date: s.date, region: s.region, side: s.side, detail: s.detail,
       status: s.recovery ? RECOVERY_LABEL[s.recovery] : undefined,
       tone: recTone(s.recovery, Boolean(s.adherentScar)),
-      scar: Boolean(s.adherentScar), residual: s.residual ?? [], segments: segmentsFor(s.region),
+      scar: Boolean(s.adherentScar), residual: s.residual ?? [], segments: segmentsFor(s.region, s.area),
     });
   }
   for (const t of h.traumas ?? []) {
@@ -53,7 +57,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
       kind: 'Injury', date: t.date, region: t.region, side: t.side, detail: t.detail,
       status: t.recovery ? RECOVERY_LABEL[t.recovery] : undefined,
       tone: recTone(t.recovery, Boolean(t.adherentScar)),
-      scar: Boolean(t.adherentScar), residual: t.residual ?? [], segments: segmentsFor(t.region),
+      scar: Boolean(t.adherentScar), residual: t.residual ?? [], segments: segmentsFor(t.region, t.area),
     });
   }
   for (const r of h.previousPainHistory ?? []) {
@@ -67,7 +71,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
       status,
       tone: status?.startsWith('Ongoing') ? 'rust' : 'quiet',
       scar: false, residual: [],
-      segments: segmentsFor(typeof r.region === 'string' ? r.region : undefined),
+      segments: segmentsFor(typeof r.region === 'string' ? r.region : undefined, r.area),
     });
   }
   const key = (d?: string) => {

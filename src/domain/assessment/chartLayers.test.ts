@@ -215,3 +215,14 @@ describe('chartLayers — trunk segments face the right way', () => {
     expect(fillDrawsOn('GE|Left', 'front')).toBe(true);
   });
 });
+
+describe('chartLayers — history rows with an area', () => {
+  it('a heel injury paints the foot segment only; an older region-only row still paints both ankle and foot', () => {
+    const p = base();
+    p.history.traumas = [{ date: '2025-06', region: 'Ankle / Foot', area: 'heel', side: 'Left' }];
+    expect([...chartLayers(p, TODAY).keys()]).toEqual(['PE|Left']);
+    const q = base();
+    q.history.traumas = [{ date: '2025-06', region: 'Ankle / Foot', side: 'Left' }];
+    expect([...chartLayers(q, TODAY).keys()].sort()).toEqual(['PE|Left', 'TA|Left']);
+  });
+});

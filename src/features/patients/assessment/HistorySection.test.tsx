@@ -53,7 +53,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Surgery 1 date year'), { target: { value: '2021' } });
     fireEvent.change(screen.getByLabelText('Surgery 1 date month'), { target: { value: '05' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    fireEvent.change(screen.getByLabelText('Surgery 1 region'), { target: { value: 'Knee' } });
+    fireEvent.change(screen.getByLabelText('Surgery 1 region'), { target: { value: 'knee' } });
     fireEvent.change(screen.getByLabelText('Surgery 1 side'), { target: { value: 'Right' } });
     fireEvent.change(screen.getByLabelText('Surgery 1 detail'), {
       target: { value: 'Meniscectomy' },
@@ -66,9 +66,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
     fireEvent.change(screen.getByLabelText('Injury 1 date year'), { target: { value: '2018' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    fireEvent.change(screen.getByLabelText('Injury 1 region'), {
-      target: { value: 'Ankle / Foot' },
-    });
+    fireEvent.change(screen.getByLabelText('Injury 1 region'), { target: { value: 'ankle' } });
     fireEvent.change(screen.getByLabelText('Injury 1 side'), { target: { value: 'Left' } });
     fireEvent.change(screen.getByLabelText('Injury 1 detail'), {
       target: { value: 'Ankle sprain' },
@@ -81,7 +79,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Pain 1 date year'), { target: { value: '2023' } });
     fireEvent.change(screen.getByLabelText('Pain 1 date month'), { target: { value: '09' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'Shoulder' } });
+    fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'shoulder' } });
     fireEvent.change(screen.getByLabelText('Pain 1 side'), { target: { value: 'Left' } });
     fireEvent.change(screen.getByLabelText('Pain 1 status'), {
       target: { value: 'Ongoing intermittent' },
@@ -116,11 +114,14 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     const alcoholGroup = screen.getByRole('group', { name: 'Alcohol use' });
     fireEvent.click(within(alcoholGroup).getByRole('button', { name: 'Occasional' }));
 
+    // Picking areas names the ankle as "ankle"; the golden fixture (an old note with only the combined region
+    // "Ankle / Foot") says "ankle and foot". Everything else is word for word the golden text.
+    const withAreas = (t: string) => t.replace('left ankle and foot', 'left ankle');
     expect(screen.getByTestId('hx-fold').textContent).toBe(
-      expectedL.export.sections['sec-history'].fold,
+      withAreas(expectedL.export.sections['sec-history'].fold),
     );
     expect(screen.getByTestId('hx-print').textContent).toBe(
-      expectedL.export.sections['sec-history'].print,
+      withAreas(expectedL.export.sections['sec-history'].print),
     );
   });
 
@@ -148,12 +149,12 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // Past pain episode includes optional detail text input that feeds historySentence
     fireEvent.click(screen.getByRole('button', { name: '+ Pain Episode' }));
-    fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'Lumbar Spine' } });
+    fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'lowBack' } });
     fireEvent.change(screen.getByLabelText('Pain 1 detail'), {
       target: { value: 'Sciatica flare-up' },
     });
     expect(screen.getByTestId('hx-print').textContent).toContain(
-      'Past pain episode: Sciatica flare-up, lumbar spine.',
+      'Past pain episode: Sciatica flare-up, low back.',
     );
   });
 
@@ -531,5 +532,36 @@ describe('History — recovery pills, residual tags, still-present prompt', { ti
     p.history.previousPainHistory = [{ region: 'Knee', status: 'Resolved' }];
     render(<Harness initial={p} />);
     expect(screen.queryByTestId('still-present-prompt')).toBeNull();
+  });
+});
+
+describe('History — area picker', { timeout: 60_000 }, () => {
+  const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+  it('offers the individual areas by body part; the heel is its own entry and reads "left heel"', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
+    const sel = screen.getByLabelText('Injury 1 region') as HTMLSelectElement;
+    const labels = [...sel.options].map((o) => o.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['Ankle', 'Foot', 'Heel', 'Lower leg', 'Scapula', 'Low back', 'Other']));
+    expect(labels).not.toContain('Ankle / Foot');
+    fireEvent.change(sel, { target: { value: 'heel' } });
+    fireEvent.change(screen.getByLabelText('Injury 1 side'), { target: { value: 'Left' } });
+    const row = read().history.traumas?.[0];
+    expect(row).toMatchObject({ area: 'heel', region: 'Ankle / Foot', side: 'Left' });
+    expect(screen.getByTestId('hx-fold').textContent).toContain('left heel');
+  });
+
+  it('an older entry with only a region shows it as "older entry" until an area is picked', () => {
+    const p = emptyPayloadV14();
+    p.history.surgeries = [{ region: 'Ankle / Foot', side: 'Left', detail: 'Repair' }];
+    render(<Harness initial={p} />);
+    const sel = screen.getByLabelText('Surgery 1 region') as HTMLSelectElement;
+    expect([...sel.options].some((o) => /Ankle \/ Foot \(older entry/.test(o.textContent ?? ''))).toBe(true);
+    expect(screen.getByTestId('hx-fold').textContent).toContain('left ankle and foot'); // wording unchanged
+    fireEvent.change(sel, { target: { value: 'foot' } });
+    expect(screen.getByTestId('hx-fold').textContent).toContain('left foot');
+    expect(read().history.surgeries?.[0]).toMatchObject({ area: 'foot', region: 'Ankle / Foot' });
   });
 });

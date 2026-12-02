@@ -189,12 +189,18 @@ export function areaForRegion(region: string): ComplaintAreaKey | undefined {
  */
 export function secondaryFromPainRow(
   id: string,
-  row: { region?: string; side?: string; date?: string },
+  row: { region?: string; area?: string; side?: string; date?: string },
   today: string,
 ): SecondaryComplaintV14 {
   const out: SecondaryComplaintV14 = { id };
   const region = row.region as RegionKey | undefined;
-  if (region && region in AGGRAVATING_BY_REGION) {
+  const picked = cleanAreas([(row as { area?: string }).area])[0];
+  if (picked) {
+    // The row names its area: use it as is (its exam region is derived).
+    out.complaintAreas = [picked];
+    const r = COMPLAINT_AREAS[picked].region;
+    if (r) out.region = r;
+  } else if (region && region in AGGRAVATING_BY_REGION) {
     out.region = region;
     const area = OBVIOUS_AREA[region];
     if (area) out.complaintAreas = [area];

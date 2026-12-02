@@ -144,6 +144,8 @@ export interface HistoryV14 {
   surgeries?: (Partial<SurgeryEntry> & {
     date?: string;
     region?: string;
+    /** The area picked (same 25 as the complaint); `region` is derived from it. Older rows have only `region`. */
+    area?: ComplaintAreaKey;
     side?: string;
     detail?: string;
     recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
@@ -153,6 +155,7 @@ export interface HistoryV14 {
   traumas?: (Partial<TraumaEntry> & {
     date?: string;
     region?: string;
+    area?: ComplaintAreaKey;
     side?: string;
     detail?: string;
     recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown';

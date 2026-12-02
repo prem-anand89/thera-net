@@ -235,21 +235,24 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
   // 3. Past pain episodes fade with age (they are pain)
   for (const r of p.history.previousPainHistory ?? []) {
     const region = typeof r.region === 'string' ? r.region : '';
-    if (!region || region === 'Other') continue;
+    const area = cleanAreas([r.area])[0];
+    if (!area && (!region || region === 'Other')) continue;
     const side = typeof r.side === 'string' ? r.side : undefined;
     const date = typeof r.date === 'string' ? r.date : undefined;
     const age = monthsAgo(date, today);
-    paint(chartKeysFor(region, side), { symptom: 'Pain', strength: age <= RECENT_PAIN_MONTHS ? 'recent' : 'older' },
+    paint(area ? segmentKeys([COMPLAINT_AREAS[area].segment], side) : chartKeysFor(region, side), { symptom: 'Pain', strength: age <= RECENT_PAIN_MONTHS ? 'recent' : 'older' },
       `Past pain episode${date ? ` · ${date.slice(0, 4)}` : ''}`);
   }
 
   // 4. Past surgery / injury: a pattern, surgery over injury, newest strength wins
-  const event = (kind: 'surgery' | 'injury', rows: { region?: string; side?: string; date?: string; detail?: string; procedure?: string; nature?: string }[]) => {
+  const event = (kind: 'surgery' | 'injury', rows: { region?: string; area?: string; side?: string; date?: string; detail?: string; procedure?: string; nature?: string }[]) => {
     for (const r of rows) {
-      if (!r.region || r.region === 'Other') continue;
+      const area = cleanAreas([r.area])[0];
+      if (!area && (!r.region || r.region === 'Other')) continue;
       const strength = monthsAgo(r.date, today) <= RECENT_EVENT_MONTHS ? 'recent' : 'older';
       const what = (r.detail || r.procedure || r.nature || '').trim();
-      for (const k of chartKeysFor(r.region, r.side)) {
+      const keys = area ? segmentKeys([COMPLAINT_AREAS[area].segment], r.side) : chartKeysFor(r.region ?? '', r.side);
+      for (const k of keys) {
         const l = at(k);
         const prev = l.history;
         const pattern = prev?.pattern === 'surgery' || kind === 'surgery' ? 'surgery' : 'injury';

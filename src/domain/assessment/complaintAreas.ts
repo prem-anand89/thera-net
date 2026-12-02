@@ -98,6 +98,9 @@ const ADJ: ReadonlyMap<StecSegment, readonly StecSegment[]> = (() => {
 
 export const MAX_COMPLAINT_SEGMENTS = 3;
 
+/** The segments next to `seg` on the one segment graph (FM grid suggestions use it too). */
+export const segmentNeighbours = (seg: StecSegment): readonly StecSegment[] => ADJ.get(seg) ?? [];
+
 export function isComplaintAreaKey(x: unknown): x is ComplaintAreaKey {
   return typeof x === 'string' && (COMPLAINT_AREA_KEYS as readonly string[]).includes(x);
 }
@@ -391,4 +394,10 @@ export function fmSegmentsForComplaint(
     }
   }
   return rows;
+}
+
+/** What a history row stores when an area is picked: the area, and the exam region derived from it. */
+export function historyAreaFields(area: ComplaintAreaKey): { area: ComplaintAreaKey; region?: RegionKey } {
+  const region = COMPLAINT_AREAS[area].region;
+  return { area, ...(region ? { region } : {}) };
 }

@@ -1,5 +1,7 @@
 import type { AssessmentPayloadV14 } from '../payload';
+import { cleanAreas, COMPLAINT_AREAS } from '../complaintAreas';
 import { regionPhrase } from '../regions';
+import { sideWord } from './complaintSite';
 import { dmy, sentence } from './secondary';
 
 const RECOVERY_PHRASE: Readonly<Record<string, string>> = {
@@ -32,6 +34,8 @@ function histSortKey(date?: string): number {
 interface RawHistRow {
   date?: string;
   region?: string;
+  /** The area picked; wording and the chart use it ("right ankle", "left heel") instead of the wide region. */
+  area?: string;
   side?: string;
   detail?: string;
   procedure?: string;
@@ -51,7 +55,10 @@ function formatHistRows(rows: readonly RawHistRow[], label: string, full: boolea
     const rec = (row.recovery ?? row.status ?? '').trim();
     const scar = Boolean(row.adherentScar);
 
-    const loc = region
+    const area = cleanAreas([row.area])[0];
+    const loc = area
+      ? [sideWord(area, side !== 'N/A' ? side : undefined), COMPLAINT_AREAS[area].prose].filter(Boolean).join(' ')
+      : region
       ? regionPhrase(region, side !== 'N/A' ? side : '')
       : side && side !== 'N/A'
         ? side.toLowerCase()
@@ -93,6 +100,7 @@ export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): H
   const painRows: RawHistRow[] = (h.previousPainHistory ?? []).map((r) => ({
     date: typeof r.date === 'string' ? r.date : undefined,
     region: typeof r.region === 'string' ? r.region : undefined,
+    area: typeof r.area === 'string' ? r.area : undefined,
     side: typeof r.side === 'string' ? r.side : undefined,
     detail: typeof r.detail === 'string' ? r.detail : undefined,
     recovery: typeof r.recovery === 'string' ? r.recovery : undefined,
