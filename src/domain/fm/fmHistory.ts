@@ -1,0 +1,78 @@
+/**
+ * FM Card 2 (release 1: read-only). The rows are the Core history rows, never copies; the tone says which old trauma
+ * or surgery is the likely fascial culprit to palpate in Card 3: Still symptomatic rust, Residual issues amber,
+ * adherent scar marked, Recovered / Resolved quiet.
+ */
+import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
+import type { HistoryV14, RegionKey } from '../assessment/payload';
+import type { FmSegment } from './fmPayload';
+
+export interface FmHistoryRow {
+  kind: 'Surgery' | 'Injury' | 'Past pain';
+  date?: string;
+  region?: string;
+  side?: string;
+  detail?: string;
+  /** "Recovered", "Residual issues", "Still symptomatic", or the past-pain status. */
+  status?: string;
+  tone: 'rust' | 'amber' | 'quiet';
+  scar: boolean;
+  residual: string[];
+  /** The FM segments this row's region covers; more than one means the therapist chooses (Shoulder, Hip, Ankle / Foot, Wrist / Hand). */
+  segments: FmSegment[];
+}
+
+const RECOVERY_LABEL: Readonly<Record<string, string>> = {
+  Full: 'Recovered',
+  Partial: 'Residual issues',
+  Ongoing: 'Still symptomatic',
+  Unknown: 'Unknown',
+};
+
+function segmentsFor(region: string | undefined): FmSegment[] {
+  const codes = REGION_TO_SEGMENTS[region as RegionKey];
+  return (codes ?? []).map((c) => (c === 'CP' ? 'CP' : (c as FmSegment)));
+}
+
+/** Newest first; undated rows last (the same order as the Core timeline). */
+export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
+  const rows: FmHistoryRow[] = [];
+  const recTone = (rec: string | undefined, scar: boolean): FmHistoryRow['tone'] =>
+    rec === 'Ongoing' ? 'rust' : rec === 'Partial' || scar ? 'amber' : 'quiet';
+
+  for (const s of h.surgeries ?? []) {
+    rows.push({
+      kind: 'Surgery', date: s.date, region: s.region, side: s.side, detail: s.detail,
+      status: s.recovery ? RECOVERY_LABEL[s.recovery] : undefined,
+      tone: recTone(s.recovery, Boolean(s.adherentScar)),
+      scar: Boolean(s.adherentScar), residual: s.residual ?? [], segments: segmentsFor(s.region),
+    });
+  }
+  for (const t of h.traumas ?? []) {
+    rows.push({
+      kind: 'Injury', date: t.date, region: t.region, side: t.side, detail: t.detail,
+      status: t.recovery ? RECOVERY_LABEL[t.recovery] : undefined,
+      tone: recTone(t.recovery, Boolean(t.adherentScar)),
+      scar: Boolean(t.adherentScar), residual: t.residual ?? [], segments: segmentsFor(t.region),
+    });
+  }
+  for (const r of h.previousPainHistory ?? []) {
+    const status = typeof r.status === 'string' ? r.status : undefined;
+    rows.push({
+      kind: 'Past pain',
+      date: typeof r.date === 'string' ? r.date : undefined,
+      region: typeof r.region === 'string' ? r.region : undefined,
+      side: typeof r.side === 'string' ? r.side : undefined,
+      detail: typeof r.detail === 'string' ? r.detail : undefined,
+      status,
+      tone: status?.startsWith('Ongoing') ? 'rust' : 'quiet',
+      scar: false, residual: [],
+      segments: segmentsFor(typeof r.region === 'string' ? r.region : undefined),
+    });
+  }
+  const key = (d?: string) => {
+    const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec((d ?? '').trim());
+    return m ? Number(m[1]) * 10000 + Number(m[2] ?? 0) * 100 + Number(m[3] ?? 0) : 0;
+  };
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => key(b.r.date) - key(a.r.date) || a.i - b.i).map((x) => x.r);
+}

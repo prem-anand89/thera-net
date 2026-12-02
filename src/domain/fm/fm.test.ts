@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '../assessment/catalogs';
+import type { AssessmentPayloadV14 } from '../assessment/payload';
+import {
+  addConcurrentArea,
+  addPrimaryArea,
+  fmSegmentRows,
+  painfulSuggestions,
+  segmentAreaOptions,
+  unconfirmCarried,
+} from './fmBridge';
+import { fmHistoryRows } from './fmHistory';
+import { detectPatterns, hypothesisLabel, sequenceOnOneSegment, topFindings } from './fmPatterns';
+import { cleanFm, hasFmData, readFm, withFm, type FmCell, type FmModuleV1 } from './fmPayload';
+import { cellText, fmPrintBlock, fmSummaryLine } from './fmPrint';
+import { fmCounts, isCleared, remainingPoints } from './fmRemaining';
+
+const cell = (segment: FmCell['segment'], plane: FmCell['plane'], grade: FmCell['grade'], extra: Partial<FmCell> = {}): FmCell => ({
+  segment, side: 'Right', plane, grade, ...extra,
+});
+const ankle: FmCell[] = [
+  cell('TA', 'La', '3+', { post: '0', treated: true }),
+  cell('GE', 'La', '2+', { post: '1', treated: true }),
+  cell('CX', 'La', '2', { treated: true }),
+  cell('LU', 'La', '2'),
+  cell('PE', 'An', '2'),
+  cell('TA', 'AL', '2'),
+  cell('PE', 'AL', '2'),
+  cell('LU', 'Re', '1'),
+];
+
+describe('payload', () => {
+  it('cleanFm keeps valid data, drops junk, and returns undefined for non-objects', () => {
+    expect(cleanFm(undefined)).toBeUndefined();
+    const fm = cleanFm({
+      version: '9',
+      cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', post: '0', treated: true }, { segment: 'ZZ', side: 'Right', plane: 'La' }, { segment: 'GE', side: 'Bilateral', plane: 'La' }],
+      sequence: [{ segment: 'GE', side: 'Left', plane: 'Er' }, { segment: 'GE', side: 'Left', plane: 'XX' }],
+      moVe: [{ segment: 'LU', movement: 'Flexion', pre: 3 }, { segment: 'LU', movement: ' ' }],
+    });
+    expect(fm).toEqual({
+      version: '1.0',
+      cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', post: '0', treated: true }],
+      sequence: [{ segment: 'GE', side: 'Left', plane: 'Er' }],
+      moVe: [{ segment: 'LU', movement: 'Flexion', pre: 3 }],
+    });
+  });
+  it('withFm stores and removes modules.fm without touching other modules', () => {
+    const p = emptyPayloadV14();
+    const fm: FmModuleV1 = { version: '1.0', cells: [cell('GE', 'La', '2')] };
+    const a = withFm(p, fm);
+    expect(readFm(a)).toEqual(fm);
+    expect(hasFmData(a)).toBe(true);
+    const b = withFm({ ...a, modules: { ...a.modules, vm: { version: '1' } } }, undefined);
+    expect(b.modules).toEqual({ vm: { version: '1' } });
+    expect('modules' in withFm(a, undefined)).toBe(false);
+    expect(hasFmData(emptyPayloadV14())).toBe(false);
+  });
+});
+
+describe('patterns read the grade BEFORE treatment', () => {
+  it('La sequence (R) and AL diagonal (R) are found; grade 1 does not count; order is plane order', () => {
+    const pats = detectPatterns(ankle);
+    expect(pats.map((p) => p.text)).toEqual(['AL diagonal (R)', 'La sequence (R)']);
+    expect(pats[1].segments).toEqual(['TA', 'GE', 'CX', 'LU']);
+    expect(pats[0].kind).toBe('diagonal');
+  });
+  it('treating a point down to 0 does not remove the pattern', () => {
+    const treatedAll = ankle.map((c) => ({ ...c, post: '0' as const, treated: true }));
+    expect(detectPatterns(treatedAll).map((p) => p.text)).toEqual(['AL diagonal (R)', 'La sequence (R)']);
+  });
+  it('the two sides are separate lines', () => {
+    const cells = [cell('TA', 'La', '2'), { ...cell('GE', 'La', '2'), side: 'Left' as const }];
+    expect(detectPatterns(cells)).toEqual([]);
+  });
+  it('topFindings: the highest grade only, and only 2 or higher', () => {
+    expect(topFindings(ankle).map((c) => `${c.segment}${c.plane}`)).toEqual(['TALa']);
+    expect(topFindings([cell('GE', 'La', '1')])).toEqual([]);
+  });
+  it('hypothesisLabel derives from the sequence; mixed planes read "Mixed"; none → null', () => {
+    const seq = (p: string, s: 'Left' | 'Right' = 'Right') => ({ segment: 'GE' as const, side: s, plane: p as FmCell['plane'] });
+    expect(hypothesisLabel([seq('La'), seq('La')])).toBe('La sequence · R');
+    expect(hypothesisLabel([seq('AL')])).toBe('AL diagonal · R');
+    expect(hypothesisLabel([seq('La'), seq('La', 'Left')])).toBe('La sequence · R + L');
+    expect(hypothesisLabel([seq('La'), seq('An')])).toBe('Mixed');
+    expect(hypothesisLabel(undefined)).toBeNull();
+    expect(sequenceOnOneSegment([seq('La'), seq('An')])).toBe('GE');
+  });
+});
+
+describe('remaining and cleared read the grade AFTER treatment', () => {
+  it('cleared = post ?? grade ≤ 1', () => {
+    expect(isCleared({ grade: '3', post: '0' })).toBe(true);
+    expect(isCleared({ grade: '3', post: '1' })).toBe(true);
+    expect(isCleared({ grade: '3', post: '2' })).toBe(false);
+    expect(isCleared({ grade: '1' })).toBe(true);
+    expect(isCleared({})).toBe(false);
+  });
+  it('remaining = untreated sequence points; a point brought to 1 drops off', () => {
+    const seq = ['TA', 'GE', 'CX', 'LU'].map((segment) => ({ segment: segment as FmCell['segment'], side: 'Right' as const, plane: 'La' as const }));
+    expect(remainingPoints({ cells: ankle, sequence: seq })).toEqual([seq[3]]);
+    const next = ankle.map((c) => (c.segment === 'LU' && c.plane === 'La' ? { ...c, post: '1' as const } : c));
+    expect(remainingPoints({ cells: next, sequence: seq })).toEqual([]);
+  });
+  it('with no sequence: graded 2+ cells not treated and not cleared', () => {
+    expect(remainingPoints({ cells: ankle }).map((p) => `${p.segment}${p.plane}`)).toEqual(['LULa', 'PEAn', 'TAAL', 'PEAL']);
+    expect(remainingPoints(undefined)).toEqual([]);
+  });
+  it('fmCounts', () => {
+    expect(fmCounts({ cells: ankle })).toEqual({ graded: 8, treated: 3, untreatedHigh: 4 });
+  });
+});
+
+function withComplaint(patch: Partial<AssessmentPayloadV14['chiefComplaint']>): AssessmentPayloadV14 {
+  const p = emptyPayloadV14();
+  p.chiefComplaint = { ...p.chiefComplaint, ...patch };
+  return p;
+}
+
+describe('Card 1 rows are read from the Chief complaint', () => {
+  it('Primary rows first (main first), Concurrent after; duration and trauma from the complaint; VRS suggested on the main row only', () => {
+    const p = withComplaint({
+      complaintAreas: ['ankle', 'knee'],
+      anatomicalRegion: 'Ankle / Foot',
+      side: 'Right',
+      since: '6+ months',
+      onset: 'Sudden',
+      painProfile: { nrs: { current: 6 }, aggravating: ['Single-leg hop'], easing: [] },
+      secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'], side: 'Central', since: '1-3 months', onset: 'Insidious', aggravating: ['Flexion'] }],
+    });
+    const rows = fmSegmentRows(p);
+    expect(rows.map((r) => `${r.role}:${r.segment}:${r.side ?? ''}`)).toEqual(['SiPa:TA:Right', 'SiPa:GE:Right', 'PaConc:LU:']);
+    expect(rows[0]).toMatchObject({ main: true, duration: 'over 6 months', trauma: 'Yes', vrs: 6, vrsSuggested: true, fromCore: true });
+    expect(rows[1].vrs).toBeUndefined();
+    expect(rows[2]).toMatchObject({ duration: '1–3 months', trauma: 'No' });
+    expect(painfulSuggestions(p, rows[0])).toEqual(['Single-leg hop']);
+    expect(painfulSuggestions(p, rows[2])).toEqual(['Flexion']);
+  });
+  it('FM-only extras (typed VRS, painful movements, Int rows) are kept; a typed VRS replaces the suggestion', () => {
+    let p = withComplaint({ complaintAreas: ['knee'], side: 'Left', painProfile: { nrs: { current: 5 }, aggravating: [], easing: [] } });
+    p = withFm(p, {
+      version: '1.0',
+      segments: [{ segment: 'GE', side: 'Left', vrs: 3, painful: ['Squat'] }, { segment: 'TH', role: 'Int' }],
+    });
+    const rows = fmSegmentRows(p);
+    expect(rows[0]).toMatchObject({ segment: 'GE', vrs: 3, painful: ['Squat'] });
+    expect(rows[0].vrsSuggested).toBeUndefined();
+    expect(rows[1]).toMatchObject({ segment: 'TH', role: 'Int', fromCore: false });
+  });
+  it('a head complaint seeds CP; one tap (CP2 stored) refines it', () => {
+    let p = withComplaint({ complaintAreas: ['head'], side: 'Bilateral' });
+    expect(fmSegmentRows(p)[0]).toMatchObject({ segment: 'CP' });
+    expect(fmSegmentRows(p)[0].side).toBeUndefined(); // the head is midline
+    p = withFm(p, { version: '1.0', segments: [{ segment: 'CP2' }] });
+    expect(fmSegmentRows(p)[0].segment).toBe('CP2');
+  });
+  it('painful Objective rows offer chips for the segment their region covers', () => {
+    const p = withComplaint({ complaintAreas: ['knee'], side: 'Right' });
+    p.objective.rom = [{ movement: 'Flexion', region: 'Knee', side: 'R', painful: true, unit: 'deg' }];
+    p.objective.strength = [{ muscle: 'Quadriceps', region: 'Knee', painful: true }, { muscle: 'Biceps', region: 'Elbow', painful: true }];
+    expect(painfulSuggestions(p, fmSegmentRows(p)[0])).toEqual(['Flexion', 'Quadriceps']);
+  });
+});
+
+describe('write-backs go through the complaint rules', () => {
+  it('segmentAreaOptions: one area is direct, several are a choice', () => {
+    expect(segmentAreaOptions('GE')).toEqual(['knee']);
+    expect(segmentAreaOptions('CL')).toEqual(['neck']);
+    expect(segmentAreaOptions('CX')).toEqual(['hip', 'groin', 'buttock', 'thigh']);
+    expect(segmentAreaOptions('CP2')).toEqual(['head', 'face']);
+  });
+  it('adding under Primary: neighbouring segments join; an off-chain or 4th segment is refused with the reason', () => {
+    const cc = withComplaint({ complaintAreas: ['ankle'], anatomicalRegion: 'Ankle / Foot', side: 'Right' }).chiefComplaint;
+    const ok = addPrimaryArea(cc, 'knee');
+    expect(ok.ok && ok.chiefComplaint.complaintAreas).toEqual(['ankle', 'knee']);
+    expect(addPrimaryArea(cc, 'shoulder')).toEqual({ ok: false, why: 'chain', area: 'shoulder' });
+    const three = withComplaint({ complaintAreas: ['ankle', 'knee', 'hip'] }).chiefComplaint;
+    expect(addPrimaryArea(three, 'lowBack')).toEqual({ ok: false, why: 'cap', area: 'lowBack' });
+  });
+  it('adding under Concurrent creates a secondary complaint on that area', () => {
+    const cc = addConcurrentArea(withComplaint({}).chiefComplaint, 'lowBack', 's9');
+    expect(cc.secondaryComplaints).toEqual([{ id: 's9', complaintAreas: ['lowBack'], region: 'Lumbar Spine' }]);
+  });
+  it('FM changing a confirmed carried complaint flips it to "from the last assessment"', () => {
+    const p = { ...emptyPayloadV14(), chiefComplaintCarried: { from: '2026-11-01', confirmed: true } };
+    expect(unconfirmCarried(p).chiefComplaintCarried?.confirmed).toBe(false);
+    expect(unconfirmCarried(emptyPayloadV14()).chiefComplaintCarried).toBeUndefined();
+  });
+});
+
+describe('Card 2 history rows', () => {
+  it('tones: still symptomatic rust, residual or scar amber, recovered quiet; two-segment regions list both segments; newest first', () => {
+    const rows = fmHistoryRows({
+      surgeries: [{ date: '2019-03', region: 'Knee', side: 'Left', detail: 'Arthroscopy', recovery: 'Full', adherentScar: true }],
+      traumas: [
+        { date: '2023-06', region: 'Ankle / Foot', side: 'Right', detail: 'Inversion sprain', recovery: 'Partial', residual: ['Stiffness'] },
+        { date: '2021', region: 'Shoulder', recovery: 'Ongoing' },
+      ],
+      previousPainHistory: [{ date: '2024', region: 'Hip', status: 'Resolved' }],
+    });
+    expect(rows.map((r) => `${r.kind}:${r.tone}`)).toEqual(['Past pain:quiet', 'Injury:amber', 'Injury:rust', 'Surgery:amber']);
+    expect(rows[1]).toMatchObject({ status: 'Residual issues', residual: ['Stiffness'], segments: ['TA', 'PE'] });
+    expect(rows[3]).toMatchObject({ status: 'Recovered', scar: true, segments: ['GE'] });
+  });
+});
+
+describe('print', () => {
+  const fm: FmModuleV1 = {
+    version: '1.0',
+    cells: ankle,
+    sequence: ['TA', 'GE', 'CX', 'LU'].map((segment) => ({ segment: segment as FmCell['segment'], side: 'Right' as const, plane: 'La' as const })),
+    moVe: [{ segment: 'TA', side: 'Right', movement: 'Single-leg hop', pre: 6, post: 3 }, { segment: 'LU', movement: 'Flexion', pre: 3, post: 3 }],
+  };
+  it('cell text shows both grades', () => {
+    expect(cellText(cell('GE', 'La', '2+', { post: '1', treated: true }))).toBe('GE R La 2+ ✓ → 1');
+    expect(cellText(cell('GE', 'La', '2'))).toBe('GE R La 2');
+  });
+  it('summary line and block list graded points by segment, never the grid', () => {
+    expect(fmSummaryLine(fm)).toBe('FM: La sequence · R — 8 points, 3 treated');
+    expect(fmSummaryLine(undefined)).toBe('');
+    expect(fmSummaryLine({ version: '1.0' })).toBe('');
+    const block = fmPrintBlock(fm)!;
+    expect(block.hypothesis).toBe('La sequence · R');
+    expect(block.sequence[0]).toBe('1. TA R La');
+    expect(block.points.map((g) => g.segment)).toEqual(['LU', 'CX', 'GE', 'TA', 'PE']);
+    expect(block.points.find((g) => g.segment === 'TA')!.points).toEqual(['R AL 2', 'R La 3+ ✓ → 0']);
+    expect(block.moVe).toEqual(['TA R Single-leg hop: 6 → 3', 'LU Flexion: 3 → 3']);
+    expect(fmPrintBlock({ version: '1.0' })).toBeNull();
+  });
+});
