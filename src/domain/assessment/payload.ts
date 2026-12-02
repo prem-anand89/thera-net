@@ -29,6 +29,27 @@ export const REGION_KEYS = [
 ] as const;
 export type RegionKey = (typeof REGION_KEYS)[number];
 
+/** Complaint areas (owner, 2026-12-02): the exact site of a complaint, each tied to one Stecco segment and
+ *  deriving its exam region. Definitions and rules: `complaintAreas.ts`. Body order, head to foot. */
+export const COMPLAINT_AREA_KEYS = [
+  'head', 'face', 'neck',
+  'chest', 'upperBack', 'abdomen', 'lowBack', 'pelvis', 'sij',
+  'scapula', 'shoulder', 'upperArm', 'elbow', 'forearm', 'wrist', 'hand',
+  'hip', 'groin', 'buttock', 'thigh', 'knee', 'lowerLeg', 'ankle', 'foot', 'heel',
+] as const;
+export type ComplaintAreaKey = (typeof COMPLAINT_AREA_KEYS)[number];
+
+/** Where a complaint is (shared by the chief complaint and every secondary complaint). All optional: a note
+ *  without `complaintAreas` is an older note and keeps its region-only behaviour and wording. */
+export interface ComplaintSiteV14 {
+  /** Index 0 is the main area (★). A connected run of neighbouring segments, at most 3 distinct segments. */
+  complaintAreas?: ComplaintAreaKey[];
+  /** Radiating pain: where it is felt (never opens an exam). Counts toward the 3 segments. */
+  radiatesTo?: ComplaintAreaKey[];
+  /** Side of the radiating limb when the complaint itself is Central / unset (e.g. central low back → right foot). */
+  radiationSide?: 'Left' | 'Right' | 'Bilateral';
+}
+
 /** `Central` is offered for the spine only (owner, 2026-11-27): central vs one-sided back / neck pain. */
 export type Side = 'Left' | 'Right' | 'Bilateral' | 'Central' | 'N/A';
 export type HeadFaceProblem =
@@ -55,7 +76,7 @@ export interface PainProfileV14 {
   )[];
 }
 
-export interface SecondaryComplaintV14 {
+export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   id: string;
   description?: string;
   region?: string;
@@ -72,7 +93,7 @@ export interface SecondaryComplaintV14 {
   trend?: 'Improving' | 'Stable' | 'Worsening';
 }
 
-export interface ChiefComplaintV14 {
+export interface ChiefComplaintV14 extends ComplaintSiteV14 {
   presentingProblem?: string;
   anatomicalRegion: RegionKey | '';
   headFaceProblems?: HeadFaceProblem[];
