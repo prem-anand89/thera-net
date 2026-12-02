@@ -31,7 +31,7 @@ import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { areaForRegion, secondaryFromArea, withPrimaryAreas } from '@/domain/assessment/complaintSiteEdit';
 import { FmTabs, type EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
-import { hasFmData } from '@/domain/fm/fmPayload';
+import { hasFmData, readFm } from '@/domain/fm/fmPayload';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
 import { InterventionSection } from './InterventionSection';
@@ -1548,7 +1548,18 @@ function AssessmentEditorInner() {
             readOnly={editor.readOnly}
           />
           {editorView === 'fm' && (fmAdded || hasFmData(editor.payload)) && (
-            <FmWorkspace payload={editor.payload} onChange={editor.updatePayload} readOnly={editor.readOnly} />
+            <FmWorkspace
+              payload={editor.payload}
+              onChange={editor.updatePayload}
+              readOnly={editor.readOnly}
+              isPhone={isPhone}
+              earlier={(() => {
+                const prevFm = editor.previous ? readFm(editor.previous) : undefined;
+                return prevFm && editor.previousDate
+                  ? [{ date: editor.previousDate, kind: 'assessment' as const, fm: prevFm }]
+                  : [];
+              })()}
+            />
           )}
           <div
             hidden={editorView === 'fm' && (fmAdded || hasFmData(editor.payload))}

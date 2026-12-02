@@ -7,7 +7,7 @@ import { Button } from '@/components/Button';
 import { SEGMENT_NAMES } from '@/domain/assessment/bodyChartSegments';
 import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS, type ComplaintAreaGroup } from '@/domain/assessment/complaintAreas';
 import { promoteAreaToPrimary } from '@/domain/assessment/complaintSiteEdit';
-import { COMPLAINT_AREA_KEYS, type AssessmentPayloadV14, type ComplaintAreaKey } from '@/domain/assessment/payload';
+import type { AssessmentPayloadV14, ComplaintAreaKey } from '@/domain/assessment/payload';
 import {
   addConcurrentArea,
   addPrimaryArea,
@@ -16,6 +16,7 @@ import {
   patchSegmentExtra,
   removeSegmentFromComplaint,
   segmentAreaOptions,
+  segmentsOfGroup,
   setHeadSegment,
   unconfirmCarried,
   type FmRole,
@@ -28,16 +29,6 @@ import { useUndoRemove } from '../AssessmentRefinements';
 
 const GROUP_LABEL = 'Segment';
 const segmentName = (s: FmSegment): string => SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
-
-/** The segments of a picker group, in body order (derived from the complaint picker's areas). */
-function segmentsOfGroup(group: ComplaintAreaGroup): FmSegment[] {
-  const out: FmSegment[] = [];
-  for (const a of COMPLAINT_AREA_KEYS) {
-    const def = COMPLAINT_AREAS[a];
-    if (def.group === group && !out.includes(def.segment)) out.push(def.segment);
-  }
-  return out;
-}
 
 const ROLE_HEAD: Readonly<Record<FmRole, { title: string; note: string }>> = {
   SiPa: { title: 'Primary · SiPa', note: 'neighbouring segments only' },

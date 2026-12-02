@@ -2,21 +2,31 @@
  * The FM tab's content (FM plan rev 3.1, §4). Release 1 builds it card by card; the jump bar lists the cards built.
  */
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import type { EarlierVisit } from '@/domain/fm/fmGrid';
+import { FmPvGrid } from './FmPvGrid';
 import { FmSegmentsCard } from './FmSegmentsCard';
 
-const CARDS: readonly { id: string; label: string }[] = [{ id: 'fm-card-segments', label: '1 Segments' }];
+const CARDS: readonly { id: string; label: string }[] = [
+  { id: 'fm-card-segments', label: '1 Segments' },
+  { id: 'fm-card-grid', label: '3 Grid' },
+];
 
 export function FmWorkspace({
   payload,
   onChange,
   readOnly,
+  earlier = [],
+  isPhone = false,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  /** Earlier visits of the episode, read from earlier notes (never copied). */
+  earlier?: readonly EarlierVisit[];
+  isPhone?: boolean;
 }) {
   return (
-    <div data-testid="fm-workspace" className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4">
+    <div data-testid="fm-workspace" className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4">
       <nav aria-label="Jump to FM card" className="flex flex-wrap gap-1.5">
         {CARDS.map((c) => (
           <a
@@ -29,6 +39,7 @@ export function FmWorkspace({
         ))}
       </nav>
       <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} />
+      <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} isPhone={isPhone} />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   canRemoveArea,
   cleanAreas,
   COMPLAINT_AREAS,
+  type ComplaintAreaGroup,
   fmSegmentsForComplaint,
   type StecSegment,
 } from '../assessment/complaintAreas';
@@ -233,4 +234,16 @@ export function patchSegmentExtra(
   const { segments: _old, ...rest } = base;
   void _old;
   return { ...rest, ...(segments.length ? { segments } : {}) };
+}
+
+/** The FM segments of a complaint-picker group, head to foot (the head is offered as CP1 / CP2 / CP3 when `splitHead`). */
+export function segmentsOfGroup(group: ComplaintAreaGroup, splitHead = false): FmSegment[] {
+  const out: FmSegment[] = [];
+  for (const a of Object.keys(COMPLAINT_AREAS) as ComplaintAreaKey[]) {
+    const def = COMPLAINT_AREAS[a];
+    if (def.group !== group) continue;
+    const segs: FmSegment[] = def.segment === 'CP' && splitHead ? ['CP1', 'CP2', 'CP3'] : [def.segment];
+    for (const s of segs) if (!out.includes(s)) out.push(s);
+  }
+  return out;
 }

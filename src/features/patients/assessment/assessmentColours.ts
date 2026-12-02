@@ -88,3 +88,13 @@ export const CHART_FINDING_BADGE = {
   // (Claude review 2026-11-25). The split is kept only as a data attribute.
   routine: { fill: 'var(--ink)', text: '#ffffff', stroke: '#ffffff' },
 } as const;
+
+/* ---- FM palpation grid (prototype colours, kept): grade 1 grey → 2 / 2+ amber → 3 / 3+ rust; 0 (abolished) moss ---- */
+export const PV_GRADE_CLS: Readonly<Record<string, string>> = {
+  g0: 'bg-[var(--moss-light)] text-[var(--moss-strong)]',
+  g1: 'bg-[#F4F5F7] text-[#374151]',
+  g2: 'bg-[#FEF3C7] text-[#78350F]',
+  g3: 'bg-[#FDE68A] text-[#92400E]',
+  g4: 'bg-[#FEE2E2] text-[#991B1B]',
+  g5: 'bg-[#FECACA] text-[#7F1D1D] font-bold',
+};

@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import type { EarlierVisit } from '@/domain/fm/fmGrid';
+import { readFm } from '@/domain/fm/fmPayload';
+import { AssessmentUndoProvider } from '../AssessmentRefinements';
+import { FmPvGrid } from './FmPvGrid';
+
+afterEach(cleanup);
+
+function Harness({ initial, earlier, isPhone, readOnly = false }: { initial: AssessmentPayloadV14; earlier?: EarlierVisit[]; isPhone?: boolean; readOnly?: boolean }) {
+  const [payload, setPayload] = useState(initial);
+  return (
+    <AssessmentUndoProvider>
+      <FmPvGrid payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} earlier={earlier} isPhone={isPhone} />
+      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+    </AssessmentUndoProvider>
+  );
+}
+const cells = () => readFm(JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14)?.cells ?? [];
+
+function knee(): AssessmentPayloadV14 {
+  const p = emptyPayloadV14();
+  p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
+  return p;
+}
+const cell = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label},`) });
+
+describe('PV grid', () => {
+  it('Card 1 segments are rows; Both shows R and L (20 points) from tablet up', () => {
+    render(<Harness initial={knee()} />);
+    const rows = screen.getAllByTestId('pv-row');
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getAllByRole('button', { name: /not graded/ })).toHaveLength(20);
+    expect(screen.getByRole('button', { name: 'Both' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('tap → grade → ✓ → after-grade; the cell shows the after-grade with the original in the corner', () => {
+    render(<Harness initial={knee()} />);
+    fireEvent.click(cell('GE right La'));
+    const pop = screen.getByTestId('pv-popover');
+    expect(within(pop).queryByRole('group', { name: 'After treatment' })).toBeNull(); // only once treated
+    fireEvent.click(within(pop).getByRole('button', { name: '3' }));
+    expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3' }]);
+    fireEvent.click(cell('GE right La'));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'After treatment' })).getByRole('button', { name: '1' }));
+    expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' }]);
+    const c = cell('GE right La');
+    expect(c.getAttribute('aria-label')).toBe('GE right La, grade 3, treated, after treatment 1');
+    expect(c.textContent).toBe('31✓'); // original (corner) · current (centre) · ✓
+  });
+
+  it('⌫ clears with Undo; Escape closes the popover', () => {
+    const p = knee();
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'An', grade: '2' }] } };
+    render(<Harness initial={p} />);
+    fireEvent.click(cell('GE right An'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('pv-popover')).toBeNull();
+    fireEvent.click(cell('GE right An'));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Clear' }));
+    expect(cells()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(cells()).toHaveLength(1);
+  });
+
+  it('side filter: R only hides the left points; the hidden side shows its count', () => {
+    const p = knee();
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Left', plane: 'Me', grade: '2' }] } };
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'R' }));
+    expect(screen.queryByRole('button', { name: /GE left/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'L · 1' })).toBeTruthy();
+  });
+
+  it('layouts reorder the points; "CCs only" warns about graded CF points it hides', () => {
+    const p = knee();
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'AL', grade: '2' }] } };
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ante · Retro' }));
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads.slice(0, 7)).toEqual(['Date', 'Seg', 'RIGHT', 'LEFT', 'Ante', 'Retro', 'Ante']);
+    fireEvent.click(screen.getByRole('button', { name: 'CCs only' }));
+    expect(screen.getByRole('status').textContent).toContain('1 graded CF point is hidden');
+  });
+
+  it('earlier visits are read-only rows above today; only the last two unless "Show older"', () => {
+    const v = (date: string): EarlierVisit => ({ date, kind: 'assessment', fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3+' }] } });
+    render(<Harness initial={knee()} earlier={[v('2026-10-01'), v('2026-11-01'), v('2026-11-12')]} />);
+    expect(screen.getAllByTestId('pv-prior-row')).toHaveLength(2);
+    expect(screen.getAllByRole('img', { name: /GE right La, grade 3\+ \(earlier visit\)/ })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 older visit' }));
+    expect(screen.getAllByTestId('pv-prior-row')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(screen.queryAllByTestId('pv-prior-row')).toHaveLength(0);
+  });
+
+  it('+ Add segment to grid adds a row; grading it saves; ✕ on an added row clears it with Undo', () => {
+    render(<Harness initial={knee()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Lower limb' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Segments to add to the grid' })).getByRole('button', { name: /CX/ }));
+    expect(screen.getAllByTestId('pv-row')).toHaveLength(2);
+    fireEvent.click(cell('CX right La'));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove CX from the grid' }));
+    expect(cells()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Remove GE from the grid' })).toBeNull(); // Card 1 rows stay
+  });
+
+  it('summary strip counts treated and untreated (2 or higher)', () => {
+    const p = knee();
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true }, { segment: 'GE', side: 'Right', plane: 'An', grade: '2' }] } };
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('pv-summary').textContent).toContain('✓ 1 treated1 untreated (2 or higher)2 points graded today');
+  });
+
+  it('phone: one side at a time (no Both), a card per segment with 10 points', () => {
+    const p = knee();
+    p.chiefComplaint.side = 'Left';
+    render(<Harness initial={p} isPhone />);
+    expect(screen.queryByRole('button', { name: 'Both' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'L' }).getAttribute('aria-pressed')).toBe('true');
+    const card = screen.getByTestId('pv-card');
+    expect(within(card).getAllByRole('button', { name: /GE left/ })).toHaveLength(10);
+  });
+
+  it('read-only: no popover, no add controls', () => {
+    const p = knee();
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] } };
+    render(<Harness initial={p} readOnly />);
+    expect(screen.queryByRole('button', { name: /GE right La/ })).toBeNull();
+    expect(screen.getByRole('img', { name: 'GE right La, grade 2' })).toBeTruthy();
+    expect(screen.queryByText('+ Add segment to grid:')).toBeNull();
+  });
+});
