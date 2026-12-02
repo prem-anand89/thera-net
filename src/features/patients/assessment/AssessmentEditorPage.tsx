@@ -28,6 +28,9 @@ import {
 import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
+import { FmTabs, type EditorView } from './fm/FmTabs';
+import { FmWorkspace } from './fm/FmWorkspace';
+import { hasFmData } from '@/domain/fm/fmPayload';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
 import { InterventionSection } from './InterventionSection';
@@ -284,6 +287,9 @@ function AssessmentEditorInner() {
   const focusWrapRef = useRef<HTMLDivElement | null>(null);
   const alertWrapRef = useRef<HTMLDivElement | null>(null);
   const [activeSection, setActiveSection] = useState<AssessmentSectionKey>('chiefComplaint');
+  // Core | FM tabs (FM plan rev 3.1): the FM tab shows once FM is added by hand or the note already holds FM data.
+  const [editorView, setEditorView] = useState<EditorView>('core');
+  const [fmAdded, setFmAdded] = useState(false);
   const [stripHasLeftOverflow, setStripHasLeftOverflow] = useState(false);
   const [stripHasRightOverflow, setStripHasRightOverflow] = useState(false);
   const skipSpyUntilRef = useRef<number>(0);
@@ -1531,7 +1537,22 @@ function AssessmentEditorInner() {
               onDismiss={() => setBaselineDismissed(true)}
             />
           )}
-          <div className="flex flex-col gap-2.5">
+          <FmTabs
+            payload={editor.payload}
+            view={editorView}
+            onView={setEditorView}
+            fmAdded={fmAdded}
+            onAdded={setFmAdded}
+            onChange={editor.updatePayload}
+            readOnly={editor.readOnly}
+          />
+          {editorView === 'fm' && (fmAdded || hasFmData(editor.payload)) && (
+            <FmWorkspace payload={editor.payload} onChange={editor.updatePayload} readOnly={editor.readOnly} />
+          )}
+          <div
+            hidden={editorView === 'fm' && (fmAdded || hasFmData(editor.payload))}
+            className={editorView === 'fm' && (fmAdded || hasFmData(editor.payload)) ? 'hidden' : 'flex flex-col gap-2.5'}
+          >
             {/* 1. Chief complaint */}
             <SectionShell
               id="sec-chiefComplaint"

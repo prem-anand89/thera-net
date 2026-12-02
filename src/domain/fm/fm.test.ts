@@ -228,3 +228,34 @@ describe('print', () => {
     expect(fmPrintBlock({ version: '1.0' })).toBeNull();
   });
 });
+
+describe('Card 1 edits', () => {
+  it('removing a Primary row uses the area picker rules; Concurrent removes the secondary', async () => {
+    const { removeSegmentFromComplaint } = await import('./fmBridge');
+    const cc = withComplaint({
+      complaintAreas: ['head', 'neck', 'shoulder'],
+      secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'] }, { id: 's2', complaintAreas: ['knee', 'lowBack'] }],
+    }).chiefComplaint;
+    expect(removeSegmentFromComplaint(cc, 'CL', 'SiPa')).toEqual({ ok: false, bridge: 'neck' });
+    const a = removeSegmentFromComplaint(cc, 'HU', 'SiPa');
+    expect(a.ok && a.chiefComplaint.complaintAreas).toEqual(['head', 'neck']);
+    const b = removeSegmentFromComplaint(cc, 'LU', 'PaConc');
+    expect(b.ok && b.chiefComplaint.secondaryComplaints).toEqual([{ id: 's2', complaintAreas: ['knee'] }]);
+  });
+  it('setHeadSegment stores CP1..CP3 as an extra and CP clears it', async () => {
+    const { setHeadSegment } = await import('./fmBridge');
+    const a = setHeadSegment(undefined, 'CP2');
+    expect(a.segments).toEqual([{ segment: 'CP2' }]);
+    expect(setHeadSegment(a, 'CP3').segments).toEqual([{ segment: 'CP3' }]);
+    expect('segments' in setHeadSegment(a, 'CP')).toBe(false);
+  });
+  it('patchSegmentExtra: typed VRS and painful movements; empty drops the extra; an Int row stays', async () => {
+    const { patchSegmentExtra } = await import('./fmBridge');
+    const row = { segment: 'GE' as const, side: 'Left' as const, role: 'SiPa' as const };
+    const a = patchSegmentExtra(undefined, row, { vrs: 12, painful: ['Squat'] });
+    expect(a.segments).toEqual([{ segment: 'GE', side: 'Left', vrs: 10, painful: ['Squat'] }]);
+    expect('segments' in patchSegmentExtra(patchSegmentExtra(a, row, { vrs: null }), row, { painful: [] })).toBe(false);
+    const int = patchSegmentExtra(undefined, { segment: 'TH', role: 'Int' }, {});
+    expect(int.segments).toEqual([{ segment: 'TH', role: 'Int' }]);
+  });
+});

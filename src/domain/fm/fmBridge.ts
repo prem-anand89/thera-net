@@ -6,6 +6,7 @@
 import { AGGRAVATING_BY_REGION } from '../assessment/catalogs';
 import {
   canAddArea,
+  canRemoveArea,
   cleanAreas,
   COMPLAINT_AREAS,
   fmSegmentsForComplaint,
@@ -22,7 +23,7 @@ import type {
   RegionKey,
   SecondaryComplaintV14,
 } from '../assessment/payload';
-import { readFm, type FmRowSide, type FmSegment } from './fmPayload';
+import { readFm, type FmModuleV1, type FmRowSide, type FmSegment } from './fmPayload';
 
 export type FmRole = 'SiPa' | 'PaConc' | 'Int';
 
@@ -160,4 +161,76 @@ export function addConcurrentArea(cc: ChiefComplaintV14, area: ComplaintAreaKey,
 export function unconfirmCarried<T extends Pick<AssessmentPayloadV14, 'chiefComplaintCarried'>>(p: T): T {
   const c = p.chiefComplaintCarried;
   return c?.confirmed ? { ...p, chiefComplaintCarried: { ...c, confirmed: false } } : p;
+}
+
+const stecOf = (segment: FmSegment): StecSegment =>
+  segment === 'CP1' || segment === 'CP2' || segment === 'CP3' ? 'CP' : (segment as StecSegment);
+
+export type FmRemoveResult =
+  | { ok: true; chiefComplaint: ChiefComplaintV14 }
+  | { ok: false; bridge: ComplaintAreaKey };
+
+/**
+ * Removing a Core-derived row removes that segment's areas from the complaint, by the same rules as the area picker:
+ * under Primary the area that joins the others cannot go; under Concurrent a secondary with no area left is removed.
+ */
+export function removeSegmentFromComplaint(cc: ChiefComplaintV14, segment: FmSegment, role: 'SiPa' | 'PaConc'): FmRemoveResult {
+  const stec = stecOf(segment);
+  if (role === 'SiPa') {
+    let areas = cleanAreas(cc.complaintAreas);
+    for (const a of areas.filter((x) => COMPLAINT_AREAS[x].segment === stec)) {
+      const check = canRemoveArea(areas, a);
+      if (!check.ok) return { ok: false, bridge: check.bridge };
+      areas = areas.filter((x) => x !== a);
+    }
+    return { ok: true, chiefComplaint: withPrimaryAreas(cc, areas) };
+  }
+  const secondaries: SecondaryComplaintV14[] = [];
+  for (const sec of cc.secondaryComplaints ?? []) {
+    const areas = cleanAreas(sec.complaintAreas);
+    const rest = areas.filter((a) => COMPLAINT_AREAS[a].segment !== stec);
+    if (rest.length === areas.length) secondaries.push(sec);
+    else if (rest.length) secondaries.push({ ...sec, complaintAreas: rest });
+  }
+  const { secondaryComplaints: _old, ...others } = cc;
+  void _old;
+  return { ok: true, chiefComplaint: { ...others, ...(secondaries.length ? { secondaryComplaints: secondaries } : {}) } };
+}
+
+/** Sets the head segment to CP / CP1 / CP2 / CP3 (stored as a segment extra; `CP` clears it). */
+export function setHeadSegment(fm: FmModuleV1 | undefined, choice: 'CP' | 'CP1' | 'CP2' | 'CP3'): FmModuleV1 {
+  const base: FmModuleV1 = fm ?? { version: '1.0' };
+  const rest = (base.segments ?? []).filter((e) => !(e.segment === 'CP1' || e.segment === 'CP2' || e.segment === 'CP3'));
+  const segments = choice === 'CP' ? rest : [...rest, { segment: choice }];
+  const { segments: _old, ...others } = base;
+  void _old;
+  return { ...others, ...(segments.length ? { segments } : {}) };
+}
+
+/** Types a VRS or painful movements onto a segment row (FM-only data). Empty values remove the extra. */
+export function patchSegmentExtra(
+  fm: FmModuleV1 | undefined,
+  row: { segment: FmSegment; side?: FmRowSide; role: FmRole },
+  patch: { vrs?: number | null; painful?: string[] },
+): FmModuleV1 {
+  const base: FmModuleV1 = fm ?? { version: '1.0' };
+  const same = (e: { segment: FmSegment; side?: FmRowSide; role?: string }) =>
+    e.segment === row.segment && (e.side ?? undefined) === (row.side ?? undefined) && (e.role === 'Int') === (row.role === 'Int');
+  const cur = (base.segments ?? []).find(same);
+  const next = { ...(cur ?? { segment: row.segment, ...(row.side ? { side: row.side } : {}), ...(row.role === 'Int' ? { role: 'Int' as const } : {}) }) };
+  if ('vrs' in patch) {
+    if (patch.vrs === null || patch.vrs === undefined) delete next.vrs;
+    else next.vrs = Math.max(0, Math.min(10, Math.round(patch.vrs)));
+  }
+  if (patch.painful) {
+    if (patch.painful.length) next.painful = patch.painful;
+    else delete next.painful;
+  }
+  const others = (base.segments ?? []).filter((e) => !same(e));
+  // An Int row stays even when empty (it exists only here); a Core row's extra is dropped when nothing is left.
+  const keep = row.role === 'Int' || next.vrs !== undefined || (next.painful?.length ?? 0) > 0;
+  const segments = keep ? [...others, next] : others;
+  const { segments: _old, ...rest } = base;
+  void _old;
+  return { ...rest, ...(segments.length ? { segments } : {}) };
 }
