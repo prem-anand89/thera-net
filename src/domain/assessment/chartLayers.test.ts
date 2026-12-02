@@ -131,3 +131,59 @@ describe('chartLayers', () => {
   });
 });
 
+
+describe('chartLayers — complaints that record areas', () => {
+  it('paints only the areas\' own segments (a right shoulder + scapula is not the whole region on both sides)', () => {
+    const p = base();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      anatomicalRegion: 'Hip',
+      complaintAreas: ['buttock'],
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+    };
+    const layers = chartLayers(p, TODAY);
+    expect([...layers.keys()]).toEqual(['CX|Right']); // not the pelvis
+    expect(layers.get('CX|Right')?.primary).toBe(true);
+  });
+
+  it('radiating pain: the destination is dashed on the radiation side and the segments between are shaded', () => {
+    const p = base();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      anatomicalRegion: 'Lumbar Spine',
+      complaintAreas: ['lowBack'],
+      side: 'Central',
+      radiationSide: 'Right',
+      radiatesTo: ['foot'],
+      primaryComplaint: ['Radiating pain'],
+    };
+    const layers = chartLayers(p, TODAY);
+    expect(layers.get('LU|N/A')?.fill).toEqual({ symptom: 'Pain', strength: 'primary' });
+    expect(layers.get('PE|Right')?.radiation).toBe('destination');
+    for (const k of ['CX|Right', 'GE|Right', 'TA|Right']) expect(layers.get(k)?.radiation).toBe('path');
+    expect(layers.get('PE|Left')).toBeUndefined();
+    expect(layers.get('GE|Right')?.fill?.strength).toBe('older');
+  });
+
+  it('stored destinations are not drawn without the Radiating pain symptom', () => {
+    const p = base();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      complaintAreas: ['knee'],
+      side: 'Left',
+      radiatesTo: ['foot'],
+      primaryComplaint: ['Pain'],
+    };
+    expect([...chartLayers(p, TODAY).keys()]).toEqual(['GE|Left']);
+  });
+
+  it('a secondary complaint with areas paints its own segments', () => {
+    const p = base();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      secondaryComplaints: [{ id: 's1', complaintAreas: ['heel'], region: 'Ankle / Foot', side: 'Left', symptoms: ['Pain'] }],
+    };
+    expect([...chartLayers(p, TODAY).keys()]).toEqual(['PE|Left']);
+  });
+});

@@ -11,6 +11,8 @@
 import { CHART_SYMPTOMS, type AssessmentPayloadV14, type ChartSymptom, type RegionKey, type Side } from './payload';
 import { MIDLINE_SEGMENTS, REGION_TO_SEGMENTS, segmentKeysForRegion } from './bodyChartSegments';
 import { collectKeyFindings } from './keyFindings';
+import { cleanAreas, COMPLAINT_AREAS, radiationPath, type StecSegment } from './complaintAreas';
+import type { ComplaintAreaKey, ComplaintSiteV14 } from './payload';
 
 /** Strongest first. */
 export const FILL_STRENGTHS = ['primary', 'current', 'recent', 'older'] as const;
@@ -30,6 +32,9 @@ export interface SegmentLayer {
   primary?: boolean;
   fill?: SegmentFill;
   history?: SegmentHistory;
+  /** Radiating pain: where it goes (`destination`, dashed outline) or the segments it passes through (`path`,
+   *  shaded lightly). Only for complaints that record areas. */
+  radiation?: 'destination' | 'path';
   /** Key-finding texts placed on this segment (one dot each). */
   findings: string[];
   /** Everything recorded here, for the detail card, in a stable order. */
@@ -42,8 +47,9 @@ export const RECENT_PAIN_MONTHS = 12;
 export const RECENT_EVENT_MONTHS = 36;
 
 const isChartSymptom = (s: string): s is ChartSymptom => (CHART_SYMPTOMS as readonly string[]).includes(s);
+/** Radiating pain colours as pain. */
 const firstChartSymptom = (list: readonly string[] | undefined): ChartSymptom | undefined =>
-  (list ?? []).find(isChartSymptom);
+  (list ?? []).map((s) => (s === 'Radiating pain' ? 'Pain' : s)).find(isChartSymptom);
 
 /** Whole months from a partial ISO date (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`) to `today` (`YYYY-MM-DD`).
  *  A missing month counts as January of that year (the oldest reading, so nothing looks newer than it is).
@@ -67,6 +73,35 @@ export function chartKeysFor(region: string, side?: string): string[] {
   const limb = codes.some((c) => !MIDLINE_SEGMENTS.has(c));
   if (limb && (side === 'Left' || side === 'Right')) return keys.filter((k) => !k.endsWith('|N/A'));
   return keys;
+}
+
+/** `CODE|Side` keys for segments: a midline one once, a limb one on the given side (both sides when the side is
+ *  bilateral, central or not set). */
+function segmentKeys(segs: readonly StecSegment[], side?: string): string[] {
+  const out: string[] = [];
+  for (const seg of segs) {
+    if (MIDLINE_SEGMENTS.has(seg)) out.push(`${seg}|N/A`);
+    else if (side === 'Left' || side === 'Right') out.push(`${seg}|${side}`);
+    else out.push(`${seg}|Right`, `${seg}|Left`);
+  }
+  return [...new Set(out)];
+}
+
+/** The segments a complaint with areas covers, plus (with Radiating pain) its destinations and the path between. */
+export function complaintChartKeys(
+  site: ComplaintSiteV14 & { side?: string },
+  symptoms: readonly string[],
+): { own: string[]; destinations: string[]; path: string[] } {
+  const areas = cleanAreas(site.complaintAreas);
+  const segsOf = (list: readonly ComplaintAreaKey[]) => [...new Set(list.map((a) => COMPLAINT_AREAS[a].segment))];
+  const own = segmentKeys(segsOf(areas), site.side);
+  if (!areas.length || !symptoms.includes('Radiating pain')) return { own, destinations: [], path: [] };
+  const dests = cleanAreas(site.radiatesTo).filter((d) => !areas.includes(d));
+  const radSide = site.radiationSide ?? site.side;
+  const destinations = segmentKeys(segsOf(dests), radSide).filter((k) => !own.includes(k));
+  const pathSegs = [...new Set(dests.flatMap((d) => radiationPath(areas, d)))];
+  const path = segmentKeys(pathSegs, radSide).filter((k) => !own.includes(k) && !destinations.includes(k));
+  return { own, destinations, path };
 }
 
 /**
@@ -116,9 +151,25 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
     }
   };
   const cc = p.chiefComplaint;
+  /** Destinations take the complaint's strength (dashed); the path between is shaded at the faintest strength. */
+  const radiate = (
+    keys: { destinations: string[]; path: string[] },
+    strength: FillStrength,
+    who: string,
+  ) => {
+    for (const k of keys.destinations) {
+      paint([k], { symptom: 'Pain', strength }, `${who} · radiating pain`);
+      at(k).radiation = 'destination';
+    }
+    for (const k of keys.path) {
+      paint([k], { symptom: 'Pain', strength: 'older' }, `${who} · radiating pain passes here`);
+      if (!at(k).radiation) at(k).radiation = 'path';
+    }
+  };
 
-  // 1. Primary complaint
-  const primaryKeys = cc.anatomicalRegion ? chartKeysFor(cc.anatomicalRegion, cc.side) : [];
+  // 1. Primary complaint (its own areas' segments when it records areas; else the region's)
+  const ccSite = cleanAreas(cc.complaintAreas).length ? complaintChartKeys(cc, cc.primaryComplaint ?? []) : null;
+  const primaryKeys = ccSite ? ccSite.own : cc.anatomicalRegion ? chartKeysFor(cc.anatomicalRegion, cc.side) : [];
   // The outline shows as soon as a region is chosen, so "Set as primary" gives feedback before a symptom is picked;
   // the colour comes only with a chart symptom (no symptom = no colour).
   for (const k of primaryKeys) at(k).primary = true;
@@ -129,13 +180,17 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
     paint(primaryKeys, { symptom: primarySymptom, strength: 'primary' },
       `Primary complaint · ${syms}${nrs !== undefined ? ` · NRS ${nrs}/10` : ''}`);
   }
+  if (ccSite) radiate(ccSite, 'primary', 'Primary complaint');
 
   // 2. Secondary complaints and "Mark symptom here" marks (today)
   for (const s of cc.secondaryComplaints ?? []) {
     const sym = firstChartSymptom(s.symptoms);
-    if (!s.region || !sym) continue;
-    paint(chartKeysFor(s.region, s.side), { symptom: sym, strength: 'current' },
-      `Secondary complaint · ${(s.symptoms ?? []).join(', ')}`);
+    if (!sym) continue;
+    const site = cleanAreas(s.complaintAreas).length ? complaintChartKeys(s, s.symptoms ?? []) : null;
+    const keys = site ? site.own : s.region ? chartKeysFor(s.region, s.side) : [];
+    if (!keys.length) continue;
+    paint(keys, { symptom: sym, strength: 'current' }, `Secondary complaint · ${(s.symptoms ?? []).join(', ')}`);
+    if (site) radiate(site, 'current', 'Secondary complaint');
   }
   for (const m of p.bodyChart.segments ?? []) {
     if (!isChartSymptom(m.symptom)) continue;

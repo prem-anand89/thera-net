@@ -9,6 +9,7 @@ import {
   needsRadiationSide,
   neighbourRegions,
   radiationDestinations,
+  radiationPath,
   regionsForAreas,
   segmentsOf,
 } from './complaintAreas';
@@ -141,5 +142,14 @@ describe('fmSegmentsForComplaint', () => {
     expect(
       fmSegmentsForComplaint({ complaintAreas: ['hip', 'groin'], side: 'Right', radiatesTo: ['foot'] }),
     ).toEqual([{ segment: 'CX', side: 'Right', role: 'SiPa', main: true }]);
+  });
+});
+
+describe('radiationPath', () => {
+  it('the segments between the complaint and the destination', () => {
+    expect(radiationPath(['lowBack'], 'foot')).toEqual(['CX', 'GE', 'TA']);
+    expect(radiationPath(['lowBack', 'buttock'], 'foot')).toEqual(['GE', 'TA']);
+    expect(radiationPath(['neck'], 'hand')).toEqual(['HU', 'CU', 'CA']);
+    expect(radiationPath(['knee'], 'lowerLeg')).toEqual([]);
   });
 });

@@ -220,6 +220,32 @@ export function radiationDestinations(
     .map((x) => x.k);
 }
 
+/** Segments the pain passes through on its way from the complaint's areas to `dest` (shortest route within the
+ *  main area's reach), not counting the complaint's own segments or the destination's. Shaded on the chart. */
+export function radiationPath(areas: readonly ComplaintAreaKey[], dest: ComplaintAreaKey): StecSegment[] {
+  if (!areas.length) return [];
+  const reach = new Set(RADIATE_REACH[COMPLAINT_AREAS[areas[0]].segment]);
+  const own = segmentsOf(areas);
+  const target = COMPLAINT_AREAS[dest].segment;
+  if (own.includes(target)) return [];
+  const prev = new Map<StecSegment, StecSegment | null>(own.map((s) => [s, null]));
+  const queue = [...own];
+  while (queue.length) {
+    const s = queue.shift() as StecSegment;
+    if (s === target) break;
+    for (const n of ADJ.get(s) ?? []) {
+      if (!prev.has(n) && reach.has(n)) {
+        prev.set(n, s);
+        queue.push(n);
+      }
+    }
+  }
+  if (!prev.has(target)) return [];
+  const path: StecSegment[] = [];
+  for (let s = prev.get(target) ?? null; s && !own.includes(s); s = prev.get(s) ?? null) path.unshift(s);
+  return path;
+}
+
 /** A trunk complaint radiating into a limb needs its own side when the complaint side is Central or unset. */
 export function needsRadiationSide(c: {
   complaintAreas?: readonly string[];

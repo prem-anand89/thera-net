@@ -11,6 +11,7 @@ import type {
   RomRowV14,
   StrengthRowV14,
 } from '@/domain/assessment/payload';
+import { cleanAreas, neighbourRegions, regionsForAreas } from '@/domain/assessment/complaintAreas';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
 import { regionPrefix, splitRegionPrefix } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
@@ -150,6 +151,18 @@ export function ObjectiveSection({
     obj.specialTests?.forEach((r) => extract(r.test));
     return [...found];
   });
+  // The complaint's other areas open their own regions (e.g. Neck + Shoulder → Cervical Spine too); never the
+  // radiation destinations. Re-run only when the areas change, so a region closed by hand stays closed.
+  const complaintAreas = payload.chiefComplaint.complaintAreas;
+  const areaRegionsKey = regionsForAreas(complaintAreas).join('|');
+  useEffect(() => {
+    const extra = areaRegionsKey ? (areaRegionsKey.split('|') as RegionKey[]).slice(1) : [];
+    if (!extra.length) return;
+    setSecondaryRegions((prev) => {
+      const add = extra.filter((r) => !prev.includes(r));
+      return add.length ? [...prev, ...add] : prev;
+    });
+  }, [areaRegionsKey]);
   const [activeRegion, setActiveRegion] = useState<RegionKey | ''>(effectiveRegionKey);
   useEffect(() => {
     setActiveRegion(effectiveRegionKey);
@@ -183,14 +196,19 @@ export function ObjectiveSection({
       ...(payload.history.surgeries ?? []).map((r) => ({ region: r.region, kind: 'surgery' as const })),
       ...(payload.history.traumas ?? []).map((r) => ({ region: r.region, kind: 'injury' as const })),
     ].filter((r): r is { region: RegionKey; kind: 'surgery' | 'injury' } => isRegionKey(r.region));
+    const areas = cleanAreas(payload.chiefComplaint.complaintAreas);
     return alsoAssessChips({
       primary,
       secondary,
       past,
       examined: secondaryRegions,
+      neighbours: areas.length
+        ? neighbourRegions(areas, [...(primary ? [primary] : []), ...secondaryRegions])
+        : undefined,
     });
   }, [
     effectiveRegion,
+    payload.chiefComplaint.complaintAreas,
     payload.chiefComplaint.secondaryComplaints,
     payload.history.surgeries,
     payload.history.traumas,
@@ -415,6 +433,40 @@ export function ObjectiveSection({
         >
           {pinWarning ||
             `★ ${pinnedIds.length} pinned for follow-up (max ${PIN_CAP}) — re-measured at every visit`}
+        </div>
+      )}
+
+      {/* C6: "Also assess:" strip at the top — max 3 smart chips (secondary, past injury/surgery, neighbours); hidden when empty */}
+      {!readOnly && alsoChips.length > 0 && (
+        <div
+          data-testid="objective-also-assess"
+          className="flex flex-wrap items-center gap-1.5 pb-2.5"
+        >
+          <span className="text-xs font-semibold text-[var(--muted)]">Also assess:</span>
+          {alsoChips.map((chip) => {
+            const reasonText =
+              chip.reason === 'secondary'
+                ? 'secondary'
+                : chip.reason === 'surgery'
+                  ? 'past surgery'
+                  : chip.reason === 'injury'
+                    ? 'past injury'
+                    : 'neighbour';
+            return (
+              <Button
+                key={chip.region}
+                type="button"
+                onClick={() => {
+                  addSecondaryRegion(chip.region);
+                  setActiveRegion(chip.region);
+                  reveal('objective-block-rom');
+                }}
+                className={revealChipSmCls}
+              >
+                + {regionLabel(chip.region)} · {reasonText}
+              </Button>
+            );
+          })}
         </div>
       )}
 
@@ -813,41 +865,8 @@ export function ObjectiveSection({
         rows={obj.specialTests ?? []}
         onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
         readOnly={readOnly}
+        complaintAreas={complaintAreas}
       />
-
-      {/* C6: "Also assess:" strip — max 3 smart chips (secondary, past injury/surgery, neighbours); hidden when empty */}
-      {!readOnly && alsoChips.length > 0 && (
-        <div
-          data-testid="objective-also-assess"
-          className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/55 py-2.5"
-        >
-          <span className="text-xs font-semibold text-[var(--muted)]">Also assess:</span>
-          {alsoChips.map((chip) => {
-            const reasonText =
-              chip.reason === 'secondary'
-                ? 'secondary'
-                : chip.reason === 'surgery'
-                  ? 'past surgery'
-                  : chip.reason === 'injury'
-                    ? 'past injury'
-                    : 'neighbour';
-            return (
-              <Button
-                key={chip.region}
-                type="button"
-                onClick={() => {
-                  addSecondaryRegion(chip.region);
-                  setActiveRegion(chip.region);
-                  reveal('objective-block-rom');
-                }}
-                className={revealChipSmCls}
-              >
-                + {regionLabel(chip.region)} · {reasonText}
-              </Button>
-            );
-          })}
-        </div>
-      )}
 
       {/* Optional exam Blocks opened from More — always placed BEFORE More */}
       {openJointMob && (

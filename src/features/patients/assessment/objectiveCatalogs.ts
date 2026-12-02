@@ -192,7 +192,18 @@ export const SPECIAL_TESTS_BY_REGION: Readonly<Record<string, readonly string[]>
   ],
   Elbow: ["Cozen's", "Mill's", 'Resisted wrist extension'],
   'Wrist / Hand': ["Phalen's", "Tinel's (wrist)", "Finkelstein's"],
-  Hip: ['FABER', 'Scour test', 'FADIR', 'Trendelenburg', 'SIJ provocation cluster'],
+  // SIJ: the five provocation tests one by one (no separate "cluster" row; older notes keep theirs) + FABER.
+  Hip: [
+    'FABER',
+    'Scour test',
+    'FADIR',
+    'Trendelenburg',
+    'SIJ distraction',
+    'Thigh thrust',
+    'SIJ compression',
+    'Sacral thrust',
+    "Gaenslen's",
+  ],
   Knee: [
     "McMurray's",
     "Lachman's",
@@ -202,7 +213,7 @@ export const SPECIAL_TESTS_BY_REGION: Readonly<Record<string, readonly string[]>
     'Decline squat',
     'Patellar glide / apprehension',
   ],
-  'Ankle / Foot': ['Anterior drawer', 'Talar tilt', 'Thompson test'],
+  'Ankle / Foot': ['Anterior drawer', 'Talar tilt', 'Thompson test', 'Windlass test'],
 };
 
 export const JOINT_MOBILITY_BY_REGION: Readonly<Record<string, readonly string[]>> = {

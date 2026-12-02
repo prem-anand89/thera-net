@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
+import { splitByArea } from '@/domain/assessment/areaExamItems';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import {
   neuroTone,
@@ -18,6 +19,7 @@ import {
   Block,
   ChipButton,
   FieldRow,
+  InlinePlusToggle,
   REVEAL_HIGHLIGHT_CLS,
   REVEAL_SCROLL_MT,
   ScaleKeyButton,
@@ -78,6 +80,7 @@ export function ObjectiveSpecialTestsCard({
   onChangeRows,
   readOnly,
   heading = 'Special tests',
+  complaintAreas,
 }: {
   region: string;
   primaryRegion?: RegionKey | '';
@@ -88,8 +91,11 @@ export function ObjectiveSpecialTestsCard({
   onChangeRows: (next: SpecialTestRow[]) => void;
   readOnly: boolean;
   heading?: string;
+  /** The chief complaint's areas: tests for them come first, the rest behind "+ More tests". */
+  complaintAreas?: readonly string[];
 }) {
   const notifyRemove = useUndoRemove();
+  const [showMoreTests, setShowMoreTests] = useState(false);
   const { reveal, isHighlighted } = useRevealFocus();
   const nextIdRef = useRef(1);
   const rowsRef = useRef(rows);
@@ -371,7 +377,9 @@ export function ObjectiveSpecialTestsCard({
     });
   }
 
-  const suggestions = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
+  const allSuggestions = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
+  const split = splitByArea(allSuggestions, suggestionRegion, complaintAreas);
+  const suggestions = showMoreTests ? [...split.first, ...split.more] : split.first;
   const activeNames = new Set(entries.map((e) => e.test));
 
   return (
@@ -395,6 +403,14 @@ export function ObjectiveSpecialTestsCard({
                 </ChipButton>
               );
             })}
+            {split.more.length > 0 && !readOnly && (
+              <InlinePlusToggle
+                open={showMoreTests}
+                label="More tests"
+                count={showMoreTests ? undefined : split.more.length}
+                onToggle={() => setShowMoreTests((v) => !v)}
+              />
+            )}
             <Button
               type="button"
               disabled={readOnly}

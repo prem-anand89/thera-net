@@ -256,3 +256,47 @@ describe('ObjectiveSection — merged secondary regions (Batch 3)', () => {
     expect(within(specialCard).getByRole('button', { name: '+ Scour test' })).toBeTruthy();
   });
 });
+
+describe('ObjectiveSection — complaint areas (plan rev 2, step 4)', () => {
+  it('the complaint\'s other areas open their regions; Also assess sits at the top and skips open regions', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.complaintAreas = ['shoulder', 'neck'];
+    p.chiefComplaint.anatomicalRegion = 'Shoulder';
+    p.chiefComplaint.side = 'Right';
+    render(<Harness initial={p} />);
+
+    const entering = screen.getByTestId('objective-entering-region');
+    expect(within(entering).getByRole('button', { name: 'Cervical Spine' })).toBeTruthy();
+
+    const strip = screen.getByTestId('objective-also-assess');
+    expect(strip.textContent).not.toContain('Cervical Spine');
+    expect(strip.textContent).toContain('Elbow');
+    // At the top: before the Observation & palpation block.
+    const obs = screen.getByTestId('objective-block-observation');
+    expect(strip.compareDocumentPosition(obs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('radiation destinations never open a region', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.complaintAreas = ['lowBack'];
+    p.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    p.chiefComplaint.primaryComplaint = ['Radiating pain'];
+    p.chiefComplaint.radiatesTo = ['foot'];
+    render(<Harness initial={p} />);
+    expect(screen.queryByTestId('objective-entering-region')).toBeNull();
+  });
+});
+
+describe('ObjectiveSection — special tests by area (plan rev 2, step 4)', () => {
+  it('an SIJ complaint offers the SIJ tests first; hip tests sit behind "+ More tests"', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.complaintAreas = ['sij'];
+    p.chiefComplaint.anatomicalRegion = 'Hip';
+    render(<Harness initial={p} />);
+    const block = screen.getByTestId('objective-block-special-tests');
+    expect(within(block).getByRole('button', { name: "+ Gaenslen's" })).toBeTruthy();
+    expect(within(block).queryByRole('button', { name: '+ FADIR' })).toBeNull();
+    fireEvent.click(within(block).getByRole('button', { name: /More tests/ }));
+    expect(within(block).getByRole('button', { name: '+ FADIR' })).toBeTruthy();
+  });
+});

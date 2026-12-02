@@ -28,6 +28,8 @@ export function alsoAssessChips(args: {
   secondary: readonly RegionKey[];
   past: readonly { region: RegionKey; kind: 'surgery' | 'injury' }[];
   examined: readonly string[];
+  /** Neighbours from the complaint's areas (`neighbourRegions`); replaces the region table when given. */
+  neighbours?: readonly RegionKey[];
   max?: number;
 }): AlsoAssessChip[] {
   const skip = new Set<string>([args.primary, ...args.examined]);
@@ -39,6 +41,7 @@ export function alsoAssessChips(args: {
   };
   args.secondary.forEach((r) => add(r, 'secondary'));
   args.past.forEach((r) => add(r.region, r.kind));
-  if (args.primary) REGION_NEIGHBOURS[args.primary].forEach((r) => add(r, 'neighbour'));
+  if (args.neighbours) args.neighbours.forEach((r) => add(r, 'neighbour'));
+  else if (args.primary) REGION_NEIGHBOURS[args.primary].forEach((r) => add(r, 'neighbour'));
   return out.slice(0, args.max ?? 3);
 }

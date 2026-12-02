@@ -366,6 +366,7 @@ function BodyChartCanvas({
               const layer = layers.get(segKey);
               const fill = layerFlags.complaints ? layer?.fill : undefined;
               const isPrimary = layerFlags.complaints && Boolean(layer?.primary);
+              const radiation = layerFlags.complaints ? layer?.radiation : undefined;
               const history = layerFlags.history ? layer?.history : undefined;
               const findingsCount = layerFlags.findings ? (layer?.findings.length ?? 0) : 0;
               const isSelected = activeKey === segKey;
@@ -386,14 +387,21 @@ function BodyChartCanvas({
                     data-fill-symptom={shows ? fill?.symptom : undefined}
                     data-fill-strength={shows ? fill?.strength : undefined}
                     data-primary={shows && isPrimary ? 'true' : undefined}
+                    data-radiation={shows && radiation ? radiation : undefined}
                     data-history={shows && history ? `${history.pattern}:${history.strength}` : undefined}
                     data-findings={
                       view === dotAnchor(segKey)?.view && findingsCount > 0 ? String(findingsCount) : undefined
                     }
                     fill={shows && fill ? chartFill(fill.symptom, fill.strength) : 'transparent'}
-                    stroke={shows && isSelected ? 'var(--teal-mid)' : 'none'}
-                    strokeWidth={shows && isSelected ? 1.5 : 0}
-                    strokeDasharray={shows && isSelected ? '4 2' : undefined}
+                    stroke={
+                      shows && isSelected
+                        ? 'var(--teal-mid)'
+                        : shows && radiation === 'destination'
+                          ? chartFill('Pain', 'primary')
+                          : 'none'
+                    }
+                    strokeWidth={shows && (isSelected || radiation === 'destination') ? 1.5 : 0}
+                    strokeDasharray={shows && (isSelected || radiation === 'destination') ? '4 2' : undefined}
                     className={`cursor-pointer transition-opacity hover:fill-[var(--teal)]/20 ${isHovered ? 'fill-[var(--teal)]/20' : ''
                       }`}
                     onMouseEnter={() => setHovered({ segKey, view })}
