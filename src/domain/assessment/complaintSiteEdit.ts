@@ -174,6 +174,15 @@ const OBVIOUS_AREA: Readonly<Partial<Record<RegionKey, ComplaintAreaKey>>> = {
   Knee: 'knee',
 };
 
+/** The area a body-chart tap on a region means: a region with one obvious area, else its first area (Hip → hip). */
+export function areaForRegion(region: string): ComplaintAreaKey | undefined {
+  const r = region as RegionKey;
+  return (
+    OBVIOUS_AREA[r] ??
+    (r === 'Hip' ? 'hip' : r === 'Wrist / Hand' ? 'wrist' : r === 'Ankle / Foot' ? 'ankle' : undefined)
+  );
+}
+
 /**
  * "Still present — add as a secondary complaint?": a secondary complaint from an ongoing past-pain row. Region, side
  * and Since come from the row; the area is set only when the region has one obvious area.

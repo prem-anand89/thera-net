@@ -28,6 +28,7 @@ import {
 import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
+import { areaForRegion, secondaryFromArea, withPrimaryAreas } from '@/domain/assessment/complaintSiteEdit';
 import { FmTabs, type EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
 import { hasFmData } from '@/domain/fm/fmPayload';
@@ -1709,30 +1710,32 @@ function AssessmentEditorInner() {
           readOnly={editor.readOnly}
           onJump={jumpTo}
           onSelectRegion={(region, side) =>
-            editor.updatePayload((prev) => ({
-              ...prev,
-              chiefComplaint: {
-                ...prev.chiefComplaint,
-                anatomicalRegion: region,
-                ...(side ? { side } : {}),
-              },
-            }))
+            editor.updatePayload((prev) => {
+              const area = areaForRegion(region);
+              // The complaint's areas decide the region: swap the main area (other answers are kept).
+              const cc = area
+                ? withPrimaryAreas(prev.chiefComplaint, [area])
+                : { ...prev.chiefComplaint, anatomicalRegion: region };
+              return { ...prev, chiefComplaint: { ...cc, ...(side ? { side } : {}) } };
+            })
           }
           onAddSecondary={(region, side) =>
-            editor.updatePayload((prev) => ({
-              ...prev,
-              chiefComplaint: {
-                ...prev.chiefComplaint,
-                secondaryComplaints: [
-                  ...(prev.chiefComplaint.secondaryComplaints ?? []),
-                  {
-                    id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    region,
-                    ...(side ? { side } : {}),
-                  },
-                ],
-              },
-            }))
+            editor.updatePayload((prev) => {
+              const area = areaForRegion(region);
+              const base = area
+                ? secondaryFromArea(`sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, area)
+                : { id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, region };
+              return {
+                ...prev,
+                chiefComplaint: {
+                  ...prev.chiefComplaint,
+                  secondaryComplaints: [
+                    ...(prev.chiefComplaint.secondaryComplaints ?? []),
+                    { ...base, ...(side ? { side } : {}) },
+                  ],
+                },
+              };
+            })
           }
           onAddHistory={(kind, region, side) => {
             editor.updatePayload((prev) => {

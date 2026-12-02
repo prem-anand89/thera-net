@@ -149,3 +149,13 @@ describe('secondaryFromPainRow', () => {
     expect(secondaryFromPainRow('s', { region: 'Other' }, '2026-11-27')).toEqual({ id: 's' });
   });
 });
+
+describe('areaForRegion', () => {
+  it('a body-chart tap on a region means one area', async () => {
+    const { areaForRegion } = await import('./complaintSiteEdit');
+    expect(areaForRegion('Knee')).toBe('knee');
+    expect(areaForRegion('Hip')).toBe('hip');
+    expect(areaForRegion('Ankle / Foot')).toBe('ankle');
+    expect(areaForRegion('Other')).toBeUndefined();
+  });
+});
