@@ -7,6 +7,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { readFm } from '@/domain/fm/fmPayload';
 import { AssessmentUndoProvider } from '../AssessmentRefinements';
 import { FmTabs, type EditorView } from './FmTabs';
+import { FmSegmentsCard } from './FmSegmentsCard';
 import { FmWorkspace } from './FmWorkspace';
 
 afterEach(cleanup);
@@ -169,5 +170,27 @@ describe('FM Card 1 — segments', () => {
     fireEvent.click(within(head).getByRole('button', { name: 'CP2' }));
     expect(readFm(read())?.segments).toEqual([{ segment: 'CP2' }]);
     expect(screen.getAllByTestId('fm-seg-row')[0].textContent).toContain('CP2');
+  });
+});
+
+describe('FM Card 1 — header and phone layout', () => {
+  it('the card has Core\'s header band; on a phone each segment is a block with labelled fields', () => {
+    function PhoneHarness() {
+      const [payload, setPayload] = useState<AssessmentPayloadV14>(() => ankle());
+      return (
+        <AssessmentUndoProvider>
+          <FmSegmentsCard payload={payload} onChange={(u) => setPayload(u)} readOnly={false} isPhone />
+          <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+        </AssessmentUndoProvider>
+      );
+    }
+    render(<PhoneHarness />);
+    expect(screen.getByRole('heading', { name: 'Segments' })).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
+    const rows = screen.getAllByTestId('fm-seg-row');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText('Duration')).toBeTruthy();
+    fireEvent.change(within(rows[1]).getByLabelText('GE VRS'), { target: { value: '3' } });
+    expect(readFm(read())?.segments).toEqual([{ segment: 'GE', side: 'Right', vrs: 3 }]);
   });
 });

@@ -50,6 +50,7 @@ import { fmCounts } from '@/domain/fm/fmRemaining';
 import { PV_GRADE_CLS } from '../assessmentColours';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
+import { FmCardHeader } from './FmCardHeader';
 
 export type PvDensity = 'desktop' | 'tablet' | 'phone';
 type SideView = FmSide | 'Both';
@@ -227,7 +228,7 @@ export function FmPvGrid({
       return;
     }
     const r = el.getBoundingClientRect();
-    const W = isPhone ? 280 : 236;
+    const W = isPhone ? 340 : 300;
     const H = 104;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -345,10 +346,7 @@ export function FmPvGrid({
           : 'scroll-mt-28 space-y-3'
       }
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[var(--ink)]">3 · Palpatory verification</h3>
-        <span className="text-xs text-[var(--muted)]">Tap a box, pick its grade · ✓ treated today · ⌫ clears (Undo)</span>
-      </div>
+      <FmCardHeader number={3} title="Palpatory verification" hint="Tap a box, pick its grade · ✓ treated today · ⌫ clears (Undo)" />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <span className="flex items-center gap-1.5">
@@ -540,21 +538,44 @@ export function FmPvGrid({
           <div className="text-[11px] text-[var(--muted)]">
             {picked.point.segment} · {picked.point.side === 'Right' ? 'R' : 'L'} · {picked.point.plane}
           </div>
-          <div className="flex items-center gap-[3px]" role="group" aria-label="Grade">
-            {PV_GRADES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={pickedCell?.grade === g}
-                onClick={() => {
-                  update((cur) => setGrade(cur, picked.point, g));
-                  close();
-                }}
-                className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${btnSize} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
-              >
-                {g}
-              </button>
-            ))}
+          {/* One row that swaps (owner, 2026-12-03): the grades before ✓, the after-grades once ✓ is ticked. */}
+          <div className="flex items-center gap-[3px]">
+            {pickedCell?.treated ? (
+              <span role="group" aria-label="After treatment" className="flex items-center gap-[3px]">
+                <span className="mr-0.5 text-[10.5px] font-bold text-[var(--muted)]">After</span>
+                {PV_POST_GRADES.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-pressed={pickedCell.post === g}
+                    onClick={() => {
+                      update((cur) => setPost(cur, picked.point, pickedCell.post === g ? undefined : g));
+                      close();
+                    }}
+                    className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${isPhone ? 'h-10 w-[34px]' : 'h-[30px] w-[28px]'} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </span>
+            ) : (
+              <span role="group" aria-label="Grade" className="flex items-center gap-[3px]">
+                {PV_GRADES.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-pressed={pickedCell?.grade === g}
+                    onClick={() => {
+                      update((cur) => setGrade(cur, picked.point, g));
+                      close();
+                    }}
+                    className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${btnSize} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </span>
+            )}
             <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-[var(--border)]" />
             <button
               type="button"
@@ -576,25 +597,6 @@ export function FmPvGrid({
               ⌫
             </button>
           </div>
-          {pickedCell?.treated && (
-            <div className="flex items-center gap-[3px]" role="group" aria-label="After treatment">
-              <span className="w-9 text-[10.5px] font-bold text-[var(--muted)]">After</span>
-              {PV_POST_GRADES.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  aria-pressed={pickedCell.post === g}
-                  onClick={() => {
-                    update((cur) => setPost(cur, picked.point, pickedCell.post === g ? undefined : g));
-                    close();
-                  }}
-                  className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-[11px] font-semibold ${isPhone ? 'h-10 w-[34px]' : 'h-[30px] w-[28px]'} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
-                >
-                  {g}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
     </section>

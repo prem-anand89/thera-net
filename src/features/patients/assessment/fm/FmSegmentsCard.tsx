@@ -26,6 +26,7 @@ import { readFm, withFm, type FmModuleV1, type FmSegment } from '@/domain/fm/fmP
 import { sideLetter } from '@/domain/fm/fmPatterns';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
+import { FmCardHeader } from './FmCardHeader';
 
 const GROUP_LABEL = 'Segment';
 const segmentName = (s: FmSegment): string => SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
@@ -40,10 +41,13 @@ export function FmSegmentsCard({
   payload,
   onChange,
   readOnly,
+  isPhone = false,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  /** Phone: one block per segment instead of the table. */
+  isPhone?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const rows = fmSegmentRows(payload);
@@ -124,157 +128,208 @@ export function FmSegmentsCard({
     changeComplaint(() => result.chiefComplaint, `${row.segment} from the complaint`, 'Removed');
   }
 
+  const groupHead = (role: FmRole) => (
+    <>
+      <span className="mr-2 text-xs font-semibold text-[var(--teal-strong)]">{ROLE_HEAD[role].title}</span>
+      {!readOnly && role !== 'Int' && (
+        <Button
+          type="button"
+          onClick={() => {
+            setAdding(role);
+            setChosenSegment(null);
+            setBlocked(null);
+          }}
+          className="mr-2 rounded-full border border-dashed border-[var(--teal)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+        >
+          + Add segment
+        </Button>
+      )}
+      <span className="text-[11px] text-[var(--muted)]">{ROLE_HEAD[role].note}</span>
+    </>
+  );
+  const emptyText = (role: FmRole) =>
+    role === 'SiPa' ? 'No primary segment yet — add one, or record the Chief complaint.' : 'None.';
+  const segCell = (row: FmSegmentRow) => (
+    <>
+      <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}
+      {row.fromCore && (
+        <span className="block text-[11px] text-[var(--muted)]">
+          ↳ Chief complaint{row.main ? ' · main area' : ''}
+          {row.radiates ? ' · radiates' : ''}
+        </span>
+      )}
+      {(row.segment === 'CP' || row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3') && !readOnly && (
+        <span className="mt-1 flex gap-1" role="group" aria-label="Head segment">
+          {(['CP', 'CP1', 'CP2', 'CP3'] as const).map((c) => (
+            <ChipButton key={c} selected={row.segment === c} onClick={() => updateFm((cur) => setHeadSegment(cur, c))}>
+              {c}
+            </ChipButton>
+          ))}
+        </span>
+      )}
+    </>
+  );
+  const vrsInput = (row: FmSegmentRow) => (
+    <input
+      type="number"
+      min={0}
+      max={10}
+      inputMode="numeric"
+      aria-label={`${row.segment} VRS`}
+      title={row.vrsSuggested ? 'Suggested from the pain score — type to change' : undefined}
+      disabled={readOnly}
+      value={row.vrs ?? ''}
+      onChange={(e) => updateFm((cur) => patchSegmentExtra(cur, row, { vrs: e.target.value === '' ? null : Number(e.target.value) }))}
+      className={`font-num w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm tabular-nums disabled:opacity-60 ${row.vrsSuggested ? 'italic text-[var(--muted)]' : ''}`}
+    />
+  );
+  const painfulCell = (row: FmSegmentRow) => (
+    <div className="flex flex-wrap items-center gap-1">
+      {row.painful.map((m) => (
+        <ChipButton
+          key={m}
+          selected
+          disabled={readOnly}
+          onClick={() => updateFm((cur) => patchSegmentExtra(cur, row, { painful: row.painful.filter((x) => x !== m) }))}
+        >
+          {m}
+        </ChipButton>
+      ))}
+      {!readOnly &&
+        painfulSuggestions(payload, row).map((m) => (
+          <ChipButton key={m} selected={false} dashed onClick={() => updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, m] }))}>
+            + {m}
+          </ChipButton>
+        ))}
+      {!readOnly && (
+        <input
+          type="text"
+          aria-label={`${row.segment} other painful movement`}
+          placeholder="+ other"
+          value={typed[row.key] ?? ''}
+          onChange={(e) => setTyped((t) => ({ ...t, [row.key]: e.target.value }))}
+          onKeyDown={(e) => {
+            const v = (typed[row.key] ?? '').trim();
+            if (e.key === 'Enter' && v) {
+              e.preventDefault();
+              updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, v] }));
+              setTyped((t) => ({ ...t, [row.key]: '' }));
+            }
+          }}
+          className="w-24 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs"
+        />
+      )}
+    </div>
+  );
+  const removeBtn = (row: FmSegmentRow) =>
+    !readOnly && (
+      <Button
+        type="button"
+        aria-label={`Remove ${row.segment}`}
+        onClick={() => removeRow(row)}
+        className="min-h-8 min-w-8 rounded-md px-2 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+      >
+        ✕
+      </Button>
+    );
+  const traumaText = (row: FmSegmentRow) => (row.trauma ? (row.trauma === 'Yes' ? 'Yes' : 'No') : '—');
+
   const groups: FmRole[] = ['SiPa', 'PaConc', 'Int'];
   const visibleGroups = groups.filter((r) => r !== 'Int' || rows.some((x) => x.role === 'Int'));
 
   return (
     <section data-testid="fm-card-segments" id="fm-card-segments" className="space-y-3 scroll-mt-28">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="font-display text-[15px] font-semibold text-[var(--ink)]">1 · Segments</h3>
-        <span className="text-xs text-[var(--muted)]">
-          Rows marked ↳ are read from the Chief complaint; adding or removing one changes the complaint
-        </span>
-      </div>
+      <FmCardHeader number={1} title="Segments" hint="Rows marked ↳ are read from the Chief complaint; adding or removing one changes the complaint" />
 
-      <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-        <table className="w-full min-w-[640px] border-collapse text-[13px]">
-          <thead>
-            <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
-              {['Segment', 'Side', 'Duration', 'Trauma', 'VRS', 'Painful movements', ''].map((h, i) => (
-                <th key={i} className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {visibleGroups.map((role) => {
-              const groupRows = rows.filter((r) => r.role === role);
-              return [
-                <tr key={`h-${role}`} data-testid={`fm-group-${role}`} className="bg-[var(--paper)]">
-                  <td colSpan={7} className="px-2.5 py-1.5">
-                    <span className="mr-2 text-xs font-semibold text-[var(--teal-strong)]">{ROLE_HEAD[role].title}</span>
-                    {!readOnly && role !== 'Int' && (
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          setAdding(role);
-                          setChosenSegment(null);
-                          setBlocked(null);
-                        }}
-                        className="mr-2 rounded-full border border-dashed border-[var(--teal)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
-                      >
-                        + Add segment
-                      </Button>
-                    )}
-                    <span className="text-[11px] text-[var(--muted)]">{ROLE_HEAD[role].note}</span>
-                  </td>
-                </tr>,
-                ...groupRows.map((row) => (
-                  <tr key={row.key} data-testid="fm-seg-row" className="border-b border-[var(--border)]/60 align-top last:border-b-0">
-                    <td className="px-2.5 py-2 whitespace-nowrap">
-                      <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}
-                      {row.fromCore && <span className="block text-[11px] text-[var(--muted)]">↳ Chief complaint{row.main ? ' · main area' : ''}{row.radiates ? ' · radiates' : ''}</span>}
-                      {(row.segment === 'CP' || row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3') && !readOnly && (
-                        <span className="mt-1 flex gap-1" role="group" aria-label="Head segment">
-                          {(['CP', 'CP1', 'CP2', 'CP3'] as const).map((c) => (
-                            <ChipButton key={c} selected={row.segment === c} onClick={() => updateFm((cur) => setHeadSegment(cur, c))}>
-                              {c}
-                            </ChipButton>
-                          ))}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2.5 py-2">{sideLetter(row.side) || '—'}</td>
-                    <td className="whitespace-nowrap px-2.5 py-2">{row.duration ?? '—'}</td>
-                    <td className="whitespace-nowrap px-2.5 py-2">{row.trauma ? (row.trauma === 'Yes' ? 'Yes' : 'No') : '—'}</td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={10}
-                        inputMode="numeric"
-                        aria-label={`${row.segment} VRS`}
-                        title={row.vrsSuggested ? 'Suggested from the pain score — type to change' : undefined}
-                        disabled={readOnly}
-                        value={row.vrs ?? ''}
-                        onChange={(e) =>
-                          updateFm((cur) => patchSegmentExtra(cur, row, { vrs: e.target.value === '' ? null : Number(e.target.value) }))
-                        }
-                        className={`font-num w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm tabular-nums disabled:opacity-60 ${row.vrsSuggested ? 'italic text-[var(--muted)]' : ''}`}
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {row.painful.map((m) => (
-                          <ChipButton
-                            key={m}
-                            selected
-                            disabled={readOnly}
-                            onClick={() => updateFm((cur) => patchSegmentExtra(cur, row, { painful: row.painful.filter((x) => x !== m) }))}
-                          >
-                            {m}
-                          </ChipButton>
-                        ))}
-                        {!readOnly &&
-                          painfulSuggestions(payload, row).map((m) => (
-                            <ChipButton
-                              key={m}
-                              selected={false}
-                              dashed
-                              onClick={() => updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, m] }))}
-                            >
-                              + {m}
-                            </ChipButton>
-                          ))}
-                        {!readOnly && (
-                          <input
-                            type="text"
-                            aria-label={`${row.segment} other painful movement`}
-                            placeholder="+ other"
-                            value={typed[row.key] ?? ''}
-                            onChange={(e) => setTyped((t) => ({ ...t, [row.key]: e.target.value }))}
-                            onKeyDown={(e) => {
-                              const v = (typed[row.key] ?? '').trim();
-                              if (e.key === 'Enter' && v) {
-                                e.preventDefault();
-                                updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, v] }));
-                                setTyped((t) => ({ ...t, [row.key]: '' }));
-                              }
-                            }}
-                            className="w-24 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs"
-                          />
-                        )}
+      {isPhone ? (
+        // Phone: one block per segment (owner, 2026-12-03: keep the content, improve the layout for phones).
+        <div className="space-y-2">
+          {visibleGroups.map((role) => {
+            const groupRows = rows.filter((r) => r.role === role);
+            return (
+              <div key={role} className="space-y-1.5">
+                <div data-testid={`fm-group-${role}`} className="rounded-md bg-[var(--paper)] px-2.5 py-1.5">
+                  {groupHead(role)}
+                </div>
+                {groupRows.map((row) => (
+                  <div key={row.key} data-testid="fm-seg-row" className="space-y-2 rounded-lg border border-[var(--border)] p-2.5 text-[13px]">
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">{segCell(row)}</div>
+                      <span className="pt-0.5 text-xs font-semibold text-[var(--muted)]">{sideLetter(row.side) || '—'}</span>
+                      {removeBtn(row)}
+                    </div>
+                    <dl className="grid grid-cols-3 gap-2">
+                      <div>
+                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Duration</dt>
+                        <dd className="m-0">{row.duration ?? '—'}</dd>
                       </div>
+                      <div>
+                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Trauma</dt>
+                        <dd className="m-0">{traumaText(row)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">VRS</dt>
+                        <dd className="m-0">{vrsInput(row)}</dd>
+                      </div>
+                    </dl>
+                    <div>
+                      <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Painful movements</div>
+                      {painfulCell(row)}
+                    </div>
+                  </div>
+                ))}
+                {groupRows.length === 0 && role !== 'Int' && <p className="px-2.5 text-xs text-[var(--muted)]">{emptyText(role)}</p>}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+          <table className="w-full min-w-[640px] border-collapse text-[13px]">
+            <thead>
+              <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
+                {['Segment', 'Side', 'Duration', 'Trauma', 'VRS', 'Painful movements', ''].map((h, i) => (
+                  <th key={i} className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {visibleGroups.map((role) => {
+                const groupRows = rows.filter((r) => r.role === role);
+                return [
+                  <tr key={`h-${role}`} data-testid={`fm-group-${role}`} className="bg-[var(--paper)]">
+                    <td colSpan={7} className="px-2.5 py-1.5">
+                      {groupHead(role)}
                     </td>
-                    <td className="px-1 py-2">
-                      {!readOnly && (
-                        <Button
-                          type="button"
-                          aria-label={`Remove ${row.segment}`}
-                          onClick={() => removeRow(row)}
-                          className="min-h-8 min-w-8 rounded-md px-2 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
-                        >
-                          ✕
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                )),
-                ...(groupRows.length === 0 && role !== 'Int'
-                  ? [
-                      <tr key={`e-${role}`}>
-                        <td colSpan={7} className="px-2.5 py-2 text-xs text-[var(--muted)]">
-                          {role === 'SiPa' ? 'No primary segment yet — add one, or record the Chief complaint.' : 'None.'}
-                        </td>
-                      </tr>,
-                    ]
-                  : []),
-              ];
-            })}
-          </tbody>
-        </table>
-      </div>
+                  </tr>,
+                  ...groupRows.map((row) => (
+                    <tr key={row.key} data-testid="fm-seg-row" className="border-b border-[var(--border)]/60 align-top last:border-b-0">
+                      <td className="whitespace-nowrap px-2.5 py-2">{segCell(row)}</td>
+                      <td className="px-2.5 py-2">{sideLetter(row.side) || '—'}</td>
+                      <td className="whitespace-nowrap px-2.5 py-2">{row.duration ?? '—'}</td>
+                      <td className="whitespace-nowrap px-2.5 py-2">{traumaText(row)}</td>
+                      <td className="px-2.5 py-2">{vrsInput(row)}</td>
+                      <td className="px-2.5 py-2">{painfulCell(row)}</td>
+                      <td className="px-1 py-2">{removeBtn(row)}</td>
+                    </tr>
+                  )),
+                  ...(groupRows.length === 0 && role !== 'Int'
+                    ? [
+                        <tr key={`e-${role}`}>
+                          <td colSpan={7} className="px-2.5 py-2 text-xs text-[var(--muted)]">
+                            {emptyText(role)}
+                          </td>
+                        </tr>,
+                      ]
+                    : []),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {note && (
         <p role="status" data-testid="fm-seg-note" className="text-xs text-[var(--muted)]">

@@ -39,7 +39,7 @@ export function FmWorkspace({
           </a>
         ))}
       </nav>
-      <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} />
+      <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} isPhone={density === 'phone'} />
       <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
     </div>
   );

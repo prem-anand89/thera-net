@@ -47,6 +47,12 @@ describe('PV grid', () => {
     expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3' }]);
     fireEvent.click(cell('GE right La'));
     fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
+    // One row that swaps: once ✓ is ticked the grades give way to the after-grades; unticking brings them back.
+    expect(within(screen.getByTestId('pv-popover')).queryByRole('group', { name: 'Grade' })).toBeNull();
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
+    expect(within(screen.getByTestId('pv-popover')).getByRole('group', { name: 'Grade' })).toBeTruthy();
+    expect(within(screen.getByTestId('pv-popover')).queryByRole('group', { name: 'After treatment' })).toBeNull();
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'After treatment' })).getByRole('button', { name: '1' }));
     expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' }]);
     const c = cell('GE right La');
