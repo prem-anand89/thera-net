@@ -26,6 +26,8 @@ export interface OptionItem<K extends string = string> {
 
 export const SYMPTOM_OPTIONS: readonly OptionItem[] = [
   { key: 'Pain', label: 'Pain' },
+  // Opens "Radiates to" once the complaint has areas (complaint-areas plan rev 2).
+  { key: 'Radiating pain', label: 'Radiating pain' },
   { key: 'Stiffness', label: 'Stiffness' },
   { key: 'Weakness', label: 'Weakness' },
   { key: 'Instability', label: 'Instability' },

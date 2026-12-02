@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import fs from 'node:fs';
-import path from 'node:path';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,7 +8,17 @@ import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefCompl
 import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+/** Opens a body-part tab of a complaint-areas picker and taps an area. */
+function pickArea(group: string, area: string, pickerName = 'Complaint areas') {
+  const picker = screen.getByRole('group', { name: pickerName });
+  fireEvent.click(within(picker).getByRole('tab', { name: group }));
+  fireEvent.click(within(picker).getByRole('button', { name: area }));
+}
 
 function Harness({
   initial,
@@ -43,14 +51,9 @@ function Harness({
 
 // These tests drive the whole section through a golden case: slow by design, so a longer limit than the default 15 s.
 describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
-  it('offers one-tap suggestions from presenting problem and matches golden Case A fold and print', () => {
-    const expectedA = JSON.parse(
-      fs.readFileSync(
-        path.resolve(__dirname, '../../../domain/assessment/golden/expected/A-knee-pain.json'),
-        'utf8',
-      ),
-    ) as { export: { sections: { 'sec-chief-complaint': { fold: string; print: string } } } };
-
+  // Golden Case A's fields entered through the UI. The suggestion now picks the Knee *area*, so the note uses the
+  // complaint-areas wording; the golden fixture itself (an old note without areas) keeps its old wording.
+  it('offers one-tap suggestions from presenting problem and writes Case A in the complaint-areas wording', () => {
     render(<Harness />);
 
     const pp = screen.getByLabelText('Presenting problem');
@@ -85,18 +88,22 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     const limited = screen.getByLabelText('Most limited activity today');
     fireEvent.change(limited, { target: { value: 'Running 5 km' } });
 
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.chiefComplaint.complaintAreas).toEqual(['knee']);
+    expect(p.chiefComplaint.anatomicalRegion).toBe('Knee');
+    expect(p.chiefComplaint.side).toBe('Right');
     expect(screen.getByTestId('cc-fold').textContent).toBe(
-      expectedA.export.sections['sec-chief-complaint'].fold,
+      'Right knee pain on stairs after starting running. Gradual onset, present for 1–4 weeks; first episode. Pain 5/10 (NRS). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.',
     );
     expect(screen.getByTestId('cc-print').textContent).toBe(
-      expectedA.export.sections['sec-chief-complaint'].print,
+      'Right knee pain on stairs after starting running. Gradual onset, present for 1–4 weeks; first episode. Pain 5/10 (NRS; worst 7). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.',
     );
   });
 
   it('applies post-op template on procedure tap, hides Episode, and allows removing the template', () => {
     render(<Harness />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Knee' }));
+    pickArea('Lower limb', 'Knee');
     fireEvent.click(screen.getByRole('button', { name: 'Right' }));
     fireEvent.click(screen.getByRole('button', { name: 'After surgery' }));
 
@@ -120,7 +127,8 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
   it('shows Head / Face problem picker, syncs Dizziness with systemic symptoms, and warns on TN', () => {
     render(<Harness />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Head / Face' }));
+    pickArea('Head & neck', 'Head');
+    pickArea('Head & neck', 'Face / jaw');
     fireEvent.click(screen.getByRole('button', { name: 'Dizziness / vertigo' }));
     fireEvent.click(screen.getByRole('button', { name: 'Facial pain / TN' }));
 
@@ -134,8 +142,7 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: '+ Secondary complaint' }));
-    const regionChips = screen.getAllByRole('button', { name: 'Hip / Pelvis' });
-    fireEvent.click(regionChips[regionChips.length - 1]);
+    pickArea('Lower limb', 'Hip', 'Secondary complaint 1 areas');
     const leftBtns = screen.getAllByRole('button', { name: 'Left' });
     fireEvent.click(leftBtns[leftBtns.length - 1]);
     const stiffnessBtns = screen.getAllByRole('button', { name: 'Stiffness' });
@@ -149,7 +156,7 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
   it('applies semantic tones: aggravating = concern, easing = clear, and NRS 8 = concern', () => {
     render(<Harness />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Knee' }));
+    pickArea('Lower limb', 'Knee');
     fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
 
     const agg = screen.getByRole('button', { name: 'Stairs ↓' });
@@ -197,12 +204,17 @@ describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 sl
     expect(painBlock.className).not.toContain('bg-[var(--paper)]');
   });
 
-  it('keeps Side visible for Lumbar Spine, Head / Face, and Knee', () => {
-    render(<Harness />);
-
-    for (const region of ['Lumbar Spine', 'Head / Face', 'Knee']) {
-      fireEvent.click(screen.getByRole('button', { name: region }));
-      expect(screen.getByRole('group', { name: 'Side' })).toBeTruthy();
+  it('keeps Side visible for Low back (with Central), Head, and Knee', () => {
+    for (const [group, area] of [
+      ['Spine & trunk', 'Low back'],
+      ['Head & neck', 'Head'],
+      ['Lower limb', 'Knee'],
+    ] as const) {
+      const { unmount } = render(<Harness />);
+      pickArea(group, area);
+      const side = screen.getByRole('group', { name: 'Side' });
+      expect(within(side).queryByRole('button', { name: 'Central' }) !== null).toBe(area !== 'Knee');
+      unmount();
     }
   });
 
@@ -362,5 +374,145 @@ describe('ChiefComplaintSection intake chip (P3.4)', () => {
     r2.unmount();
     render(<Harness intakeCondition="Knee OA" readOnly />);
     expect(screen.queryByTestId('cc-intake-chip')).toBeNull();
+  });
+});
+
+describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { timeout: 60_000 }, () => {
+  const read = () =>
+    JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+  it('the first area is main; Make main swaps it and the exam region follows; the tab count shows', () => {
+    render(<Harness />);
+    pickArea('Upper limb', 'Shoulder');
+    pickArea('Upper limb', 'Scapula');
+    expect(read().chiefComplaint.complaintAreas).toEqual(['shoulder', 'scapula']);
+    expect(read().chiefComplaint.anatomicalRegion).toBe('Shoulder');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Make Scapula the main area' }));
+    expect(read().chiefComplaint.complaintAreas).toEqual(['scapula', 'shoulder']);
+
+    pickArea('Head & neck', 'Neck');
+    expect(read().chiefComplaint.complaintAreas).toEqual(['scapula', 'shoulder', 'neck']);
+    const tab = screen.getByRole('tab', { name: 'Head & neck' });
+    expect(tab.textContent).toContain('1');
+  });
+
+  it('an area that is not next to the others asks: Add as secondary complaint', () => {
+    render(<Harness />);
+    pickArea('Upper limb', 'Shoulder');
+    pickArea('Lower limb', 'Knee');
+    expect(screen.getByTestId('area-blocked').textContent).toContain('Knee is not next to Shoulder');
+    expect(read().chiefComplaint.complaintAreas).toEqual(['shoulder']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add as secondary complaint' }));
+    expect(screen.queryByTestId('area-blocked')).toBeNull();
+    const p = read();
+    expect(p.chiefComplaint.complaintAreas).toEqual(['shoulder']);
+    expect(p.chiefComplaint.secondaryComplaints).toHaveLength(1);
+    expect(p.chiefComplaint.secondaryComplaints?.[0]).toMatchObject({ complaintAreas: ['knee'], region: 'Knee' });
+    expect(p.chiefComplaint.secondaryComplaints?.[0].side).toBeUndefined();
+    expect(screen.getByRole('group', { name: 'Secondary complaint 1 areas' })).toBeTruthy();
+  });
+
+  it('Make it the primary moves the old complaint to a secondary and starts clean', () => {
+    render(<Harness />);
+    pickArea('Upper limb', 'Shoulder');
+    fireEvent.click(screen.getByRole('button', { name: 'Right' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    pickArea('Lower limb', 'Knee');
+    fireEvent.click(screen.getByRole('button', { name: 'Make it the primary' }));
+
+    const cc = read().chiefComplaint;
+    expect(cc.complaintAreas).toEqual(['knee']);
+    expect(cc.side).toBeUndefined();
+    expect(cc.primaryComplaint).toBeUndefined();
+    expect(cc.secondaryComplaints?.[0]).toMatchObject({
+      complaintAreas: ['shoulder'],
+      side: 'Right',
+      symptoms: ['Pain'],
+    });
+  });
+
+  it('a 4th segment is refused as over the cap', () => {
+    render(<Harness />);
+    pickArea('Head & neck', 'Neck');
+    pickArea('Spine & trunk', 'Upper back');
+    pickArea('Spine & trunk', 'Low back');
+    pickArea('Spine & trunk', 'Pelvis');
+    expect(screen.getByTestId('area-blocked').textContent).toContain('at most 3 segments');
+    expect(read().chiefComplaint.complaintAreas).toEqual(['neck', 'upperBack', 'lowBack']);
+  });
+
+  it('the area joining the others cannot be removed', () => {
+    render(<Harness />);
+    pickArea('Head & neck', 'Head');
+    pickArea('Head & neck', 'Neck');
+    pickArea('Upper limb', 'Shoulder');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Neck' }));
+    expect(screen.getByTestId('area-bridge').textContent).toContain('Neck joins the other areas');
+    expect(read().chiefComplaint.complaintAreas).toEqual(['head', 'neck', 'shoulder']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Shoulder' }));
+    expect(read().chiefComplaint.complaintAreas).toEqual(['head', 'neck']);
+  });
+
+  it('Radiating pain opens Radiates to and the Pain block; a central back asks the radiation side', () => {
+    render(<Harness />);
+    pickArea('Spine & trunk', 'Low back');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Side' })).getByRole('button', { name: 'Central' }));
+    expect(screen.queryByRole('group', { name: 'Radiates to' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Radiating pain' }));
+    expect(screen.getByTestId('cc-block-pain')).toBeTruthy();
+
+    const drawer = screen.getByRole('group', { name: 'Radiates to' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Foot' }));
+    const radSide = screen.getByRole('group', { name: 'Radiates to side' });
+    fireEvent.click(within(radSide).getByRole('button', { name: 'Right' }));
+
+    expect(screen.getByTestId('cc-fold').textContent).toBe('Central low back pain radiating to the right foot.');
+
+    // Giving the complaint its own side retires the radiation side.
+    fireEvent.click(within(screen.getByRole('group', { name: 'Side' })).getByRole('button', { name: 'Left' }));
+    expect(screen.queryByRole('group', { name: 'Radiates to side' })).toBeNull();
+    expect(read().chiefComplaint.radiationSide).toBeUndefined();
+  });
+
+  it('Head offers head problems only; Face / jaw offers face problems', () => {
+    render(<Harness />);
+    pickArea('Head & neck', 'Head');
+    expect(screen.getByRole('button', { name: 'Headache' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Jaw (TMJ)' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Headache' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Head' }));
+    pickArea('Head & neck', 'Face / jaw');
+    expect(screen.getByRole('button', { name: 'Jaw (TMJ)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Headache' })).toBeNull();
+    expect(read().chiefComplaint.headFaceProblems).toBeUndefined();
+  });
+
+  it('Abdomen opens Systemic symptoms and its Where row', () => {
+    render(<Harness />);
+    expect(screen.queryByText('Where:')).toBeNull();
+    pickArea('Spine & trunk', 'Abdomen');
+    expect(screen.getByText('Where:')).toBeTruthy();
+    expect(read().chiefComplaint.anatomicalRegion).toBe('');
+  });
+
+  it('removing the main area drops aggravating movements the new region does not offer', () => {
+    render(<Harness />);
+    pickArea('Lower limb', 'Knee');
+    pickArea('Lower limb', 'Lower leg');
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kneeling' }));
+    expect(read().chiefComplaint.painProfile?.aggravating).toEqual(['Kneeling']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Knee' }));
+    expect(read().chiefComplaint.anatomicalRegion).toBe('Ankle / Foot');
+    expect(read().chiefComplaint.painProfile?.aggravating).toEqual([]);
+  });
+
+  it('an old note without areas shows its recorded region', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint = { ...initial.chiefComplaint, anatomicalRegion: 'Knee', side: 'Right' };
+    render(<Harness initial={initial} />);
+    expect(screen.getByTestId('cc-legacy-region').textContent).toContain('Knee');
   });
 });

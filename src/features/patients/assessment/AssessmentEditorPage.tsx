@@ -495,7 +495,7 @@ function AssessmentEditorInner() {
   const hasRedFlagYes = completeReminders.some((item) => item.tone === 'concern');
 
   function handleRequestComplete() {
-    const hasRegion = Boolean(editor.payload.chiefComplaint.anatomicalRegion);
+    const hasRegion = Boolean(editor.payload.chiefComplaint.anatomicalRegion || editor.payload.chiefComplaint.complaintAreas?.length);
     const hasSystemic = Boolean(editor.payload.chiefComplaint.systemicSymptoms?.length);
     if (!hasRegion && !hasSystemic) {
       void editor.save('completed');

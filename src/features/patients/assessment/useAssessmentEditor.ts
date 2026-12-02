@@ -510,10 +510,10 @@ export function useAssessmentEditor({
       }
 
       if (explicit && nextStatus === 'completed') {
-        const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion);
+        const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion || payload.chiefComplaint.complaintAreas?.length);
         const hasSystemic = Boolean(payload.chiefComplaint.systemicSymptoms?.length);
         if (!hasRegion && !hasSystemic) {
-          setError('Select an anatomical region (or a systemic complaint) before completing.');
+          setError('Select a complaint area (or a systemic complaint) before completing.');
           return false;
         }
         if (derived.redFlagCount > 0 && !skipRedFlagConfirm) {

@@ -1,0 +1,161 @@
+/**
+ * Edits to a complaint's areas (complaint-areas plan rev 2, step 3). Pure, so the Chief complaint UI and its tests
+ * share one set of rules:
+ *  - the main area (first) sets the exam region (`anatomicalRegion` / secondary `region`);
+ *  - radiation destinations the new main area cannot reach are dropped, and the radiation side is dropped once it
+ *    is no longer asked;
+ *  - Head / Face problems follow the head and face areas;
+ *  - changing the main region drops aggravating movements the new region does not offer (typed "other" is kept).
+ */
+import { AGGRAVATING_BY_REGION } from './catalogs';
+import {
+  cleanAreas,
+  COMPLAINT_AREAS,
+  derivePrimaryRegion,
+  MAX_COMPLAINT_SEGMENTS,
+  needsRadiationSide,
+  radiationDestinations,
+  segmentsOf,
+} from './complaintAreas';
+import type {
+  ChiefComplaintV14,
+  ComplaintAreaKey,
+  ComplaintSiteV14,
+  HeadFaceProblem,
+  RegionKey,
+  SecondaryComplaintV14,
+} from './payload';
+
+const HEAD_PROBLEMS: readonly HeadFaceProblem[] = ['Headache', 'Dizziness / vertigo'];
+const FACE_PROBLEMS: readonly HeadFaceProblem[] = ['Jaw (TMJ)', 'Facial palsy', 'Facial pain / TN'];
+
+/** The Head / Face problems the chosen areas offer, in catalogue order. */
+export function headFaceProblemsFor(areas: readonly ComplaintAreaKey[], all: readonly HeadFaceProblem[]): HeadFaceProblem[] {
+  const head = areas.includes('head');
+  const face = areas.includes('face');
+  return all.filter((p) => (HEAD_PROBLEMS.includes(p) && head) || (FACE_PROBLEMS.includes(p) && face));
+}
+
+/** Can `d` be added as a radiation destination without the complaint passing 3 segments? */
+export function canAddDestination(
+  areas: readonly ComplaintAreaKey[],
+  radiatesTo: readonly ComplaintAreaKey[],
+  d: ComplaintAreaKey,
+): boolean {
+  if (radiatesTo.includes(d)) return true;
+  return segmentsOf([...areas, ...radiatesTo, d]).length <= MAX_COMPLAINT_SEGMENTS;
+}
+
+/** Keep only destinations the main area can reach; drop the radiation side once it is not asked. */
+export function tidyRadiation<T extends ComplaintSiteV14 & { side?: string }>(site: T): T {
+  const out = { ...site };
+  const areas = cleanAreas(out.complaintAreas);
+  const reach = areas.length ? radiationDestinations(areas[0], areas) : [];
+  const dests = cleanAreas(out.radiatesTo).filter((d) => reach.includes(d));
+  if (dests.length) out.radiatesTo = dests;
+  else delete out.radiatesTo;
+  if (out.radiationSide && !needsRadiationSide(out)) delete out.radiationSide;
+  return out;
+}
+
+function keepOffered(list: readonly string[] | undefined, region: RegionKey | ''): string[] {
+  const offered = region ? AGGRAVATING_BY_REGION[region] : [];
+  return (list ?? []).filter((m) => offered.includes(m));
+}
+
+/** The chief complaint with new areas (the first is the main area). */
+export function withPrimaryAreas(cc: ChiefComplaintV14, next: readonly ComplaintAreaKey[]): ChiefComplaintV14 {
+  const areas = cleanAreas(next);
+  const region = derivePrimaryRegion(areas);
+  const out: ChiefComplaintV14 = { ...cc, anatomicalRegion: region };
+  if (areas.length) out.complaintAreas = areas;
+  else delete out.complaintAreas;
+
+  const keptHf = (cc.headFaceProblems ?? []).filter((p) =>
+    headFaceProblemsFor(areas, [...HEAD_PROBLEMS, ...FACE_PROBLEMS]).includes(p),
+  );
+  if (keptHf.length) out.headFaceProblems = keptHf;
+  else delete out.headFaceProblems;
+
+  if (region !== (cc.anatomicalRegion ?? '') && cc.painProfile) {
+    out.painProfile = { ...cc.painProfile, aggravating: keepOffered(cc.painProfile.aggravating, region) };
+  }
+  return tidyRadiation(out);
+}
+
+/** A secondary complaint with new areas. */
+export function withSecondaryAreas(row: SecondaryComplaintV14, next: readonly ComplaintAreaKey[]): SecondaryComplaintV14 {
+  const areas = cleanAreas(next);
+  const region = derivePrimaryRegion(areas);
+  const out: SecondaryComplaintV14 = { ...row };
+  if (areas.length) out.complaintAreas = areas;
+  else delete out.complaintAreas;
+  if (region) out.region = region;
+  else delete out.region;
+  if (region !== (row.region ?? '') && row.aggravating?.length) {
+    const kept = keepOffered(row.aggravating, region);
+    if (kept.length) out.aggravating = kept;
+    else delete out.aggravating;
+  }
+  return tidyRadiation(out);
+}
+
+/** A new secondary complaint holding one area; side and the rest are left for the therapist. */
+export function secondaryFromArea(id: string, area: ComplaintAreaKey): SecondaryComplaintV14 {
+  const region = COMPLAINT_AREAS[area].region;
+  return { id, complaintAreas: [area], ...(region ? { region } : {}) };
+}
+
+/**
+ * "Make it the primary": the current primary moves to the top of the secondary complaints (areas, side, symptoms,
+ * radiation, onset, since and trend, plus a severity from its pain score), and the new primary starts clean on `area`.
+ */
+export function promoteAreaToPrimary(cc: ChiefComplaintV14, area: ComplaintAreaKey, id: string): ChiefComplaintV14 {
+  const oldAreas = cleanAreas(cc.complaintAreas);
+  const nrs = cc.painProfile?.nrs.current;
+  const severity: SecondaryComplaintV14['severity'] =
+    nrs === undefined ? undefined : nrs >= 7 ? 'Severe' : nrs >= 4 ? 'Moderate' : nrs >= 1 ? 'Mild' : undefined;
+  const trend = cc.trend;
+  const moved: SecondaryComplaintV14 = tidyRadiation({
+    id,
+    ...(oldAreas.length ? { complaintAreas: oldAreas } : {}),
+    ...(cc.anatomicalRegion ? { region: cc.anatomicalRegion } : {}),
+    ...(cc.side ? { side: cc.side } : {}),
+    ...(cc.primaryComplaint?.length ? { symptoms: [...cc.primaryComplaint] } : {}),
+    ...(cc.radiatesTo?.length ? { radiatesTo: [...cc.radiatesTo] } : {}),
+    ...(cc.radiationSide ? { radiationSide: cc.radiationSide } : {}),
+    ...(cc.onset ? { onset: cc.onset } : {}),
+    ...(cc.since ? { since: cc.since } : {}),
+    ...(cc.sinceExact ? { sinceExact: cc.sinceExact } : {}),
+    ...(trend ? { trend } : {}),
+    ...(severity ? { severity } : {}),
+    ...(cc.painProfile?.aggravating.length ? { aggravating: [...cc.painProfile.aggravating] } : {}),
+    ...(cc.painProfile?.aggravatingOther ? { aggravatingOther: cc.painProfile.aggravatingOther } : {}),
+    ...(cc.painProfile?.easing.length ? { easing: [...cc.painProfile.easing] } : {}),
+  });
+  const hasOld = Boolean(oldAreas.length || cc.anatomicalRegion);
+  const next: ChiefComplaintV14 = {
+    ...cc,
+    secondaryComplaints: hasOld ? [moved, ...(cc.secondaryComplaints ?? [])] : cc.secondaryComplaints,
+  };
+  for (const k of [
+    'side',
+    'primaryComplaint',
+    'radiatesTo',
+    'radiationSide',
+    'headFaceProblems',
+    'painProfile',
+    'onset',
+    'since',
+    'sinceExact',
+    'sinceDerivedFrom',
+    'episodePattern',
+    'trend',
+    'mechanism',
+    'injuryDate',
+    'postSurgical',
+  ] as const) {
+    delete next[k];
+  }
+  return withPrimaryAreas(next, [area]);
+}

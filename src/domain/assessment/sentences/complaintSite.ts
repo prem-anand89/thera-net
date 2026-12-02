@@ -56,6 +56,20 @@ export function areaMentioned(text: string, area: ComplaintAreaKey): boolean {
   return AREA_WORDS[area].test(text);
 }
 
+/** The area typed text names first ("pain in my calf and foot" → lowerLeg); the longer word wins a tie, so
+ *  "shoulder blade" is the scapula. `undefined` when none is named. */
+export function firstAreaMentioned(text: string): ComplaintAreaKey | undefined {
+  let best: { k: ComplaintAreaKey; i: number; len: number } | undefined;
+  for (const k of Object.keys(AREA_WORDS) as ComplaintAreaKey[]) {
+    const m = AREA_WORDS[k].exec(text);
+    if (!m) continue;
+    if (!best || m.index < best.i || (m.index === best.i && m[0].length > best.len)) {
+      best = { k, i: m.index, len: m[0].length };
+    }
+  }
+  return best?.k;
+}
+
 function isMidline(a: ComplaintAreaKey): boolean {
   return MIDLINE_SEGMENTS.has(COMPLAINT_AREAS[a].segment);
 }
