@@ -7,15 +7,15 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { readFm } from '@/domain/fm/fmPayload';
 import { AssessmentUndoProvider } from '../AssessmentRefinements';
-import { FmPvGrid } from './FmPvGrid';
+import { FmPvGrid, type PvDensity } from './FmPvGrid';
 
 afterEach(cleanup);
 
-function Harness({ initial, earlier, isPhone, readOnly = false }: { initial: AssessmentPayloadV14; earlier?: EarlierVisit[]; isPhone?: boolean; readOnly?: boolean }) {
+function Harness({ initial, earlier, density, readOnly = false }: { initial: AssessmentPayloadV14; earlier?: EarlierVisit[]; density?: PvDensity; readOnly?: boolean }) {
   const [payload, setPayload] = useState(initial);
   return (
     <AssessmentUndoProvider>
-      <FmPvGrid payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} earlier={earlier} isPhone={isPhone} />
+      <FmPvGrid payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} earlier={earlier} density={density} />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
@@ -83,7 +83,8 @@ describe('PV grid', () => {
     render(<Harness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: 'Ante · Retro' }));
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads.slice(0, 7)).toEqual(['Date', 'Seg', 'RIGHT', 'LEFT', 'Ante', 'Retro', 'Ante']);
+    expect(heads.slice(0, 5)).toEqual(['Segment', 'Right ·Ante', 'Retro', 'Left ·Ante', 'Retro']);
+    expect(heads.slice(5, 15)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'RL', 'RM', 'Re', 'Er', 'La']);
     fireEvent.click(screen.getByRole('button', { name: 'CCs only' }));
     expect(screen.getByRole('status').textContent).toContain('1 graded CF point is hidden');
   });
@@ -118,14 +119,41 @@ describe('PV grid', () => {
     expect(screen.getByTestId('pv-summary').textContent).toContain('✓ 1 treated1 untreated (2 or higher)2 points graded today');
   });
 
-  it('phone: one side at a time (no Both), a card per segment with 10 points', () => {
+  it('phone: one side at a time (no Both) as a table; turning it to tablet width shows Both', () => {
     const p = knee();
     p.chiefComplaint.side = 'Left';
-    render(<Harness initial={p} isPhone />);
+    const { rerender } = render(<Harness initial={p} density="phone" />);
     expect(screen.queryByRole('button', { name: 'Both' })).toBeNull();
     expect(screen.getByRole('button', { name: 'L' }).getAttribute('aria-pressed')).toBe('true');
-    const card = screen.getByTestId('pv-card');
-    expect(within(card).getAllByRole('button', { name: /GE left/ })).toHaveLength(10);
+    expect(within(screen.getByTestId('pv-row')).getAllByRole('button', { name: /GE left/ })).toHaveLength(10);
+    expect(screen.getByRole('button', { name: '⤢ Full screen' })).toBeTruthy();
+    rerender(<Harness initial={p} density="tablet" />);
+    expect(screen.getByRole('button', { name: 'Both' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByTestId('pv-row')).getAllByRole('button', { name: /GE (left|right)/ })).toHaveLength(20);
+  });
+
+  it('segment names on desktop only; Full screen on phone and tablet; Escape leaves full screen', () => {
+    const { unmount } = render(<Harness initial={knee()} />);
+    expect(screen.getByTestId('pv-row').textContent).toContain('Knee');
+    expect(screen.queryByRole('button', { name: '⤢ Full screen' })).toBeNull();
+    unmount();
+    render(<Harness initial={knee()} density="tablet" />);
+    expect(screen.getByTestId('pv-row').textContent).not.toContain('Knee');
+    fireEvent.click(screen.getByRole('button', { name: '⤢ Full screen' }));
+    expect(screen.getByTestId('fm-card-grid').getAttribute('data-full')).toBe('true');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('fm-card-grid').getAttribute('data-full')).toBeNull();
+  });
+
+  it('the Date column shows only with earlier visits; CF points carry the plum band in every layout', () => {
+    render(<Harness initial={knee()} />);
+    expect(screen.queryByRole('columnheader', { name: 'Date' })).toBeNull();
+    const alHead = screen.getAllByRole('columnheader', { name: 'AL' })[0];
+    const anHead = screen.getAllByRole('columnheader', { name: 'An' })[0];
+    expect(alHead.className).toContain('bg-[#efe8f3]');
+    expect(anHead.className).not.toContain('bg-[#efe8f3]');
+    fireEvent.click(screen.getByRole('button', { name: 'Ante · Retro' }));
+    expect(screen.getAllByRole('columnheader', { name: 'RM' })[0].className).toContain('bg-[#efe8f3]');
   });
 
   it('read-only: no popover, no add controls', () => {

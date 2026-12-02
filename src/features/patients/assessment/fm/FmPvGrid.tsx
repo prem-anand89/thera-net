@@ -1,9 +1,14 @@
 /**
- * FM Card 3 — Palpatory verification grid (FM plan rev 3.1, §4.3). Kept from the prototype: 10 points per side,
- * three layouts, rows by visit date and segment, earlier visits dimmed and read-only, the grade popover
- * (1 · 2 · 2+ · 3 · 3+ | ✓ | ⌫), ✓ top-right, side / visit / layout filters, small cells.
- * New: the optional after-treatment row in the popover (shown once ✓), the original grade small top-left when an
- * after-grade is given, ⌫ with Undo, Both from tablet up and one side on phones, earlier visits read from earlier notes.
+ * FM Card 3 — Palpatory verification grid (FM plan rev 3.1, §4.3; layout per the owner-approved "PV grid: as built vs
+ * proposed" mockup, 2026-12-02).
+ * Kept from the prototype: 10 points per side, three layouts, rows by visit and segment, earlier visits read-only, the
+ * grade popover (1 · 2 · 2+ · 3 · 3+ | ✓ | ⌫), ✓ top-right, side / visit / layout filters.
+ * Layout: the grid fills the card; each point is a full column slot with thin grid lines; empty points are plain,
+ * graded points solid blocks; CF points carry a faint plum band in every layout (plum = CF); a thin line between
+ * points, thicker between groups, thickest between Right and Left; headers in the Core style.
+ * Sized by width: desktop shows segment names; tablet (iPad portrait, a phone turned sideways) shows both sides with
+ * codes; a phone in portrait shows one side as a table that scrolls with the segment column pinned. Full screen on
+ * phone and tablet widths.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
@@ -30,6 +35,7 @@ import {
 } from '@/domain/fm/fmGrid';
 import {
   cellKey,
+  FM_CF_PLANES,
   PV_GRADES,
   PV_POST_GRADES,
   readFm,
@@ -45,9 +51,13 @@ import { PV_GRADE_CLS } from '../assessmentColours';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
 
+export type PvDensity = 'desktop' | 'tablet' | 'phone';
 type SideView = FmSide | 'Both';
 type Point = { segment: FmSegment; side: FmSide; plane: FmPlane };
 
+const CF_BAND = 'bg-[#f7f3f9]';
+const CF_BAND_HEAD = 'bg-[#efe8f3] text-[#6a4c7d]';
+const isCf = (p: FmPlane) => FM_CF_PLANES.includes(p);
 const segName = (s: FmSegment) => SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const sideWord = (s: FmSide) => (s === 'Right' ? 'right' : 'left');
@@ -58,41 +68,42 @@ function cellLabel(p: Point, c: FmCell | undefined): string {
   return `${base}, grade ${c.grade}${c.treated ? ', treated' : ''}${c.post !== undefined ? `, after treatment ${c.post}` : ''}`;
 }
 
-/** One small grid cell: the current grade in the centre, the original small top-left when re-checked, ✓ top-right. */
+/** One point: fills its column slot; the current grade in the centre, the original small top-left when re-checked. */
 function PvCell({
   point,
   cell,
-  prior,
+  locked,
   earlierVisit,
   picked,
+  big,
   onOpen,
   cellRef,
 }: {
   point: Point;
   cell?: FmCell;
   /** Not editable (an earlier visit, or a read-only note). */
-  prior?: boolean;
-  /** Said to screen readers when the cell belongs to an earlier visit. */
+  locked?: boolean;
+  /** Said to screen readers when the point belongs to an earlier visit. */
   earlierVisit?: boolean;
   picked?: boolean;
+  big?: boolean;
   onOpen?: (el: HTMLButtonElement) => void;
   cellRef?: (el: HTMLButtonElement | null) => void;
 }) {
   const cur = cell?.post ?? cell?.grade;
-  const tone = cur !== undefined ? PV_GRADE_CLS[gradeTone(cur)] : '';
-  const cls = `relative inline-grid h-[26px] w-[30px] place-items-center rounded font-num text-xs font-semibold tabular-nums ${
-    cur !== undefined ? `${tone} border border-black/5` : 'border border-dashed border-[var(--border)]'
-  } ${picked ? 'ring-2 ring-[var(--teal)] ring-offset-1' : ''}`;
+  const cls = `relative grid h-full w-full place-items-center rounded font-num font-semibold tabular-nums ${big ? 'text-sm' : 'text-[12.5px]'} ${
+    cur !== undefined ? PV_GRADE_CLS[gradeTone(cur)] : ''
+  } ${picked ? 'ring-2 ring-[var(--teal)]' : ''} ${earlierVisit && cur !== undefined ? 'opacity-50' : ''}`;
   const inner = (
     <>
-      {cell?.post !== undefined && <span className="absolute left-[3px] top-px text-[8px] leading-none opacity-75">{cell.grade}</span>}
+      {cell?.post !== undefined && <span className="absolute left-1 top-0.5 text-[9px] leading-none opacity-75">{cell.grade}</span>}
       {cur}
-      {cell?.treated && <span className="absolute right-[3px] top-px text-[9px] font-extrabold leading-none text-[var(--teal-strong)]">✓</span>}
+      {cell?.treated && <span className="absolute right-1 top-0.5 text-[10px] font-extrabold leading-none text-[var(--teal-strong)]">✓</span>}
     </>
   );
-  if (prior) {
+  if (locked) {
     return (
-      <span role="img" aria-label={`${cellLabel(point, cell)}${earlierVisit ? ' (earlier visit)' : ''}`} className={`${cls} ${earlierVisit ? 'opacity-55' : ''}`}>
+      <span role="img" aria-label={`${cellLabel(point, cell)}${earlierVisit ? ' (earlier visit)' : ''}`} className={cls}>
         {inner}
       </span>
     );
@@ -104,7 +115,7 @@ function PvCell({
       aria-label={cellLabel(point, cell)}
       aria-haspopup="dialog"
       onClick={(e) => onOpen?.(e.currentTarget)}
-      className={`${cls} focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--teal)]`}
+      className={`${cls} ${cur === undefined ? 'hover:bg-[var(--teal)]/10' : ''} focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--teal)]`}
     >
       {inner}
     </button>
@@ -116,14 +127,14 @@ export function FmPvGrid({
   onChange,
   readOnly,
   earlier = [],
-  isPhone = false,
+  density = 'desktop',
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Earlier visits of the episode (read from earlier notes, never copied). */
   earlier?: readonly EarlierVisit[];
-  isPhone?: boolean;
+  density?: PvDensity;
 }) {
   const notifyRemove = useUndoRemove();
   const fm = readFm(payload);
@@ -131,21 +142,26 @@ export function FmPvGrid({
   const byKey = new Map(cells.map((c) => [cellKey(c), c]));
   const card1 = fmSegmentRows(payload).map((r) => r.segment);
   const complaintSide = payload.chiefComplaint.side;
+  const isPhone = density === 'phone';
 
   const [added, setAdded] = useState<FmSegment[]>([]);
   const [layout, setLayout] = useState<PvLayout>('cf-cc');
   const [visit, setVisit] = useState<'all' | 'today'>('all');
   const [showOlder, setShowOlder] = useState(false);
-  const [sideView, setSideView] = useState<SideView>(() =>
-    isPhone ? (complaintSide === 'Left' ? 'Left' : 'Right') : 'Both',
-  );
+  /** A side picked by hand; `null` = the width's default (Both, or the complaint's side on a phone). */
+  const [sideChoice, setSideChoice] = useState<SideView | null>(null);
+  const [full, setFull] = useState(false);
   const [addGroup, setAddGroup] = useState<ComplaintAreaGroup | null>(null);
   const [picked, setPicked] = useState<{ point: Point; top: number; left: number } | null>(null);
   const cellRefs = useRef(new Map<string, HTMLButtonElement>());
   const popRef = useRef<HTMLDivElement>(null);
 
-  // A phone never shows Both.
-  const effSide: SideView = isPhone && sideView === 'Both' ? (complaintSide === 'Left' ? 'Left' : 'Right') : sideView;
+  // Turning a phone changes the width: drop a hand-picked side so landscape shows Both and portrait one side.
+  useEffect(() => setSideChoice(null), [density]);
+
+  const phoneDefault: FmSide = complaintSide === 'Left' ? 'Left' : 'Right';
+  const wanted: SideView = sideChoice ?? (isPhone ? phoneDefault : 'Both');
+  const effSide: SideView = isPhone && wanted === 'Both' ? phoneDefault : wanted;
   const sides: FmSide[] = effSide === 'Both' ? ['Right', 'Left'] : [effSide];
   const planes = layoutPlanes(layout);
   const groups = PV_LAYOUTS[layout];
@@ -154,6 +170,13 @@ export function FmPvGrid({
   const visits = orderEarlierVisits(earlier);
   const shownVisits = visit === 'today' ? [] : showOlder ? visits : visits.slice(-2);
   const olderHidden = visit === 'all' && !showOlder ? visits.length - shownVisits.length : 0;
+  const showDate = shownVisits.length > 0;
+  const removable = (seg: FmSegment) => !readOnly && !card1.includes(seg);
+  const showRemoveCol = todaySegs.some(removable);
+  const names = density === 'desktop';
+  const colCount = planes.length * sides.length + 1 + (showDate ? 1 : 0) + (showRemoveCol ? 1 : 0);
+  const slotH = isPhone ? 'h-10' : density === 'tablet' ? 'h-[34px]' : 'h-[38px]';
+  const minW = isPhone ? 'min-w-[380px]' : density === 'tablet' ? 'min-w-[720px]' : 'min-w-[760px]';
 
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) => onChange((prev) => withFm(prev, fn(readFm(prev))));
 
@@ -165,8 +188,14 @@ export function FmPvGrid({
   }, []);
 
   useEffect(() => {
-    if (!picked) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    if (!picked && !full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (picked) close();
+      else setFull(false);
+    };
+    document.addEventListener('keydown', onKey);
+    if (!picked) return () => document.removeEventListener('keydown', onKey);
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
       if (popRef.current?.contains(t)) return;
@@ -175,7 +204,6 @@ export function FmPvGrid({
     };
     // Position goes stale when anything scrolls; closing is simpler than tracking (prototype rule).
     const onScroll = () => close(false);
-    document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', onScroll);
@@ -185,12 +213,13 @@ export function FmPvGrid({
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onScroll);
     };
-  }, [picked, close]);
+  }, [picked, full, close]);
 
   useEffect(() => {
     if (picked) popRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
   }, [picked]);
 
+  /** The popover opens beside the cell (right, else left), centred on it; above / below only when neither side fits. */
   function open(point: Point, el: HTMLButtonElement) {
     if (readOnly) return;
     if (picked && cellKey(picked.point) === cellKey(point)) {
@@ -198,10 +227,18 @@ export function FmPvGrid({
       return;
     }
     const r = el.getBoundingClientRect();
-    const W = 232;
-    const left = Math.max(8, Math.min(r.left + r.width / 2 - W / 2, window.innerWidth - W - 8));
-    const above = r.top - 96;
-    setPicked({ point, top: above < 8 ? r.bottom + 6 : above, left });
+    const W = isPhone ? 280 : 236;
+    const H = 104;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let left = r.right + 8;
+    if (left + W > vw - 8) left = r.left - W - 8;
+    let top = Math.max(8, Math.min(r.top + r.height / 2 - H / 2, vh - H - 8));
+    if (left < 8) {
+      left = Math.max(8, Math.min(r.left + r.width / 2 - W / 2, vw - W - 8));
+      top = r.bottom + 6 + H > vh ? Math.max(8, r.top - H - 6) : r.bottom + 6;
+    }
+    setPicked({ point, top, left });
   }
 
   function clear(point: Point) {
@@ -218,29 +255,49 @@ export function FmPvGrid({
   const filterBtn = (on: boolean) =>
     `px-2.5 py-1 text-xs font-semibold ${on ? 'bg-[var(--teal-mid)] text-white' : 'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]'}`;
 
+  /** Lines: thin between points, thicker between groups, thickest between Right and Left. */
+  const lineCls = (si: number, plane: FmPlane) => {
+    const pi = planes.indexOf(plane);
+    if (si > 0 && pi === 0) return 'border-l-[3px] border-l-[#cfcfcc]';
+    const g = groups.find((x) => x.planes.includes(plane));
+    if (pi > 0 && g?.planes[0] === plane) return 'border-l-2 border-l-[var(--border)]';
+    return 'border-l border-l-[var(--border)]/60';
+  };
+  const stickySeg = showDate ? (isPhone ? 'left-10' : 'left-[52px]') : 'left-0';
+
   const renderRow = (seg: FmSegment, source: { date?: string; cells: Map<string, FmCell> }, prior: boolean, key: string) => (
-    <tr key={key} data-testid={prior ? 'pv-prior-row' : 'pv-row'} className="border-b border-[var(--border)]/50">
-      <td className="sticky left-0 z-[1] w-14 bg-[var(--surface)] px-2 text-left font-num text-[11px] text-[var(--muted)]">
-        {source.date ? dm(source.date) : 'Today'}
-      </td>
-      <td className="sticky left-14 z-[1] w-12 bg-[var(--surface)] px-1 font-num text-xs font-semibold shadow-[2px_0_0_var(--border)]" title={segName(seg)}>
-        {seg}
+    <tr key={key} data-testid={prior ? 'pv-prior-row' : 'pv-row'} className={prior ? 'bg-[#fbfbfa]' : ''}>
+      {showDate && (
+        <td className={`sticky left-0 z-[1] border-b border-[var(--border)]/60 px-2 text-left font-num text-[11px] text-[var(--muted)] ${prior ? 'bg-[#fbfbfa]' : 'bg-[var(--surface)]'}`}>
+          {source.date ? dm(source.date) : 'Today'}
+        </td>
+      )}
+      <td
+        className={`sticky z-[1] overflow-hidden text-ellipsis whitespace-nowrap border-b border-[var(--border)]/60 px-1.5 text-left shadow-[2px_0_0_var(--border)] ${stickySeg} ${prior ? 'bg-[#fbfbfa]' : 'bg-[var(--surface)]'}`}
+        title={segName(seg)}
+      >
+        <b className="font-num text-xs">{seg}</b>
+        {names && <span className="ml-1 text-xs text-[var(--muted)]">{segName(seg)}</span>}
       </td>
       {sides.map((side, si) =>
-        planes.map((plane, pi) => {
+        planes.map((plane) => {
           const point = { segment: seg, side, plane };
           const k = cellKey(point);
-          const divider = (si > 0 && pi === 0) || (pi > 0 && groupOf(plane) !== groupOf(planes[pi - 1]));
           return (
-            <td key={`${side}-${plane}`} className={`px-[3px] py-[3px] text-center ${divider ? (si > 0 && pi === 0 ? 'border-l-[3px] border-[var(--border)]' : 'border-l-2 border-[var(--border)]') : ''}`}>
+            <td
+              key={`${side}-${plane}`}
+              className={`border-b border-[var(--border)]/60 p-0.5 ${prior ? 'h-[30px]' : slotH} ${isCf(plane) ? CF_BAND : ''} ${lineCls(si, plane)}`}
+            >
               <PvCell
                 point={point}
                 cell={source.cells.get(k)}
-                prior={prior || readOnly}
+                locked={prior || readOnly}
                 earlierVisit={prior}
+                big={density === 'desktop'}
                 picked={!prior && picked !== null && cellKey(picked.point) === k}
                 onOpen={(el) => open(point, el)}
                 cellRef={(el) => {
+                  if (prior) return;
                   if (el) cellRefs.current.set(k, el);
                   else cellRefs.current.delete(k);
                 }}
@@ -249,32 +306,45 @@ export function FmPvGrid({
           );
         }),
       )}
-      <td className="px-1">
-        {!prior && !readOnly && !card1.includes(seg) && (
-          <Button
-            type="button"
-            aria-label={`Remove ${seg} from the grid`}
-            onClick={() => {
-              const segCells = cells.filter((c) => c.segment === seg);
-              const before = fm;
-              setAdded((a) => a.filter((x) => x !== seg));
-              if (segCells.length) {
-                update((cur) => ({ ...(cur ?? { version: '1.0' }), cells: (cur?.cells ?? []).filter((c) => c.segment !== seg) }));
-                notifyRemove(`${seg} from the grid`, () => onChange((prev) => withFm(prev, before)));
-              }
-            }}
-            className="min-h-7 min-w-7 rounded text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-          >
-            ✕
-          </Button>
-        )}
-      </td>
+      {showRemoveCol && (
+        <td className="border-b border-[var(--border)]/60 px-0.5 text-center">
+          {!prior && removable(seg) && (
+            <Button
+              type="button"
+              aria-label={`Remove ${seg} from the grid`}
+              onClick={() => {
+                const segCells = cells.filter((c) => c.segment === seg);
+                const before = fm;
+                setAdded((a) => a.filter((x) => x !== seg));
+                if (segCells.length) {
+                  update((cur) => ({ ...(cur ?? { version: '1.0' }), cells: (cur?.cells ?? []).filter((c) => c.segment !== seg) }));
+                  notifyRemove(`${seg} from the grid`, () => onChange((prev) => withFm(prev, before)));
+                }
+              }}
+              className="min-h-7 min-w-7 rounded text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+            >
+              ✕
+            </Button>
+          )}
+        </td>
+      )}
     </tr>
   );
-  const groupOf = (plane: FmPlane) => groups.find((g) => g.planes.includes(plane))?.group;
+
+  const headCls = 'bg-[var(--paper)] text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]';
+  const btnSize = isPhone ? 'h-10 w-9' : 'h-[30px] w-[30px]';
 
   return (
-    <section id="fm-card-grid" data-testid="fm-card-grid" className="scroll-mt-28 space-y-3">
+    <section
+      id="fm-card-grid"
+      data-testid="fm-card-grid"
+      data-full={full ? 'true' : undefined}
+      className={
+        full
+          ? 'fixed inset-0 z-40 space-y-3 overflow-auto bg-[var(--surface)] px-[max(12px,env(safe-area-inset-left,0px))] pb-[max(12px,env(safe-area-inset-bottom,0px))] pt-[max(12px,env(safe-area-inset-top,0px))]'
+          : 'scroll-mt-28 space-y-3'
+      }
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 className="font-display text-[15px] font-semibold text-[var(--ink)]">3 · Palpatory verification</h3>
         <span className="text-xs text-[var(--muted)]">Tap a box, pick its grade · ✓ treated today · ⌫ clears (Undo)</span>
@@ -285,7 +355,7 @@ export function FmPvGrid({
           <span className="font-medium text-[var(--muted)]">Side</span>
           <span role="group" aria-label="Side" className="inline-flex overflow-hidden rounded-md border border-[var(--border)]">
             {(isPhone ? (['Right', 'Left'] as const) : (['Right', 'Left', 'Both'] as const)).map((s) => (
-              <button key={s} type="button" aria-pressed={effSide === s} onClick={() => setSideView(s)} className={filterBtn(effSide === s)}>
+              <button key={s} type="button" aria-pressed={effSide === s} onClick={() => setSideChoice(s)} className={filterBtn(effSide === s)}>
                 {s === 'Both' ? 'Both' : `${s[0]}${counts[s] ? ` · ${counts[s]}` : ''}`}
               </button>
             ))}
@@ -313,81 +383,58 @@ export function FmPvGrid({
             ))}
           </span>
         </span>
+        {density !== 'desktop' && (
+          <Button
+            type="button"
+            aria-pressed={full}
+            onClick={() => setFull((f) => !f)}
+            className="ml-auto rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--teal)] hover:border-[var(--teal)]"
+          >
+            {full ? '✕ Exit full screen' : '⤢ Full screen'}
+          </Button>
+        )}
       </div>
 
-      {isPhone && (
-        <div data-testid="pv-phone-cards" className="space-y-2">
-          {[
-            ...shownVisits.flatMap((v) => {
-              const vCells = new Map((v.fm.cells ?? []).filter((c) => c.grade).map((c) => [cellKey(c), c]));
-              return [...new Set([...vCells.values()].map((c) => c.segment))]
-                .sort(bySegmentOrder)
-                .map((seg) => ({ seg, date: v.date as string | undefined, cells: vCells, prior: true, key: `p-${v.date}-${v.kind}-${seg}` }));
-            }),
-            ...todaySegs.map((seg) => ({ seg, date: undefined as string | undefined, cells: byKey, prior: false, key: `t-${seg}` })),
-          ].map((row) => (
-            <div key={row.key} data-testid={row.prior ? 'pv-prior-card' : 'pv-card'} className={`rounded-lg border border-[var(--border)] p-2 ${row.prior ? 'bg-[var(--paper)]' : ''}`}>
-              <div className="mb-1.5 flex items-baseline gap-2 text-xs">
-                <span className="font-num font-semibold">{row.seg}</span>
-                <span className="text-[var(--muted)]">{segName(row.seg)} · {effSide === 'Left' ? 'L' : 'R'}</span>
-                <span className="ml-auto font-num text-[11px] text-[var(--muted)]">{row.date ? dm(row.date) : 'Today'}</span>
-              </div>
-              <div className="grid grid-cols-5 gap-x-1 gap-y-1.5">
-                {planes.map((plane) => {
-                  const point = { segment: row.seg, side: sides[0], plane };
-                  const k = cellKey(point);
-                  return (
-                    <div key={plane} className="flex flex-col items-center gap-0.5">
-                      <span className={`text-[10px] font-semibold ${['AL', 'AM', 'RL', 'RM'].includes(plane) ? 'text-[#6a4c7d]' : 'text-[var(--teal-strong)]'}`}>{plane}</span>
-                      <PvCell
-                        point={point}
-                        cell={row.cells.get(k)}
-                        prior={row.prior || readOnly}
-                        earlierVisit={row.prior}
-                        picked={!row.prior && picked !== null && cellKey(picked.point) === k}
-                        onOpen={(el) => open(point, el)}
-                        cellRef={(el) => {
-                          if (row.prior) return;
-                          if (el) cellRefs.current.set(k, el);
-                          else cellRefs.current.delete(k);
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {!isPhone && (
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-        <table className="border-separate border-spacing-0 text-xs" aria-label="Palpatory verification grid">
+        <table className={`w-full table-fixed border-separate border-spacing-0 text-xs ${minW}`} aria-label="Palpatory verification grid">
+          <colgroup>
+            {showDate && <col className={isPhone ? 'w-10' : 'w-[52px]'} />}
+            <col className={names ? 'w-[124px]' : isPhone ? 'w-10' : 'w-12'} />
+            {sides.flatMap((s) => planes.map((p) => <col key={`${s}-${p}`} />))}
+            {showRemoveCol && <col className="w-8" />}
+          </colgroup>
           <thead>
             <tr>
-              <th rowSpan={3} className="sticky left-0 z-[2] w-14 bg-[var(--paper)] px-2 text-left text-[10.5px] font-semibold uppercase text-[var(--muted)]">Date</th>
-              <th rowSpan={3} className="sticky left-14 z-[2] w-12 bg-[var(--paper)] px-1 text-[10.5px] font-semibold uppercase text-[var(--muted)] shadow-[2px_0_0_var(--border)]">Seg</th>
-              {sides.map((s, si) => (
-                <th key={s} colSpan={planes.length} className={`bg-[var(--teal-light)] py-1 text-[11px] font-semibold tracking-wide text-[var(--teal-strong)] ${si > 0 ? 'border-l-[3px] border-[var(--border)]' : ''}`}>
-                  {s === 'Right' ? 'RIGHT' : 'LEFT'}
+              {showDate && (
+                <th rowSpan={2} className={`sticky left-0 z-[2] px-2 text-left ${headCls}`}>
+                  Date
                 </th>
-              ))}
-              <th rowSpan={3} className="bg-[var(--paper)]" aria-hidden="true" />
-            </tr>
-            <tr>
+              )}
+              <th rowSpan={2} className={`sticky z-[2] px-1.5 text-left shadow-[2px_0_0_var(--border)] ${stickySeg} ${headCls}`}>
+                {names ? 'Segment' : 'Seg'}
+              </th>
               {sides.map((s, si) =>
                 groups.map((g, gi) => (
-                  <th key={`${s}-${g.group}`} colSpan={g.planes.length} className={`bg-[var(--paper)] py-0.5 text-[10px] font-semibold text-[var(--muted)] ${si > 0 && gi === 0 ? 'border-l-[3px] border-[var(--border)]' : gi > 0 ? 'border-l-2 border-[var(--border)]' : ''}`}>
-                    {g.group}
+                  <th
+                    key={`${s}-${g.group}`}
+                    colSpan={g.planes.length}
+                    className={`border-b border-[var(--border)] px-1.5 py-1 text-left ${headCls} ${si > 0 && gi === 0 ? 'border-l-[3px] border-l-[#cfcfcc]' : gi > 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}
+                  >
+                    {gi === 0 && <b className="mr-1 text-[var(--ink)]">{s} ·</b>}
+                    {g.group.replace(' (Diagonals)', '').replace(' (Coordination)', '')}
                   </th>
                 )),
               )}
+              {showRemoveCol && <th rowSpan={2} className={headCls} aria-hidden="true" />}
             </tr>
             <tr>
               {sides.map((s, si) =>
-                planes.map((p, pi) => (
-                  <th key={`${s}-${p}`} scope="col" className={`bg-[var(--paper)] px-[3px] py-1 text-[10.5px] font-semibold ${['AL', 'AM', 'RL', 'RM'].includes(p) ? 'text-[#6a4c7d]' : 'text-[var(--teal-strong)]'} ${si > 0 && pi === 0 ? 'border-l-[3px] border-[var(--border)]' : pi > 0 && groupOf(p) !== groupOf(planes[pi - 1]) ? 'border-l-2 border-[var(--border)]' : ''}`}>
+                planes.map((p) => (
+                  <th
+                    key={`${s}-${p}`}
+                    scope="col"
+                    className={`border-b border-[var(--border)] py-1 text-center text-[11px] font-semibold ${isCf(p) ? CF_BAND_HEAD : 'bg-[var(--paper)] text-[var(--ink)]'} ${lineCls(si, p)}`}
+                  >
                     {p}
                   </th>
                 )),
@@ -397,7 +444,7 @@ export function FmPvGrid({
           <tbody>
             {olderHidden > 0 && (
               <tr>
-                <td colSpan={planes.length * sides.length + 3} className="px-2 py-1">
+                <td colSpan={colCount} className="px-2 py-1">
                   <Button type="button" onClick={() => setShowOlder(true)} className="text-xs font-semibold text-[var(--teal)] hover:underline">
                     Show {olderHidden} older visit{olderHidden === 1 ? '' : 's'}
                   </Button>
@@ -409,16 +456,16 @@ export function FmPvGrid({
               const segs = [...new Set([...vCells.values()].map((c) => c.segment))].sort(bySegmentOrder);
               return [
                 <tr key={`b-${v.date}-${v.kind}`}>
-                  <td colSpan={planes.length * sides.length + 3} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  <td colSpan={colCount} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                     Earlier visit · {dm(v.date)} {v.kind === 'session' ? 'session note' : 'assessment'}
                   </td>
                 </tr>,
                 ...segs.map((seg) => renderRow(seg, { date: v.date, cells: vCells }, true, `p-${v.date}-${v.kind}-${seg}`)),
               ];
             })}
-            {shownVisits.length > 0 && (
+            {showDate && (
               <tr>
-                <td colSpan={planes.length * sides.length + 3} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                <td colSpan={colCount} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Today
                 </td>
               </tr>
@@ -426,7 +473,7 @@ export function FmPvGrid({
             {todaySegs.map((seg) => renderRow(seg, { cells: byKey }, false, `t-${seg}`))}
             {todaySegs.length === 0 && (
               <tr>
-                <td colSpan={planes.length * sides.length + 3} className="px-2 py-3 text-xs text-[var(--muted)]">
+                <td colSpan={colCount} className="px-2 py-3 text-xs text-[var(--muted)]">
                   No segments yet — add them in Card 1, or add one to the grid below.
                 </td>
               </tr>
@@ -434,7 +481,6 @@ export function FmPvGrid({
           </tbody>
         </table>
       </div>
-      )}
 
       {!readOnly && (
         <div className="space-y-1.5">
@@ -451,7 +497,14 @@ export function FmPvGrid({
               {segmentsOfGroup(addGroup, true)
                 .filter((s) => !todaySegs.includes(s))
                 .map((s) => (
-                  <ChipButton key={s} selected={false} onClick={() => { setAdded((a) => [...a, s]); setAddGroup(null); }}>
+                  <ChipButton
+                    key={s}
+                    selected={false}
+                    onClick={() => {
+                      setAdded((a) => [...a, s]);
+                      setAddGroup(null);
+                    }}
+                  >
                     <span className="font-num">{s}</span> {segName(s)}
                   </ChipButton>
                 ))}
@@ -465,7 +518,9 @@ export function FmPvGrid({
         <span className={`rounded-full px-2.5 py-0.5 font-semibold ${untreatedHigh ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'bg-[var(--paper)] text-[var(--muted)]'}`}>
           {untreatedHigh} untreated (2 or higher)
         </span>
-        <span className="text-[var(--muted)]">{graded} point{graded === 1 ? '' : 's'} graded today</span>
+        <span className="text-[var(--muted)]">
+          {graded} point{graded === 1 ? '' : 's'} graded today
+        </span>
       </div>
       {hiddenCf > 0 && (
         <p role="status" className="rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs font-semibold text-[var(--amber-strong)]">
@@ -479,7 +534,7 @@ export function FmPvGrid({
           role="dialog"
           aria-label={`Grade ${picked.point.segment} ${sideWord(picked.point.side)} ${picked.point.plane}`}
           data-testid="pv-popover"
-          style={{ top: picked.top, left: picked.left, width: 232 }}
+          style={{ top: picked.top, left: picked.left }}
           className="fixed z-50 space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg"
         >
           <div className="text-[11px] text-[var(--muted)]">
@@ -495,7 +550,7 @@ export function FmPvGrid({
                   update((cur) => setGrade(cur, picked.point, g));
                   close();
                 }}
-                className={`inline-grid h-7 w-[30px] place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${btnSize} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
               >
                 {g}
               </button>
@@ -507,7 +562,7 @@ export function FmPvGrid({
               aria-pressed={Boolean(pickedCell?.treated)}
               disabled={!pickedCell?.grade}
               onClick={() => update((cur) => toggleTreated(cur, picked.point))}
-              className={`inline-grid h-7 w-[30px] place-items-center rounded-md border border-[var(--border)] text-xs font-extrabold disabled:opacity-40 ${pickedCell?.treated ? 'bg-[var(--teal-light)] text-[var(--teal-strong)] ring-2 ring-[var(--teal)]' : 'text-[var(--teal-strong)]'}`}
+              className={`inline-grid place-items-center rounded-md border border-[var(--border)] text-xs font-extrabold disabled:opacity-40 ${btnSize} ${pickedCell?.treated ? 'bg-[var(--teal-light)] text-[var(--teal-strong)] ring-2 ring-[var(--teal)]' : 'text-[var(--teal-strong)]'}`}
             >
               ✓
             </button>
@@ -516,7 +571,7 @@ export function FmPvGrid({
               aria-label="Clear"
               disabled={!pickedCell}
               onClick={() => clear(picked.point)}
-              className="inline-grid h-7 w-[30px] place-items-center rounded-md border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40"
+              className={`inline-grid place-items-center rounded-md border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40 ${btnSize}`}
             >
               ⌫
             </button>
@@ -533,7 +588,7 @@ export function FmPvGrid({
                     update((cur) => setPost(cur, picked.point, pickedCell.post === g ? undefined : g));
                     close();
                   }}
-                  className={`inline-grid h-7 w-[26px] place-items-center rounded-md border border-[var(--border)] font-num text-[11px] font-semibold ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                  className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-[11px] font-semibold ${isPhone ? 'h-10 w-[34px]' : 'h-[30px] w-[28px]'} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
                 >
                   {g}
                 </button>
@@ -545,4 +600,3 @@ export function FmPvGrid({
     </section>
   );
 }
-

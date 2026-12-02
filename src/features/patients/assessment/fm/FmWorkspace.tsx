@@ -3,7 +3,7 @@
  */
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
-import { FmPvGrid } from './FmPvGrid';
+import { FmPvGrid, type PvDensity } from './FmPvGrid';
 import { FmSegmentsCard } from './FmSegmentsCard';
 
 const CARDS: readonly { id: string; label: string }[] = [
@@ -16,14 +16,15 @@ export function FmWorkspace({
   onChange,
   readOnly,
   earlier = [],
-  isPhone = false,
+  density = 'desktop',
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Earlier visits of the episode, read from earlier notes (never copied). */
   earlier?: readonly EarlierVisit[];
-  isPhone?: boolean;
+  /** Desktop shows segment names; tablet both sides with codes; phone one side. */
+  density?: PvDensity;
 }) {
   return (
     <div data-testid="fm-workspace" className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4">
@@ -39,7 +40,7 @@ export function FmWorkspace({
         ))}
       </nav>
       <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} />
-      <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} isPhone={isPhone} />
+      <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
     </div>
   );
 }

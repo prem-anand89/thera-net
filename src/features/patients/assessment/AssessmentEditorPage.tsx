@@ -1552,7 +1552,7 @@ function AssessmentEditorInner() {
               payload={editor.payload}
               onChange={editor.updatePayload}
               readOnly={editor.readOnly}
-              isPhone={isPhone}
+              density={isPhone ? 'phone' : isTablet ? 'tablet' : 'desktop'}
               earlier={(() => {
                 const prevFm = editor.previous ? readFm(editor.previous) : undefined;
                 return prevFm && editor.previousDate
