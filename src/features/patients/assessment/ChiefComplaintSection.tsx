@@ -767,7 +767,8 @@ export function ChiefComplaintSection({
             <FieldRow label="Complaint area" testId="cc-areas-col">
               {!areas.length && cc.anatomicalRegion && (
                 <p data-testid="cc-legacy-region" className="mb-2 text-xs text-[var(--muted)]">
-                  Recorded region: {regionLabel(cc.anatomicalRegion)}. Pick the areas to replace it.
+                  Recorded region: {regionLabel(cc.anatomicalRegion)}.
+                  {!readOnly && ' Pick the areas to replace it.'}
                 </p>
               )}
               <ComplaintAreaPicker

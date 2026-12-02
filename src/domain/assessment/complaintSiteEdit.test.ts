@@ -35,6 +35,8 @@ describe('withPrimaryAreas', () => {
     expect(after.anatomicalRegion).toBe('Hip');
     expect(after.painProfile?.aggravating).toEqual(['Squat']);
     expect(after.painProfile?.aggravatingOther).toBe('long drives');
+    // Clearing the last area (an accidental ✕) keeps the answers.
+    expect(withPrimaryAreas(before, []).painProfile?.aggravating).toEqual(['Squat', 'Kneeling']);
     // Same main region: nothing is dropped.
     expect(withPrimaryAreas(before, ['knee']).painProfile?.aggravating).toEqual(['Squat', 'Kneeling']);
   });

@@ -187,3 +187,31 @@ describe('chartLayers — complaints that record areas', () => {
     expect([...chartLayers(p, TODAY).keys()]).toEqual(['PE|Left']);
   });
 });
+
+describe('chartLayers — trunk segments face the right way', () => {
+  it('an abdominal or chest-wall complaint draws on the front figure, a back complaint on the back', async () => {
+    const { fillDrawsOn } = await import('./chartLayers');
+    const p = base();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['abdomen'], side: 'Central', primaryComplaint: ['Pain'] };
+    const abd = chartLayers(p, TODAY).get('LU|N/A');
+    expect(abd?.fillViews).toEqual(['front']);
+    expect(fillDrawsOn('LU|N/A', 'front', abd)).toBe(true);
+    expect(fillDrawsOn('LU|N/A', 'back', abd)).toBe(false);
+
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['lowBack'] };
+    const lb = chartLayers(p, TODAY).get('LU|N/A');
+    expect(fillDrawsOn('LU|N/A', 'front', lb)).toBe(false);
+    expect(fillDrawsOn('LU|N/A', 'back', lb)).toBe(true);
+
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['chest', 'upperBack'] };
+    expect(chartLayers(p, TODAY).get('TH|N/A')?.fillViews?.sort()).toEqual(['back', 'front']);
+  });
+  it('an old note (region only) keeps the back-only rule; limbs draw on both', async () => {
+    const { fillDrawsOn } = await import('./chartLayers');
+    const p = base();
+    p.chiefComplaint = { ...p.chiefComplaint, anatomicalRegion: 'Lumbar Spine', primaryComplaint: ['Pain'] };
+    const l = chartLayers(p, TODAY).get('LU|N/A');
+    expect(fillDrawsOn('LU|N/A', 'front', l)).toBe(false);
+    expect(fillDrawsOn('GE|Left', 'front')).toBe(true);
+  });
+});

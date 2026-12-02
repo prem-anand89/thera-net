@@ -59,3 +59,9 @@ describe('hasCarriableComplaint', () => {
     expect(hasCarriableComplaint(base())).toBe(true);
   });
 });
+
+describe('hasCarriableComplaint — complaint areas', () => {
+  it('an area-only complaint (abdomen, no exam region) is carried', () => {
+    expect(hasCarriableComplaint({ complaintAreas: ['abdomen'], anatomicalRegion: '' } as never)).toBe(true);
+  });
+});

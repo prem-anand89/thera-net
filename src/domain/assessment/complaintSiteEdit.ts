@@ -77,7 +77,9 @@ export function withPrimaryAreas(cc: ChiefComplaintV14, next: readonly Complaint
   if (keptHf.length) out.headFaceProblems = keptHf;
   else delete out.headFaceProblems;
 
-  if (region !== (cc.anatomicalRegion ?? '') && cc.painProfile) {
+  // Clearing the last area keeps them (an accidental ✕ must not lose answers); a new main area drops what it does
+  // not offer.
+  if (areas.length && region !== (cc.anatomicalRegion ?? '') && cc.painProfile) {
     out.painProfile = { ...cc.painProfile, aggravating: keepOffered(cc.painProfile.aggravating, region) };
   }
   return tidyRadiation(out);
@@ -92,7 +94,7 @@ export function withSecondaryAreas(row: SecondaryComplaintV14, next: readonly Co
   else delete out.complaintAreas;
   if (region) out.region = region;
   else delete out.region;
-  if (region !== (row.region ?? '') && row.aggravating?.length) {
+  if (areas.length && region !== (row.region ?? '') && row.aggravating?.length) {
     const kept = keepOffered(row.aggravating, region);
     if (kept.length) out.aggravating = kept;
     else delete out.aggravating;

@@ -300,3 +300,14 @@ describe('ObjectiveSection — special tests by area (plan rev 2, step 4)', () =
     expect(within(block).getByRole('button', { name: '+ FADIR' })).toBeTruthy();
   });
 });
+
+describe('ObjectiveSection — area-only main (review fix)', () => {
+  it('abdomen + groin: the groin opens Hip even though the main area has no exam set', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.complaintAreas = ['abdomen', 'groin'];
+    p.chiefComplaint.anatomicalRegion = '';
+    render(<Harness initial={p} />);
+    const entering = screen.getByTestId('objective-entering-region');
+    expect(within(entering).getByRole('button', { name: 'Hip / Pelvis' })).toBeTruthy();
+  });
+});

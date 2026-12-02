@@ -35,10 +35,24 @@ export interface SegmentLayer {
   /** Radiating pain: where it goes (`destination`, dashed outline) or the segments it passes through (`path`,
    *  shaded lightly). Only for complaints that record areas. */
   radiation?: 'destination' | 'path';
+  /** Which figure(s) the fill draws on, for the trunk segments that have a front and a back shape (TH, LU):
+   *  a chest-wall or abdominal complaint is drawn on the front, everything else on the back. */
+  fillViews?: ChartView[];
   /** Key-finding texts placed on this segment (one dot each). */
   findings: string[];
   /** Everything recorded here, for the detail card, in a stable order. */
   items: { layer: 'complaint' | 'history' | 'finding'; text: string }[];
+}
+
+export type ChartView = 'front' | 'back';
+/** Trunk segments whose front shape is the chest / abdomen: drawn on the back unless the complaint is in front. */
+export const TRUNK_SEGMENT_KEYS: ReadonlySet<string> = new Set(['TH|N/A', 'LU|N/A']);
+const FRONT_AREAS: ReadonlySet<ComplaintAreaKey> = new Set(['chest', 'abdomen']);
+
+/** Whether a segment's complaint fill draws on this figure (shared by the chart and the print map). */
+export function fillDrawsOn(segKey: string, view: ChartView, layer?: Pick<SegmentLayer, 'fillViews'>): boolean {
+  if (!TRUNK_SEGMENT_KEYS.has(segKey)) return true;
+  return (layer?.fillViews ?? ['back']).includes(view);
 }
 
 /** A past pain episode counts as "recent" within this many months. */
@@ -91,17 +105,29 @@ function segmentKeys(segs: readonly StecSegment[], side?: string): string[] {
 export function complaintChartKeys(
   site: ComplaintSiteV14 & { side?: string },
   symptoms: readonly string[],
-): { own: string[]; destinations: string[]; path: string[] } {
+): { own: string[]; destinations: string[]; path: string[]; faces: ReadonlyMap<string, ChartView[]> } {
   const areas = cleanAreas(site.complaintAreas);
   const segsOf = (list: readonly ComplaintAreaKey[]) => [...new Set(list.map((a) => COMPLAINT_AREAS[a].segment))];
   const own = segmentKeys(segsOf(areas), site.side);
-  if (!areas.length || !symptoms.includes('Radiating pain')) return { own, destinations: [], path: [] };
-  const dests = cleanAreas(site.radiatesTo).filter((d) => !areas.includes(d));
+  const dests =
+    areas.length && symptoms.includes('Radiating pain')
+      ? cleanAreas(site.radiatesTo).filter((d) => !areas.includes(d))
+      : [];
+  // Chest wall / abdomen draw on the front figure; back areas on the back.
+  const faces = new Map<string, ChartView[]>();
+  for (const a of [...areas, ...dests]) {
+    const k = `${COMPLAINT_AREAS[a].segment}|N/A`;
+    if (!TRUNK_SEGMENT_KEYS.has(k)) continue;
+    const f: ChartView = FRONT_AREAS.has(a) ? 'front' : 'back';
+    const cur = faces.get(k) ?? [];
+    if (!cur.includes(f)) faces.set(k, [...cur, f]);
+  }
+  if (!dests.length) return { own, destinations: [], path: [], faces };
   const radSide = site.radiationSide ?? site.side;
   const destinations = segmentKeys(segsOf(dests), radSide).filter((k) => !own.includes(k));
   const pathSegs = [...new Set(dests.flatMap((d) => radiationPath(areas, d)))];
   const path = segmentKeys(pathSegs, radSide).filter((k) => !own.includes(k) && !destinations.includes(k));
-  return { own, destinations, path };
+  return { own, destinations, path, faces };
 }
 
 /**
@@ -126,7 +152,7 @@ function findingKeysFor(region: RegionKey, side: Side | undefined, text: string)
     const picked = sideFilter(isHand ? 'DI' : 'CA');
     if (picked.length) return picked;
   } else if (region === 'Hip') {
-    const isPelvis = /\b(sij|sacroiliac|pelvi\w*|sacr\w*)\b/i.test(text);
+    const isPelvis = /\b(sij|sacroiliac|pelvi\w*|sacr\w*|thigh thrust|gaenslen\w*)\b/i.test(text);
     const picked = sideFilter(isPelvis ? 'PV' : 'CX');
     if (picked.length) return picked;
   }
@@ -143,22 +169,26 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
     }
     return l;
   };
-  const paint = (keys: string[], fill: SegmentFill, text: string) => {
+  const paint = (keys: string[], fill: SegmentFill, text: string, faces?: ReadonlyMap<string, ChartView[]>) => {
     for (const k of keys) {
       const l = at(k);
       if (!l.fill || strengthRank(fill.strength) < strengthRank(l.fill.strength)) l.fill = fill;
       l.items.push({ layer: 'complaint', text });
+      if (TRUNK_SEGMENT_KEYS.has(k)) {
+        const add = faces?.get(k) ?? ['back'];
+        l.fillViews = [...new Set([...(l.fillViews ?? []), ...add])];
+      }
     }
   };
   const cc = p.chiefComplaint;
   /** Destinations take the complaint's strength (dashed); the path between is shaded at the faintest strength. */
   const radiate = (
-    keys: { destinations: string[]; path: string[] },
+    keys: { destinations: string[]; path: string[]; faces: ReadonlyMap<string, ChartView[]> },
     strength: FillStrength,
     who: string,
   ) => {
     for (const k of keys.destinations) {
-      paint([k], { symptom: 'Pain', strength }, `${who} · radiating pain`);
+      paint([k], { symptom: 'Pain', strength }, `${who} · radiating pain`, keys.faces);
       at(k).radiation = 'destination';
     }
     for (const k of keys.path) {
@@ -172,13 +202,17 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
   const primaryKeys = ccSite ? ccSite.own : cc.anatomicalRegion ? chartKeysFor(cc.anatomicalRegion, cc.side) : [];
   // The outline shows as soon as a region is chosen, so "Set as primary" gives feedback before a symptom is picked;
   // the colour comes only with a chart symptom (no symptom = no colour).
-  for (const k of primaryKeys) at(k).primary = true;
+  for (const k of primaryKeys) {
+    const l = at(k);
+    l.primary = true;
+    if (ccSite && TRUNK_SEGMENT_KEYS.has(k)) l.fillViews = ccSite.faces.get(k) ?? ['back'];
+  }
   const primarySymptom = firstChartSymptom(cc.primaryComplaint);
   if (primaryKeys.length && primarySymptom) {
     const nrs = cc.painProfile?.nrs.current;
     const syms = (cc.primaryComplaint ?? []).join(', ');
     paint(primaryKeys, { symptom: primarySymptom, strength: 'primary' },
-      `Primary complaint · ${syms}${nrs !== undefined ? ` · NRS ${nrs}/10` : ''}`);
+      `Primary complaint · ${syms}${nrs !== undefined ? ` · NRS ${nrs}/10` : ''}`, ccSite?.faces);
   }
   if (ccSite) radiate(ccSite, 'primary', 'Primary complaint');
 
@@ -189,7 +223,7 @@ export function chartLayers(p: AssessmentPayloadV14, today: string): Map<string,
     const site = cleanAreas(s.complaintAreas).length ? complaintChartKeys(s, s.symptoms ?? []) : null;
     const keys = site ? site.own : s.region ? chartKeysFor(s.region, s.side) : [];
     if (!keys.length) continue;
-    paint(keys, { symptom: sym, strength: 'current' }, `Secondary complaint · ${(s.symptoms ?? []).join(', ')}`);
+    paint(keys, { symptom: sym, strength: 'current' }, `Secondary complaint · ${(s.symptoms ?? []).join(', ')}`, site?.faces);
     if (site) radiate(site, 'current', 'Secondary complaint');
   }
   for (const m of p.bodyChart.segments ?? []) {

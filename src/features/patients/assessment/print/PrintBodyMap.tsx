@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react';
 import bodyChartUrl from '@/assets/body-chart.png';
 import { BC_CLIP_PATHS, BC_SEGMENTS, polygonPathD } from '@/domain/assessment/bodyChartSegments';
-import { chartLayers, type SegmentLayer } from '@/domain/assessment/chartLayers';
+import { chartLayers, fillDrawsOn, type SegmentLayer } from '@/domain/assessment/chartLayers';
 import type { AssessmentPayloadV14, ChartSymptom } from '@/domain/assessment/payload';
 import { toLocalDateStr } from '@/domain/schedule';
 import { CHART_HISTORY, chartFill } from '../assessmentColours';
@@ -40,7 +40,7 @@ function visibleMarks(layers: Map<string, SegmentLayer>): {
     if (!polys) continue;
     const hasDrawableView = VIEWS.some((view) => {
       const pts = polys[view];
-      return Boolean(pts && pts.length >= 3 && drawsOn(segKey, view));
+      return Boolean(pts && pts.length >= 3 && (drawsOn(segKey, view) || fillDrawsOn(segKey, view, layer)));
     });
     if (!hasDrawableView) continue;
 
@@ -174,11 +174,12 @@ export function PrintBodyMap({
         {/* Symptom fills (multiply-blended so anatomical line art stays sharp) */}
         <g clipPath={`url(#${clipId})`} style={{ mixBlendMode: 'multiply' }}>
           {Object.entries(BC_SEGMENTS).map(([segKey, polys]) => {
-            const fill = layers.get(segKey)?.fill;
+            const layer = layers.get(segKey);
+            const fill = layer?.fill;
             if (!fill) return null;
             return VIEWS.map((view) => {
               const pts = polys[view];
-              if (!pts || pts.length < 3 || !drawsOn(segKey, view)) return null;
+              if (!pts || pts.length < 3 || !fillDrawsOn(segKey, view, layer)) return null;
               return (
                 <path
                   key={`${segKey}-${view}`}

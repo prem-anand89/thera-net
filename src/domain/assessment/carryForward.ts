@@ -44,6 +44,7 @@ export function hasCarriableComplaint(cc: ChiefComplaintV14 | undefined): boolea
   return Boolean(
     cc.presentingProblem?.trim() ||
       cc.anatomicalRegion ||
+      cc.complaintAreas?.length ||
       cc.primaryComplaint?.length ||
       cc.onset ||
       cc.limitedActivities?.some((a) => a.trim()),

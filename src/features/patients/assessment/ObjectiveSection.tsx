@@ -11,6 +11,7 @@ import type {
   RomRowV14,
   StrengthRowV14,
 } from '@/domain/assessment/payload';
+import { orderByArea } from '@/domain/assessment/areaExamItems';
 import { cleanAreas, neighbourRegions, regionsForAreas } from '@/domain/assessment/complaintAreas';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
 import { regionPrefix, splitRegionPrefix } from '@/domain/assessment/regionPrefix';
@@ -156,13 +157,16 @@ export function ObjectiveSection({
   const complaintAreas = payload.chiefComplaint.complaintAreas;
   const areaRegionsKey = regionsForAreas(complaintAreas).join('|');
   useEffect(() => {
-    const extra = areaRegionsKey ? (areaRegionsKey.split('|') as RegionKey[]).slice(1) : [];
-    if (!extra.length) return;
+    const extra = areaRegionsKey
+      ? (areaRegionsKey.split('|') as RegionKey[]).filter((r) => r !== effectiveRegionKey)
+      : [];
     setSecondaryRegions((prev) => {
-      const add = extra.filter((r) => !prev.includes(r));
-      return add.length ? [...prev, ...add] : prev;
+      // "Make main" can turn an open extra region into the main one: it must not show twice.
+      const kept = prev.filter((r) => r !== effectiveRegionKey);
+      const add = extra.filter((r) => !kept.includes(r));
+      return add.length || kept.length !== prev.length ? [...kept, ...add] : prev;
     });
-  }, [areaRegionsKey]);
+  }, [areaRegionsKey, effectiveRegionKey]);
   const [activeRegion, setActiveRegion] = useState<RegionKey | ''>(effectiveRegionKey);
   useEffect(() => {
     setActiveRegion(effectiveRegionKey);
@@ -270,7 +274,9 @@ export function ObjectiveSection({
   const bulkItem = findObs('Muscle bulk');
   const edemaItem = findObs('Pitting edema');
   const scarringItem = findObs('Scarring');
-  const postureOptions = effectiveRegion ? (DEFORMITY_BY_REGION[effectiveRegion] ?? []) : [];
+  const postureOptions = effectiveRegion
+    ? orderByArea(DEFORMITY_BY_REGION[effectiveRegion] ?? [], effectiveRegion, complaintAreas)
+    : [];
   const selectedPostures = extractPostureFindings(obj);
   const postureOptionSet = new Set(postureOptions.map((p) => p.toLowerCase()));
   const customSelectedPostures = selectedPostures.filter(
@@ -876,7 +882,11 @@ export function ObjectiveSection({
           addLabel="Add a joint"
           region={effectiveRegion}
           complaintSide={complaintSide}
-          suggestions={effectiveRegion ? (JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? []) : []}
+          suggestions={
+            effectiveRegion
+              ? orderByArea(JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? [], effectiveRegion, complaintAreas)
+              : []
+          }
           grades={JOINT_MOBILITY_GRADES}
           rows={obj.jointMobility ?? []}
           onChangeRows={(next: NamedFindingV14[]) =>
@@ -898,7 +908,11 @@ export function ObjectiveSection({
           addLabel="Add a muscle"
           region={effectiveRegion}
           complaintSide={complaintSide}
-          suggestions={effectiveRegion ? (MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? []) : []}
+          suggestions={
+            effectiveRegion
+              ? orderByArea(MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? [], effectiveRegion, complaintAreas)
+              : []
+          }
           grades={MUSCLE_LENGTH_GRADES}
           rows={obj.muscleLength ?? []}
           onChangeRows={(next: NamedFindingV14[]) =>

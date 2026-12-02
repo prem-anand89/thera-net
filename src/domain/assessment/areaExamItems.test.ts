@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPECIAL_TESTS_BY_REGION } from '@/features/patients/assessment/objectiveCatalogs';
-import { splitByArea } from './areaExamItems';
+import { orderByArea, splitByArea } from './areaExamItems';
 
 describe('splitByArea', () => {
   it('ankle complaint: ankle tests first, Windlass under More; foot complaint the other way round', () => {
@@ -29,5 +29,16 @@ describe('splitByArea', () => {
     expect(splitByArea(tests, 'Ankle / Foot', ['knee']).more).toEqual([]);
     expect(splitByArea(tests, 'Ankle / Foot', undefined).more).toEqual([]);
     expect(splitByArea(SPECIAL_TESTS_BY_REGION.Knee, 'Knee', ['knee']).more).toEqual([]);
+  });
+});
+
+describe('orderByArea', () => {
+  it('puts the area\'s items first, keeps the rest', () => {
+    expect(orderByArea(['Talocrural', 'Subtalar', 'Midtarsal'], 'Ankle / Foot', ['heel'])).toEqual([
+      'Midtarsal',
+      'Talocrural',
+      'Subtalar',
+    ]);
+    expect(orderByArea(['Talocrural', 'Midtarsal'], 'Ankle / Foot', undefined)).toEqual(['Talocrural', 'Midtarsal']);
   });
 });

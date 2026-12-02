@@ -87,3 +87,9 @@ export function splitByArea(
   }
   return { first, more };
 }
+
+/** Short lists (joint mobility, muscle length, deformity chips): the area's items first, the rest after. */
+export function orderByArea(items: readonly string[], region: string, areas: readonly unknown[] | undefined): string[] {
+  const { first, more } = splitByArea(items, region, areas);
+  return [...first, ...more];
+}

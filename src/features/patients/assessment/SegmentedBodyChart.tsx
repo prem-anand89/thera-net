@@ -10,7 +10,7 @@ import {
   SEGMENT_NAMES,
   SEGMENT_TO_REGION,
 } from '@/domain/assessment/bodyChartSegments';
-import { chartKeysFor, chartLayers, type SegmentLayer } from '@/domain/assessment/chartLayers';
+import { chartKeysFor, chartLayers, fillDrawsOn, type SegmentLayer } from '@/domain/assessment/chartLayers';
 import {
   CHART_SYMPTOMS,
   type AssessmentPayloadV14,
@@ -375,7 +375,7 @@ function BodyChartCanvas({
                 const pts = polys[view];
                 if (!pts || pts.length < 3) return null;
                 const d = polygonPathD(pts);
-                const shows = drawsOn(segKey, view);
+                const shows = fillDrawsOn(segKey, view, layer);
                 const isHovered = hovered?.segKey === segKey && hovered?.view === view;
                 return (
                   <path
@@ -625,8 +625,10 @@ export function SegmentedBodyChart({
       const hasComplaint = layerFlags.complaints && Boolean(layer.fill || layer.primary);
       const hasHist = layerFlags.history && Boolean(layer.history);
       const findView = layerFlags.findings && layer.findings.length > 0 ? dotAnchor(segKey)?.view : undefined;
-      if ((drawsOn(segKey, 'front') && (hasComplaint || hasHist)) || findView === 'front') front++;
-      if (hasComplaint || hasHist || findView === 'back') back++;
+      const complaintFront = hasComplaint && fillDrawsOn(segKey, 'front', layer);
+      const complaintBack = hasComplaint && fillDrawsOn(segKey, 'back', layer);
+      if (complaintFront || (drawsOn(segKey, 'front') && hasHist) || findView === 'front') front++;
+      if (complaintBack || hasHist || findView === 'back') back++;
     }
     return { front, back };
   }, [layers, layerFlags]);
