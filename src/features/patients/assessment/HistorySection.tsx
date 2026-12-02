@@ -9,7 +9,13 @@ import {
   yearFromYearsAgo,
   yearsAgoFromYear,
 } from '@/domain/assessment/partialDate';
-import type { AssessmentPayloadV14, HistoryV14 } from '@/domain/assessment/payload';
+import { secondaryFromPainRow } from '@/domain/assessment/complaintSiteEdit';
+import {
+  RESIDUAL_TAGS,
+  type AssessmentPayloadV14,
+  type HistoryV14,
+  type ResidualTag,
+} from '@/domain/assessment/payload';
 import { REGION_OPTIONS } from '@/domain/assessment/regions';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { clinicToday } from '@/features/hep/useHepData';
@@ -41,7 +47,12 @@ const HIST_REGIONS: readonly { key: string; label: string }[] = [
 ];
 
 const SIDE_CHOICES = ['Left', 'Right', 'Bilateral', 'N/A'] as const;
-const RECOVERY_CHOICES: readonly RecoveryValue[] = ['Full', 'Partial', 'Ongoing', 'Unknown'];
+/** Recovery as three pills (stored values unchanged); 'Unknown' is only shown on an old row that already has it. */
+const RECOVERY_PILLS: readonly { value: Exclude<RecoveryValue, 'Unknown'>; label: string; tone: 'clear' | 'caution' | 'concern' }[] = [
+  { value: 'Full', label: 'Recovered', tone: 'clear' },
+  { value: 'Partial', label: 'Residual issues', tone: 'caution' },
+  { value: 'Ongoing', label: 'Still symptomatic', tone: 'concern' },
+];
 const PAIN_STATUS_CHOICES: readonly PainStatusValue[] = [
   'Resolved',
   'Ongoing intermittent',
@@ -450,6 +461,7 @@ interface UnifiedRow {
   detail?: string;
   recovery?: string;
   status?: string;
+  residual?: ResidualTag[];
   adherentScar?: boolean;
 }
 
@@ -494,6 +506,8 @@ export function HistorySection({
   // Re-sort trigger: incremented only when a date picker closes so rows never jump while picking a date.
   const [sortTick, setSortTick] = useState(0);
   const [openDateKey, setOpenDateKey] = useState<string | null>(null);
+  // "Still present" prompts dismissed or accepted in this session (never stored).
+  const [stillPresentDone, setStillPresentDone] = useState<Set<string>>(() => new Set());
 
   // Collapsed-by-default "+" disclosure state (never stored in payload; auto-opens when data exists)
   const [showTimeline, setShowTimeline] = useState(false);
@@ -533,6 +547,7 @@ export function HistorySection({
         side: s.side,
         detail: s.detail,
         recovery: s.recovery,
+        residual: s.residual,
         adherentScar: s.adherentScar,
       })),
       ...traumas.map((t, index) => ({
@@ -543,6 +558,8 @@ export function HistorySection({
         side: t.side,
         detail: t.detail,
         recovery: t.recovery,
+        residual: t.residual,
+        adherentScar: t.adherentScar,
       })),
       ...pains.map((r, index) => ({
         kind: 'pain' as const,
@@ -984,41 +1001,125 @@ export function HistorySection({
                           ))}
                         </select>
                       ) : (
-                        <select
+                        <div
+                          role="group"
                           aria-label={`${meta.label} ${row.index + 1} recovery`}
-                          disabled={readOnly}
-                          value={row.recovery ?? ''}
-                          onChange={(e) =>
-                            patchTimelineRow(row.kind, row.index, {
-                              recovery: e.target.value || undefined,
-                            })
-                          }
-                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6 tab:col-start-6 tab:row-start-1 tab:w-full`}
+                          className="order-8 flex flex-wrap gap-1 tab:order-6 tab:col-start-6 tab:row-start-1"
                         >
-                          <option value="">Recovery…</option>
-                          {RECOVERY_CHOICES.map((rec) => (
-                            <option key={rec} value={rec}>
-                              {rec}
-                            </option>
+                          {RECOVERY_PILLS.map((pill) => (
+                            <ChipButton
+                              key={pill.value}
+                              tone={pill.tone}
+                              selected={row.recovery === pill.value}
+                              disabled={readOnly}
+                              onClick={() => {
+                                const next = row.recovery === pill.value ? undefined : pill.value;
+                                patchTimelineRow(row.kind, row.index, {
+                                  recovery: next,
+                                  // Residual tags only make sense while something is left.
+                                  ...(next === 'Partial' || next === 'Ongoing'
+                                    ? {}
+                                    : { residual: undefined }),
+                                });
+                              }}
+                            >
+                              {pill.label}
+                            </ChipButton>
                           ))}
-                        </select>
+                          {row.recovery === 'Unknown' && (
+                            <ChipButton
+                              selected
+                              disabled={readOnly}
+                              onClick={() =>
+                                patchTimelineRow(row.kind, row.index, { recovery: undefined })
+                              }
+                            >
+                              Unknown
+                            </ChipButton>
+                          )}
+                        </div>
                       )}
 
-                      {row.kind === 'surgery' && (
-                        <span className="order-9 tab:order-9 tab:col-start-5 tab:row-start-2 tab:pl-1">
+                      {row.kind !== 'pain' && (
+                        <div
+                          role="group"
+                          aria-label={`${meta.label} ${row.index + 1} residual`}
+                          className="order-9 flex flex-wrap items-center gap-1 tab:order-9 tab:col-start-5 tab:col-span-2 tab:row-start-2 tab:pl-1"
+                        >
                           <ChipButton
                             selected={Boolean(row.adherentScar)}
                             disabled={readOnly}
                             onClick={() =>
-                              patchTimelineRow('surgery', row.index, {
+                              patchTimelineRow(row.kind, row.index, {
                                 adherentScar: row.adherentScar ? undefined : true,
                               })
                             }
                           >
                             Adherent scar
                           </ChipButton>
-                        </span>
+                          {(row.recovery === 'Partial' || row.recovery === 'Ongoing') &&
+                            RESIDUAL_TAGS.map((tag) => (
+                              <ChipButton
+                                key={tag}
+                                selected={Boolean(row.residual?.includes(tag))}
+                                disabled={readOnly}
+                                onClick={() => {
+                                  const cur = row.residual ?? [];
+                                  const next = cur.includes(tag)
+                                    ? cur.filter((t) => t !== tag)
+                                    : [...cur, tag];
+                                  patchTimelineRow(row.kind, row.index, {
+                                    residual: next.length ? next : undefined,
+                                  });
+                                }}
+                              >
+                                {tag}
+                              </ChipButton>
+                            ))}
+                        </div>
                       )}
+
+                      {row.kind === 'pain' &&
+                        !readOnly &&
+                        (row.status === 'Ongoing intermittent' || row.status === 'Ongoing constant') &&
+                        !stillPresentDone.has(`${row.kind}-${row.index}`) && (
+                          <div
+                            role="status"
+                            data-testid="still-present-prompt"
+                            className="order-9 flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] tab:col-span-6 tab:row-start-2"
+                          >
+                            <span>Still present — add as a secondary complaint?</span>
+                            <Button
+                              type="button"
+                              onClick={() => {
+                                const sec = secondaryFromPainRow(crypto.randomUUID(), row, todayIso);
+                                onChange((prev) => ({
+                                  ...prev,
+                                  chiefComplaint: {
+                                    ...prev.chiefComplaint,
+                                    secondaryComplaints: [
+                                      ...(prev.chiefComplaint.secondaryComplaints ?? []),
+                                      sec,
+                                    ],
+                                  },
+                                }));
+                                setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`));
+                              }}
+                              className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2.5 py-0.5 font-semibold hover:bg-[var(--amber-light)]"
+                            >
+                              Add
+                            </Button>
+                            <Button
+                              type="button"
+                              onClick={() =>
+                                setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`))
+                              }
+                              className="px-1 font-medium underline"
+                            >
+                              Not now
+                            </Button>
+                          </div>
+                        )}
 
                       {!readOnly && (
                         <Button

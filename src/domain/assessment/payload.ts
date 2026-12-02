@@ -135,6 +135,10 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
   neuro?: { affectedSide?: string; howStarted?: string; symptoms?: string[] };
 }
 
+/** What is still left after a past surgery or injury (shown when Residual issues or Still symptomatic is chosen). */
+export const RESIDUAL_TAGS = ['Stiffness', 'Weakness', 'Instability', 'Occasional pain'] as const;
+export type ResidualTag = (typeof RESIDUAL_TAGS)[number];
+
 export interface HistoryV14 {
   /** Partial ISO dates (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). Rows keep any v1.3 fields on upcast. */
   surgeries?: (Partial<SurgeryEntry> & {
@@ -143,6 +147,7 @@ export interface HistoryV14 {
     side?: string;
     detail?: string;
     recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
+    residual?: ResidualTag[];
     adherentScar?: boolean;
   })[];
   traumas?: (Partial<TraumaEntry> & {
@@ -151,6 +156,8 @@ export interface HistoryV14 {
     side?: string;
     detail?: string;
     recovery?: 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
+    residual?: ResidualTag[];
+    adherentScar?: boolean;
   })[];
   previousPainHistory?: Record<string, unknown>[];
   medicalConditions?: string[];

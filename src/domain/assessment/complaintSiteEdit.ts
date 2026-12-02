@@ -7,7 +7,8 @@
  *  - Head / Face problems follow the head and face areas;
  *  - changing the main region drops aggravating movements the new region does not offer (typed "other" is kept).
  */
-import { AGGRAVATING_BY_REGION } from './catalogs';
+import { AGGRAVATING_BY_REGION, bandFromExact } from './catalogs';
+import { monthsAgo } from './chartLayers';
 import {
   cleanAreas,
   COMPLAINT_AREAS,
@@ -160,4 +161,39 @@ export function promoteAreaToPrimary(cc: ChiefComplaintV14, area: ComplaintAreaK
     delete next[k];
   }
   return withPrimaryAreas(next, [area]);
+}
+
+/** Region → its one obvious area (regions that cover several areas are left for the therapist to pick). */
+const OBVIOUS_AREA: Readonly<Partial<Record<RegionKey, ComplaintAreaKey>>> = {
+  'Head / Face': 'head',
+  'Cervical Spine': 'neck',
+  'Thoracic Spine': 'upperBack',
+  'Lumbar Spine': 'lowBack',
+  Shoulder: 'shoulder',
+  Elbow: 'elbow',
+  Knee: 'knee',
+};
+
+/**
+ * "Still present — add as a secondary complaint?": a secondary complaint from an ongoing past-pain row. Region, side
+ * and Since come from the row; the area is set only when the region has one obvious area.
+ */
+export function secondaryFromPainRow(
+  id: string,
+  row: { region?: string; side?: string; date?: string },
+  today: string,
+): SecondaryComplaintV14 {
+  const out: SecondaryComplaintV14 = { id };
+  const region = row.region as RegionKey | undefined;
+  if (region && region in AGGRAVATING_BY_REGION) {
+    out.region = region;
+    const area = OBVIOUS_AREA[region];
+    if (area) out.complaintAreas = [area];
+  }
+  if (row.side === 'Left' || row.side === 'Right' || row.side === 'Bilateral') out.side = row.side;
+  const months = monthsAgo(row.date, today);
+  if (Number.isFinite(months) && months >= 1) {
+    out.since = months >= 24 ? 'Years' : bandFromExact(months, 'months');
+  }
+  return out;
 }

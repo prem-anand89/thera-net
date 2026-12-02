@@ -9,6 +9,14 @@ const RECOVERY_PHRASE: Readonly<Record<string, string>> = {
   Unknown: 'recovery unknown',
 };
 
+/** With residual tags (new wording): "healed with residual stiffness and instability" / "still symptomatic: …". */
+function recoveryWithResidual(rec: string, residual: readonly string[]): string | null {
+  const tags = residual.map((t) => t.toLowerCase());
+  if (!tags.length || (rec !== 'Partial' && rec !== 'Ongoing')) return null;
+  const list = tags.length > 1 ? `${tags.slice(0, -1).join(', ')} and ${tags[tags.length - 1]}` : tags[0];
+  return rec === 'Partial' ? `healed with residual ${list}` : `still symptomatic (${list})`;
+}
+
 interface TimelineEntry {
   k: number;
   t: string;
@@ -29,6 +37,7 @@ interface RawHistRow {
   procedure?: string;
   recovery?: string;
   status?: string;
+  residual?: readonly string[];
   adherentScar?: boolean;
 }
 
@@ -53,7 +62,9 @@ function formatHistRows(rows: readonly RawHistRow[], label: string, full: boolea
 
     if (!head && !rec && !scar) continue;
 
-    const recTxt = rec ? (RECOVERY_PHRASE[rec] ?? rec.toLowerCase()) : '';
+    const recTxt = rec
+      ? (recoveryWithResidual(rec, row.residual ?? []) ?? RECOVERY_PHRASE[rec] ?? rec.toLowerCase())
+      : '';
     const body = [head, recTxt, scar ? 'adherent scar' : ''].filter(Boolean).join(', ');
     out.push({ k: histSortKey(date), t: `${label}: ${body}` });
   }

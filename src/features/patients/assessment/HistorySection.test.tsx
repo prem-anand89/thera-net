@@ -58,7 +58,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Surgery 1 detail'), {
       target: { value: 'Meniscectomy' },
     });
-    fireEvent.change(screen.getByLabelText('Surgery 1 recovery'), { target: { value: 'Full' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 recovery' })).getByRole('button', { name: 'Recovered' }));
     fireEvent.click(screen.getByRole('button', { name: 'Adherent scar' }));
 
     // 2. Past Injury: 2018, Ankle / Foot, Left, Ankle sprain, Partial
@@ -73,7 +73,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Injury 1 detail'), {
       target: { value: 'Ankle sprain' },
     });
-    fireEvent.change(screen.getByLabelText('Injury 1 recovery'), { target: { value: 'Partial' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 recovery' })).getByRole('button', { name: 'Residual issues' }));
 
     // 3. Past Pain Episode: 2023-09, Shoulder, Left, Ongoing intermittent
     fireEvent.click(screen.getByRole('button', { name: '+ Pain Episode' }));
@@ -413,12 +413,13 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     expect(injuryGrid.className).toContain('tab:grid');
     expect(injuryGrid.className).toContain('tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem]');
 
-    const surgeryRecovery = screen.getByLabelText('Surgery 1 recovery');
-    const injuryRecovery = screen.getByLabelText('Injury 1 recovery');
+    const surgeryRecovery = screen.getByRole('group', { name: 'Surgery 1 recovery' });
+    const injuryRecovery = screen.getByRole('group', { name: 'Injury 1 recovery' });
     expect(surgeryRecovery.className).toContain('tab:col-start-6');
     expect(injuryRecovery.className).toContain('tab:col-start-6');
 
-    const scarBtn = screen.getByRole('button', { name: 'Adherent scar' });
+    const scarBtn = within(surgeryRow).getByRole('button', { name: 'Adherent scar' });
+    expect(within(injuryRow).getByRole('button', { name: 'Adherent scar' })).toBeTruthy();
     expect(scarBtn.parentElement?.className).toContain('tab:col-start-5');
     expect(scarBtn.parentElement?.className).toContain('tab:row-start-2');
 
@@ -463,5 +464,72 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     } finally {
       rafSpy.mockRestore();
     }
+  });
+});
+
+
+describe('History — recovery pills, residual tags, still-present prompt', { timeout: 60_000 }, () => {
+  const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+  it('pills store the old values; tags show only while something is left and clear on Recovered; the scar stays', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
+    const rec = () => screen.getByRole('group', { name: 'Injury 1 recovery' });
+    const resid = () => screen.getByRole('group', { name: 'Injury 1 residual' });
+
+    expect(within(resid()).queryByRole('button', { name: 'Stiffness' })).toBeNull();
+    fireEvent.click(within(rec()).getByRole('button', { name: 'Residual issues' }));
+    expect(read().history.traumas?.[0].recovery).toBe('Partial');
+    fireEvent.click(within(resid()).getByRole('button', { name: 'Stiffness' }));
+    fireEvent.click(within(resid()).getByRole('button', { name: 'Instability' }));
+    fireEvent.click(within(resid()).getByRole('button', { name: 'Adherent scar' }));
+    expect(read().history.traumas?.[0].residual).toEqual(['Stiffness', 'Instability']);
+    expect(screen.getByTestId('hx-fold').textContent).toContain('healed with residual stiffness and instability');
+
+    fireEvent.click(within(rec()).getByRole('button', { name: 'Recovered' }));
+    expect(read().history.traumas?.[0].recovery).toBe('Full');
+    expect(read().history.traumas?.[0].residual).toBeUndefined();
+    expect(read().history.traumas?.[0].adherentScar).toBe(true);
+    expect(within(resid()).queryByRole('button', { name: 'Stiffness' })).toBeNull();
+  });
+
+  it('an old note keeps "Unknown" on its row; new rows never offer it', () => {
+    const p = emptyPayloadV14();
+    p.history.surgeries = [{ region: 'Knee', recovery: 'Unknown' }];
+    render(<Harness initial={p} />);
+    expect(screen.getByRole('button', { name: 'Unknown' })).toBeTruthy();
+    cleanup();
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Surgery' }));
+    expect(screen.queryByRole('button', { name: 'Unknown' })).toBeNull();
+  });
+
+  it('an ongoing past pain offers "add as a secondary complaint"; Add creates one, Not now hides the prompt', () => {
+    const p = emptyPayloadV14();
+    p.history.previousPainHistory = [{ date: '2024-06', region: 'Knee', side: 'Left', detail: 'Knee ache', status: 'Ongoing constant' }];
+    render(<Harness initial={p} today="2026-11-27" />);
+    expect(screen.getByTestId('still-present-prompt')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.queryByTestId('still-present-prompt')).toBeNull();
+    const sec = read().chiefComplaint.secondaryComplaints ?? [];
+    expect(sec).toHaveLength(1);
+    expect(sec[0]).toMatchObject({ complaintAreas: ['knee'], region: 'Knee', side: 'Left', since: 'Years' });
+
+    cleanup();
+    const q = emptyPayloadV14();
+    q.history.previousPainHistory = [{ date: '2026-09', region: 'Hip', side: 'Right', status: 'Ongoing intermittent' }];
+    render(<Harness initial={q} today="2026-11-27" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByTestId('still-present-prompt')).toBeNull();
+    expect(read().chiefComplaint.secondaryComplaints).toBeUndefined();
+  });
+
+  it('a resolved past pain shows no prompt', () => {
+    const p = emptyPayloadV14();
+    p.history.previousPainHistory = [{ region: 'Knee', status: 'Resolved' }];
+    render(<Harness initial={p} />);
+    expect(screen.queryByTestId('still-present-prompt')).toBeNull();
   });
 });

@@ -138,3 +138,14 @@ describe('firstAreaMentioned', () => {
     expect(firstAreaMentioned('feels tired')).toBeUndefined();
   });
 });
+
+describe('secondaryFromPainRow', () => {
+  it('takes region, side and Since from the row; the area only where the region has one obvious area', async () => {
+    const { secondaryFromPainRow } = await import('./complaintSiteEdit');
+    expect(secondaryFromPainRow('s', { region: 'Knee', side: 'Left', date: '2026-08' }, '2026-11-27')).toEqual({
+      id: 's', region: 'Knee', complaintAreas: ['knee'], side: 'Left', since: '1-3 months',
+    });
+    expect(secondaryFromPainRow('s', { region: 'Hip', side: 'N/A' }, '2026-11-27')).toEqual({ id: 's', region: 'Hip' });
+    expect(secondaryFromPainRow('s', { region: 'Other' }, '2026-11-27')).toEqual({ id: 's' });
+  });
+});
