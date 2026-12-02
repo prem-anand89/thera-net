@@ -2,6 +2,9 @@
  * PV grid rules (FM plan rev 3.1, §4.3), kept from the prototype: 10 points per side, three layouts, rows by visit and
  * segment, earlier visits read-only. Pure; the screen only draws what these return.
  */
+import { segmentNeighbours, type StecSegment } from '../assessment/complaintAreas';
+import type { HistoryV14 } from '../assessment/payload';
+import { fmHistoryRows } from './fmHistory';
 import { cellKey, FM_SEGMENTS, gradeRank, type FmCell, type FmModuleV1, type FmPlane, type FmSegment, type FmSide, type PvGrade, type PvPostGrade } from './fmPayload';
 
 export type PvLayout = 'cf-cc' | 'ante-retro' | 'cc-only';
@@ -114,3 +117,54 @@ export const clearCell = (fm: FmModuleV1 | undefined, p: Point): FmModuleV1 => p
 
 /** Colour step for a grade (1 → g1 … 3+ → g5; 0 → g0). */
 export const gradeTone = (g: string | undefined): string => (g === undefined ? '' : `g${gradeRank(g)}`);
+
+// ---- what to palpate next (owner, 2026-12-03) ----
+
+export interface GridSuggestion {
+  segment: FmSegment;
+  /** Why it is offered: "old injury · residual issues", "next to HU, SC". */
+  why: string;
+}
+
+const stecOf = (s: FmSegment): StecSegment => (s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : (s as StecSegment));
+const covered = (inGrid: readonly FmSegment[]) => new Set(inGrid.map(stecOf));
+
+/**
+ * Segments to add to the grid next: old injuries and surgeries from History first (with the reason), then the
+ * segments next to the rows already in the grid. Nothing already in the grid, nothing twice. The full list stays
+ * behind "Other segments".
+ */
+export function gridSuggestions(
+  history: HistoryV14,
+  inGrid: readonly FmSegment[],
+): { fromHistory: GridSuggestion[]; neighbours: GridSuggestion[] } {
+  const have = covered(inGrid);
+  const seen = new Set<string>();
+  const fromHistory: GridSuggestion[] = [];
+  for (const r of fmHistoryRows(history)) {
+    // Every surgery and injury counts; a past pain episode only while it is still ongoing.
+    if (r.kind === 'Past pain' && r.tone !== 'rust') continue;
+    const what = r.kind === 'Surgery' ? 'surgery' : r.kind === 'Injury' ? 'old injury' : 'ongoing pain';
+    const detail = r.residual.length || r.status === 'Residual issues' ? 'residual issues'
+      : r.status === 'Still symptomatic' ? 'still symptomatic'
+      : r.scar ? 'adherent scar'
+      : r.status?.toLowerCase() ?? '';
+    for (const seg of r.segments) {
+      const k = stecOf(seg);
+      if (have.has(k) || seen.has(k)) continue;
+      seen.add(k);
+      fromHistory.push({ segment: seg, why: [what + (r.date ? ` ${r.date.slice(0, 4)}` : ''), detail].filter(Boolean).join(' · ') });
+    }
+  }
+  const nextTo = new Map<StecSegment, StecSegment[]>();
+  for (const g of inGrid) {
+    for (const n of segmentNeighbours(stecOf(g))) {
+      if (have.has(n) || seen.has(n)) continue;
+      nextTo.set(n, [...(nextTo.get(n) ?? []), stecOf(g)]);
+    }
+  }
+  const neighbours = [...nextTo.entries()]
+    .sort((a, b) => b[1].length - a[1].length || bySegmentOrder(a[0], b[0]))
+    .map(([segment, from]) => ({ segment: segment as FmSegment, why: `next to ${[...new Set(from)].join(', ')}` }));
+  return { fromHistory, neighbours };
+}

@@ -68,3 +68,32 @@ describe('cell edits', () => {
     expect(gradeTone(undefined)).toBe('');
   });
 });
+
+describe('gridSuggestions — what to palpate next', () => {
+  it('History first (surgery, injury, ongoing pain) with the reason; then neighbours of the rows; nothing twice', async () => {
+    const { gridSuggestions } = await import('./fmGrid');
+    const s = gridSuggestions(
+      {
+        traumas: [{ date: '2022-04', region: 'Elbow', side: 'Right', recovery: 'Partial', residual: ['Weakness'] }],
+        surgeries: [{ date: '2019-03', region: 'Knee', recovery: 'Full', adherentScar: true }],
+        previousPainHistory: [{ region: 'Lumbar Spine', status: 'Resolved' }],
+      },
+      ['CL', 'SC', 'HU'],
+    );
+    expect(s.fromHistory).toEqual([
+      { segment: 'CU', why: 'old injury 2022 · residual issues' },
+      { segment: 'GE', why: 'surgery 2019 · adherent scar' },
+    ]);
+    // TH touches CL, SC and HU; CP touches CL; CU is already offered from History.
+    expect(s.neighbours).toEqual([
+      { segment: 'TH', why: 'next to CL, SC, HU' },
+      { segment: 'CP', why: 'next to CL' },
+    ]);
+  });
+  it('segments already in the grid are never offered; CP1 counts as the head', async () => {
+    const { gridSuggestions } = await import('./fmGrid');
+    const s = gridSuggestions({ traumas: [{ region: 'Head / Face' }] }, ['CP2', 'CL']);
+    expect(s.fromHistory).toEqual([]);
+    expect(s.neighbours.map((n) => n.segment)).toEqual(['TH', 'SC', 'HU']);
+  });
+});

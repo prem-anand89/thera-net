@@ -31,6 +31,11 @@ import { FmCardHeader } from './FmCardHeader';
 const GROUP_LABEL = 'Segment';
 const segmentName = (s: FmSegment): string => SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
 
+/** Card 1 column bands (owner, 2026-12-03): grey = read from the Chief complaint, teal = FM's own entries. */
+const CORE_COL = 'bg-[#f8f8f7]';
+const CORE_CELL = 'bg-[#f8f8f7] text-[#4b5257]';
+const FM_COL = 'bg-[var(--teal-mist)] text-[var(--teal-strong)]';
+
 const ROLE_HEAD: Readonly<Record<FmRole, { title: string; note: string }>> = {
   SiPa: { title: 'Primary · SiPa', note: 'neighbouring segments only' },
   PaConc: { title: 'Concurrent · PaConc', note: 'creates a secondary complaint' },
@@ -154,8 +159,7 @@ export function FmSegmentsCard({
       <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}
       {row.fromCore && (
         <span className="block text-[11px] text-[var(--muted)]">
-          ↳ Chief complaint{row.main ? ' · main area' : ''}
-          {row.radiates ? ' · radiates' : ''}
+          ↳ Chief complaint{row.radiates ? ' · radiates' : ''}
         </span>
       )}
       {(row.segment === 'CP' || row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3') && !readOnly && (
@@ -180,7 +184,7 @@ export function FmSegmentsCard({
       disabled={readOnly}
       value={row.vrs ?? ''}
       onChange={(e) => updateFm((cur) => patchSegmentExtra(cur, row, { vrs: e.target.value === '' ? null : Number(e.target.value) }))}
-      className={`font-num w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-sm tabular-nums disabled:opacity-60 ${row.vrsSuggested ? 'italic text-[var(--muted)]' : ''}`}
+      className={`font-num h-9 w-14 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-[15px] font-semibold tabular-nums focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:opacity-60 ${row.vrsSuggested ? 'italic font-normal text-[var(--muted)]' : ''}`}
     />
   );
   const painfulCell = (row: FmSegmentRow) => (
@@ -233,6 +237,17 @@ export function FmSegmentsCard({
       </Button>
     );
   const traumaText = (row: FmSegmentRow) => (row.trauma ? (row.trauma === 'Yes' ? 'Yes' : 'No') : '—');
+  const traumaCell = (row: FmSegmentRow) =>
+    row.trauma === 'Yes' ? (
+      <span className="rounded-full bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">Yes</span>
+    ) : (
+      <span className="text-[var(--muted)]">{traumaText(row)}</span>
+    );
+  const sidePill = (row: FmSegmentRow) => (
+    <span className="inline-grid h-6 min-w-7 place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-xs font-bold">
+      {sideLetter(row.side) || '—'}
+    </span>
+  );
 
   const groups: FmRole[] = ['SiPa', 'PaConc', 'Int'];
   const visibleGroups = groups.filter((r) => r !== 'Int' || rows.some((x) => x.role === 'Int'));
@@ -287,9 +302,27 @@ export function FmSegmentsCard({
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
           <table className="w-full min-w-[640px] border-collapse text-[13px]">
             <thead>
-              <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
-                {['Segment', 'Side', 'Duration', 'Trauma', 'VRS', 'Painful movements', ''].map((h, i) => (
-                  <th key={i} className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold">
+              {/* Two bands (owner, 2026-12-03): the complaint's facts in grey, FM's own entries in teal. */}
+              <tr className="text-left">
+                <th rowSpan={2} className="whitespace-nowrap border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 align-bottom text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Segment
+                </th>
+                <th colSpan={3} className={`${CORE_COL} border-l-2 border-l-[var(--border)] px-2.5 pb-0.5 pt-1.5 text-xs font-semibold text-[var(--ink)]`}>
+                  From Chief complaint
+                </th>
+                <th colSpan={2} className={`${FM_COL} border-l-2 border-l-[var(--border)] px-2.5 pb-0.5 pt-1.5 text-xs font-semibold`}>
+                  FM
+                </th>
+                <th rowSpan={2} className="border-b border-[var(--border)] bg-[var(--paper)]" aria-hidden="true" />
+              </tr>
+              <tr className="text-left text-[11px] uppercase tracking-wide">
+                {(['Side', 'Duration', 'Trauma'] as const).map((h, i) => (
+                  <th key={h} className={`${CORE_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold text-[var(--muted)] ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}>
+                    {h}
+                  </th>
+                ))}
+                {(['VRS', 'Painful movements'] as const).map((h, i) => (
+                  <th key={h} className={`${FM_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}>
                     {h}
                   </th>
                 ))}
@@ -307,10 +340,10 @@ export function FmSegmentsCard({
                   ...groupRows.map((row) => (
                     <tr key={row.key} data-testid="fm-seg-row" className="border-b border-[var(--border)]/60 align-top last:border-b-0">
                       <td className="whitespace-nowrap px-2.5 py-2">{segCell(row)}</td>
-                      <td className="px-2.5 py-2">{sideLetter(row.side) || '—'}</td>
-                      <td className="whitespace-nowrap px-2.5 py-2">{row.duration ?? '—'}</td>
-                      <td className="whitespace-nowrap px-2.5 py-2">{traumaText(row)}</td>
-                      <td className="px-2.5 py-2">{vrsInput(row)}</td>
+                      <td className={`${CORE_CELL} border-l-2 border-l-[var(--border)] px-2.5 py-2`}>{sidePill(row)}</td>
+                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>{row.duration ?? '—'}</td>
+                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>{traumaCell(row)}</td>
+                      <td className="border-l-2 border-l-[var(--border)] px-2.5 py-2">{vrsInput(row)}</td>
                       <td className="px-2.5 py-2">{painfulCell(row)}</td>
                       <td className="px-1 py-2">{removeBtn(row)}</td>
                     </tr>

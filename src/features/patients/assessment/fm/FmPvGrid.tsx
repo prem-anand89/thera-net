@@ -20,6 +20,7 @@ import {
   bySegmentOrder,
   clearCell,
   gradeTone,
+  gridSuggestions,
   hiddenCfCount,
   layoutPlanes,
   orderEarlierVisits,
@@ -153,6 +154,7 @@ export function FmPvGrid({
   const [sideChoice, setSideChoice] = useState<SideView | null>(null);
   const [full, setFull] = useState(false);
   const [addGroup, setAddGroup] = useState<ComplaintAreaGroup | null>(null);
+  const [showOthers, setShowOthers] = useState(false);
   const [picked, setPicked] = useState<{ point: Point; top: number; left: number } | null>(null);
   const cellRefs = useRef(new Map<string, HTMLButtonElement>());
   const popRef = useRef<HTMLDivElement>(null);
@@ -168,6 +170,11 @@ export function FmPvGrid({
   const groups = PV_LAYOUTS[layout];
   const counts = sideCounts(cells);
   const todaySegs = todayGridSegments(card1, cells, added);
+  const suggest = gridSuggestions(payload.history, todaySegs);
+  const addRow = (seg: FmSegment) => {
+    setAdded((a) => (a.includes(seg) ? a : [...a, seg]));
+    setAddGroup(null);
+  };
   const visits = orderEarlierVisits(earlier);
   const shownVisits = visit === 'today' ? [] : showOlder ? visits : visits.slice(-2);
   const olderHidden = visit === 'all' && !showOlder ? visits.length - shownVisits.length : 0;
@@ -397,7 +404,7 @@ export function FmPvGrid({
         <table className={`w-full table-fixed border-separate border-spacing-0 text-xs ${minW}`} aria-label="Palpatory verification grid">
           <colgroup>
             {showDate && <col className={isPhone ? 'w-10' : 'w-[52px]'} />}
-            <col className={names ? 'w-[124px]' : isPhone ? 'w-10' : 'w-12'} />
+            <col className={names ? 'w-[190px]' : isPhone ? 'w-10' : 'w-12'} />
             {sides.flatMap((s) => planes.map((p) => <col key={`${s}-${p}`} />))}
             {showRemoveCol && <col className="w-8" />}
           </colgroup>
@@ -481,28 +488,66 @@ export function FmPvGrid({
       </div>
 
       {!readOnly && (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="font-semibold text-[var(--muted)]">+ Add segment to grid:</span>
-            {COMPLAINT_AREA_GROUPS.map((g) => (
-              <ChipButton key={g.key} selected={addGroup === g.key} onClick={() => setAddGroup(addGroup === g.key ? null : g.key)}>
-                {g.label}
-              </ChipButton>
-            ))}
+        // What to palpate next (owner, 2026-12-03): old injuries from History, then the segments next to the rows
+        // already in the grid; the full list stays closed under "Other segments".
+        <div data-testid="pv-add" className="space-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs">
+          {suggest.fromHistory.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Add from History">
+              <span className="min-w-[9.5rem] font-semibold text-[var(--ink)]">From History</span>
+              {suggest.fromHistory.map((g) => (
+                <button
+                  key={g.segment}
+                  type="button"
+                  onClick={() => addRow(g.segment)}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-light)] px-3 text-[12.5px] text-[var(--amber-strong)] hover:brightness-95"
+                >
+                  + <b className="font-num">{g.segment}</b> {segName(g.segment)}
+                  <span className="text-[11.5px] opacity-80">· {g.why}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {suggest.neighbours.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Add next along the chain">
+              <span className="min-w-[9.5rem] font-semibold text-[var(--ink)]">Next along the chain</span>
+              {suggest.neighbours.map((g) => (
+                <button
+                  key={g.segment}
+                  type="button"
+                  onClick={() => addRow(g.segment)}
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-dashed border-[var(--teal)] bg-[var(--surface)] px-3 text-[12.5px] text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
+                >
+                  + <b className="font-num">{g.segment}</b> {segName(g.segment)}
+                  <span className="text-[11.5px] text-[var(--muted)]">· {g.why}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              aria-expanded={showOthers}
+              onClick={() => {
+                setShowOthers((v) => !v);
+                setAddGroup(null);
+              }}
+              className="min-h-8 font-semibold text-[var(--teal)] hover:underline"
+            >
+              {showOthers ? '▾' : '▸'} Other segments
+            </Button>
+            {showOthers &&
+              COMPLAINT_AREA_GROUPS.map((g) => (
+                <ChipButton key={g.key} selected={addGroup === g.key} onClick={() => setAddGroup(addGroup === g.key ? null : g.key)}>
+                  {g.label}
+                </ChipButton>
+              ))}
           </div>
-          {addGroup && (
+          {showOthers && addGroup && (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Segments to add to the grid">
               {segmentsOfGroup(addGroup, true)
                 .filter((s) => !todaySegs.includes(s))
                 .map((s) => (
-                  <ChipButton
-                    key={s}
-                    selected={false}
-                    onClick={() => {
-                      setAdded((a) => [...a, s]);
-                      setAddGroup(null);
-                    }}
-                  >
+                  <ChipButton key={s} selected={false} onClick={() => addRow(s)}>
                     <span className="font-num">{s}</span> {segName(s)}
                   </ChipButton>
                 ))}

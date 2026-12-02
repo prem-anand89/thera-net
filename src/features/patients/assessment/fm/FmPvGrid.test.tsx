@@ -108,6 +108,7 @@ describe('PV grid', () => {
 
   it('+ Add segment to grid adds a row; grading it saves; ✕ on an added row clears it with Undo', () => {
     render(<Harness initial={knee()} />);
+    fireEvent.click(screen.getByRole('button', { name: '▸ Other segments' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lower limb' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Segments to add to the grid' })).getByRole('button', { name: /CX/ }));
     expect(screen.getAllByTestId('pv-row')).toHaveLength(2);
@@ -169,5 +170,25 @@ describe('PV grid', () => {
     expect(screen.queryByRole('button', { name: /GE right La/ })).toBeNull();
     expect(screen.getByRole('img', { name: 'GE right La, grade 2' })).toBeTruthy();
     expect(screen.queryByText('+ Add segment to grid:')).toBeNull();
+  });
+});
+
+describe('PV grid — what to palpate next', () => {
+  it('offers old injuries from History, then neighbours of the rows; one tap adds a row; the full list stays closed', () => {
+    const p = knee();
+    p.history.traumas = [{ date: '2023-06', region: 'Ankle / Foot', side: 'Right', recovery: 'Partial', residual: ['Instability'] }];
+    render(<Harness initial={p} />);
+    const hist = screen.getByRole('group', { name: 'Add from History' });
+    expect(hist.textContent).toContain('old injury 2023 · residual issues');
+    const chain = screen.getByRole('group', { name: 'Add next along the chain' });
+    expect(within(chain).getByRole('button', { name: /CX/ }).textContent).toContain('next to GE');
+    expect(within(chain).queryByRole('button', { name: /TA/ })).toBeNull(); // already offered from History
+    expect(screen.queryByRole('button', { name: 'Lower limb' })).toBeNull(); // full list closed
+    fireEvent.click(within(hist).getByRole('button', { name: /TA/ }));
+    expect(screen.getAllByTestId('pv-row')).toHaveLength(2);
+    // TA is now a row and no longer offered; the injury's region (Ankle / Foot) also covers PE, which stays offered.
+    const after = screen.getByRole('group', { name: 'Add from History' });
+    expect(within(after).queryByRole('button', { name: /TA/ })).toBeNull();
+    expect(within(after).getByRole('button', { name: /PE/ })).toBeTruthy();
   });
 });
