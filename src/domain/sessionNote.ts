@@ -8,6 +8,7 @@
  * reviews (noteDepth: 'visit' | 'progress', outcomes, goalCheckins,
  * planOfCare). v1.0 notes upcast with noteDepth: 'progress' so their
  * assessment and plan remain visible.
+import { cleanFm, type FmModuleV1 } from './fm/fmPayload';
  */
 import type { OutcomeEntryV14 } from './assessment/outcomes/types';
 
@@ -165,7 +166,8 @@ export interface SessionNotePayload {
   assessment: SessionAssessment;
   plan: SessionPlan;
   nextVisitMemo?: string | null;
-  fmTreated?: { segment: string; side: string; plane: string }[];
+  /** Today's FM points and Mo/Ve (the same shape as the assessment's `modules.fm`); present only for an FM patient. */
+  fm?: FmModuleV1;
   outcomes?: OutcomeEntryV14[];
   goalCheckins?: SessionGoalCheckin[];
   planOfCare?: SessionPlanOfCare;
@@ -217,6 +219,10 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
     kind: 'session',
     noteDepth,
     subjective: {
+  // FM data is read through the FM cleaner (junk is dropped, never carried).
+  const fm = cleanFm(stored.fm);
+  if (fm) merged.fm = fm;
+  else delete merged.fm;
       ...base.subjective,
       ...(rawSubj as Partial<SessionNotePayload['subjective']>),
     },

@@ -118,6 +118,15 @@ describe('a removed progress review leaves no review fields (A12)', () => {
       plan: 'discharge',
       goalCheckins: [{ goalId: 'g', status: 'behind' }],
       planOfCare: { dischargeReason: 'Goals achieved' },
+
+describe('session note — FM data', () => {
+  it('a session payload keeps valid FM data and drops junk', () => {
+    const ok = upcastSessionPayload({ enrollmentId: 'e1', fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true }] } });
+    expect(ok.fm?.cells).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true }]);
+    expect('fm' in upcastSessionPayload({ enrollmentId: 'e1', fm: 'junk' })).toBe(false);
+    expect('fm' in upcastSessionPayload({ enrollmentId: 'e1' })).toBe(false);
+  });
+});
       outcomes: [{ id: 'lefs' }],
     };
     const visit = upcastSessionPayload({ ...stored, noteDepth: 'visit' });

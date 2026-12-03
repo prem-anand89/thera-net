@@ -31,7 +31,7 @@ import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { areaForRegion, secondaryFromArea, withPrimaryAreas } from '@/domain/assessment/complaintSiteEdit';
 import { FmTabs, type EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
-import { hasFmData, readFm } from '@/domain/fm/fmPayload';
+import { hasFmData } from '@/domain/fm/fmPayload';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
 import { InterventionSection } from './InterventionSection';
@@ -1553,12 +1553,7 @@ function AssessmentEditorInner() {
               onChange={editor.updatePayload}
               readOnly={editor.readOnly}
               density={isPhone ? 'phone' : isTablet ? 'tablet' : 'desktop'}
-              earlier={(() => {
-                const prevFm = editor.previous ? readFm(editor.previous) : undefined;
-                return prevFm && editor.previousDate
-                  ? [{ date: editor.previousDate, kind: 'assessment' as const, fm: prevFm }]
-                  : [];
-              })()}
+              earlier={editor.earlierFmVisits}
             />
           )}
           <div

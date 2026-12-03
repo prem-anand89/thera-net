@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicTimezone } from '@/domain/clinicRegion';
+import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
+import { episodeFmVisits } from '@/domain/fm/fmEpisode';
+import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { computeDerivedFieldsV14, emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
@@ -52,6 +55,8 @@ export interface AssessmentEditorState {
   previous: AssessmentPayloadV14 | null;
   /** Date (YYYY-MM-DD) the previous assessment was last saved; null when there is none. */
   previousDate: string | null;
+  /** Earlier FM visits of this episode (assessments and session notes), by clinical date; read, never copied. */
+  earlierFmVisits: EarlierVisit[];
   canCollectPayment: boolean;
   canUseExercises: boolean;
   /** The appointment this note came from, while it has no visit logged; null otherwise. */
@@ -137,6 +142,16 @@ export function useAssessmentEditor({
       const list = await repos.visits.list({ clinicId: clinic.id, patientId });
       return [...list].sort((a, b) => b.visitDate.localeCompare(a.visitDate))[0]?.therapistId ?? null;
     },
+    [clinic.id, patientId]
+  );
+
+  // The episode's earlier notes for the FM grid (read from them, never copied).
+  const episodeNotes = useLiveQuery(
+    () => (repos.consultationNotes.listByPatient ? repos.consultationNotes.listByPatient(clinic.id, patientId) : Promise.resolve([] as ConsultationNote[])),
+    [clinic.id, patientId]
+  );
+  const episodeVisits = useLiveQuery(
+    () => (repos.visits.list ? repos.visits.list({ clinicId: clinic.id, patientId }) : Promise.resolve([])),
     [clinic.id, patientId]
   );
 
@@ -636,6 +651,20 @@ export function useAssessmentEditor({
     [persistDraft]
   );
 
+  const earlierFmVisits = useMemo(() => {
+    const zone = clinicTimezone(clinic ?? {});
+    const visitDates = new Map<string, string>();
+    for (const v of episodeVisits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
+    const date = linkedVisit?.visitDate ?? (existingNote ? clinicalDateFor(existingNote, visitDates, zone) : clinicToday(clinic ?? {}));
+    return episodeFmVisits(episodeNotes ?? [], {
+      enrollmentId,
+      exceptId: persistedNoteId,
+      before: { date, updatedAt: existingNote?.updatedAt ?? '\uffff' },
+      visitDates,
+      zone,
+    });
+  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, linkedVisit, clinic]);
+
   return {
     ready,
     notFound,
@@ -650,6 +679,7 @@ export function useAssessmentEditor({
     payload,
     previous,
     previousDate,
+    earlierFmVisits,
     canCollectPayment,
     canUseExercises,
     unvisitedAppointment: unvisitedAppointment && !linkedVisitId ? unvisitedAppointment : null,
