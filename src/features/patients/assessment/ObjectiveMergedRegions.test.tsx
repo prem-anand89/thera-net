@@ -43,8 +43,10 @@ function addSecondaryRegionViaSelect(region: RegionKey) {
     fireEvent.click(openBtn);
   }
   const regionBlock = screen.getByTestId('objective-block-another-region');
-  const select = within(regionBlock).getByLabelText('Add another region');
-  fireEvent.change(select, { target: { value: region } });
+  const select = within(regionBlock).getByLabelText('Add another area');
+  // The picker lists individual areas; each opens its exam region.
+  const area = { Hip: 'hip', Knee: 'knee', 'Lumbar Spine': 'lowBack', 'Cervical Spine': 'neck', Shoulder: 'shoulder', Elbow: 'elbow' }[region as string] ?? 'hip';
+  fireEvent.change(select, { target: { value: area } });
 }
 
 describe('ObjectiveSection — merged secondary regions (Batch 3)', () => {
@@ -309,5 +311,24 @@ describe('ObjectiveSection — area-only main (review fix)', () => {
     render(<Harness initial={p} />);
     const entering = screen.getByTestId('objective-entering-region');
     expect(within(entering).getByRole('button', { name: 'Hip / Pelvis' })).toBeTruthy();
+  });
+});
+
+describe('ObjectiveSection — individual-area pickers (owner, 2026-12-03)', () => {
+  it('"Add an area" lists areas, not combined regions; picking Heel opens the Ankle / Foot exam with the foot items first', () => {
+    render(<Harness initial={kneePayload()} />);
+    const moreBlock = screen.getByTestId('objective-block-more');
+    fireEvent.click(within(moreBlock).getByRole('button', { name: /Another region/i }));
+    const select = within(screen.getByTestId('objective-block-another-region')).getByLabelText('Add another area') as HTMLSelectElement;
+    const labels = [...select.options].map((o) => o.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['Ankle', 'Foot', 'Heel', 'Scapula', 'Low back']));
+    expect(labels).not.toContain('Ankle / Foot');
+    expect(labels).not.toContain('Abdomen'); // no exam set
+    fireEvent.change(select, { target: { value: 'heel' } });
+    const entering = screen.getByTestId('objective-entering-region');
+    fireEvent.click(within(entering).getByRole('button', { name: 'Ankle / Foot' }));
+    const tests = screen.getByTestId('objective-block-special-tests');
+    expect(within(tests).getByRole('button', { name: '+ Windlass test' })).toBeTruthy(); // foot / heel item first
+    expect(within(tests).queryByRole('button', { name: '+ Talar tilt' })).toBeNull(); // ankle item behind "+ More tests"
   });
 });

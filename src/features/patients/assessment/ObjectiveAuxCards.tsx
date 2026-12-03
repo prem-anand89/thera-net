@@ -12,7 +12,7 @@ import {
 } from '@/domain/assessment/neuroScreen';
 import type { NamedFindingV14, ObjectiveV14, RegionKey, Side } from '@/domain/assessment/payload';
 import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
-import { REGION_OPTIONS, regionLabel } from '@/domain/assessment/regions';
+import { regionLabel } from '@/domain/assessment/regions';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -26,6 +26,7 @@ import {
   useRevealFocus,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
+import { ExamAreaSelect } from './ExamAreaSelect';
 import { type Tone } from './assessmentColours';
 import { MMT_SCALE_KEY, REFLEX_SCALE_KEY, type ScaleKeyRow } from './scaleKeys';
 
@@ -458,25 +459,12 @@ export function ObjectiveSpecialTestsCard({
                 onChange={(e) => renameEntry(entry, e.target.value)}
                 className={`${assessmentInputCls} !py-1 !text-xs`}
               />
-              <select
+              <ExamAreaSelect
+                ariaLabel="Custom special test region"
                 disabled={readOnly}
-                aria-label="Custom special test region"
-                value={effectiveEntryRegion ?? ''}
-                onChange={(e) =>
-                  changeCustomRegion(
-                    entry,
-                    isRegionKey(e.target.value) ? e.target.value : undefined
-                  )
-                }
-                className={`${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
-              >
-                <option value="">Region…</option>
-                {REGION_OPTIONS.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                region={effectiveEntryRegion ?? ''}
+                onPick={(pick) => changeCustomRegion(entry, pick?.region)}
+              />
             </div>
           ) : (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">

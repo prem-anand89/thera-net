@@ -498,7 +498,8 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       target: { value: 'Glute med' },
     });
     const muscleRegion = screen.getByLabelText('Custom muscle region') as HTMLSelectElement;
-    expect(muscleRegion.value).toBe('Hip');
+    // The select now lists individual areas; the detected exam region shows until an area is picked.
+    expect(muscleRegion.selectedOptions[0].textContent).toContain('Hip / Pelvis');
     clickGroupBtn(container, 'Glute med L manual grade', '3');
 
     let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
@@ -507,7 +508,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     ]);
 
     // Manual override updates the saved row region immediately
-    fireEvent.change(muscleRegion, { target: { value: 'Thoracic Spine' } });
+    fireEvent.change(muscleRegion, { target: { value: 'upperBack' } });
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.objective.strength?.[0]?.region).toBe('Thoracic Spine');
 
@@ -517,7 +518,7 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       target: { value: 'Talar tilt' },
     });
     const stRegion = screen.getByLabelText('Custom special test region') as HTMLSelectElement;
-    expect(stRegion.value).toBe('Ankle / Foot');
+    expect(stRegion.selectedOptions[0].textContent).toContain('Ankle / Foot');
     clickGroupBtn(container, 'Talar tilt R result', 'Positive');
 
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;

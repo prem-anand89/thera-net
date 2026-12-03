@@ -12,7 +12,9 @@ import type {
   StrengthRowV14,
 } from '@/domain/assessment/payload';
 import { orderByArea } from '@/domain/assessment/areaExamItems';
+import { ExamAreaSelect } from './ExamAreaSelect';
 import { cleanAreas, neighbourRegions, regionsForAreas } from '@/domain/assessment/complaintAreas';
+import type { ComplaintAreaKey } from '@/domain/assessment/payload';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
 import { regionPrefix, splitRegionPrefix } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
@@ -154,7 +156,9 @@ export function ObjectiveSection({
   });
   // The complaint's other areas open their own regions (e.g. Neck + Shoulder → Cervical Spine too); never the
   // radiation destinations. Re-run only when the areas change, so a region closed by hand stays closed.
-  const complaintAreas = payload.chiefComplaint.complaintAreas;
+  // Areas picked here for another exam region (not stored): they join the complaint's areas for item ordering.
+  const [extraAreas, setExtraAreas] = useState<ComplaintAreaKey[]>([]);
+  const complaintAreas = [...cleanAreas(payload.chiefComplaint.complaintAreas), ...extraAreas];
   const areaRegionsKey = regionsForAreas(complaintAreas).join('|');
   useEffect(() => {
     const extra = areaRegionsKey
@@ -411,17 +415,17 @@ export function ObjectiveSection({
             No region selected in Chief complaint yet — pick one below to preview suggested exam
             items (does not change Chief complaint):
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {SECONDARY_REGION_OPTIONS.map((r) => (
-              <ChipButton
-                key={r}
-                selected={previewRegion === r}
-                disabled={readOnly}
-                onClick={() => setPreviewRegion(previewRegion === r ? '' : r)}
-              >
-                {regionLabel(r)}
-              </ChipButton>
-            ))}
+          <div className="max-w-xs">
+            <ExamAreaSelect
+              ariaLabel="Preview area"
+              region={previewRegion as RegionKey | ''}
+              disabled={readOnly}
+              className={`${assessmentSelectCls} !py-1 !text-xs`}
+              onPick={(pick) => {
+                setPreviewRegion(pick?.region ?? '');
+                setExtraAreas(pick ? [pick.area] : []);
+              }}
+            />
           </div>
         </div>
       )}
@@ -1059,29 +1063,20 @@ export function ObjectiveSection({
                     </Button>
                   </span>
                 ))}
-                <select
-                  aria-label="Add another region"
+                <ExamAreaSelect
+                  ariaLabel="Add another area"
+                  placeholder="Add an area…"
                   disabled={readOnly}
-                  value=""
-                  onChange={(e) => {
-                    if (isRegionKey(e.target.value)) {
-                      const reg = e.target.value;
-                      addSecondaryRegion(reg);
-                      setActiveRegion(reg);
-                      reveal('objective-block-rom');
-                    }
-                  }}
                   className={`${assessmentSelectCls} !py-1 !text-xs`}
-                >
-                  <option value="">Add a region…</option>
-                  {SECONDARY_REGION_OPTIONS.filter(
-                    (r) => r !== effectiveRegionKey && !secondaryRegions.includes(r)
-                  ).map((r) => (
-                    <option key={r} value={r}>
-                      {regionLabel(r)}
-                    </option>
-                  ))}
-                </select>
+                  onPick={(pick) => {
+                    if (!pick) return;
+                    // The area's exam region opens as a tab (once); the area decides which items come first.
+                    addSecondaryRegion(pick.region);
+                    setActiveRegion(pick.region);
+                    setExtraAreas((cur) => (cur.includes(pick.area) ? cur : [...cur, pick.area]));
+                    reveal('objective-block-rom');
+                  }}
+                />
               </div>
             </FieldRow>
 
