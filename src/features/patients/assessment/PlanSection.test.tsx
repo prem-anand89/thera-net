@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClinicContext } from '@/app/clinicContext';
+import { clinicToday } from '@/features/hep/useHepData';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { PORT_DEVIATIONS } from '@/domain/assessment/golden/deviations';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -413,9 +414,9 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     render(<Harness visitDate="2020-01-10" />);
     fireEvent.click(screen.getByRole('button', { name: '+1 wk' }));
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    const d = new Date();
-    d.setDate(d.getDate() + 7);
-    const expected = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    // "Today" is the clinic's date (its time zone), not the machine's: they differ for a few hours every night.
+    const [y, m, day] = clinicToday(testClinic).split('-').map(Number);
+    const expected = new Date(Date.UTC(y, m - 1, day + 7)).toISOString().slice(0, 10);
     expect(p.plan.nextReview).toBe(expected);
     expect(p.plan.nextReview! > '2020-02-01').toBe(true);
   });
