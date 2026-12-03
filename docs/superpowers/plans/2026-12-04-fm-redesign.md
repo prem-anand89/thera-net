@@ -176,12 +176,12 @@ export function setGroupPainMax(p, g: FmComplaintGroup, v: number | null): Asses
 
 **Behaviour (spec D):**
 - The centre shows `cell.grade`, and the cell colour follows `gradeTone(cell.grade)`.
-- When `post` is set, a small bottom-right `→{post}` in `text-[var(--moss-strong)]`.
+- When `post` is set, a small bottom-right `{post}` (the bare grade, **no arrow**) in `text-[var(--moss-strong)]`.
 - ✓ stays at the top right.
 - Unticking a treated cell calls `notifyRemove('… treated mark', undo)`, where Undo restores the cell's `treated` and `post`. Add a domain helper if useful: `restoreCell(fm, before: FmCell)` in `fmGrid.ts`.
 
 - [ ] **Step 1: Failing tests:**
-  - A cell `{grade:'3', post:'1', treated:true}` shows `3` as the main text and `→1` in the corner, with the colour class of grade 3.
+  - A cell `{grade:'3', post:'1', treated:true}` shows `3` as the main text and `1` in the corner (no `→` anywhere in the cell), with the colour class of grade 3.
   - Unticking in the popover, then clicking Undo, restores `post:'1'`.
 - [ ] **Step 2: Run** `npx vitest run src/features/patients/assessment/fm/FmPvGrid.test.tsx`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
@@ -264,7 +264,7 @@ export function suggestPlane(segment: FmSegment, movement: string): FmPlane | un
   - The segment comes from the row's `region` (the first `COMPLAINT_AREAS` entry with that region; skip when none), falling back to the primary main segment. The side maps `R` to Right and `L` to Left.
 - **Last visit:** the latest earlier visit with `fm.moVe`. These are only offered on a session note; the caller passes an empty `earlier` otherwise.
 
-**`suggestPlane` (draft for physio review):** matching is case-insensitive substring, for the segments CX, GE, TA, HU, CU, CA, SC, CL, TH, LU:
+**`suggestPlane` (owner-approved 2026-12-04):** matching is case-insensitive substring, for the segments CX, GE, TA, HU, CU, CA, SC, CL, TH, LU:
 - `flexion` → An, except GE → Re.
 - `extension` → Re, except GE → An.
 - `dorsiflexion` → An; `plantarflexion` → Re.
@@ -273,7 +273,7 @@ export function suggestPlane(segment: FmSegment, movement: string): FmPlane | un
 - `internal rotation` → Ir; `external rotation` → Er; `rotation` → Ir.
 - Anything else → `undefined`.
 
-Add a file header comment: `DRAFT — owner to review as physio before release`.
+Add a file header comment: `Owner-approved plane table (2026-12-04)`.
 
 - [ ] **Step 1: Failing tests:**
   - `cleanFm({moVe:[{segment:'GE',movement:'Squat',pair:'Re-La'}]})` gives `plane:'RL'` and no `pair`.
@@ -398,5 +398,4 @@ export function setSinceLast(fm, v: 'Better' | 'Same' | 'Worse' | null): FmModul
 
 - [ ] Do one whole-branch review against the spec, on Opus.
 - [ ] Do one batched fix pass.
-- [ ] Remind the owner that `fmMovePlanes.ts` needs their physio review before release.
 - [ ] Remove this plan's pointer section from `~/.claude/plans/calm-nibbling-stroustrup.md` once every task has shipped.

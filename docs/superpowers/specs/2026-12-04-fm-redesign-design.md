@@ -105,7 +105,7 @@ These would make the change a failure even if it technically works:
 - The diagonals are shown with the chart's names: AL = An-La, AM = An-Me, RL = Re-La, RM = Re-Me.
 - **Suggestion.** For cardinal movements, a lookup table keyed by segment and movement gives a dashed "Suggest: Re" chip; one tap accepts it.
   - Functional tests (Squat, SLR …) get no suggestion but can be tagged.
-  - The table lives in `src/domain/fm/fmMovePlanes.ts` and **needs the owner's physio review before release**. Examples: hip flexion → An, knee flexion → Re, ab/adduction → La/Me, side-bend → La, rotations → Ir/Er.
+  - The table lives in `src/domain/fm/fmMovePlanes.ts`. The owner reviewed and approved it on 2026-12-04. Examples: hip flexion → An, knee flexion → Re, ab/adduction → La/Me, side-bend → La, rotations → Ir/Er.
 
 **Data.** `fm.moVe[]` gains `plane?: FmPlane`.
 - Older `pair` values convert on read (An-Me → AM, Re-La → RL, Re-Me → RM, An-La → AL), and `pair` is no longer written.
@@ -116,7 +116,7 @@ These would make the change a failure even if it technically works:
 ### D. PaVe grid cell
 
 - The before grade is big and centred, and sets the cell's colour.
-- The after-grade, when present, is small at the bottom right ("→1", green).
+- The after-grade, when present, is small at the bottom right, as the bare grade with no arrow ("1", green).
 - ✓ treated stays at the top right.
 - This reverses today's display, where the after-grade takes the centre and the colour.
 - The popover, the re-check and the grid all write the same `cell.post`, so they stay in step automatically. This is already true; keep it.
