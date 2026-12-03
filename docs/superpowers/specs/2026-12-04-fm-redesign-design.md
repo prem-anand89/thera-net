@@ -105,7 +105,7 @@ These would make the change a failure even if it technically works:
 - The diagonals are shown with the chart's names: AL = An-La, AM = An-Me, RL = Re-La, RM = Re-Me.
 - **Suggestion.** For cardinal movements, a lookup table keyed by segment and movement gives a dashed "Suggest: Re" chip; one tap accepts it.
   - Functional tests (Squat, SLR …) get no suggestion but can be tagged.
-  - The table lives in `src/domain/fm/fmMovePlanes.ts`. The owner reviewed and approved it on 2026-12-04. Examples: hip flexion → An, knee flexion → Re, ab/adduction → La/Me, side-bend → La, rotations → Ir/Er.
+  - The table lives in `src/domain/fm/fmMovePlanes.ts`. The owner reviewed and approved it on 2026-12-04. Matching is explicit by segment and movement (see the plan, Task 6). Spine rotation gets no suggestion.
 
 **Data.** `fm.moVe[]` gains `plane?: FmPlane`.
 - Older `pair` values convert on read (An-Me → AM, Re-La → RL, Re-Me → RM, An-La → AL), and `pair` is no longer written.
@@ -147,7 +147,7 @@ These would make the change a failure even if it technically works:
 - "+ Add point" lists graded grid points first as one-tap chips, with the segment / side / plane selects as a fallback.
 - "+ Reasoning note" is a quiet toggle. It opens automatically when reasoning exists, and reveals the tags and text box.
 
-**Undo on unticking ✓.** Unticking clears the after-grade, so it gets Undo. This applies in the grid, in the sequence and in the re-check.
+**Undo on unticking ✓.** Unticking clears the after-grade, so it gets Undo. This applies in the grid and in the sequence. The re-check offers no untick.
 
 ### F. Re-check (Card 6)
 
@@ -164,7 +164,7 @@ The card runs in this order:
 - On an FM tab of a **session note** with an earlier FM visit in the episode, a top block shows **"Last FM treatment · <date>"**.
   - It gives the hypothesis + direction, the treated points, and the MoVe changes, e.g. "knee flexion 6 → 2".
   - Next to it: **"Since that treatment"** Better / Same / Worse, stored as `fm.sinceLast` on **today's** note. The earlier note is never changed.
-- The MoVe suggestion "+ Add all N from last visit" sits here and in Card 3.
+- "+ Add all N from last visit" lives in Card 3 (MoVe) only, not in this block.
 
 ### H. Print and summary
 

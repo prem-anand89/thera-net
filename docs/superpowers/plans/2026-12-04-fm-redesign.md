@@ -209,7 +209,7 @@ export const useTreatedFromGrid = (fm: FmModuleV1 | undefined): FmModuleV1; // a
   - Show the number, segment, side and plane, plus the ✓.
   - No grade badge and no "not graded" text.
   - An ungraded step gets `border-dashed border-[var(--amber)]` and the title "Not graded yet — grade it in the grid".
-  - `‹ › ✕` use `text-[#9aa0a4]`.
+  - `‹ › ✕` use `text-[var(--muted)]/75` (no raw hex; /75 keeps about 4.5:1 contrast on white).
   - Unticking ✓ gets the same Undo as Task 4.
 
 **Buttons and toggles:**
@@ -264,14 +264,18 @@ export function suggestPlane(segment: FmSegment, movement: string): FmPlane | un
   - The segment comes from the row's `region` (the first `COMPLAINT_AREAS` entry with that region; skip when none), falling back to the primary main segment. The side maps `R` to Right and `L` to Left.
 - **Last visit:** the latest earlier visit with `fm.moVe`. These are only offered on a session note; the caller passes an empty `earlier` otherwise.
 
-**`suggestPlane` (owner-approved 2026-12-04):** matching is case-insensitive substring, for the segments CX, GE, TA, HU, CU, CA, SC, CL, TH, LU:
-- `flexion` → An, except GE → Re.
-- `extension` → Re, except GE → An.
-- `dorsiflexion` → An; `plantarflexion` → Re.
-- `abduction` → La; `adduction` → Me.
-- `side flexion|side-bend|lateral flexion` → La.
-- `internal rotation` → Ir; `external rotation` → Er; `rotation` → Ir.
-- Anything else → `undefined`.
+**`suggestPlane` (owner-approved 2026-12-04):**
+- An explicit table keyed by segment, then movement. There is no global fallback: a segment or movement not listed returns `undefined`.
+- Matching is case-insensitive substring. Specific terms are checked **before** generic ones: `plantarflexion`, `dorsiflexion`, `side flexion|side-bend|lateral flexion` come before `flexion`; `internal rotation` and `external rotation` before `rotation`.
+
+| Segment | Movement → plane |
+|---|---|
+| CP1–3, CL, TH, LU | flexion → An · extension → Re · side flexion / side-bend / lateral flexion → La · rotation → none |
+| SC, HU, CX | flexion → An · extension → Re · abduction → La · adduction → Me · internal rotation → Ir · external rotation → Er |
+| CU | flexion → An · extension → Re · pronation → Ir · supination → Er |
+| CA | flexion → An · extension → Re · radial deviation → La · ulnar deviation → Me |
+| GE | flexion → Re · extension → An |
+| TA | dorsiflexion → An · plantarflexion → Re · inversion → Ir · eversion → Er |
 
 Add a file header comment: `Owner-approved plane table (2026-12-04)`.
 
@@ -283,6 +287,10 @@ Add a file header comment: `Owner-approved plane table (2026-12-04)`.
   - `suggestPlane('GE','Knee flexion') === 'Re'`.
   - `suggestPlane('CX','Hip flexion') === 'An'`.
   - `suggestPlane('GE','Squat') === undefined`.
+  - `suggestPlane('TA','Plantarflexion') === 'Re'` (not An).
+  - `suggestPlane('LU','Rotation') === undefined`.
+  - `suggestPlane('PE','Flexion') === undefined` (segment not listed).
+  - Legacy read path: `fmPrintBlock(readFm({modules:{fm:{version:'1.0',moVe:[{segment:'GE',movement:'Squat',pair:'Re-La'}]}}}))!.moVe[0]` contains `(Re-La)`. `readFm` already runs `cleanFm`, so locked older notes convert on read with no extra code.
 - [ ] **Step 2: Run** `npx vitest run src/domain/fm`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Update `fmPrint.moVeLine` to print `(plane label)` after the movement, "GE R Knee flexion (Re): 6 → 2", and drop the pair prefix. Update its existing tests.
 - [ ] **Step 4: Run** the full checks. Expected: PASS.
