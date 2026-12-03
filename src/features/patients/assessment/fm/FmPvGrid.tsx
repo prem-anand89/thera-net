@@ -92,19 +92,20 @@ function PvCell({
   cellRef?: (el: HTMLButtonElement | null) => void;
 }) {
   const cur = cell?.post ?? cell?.grade;
-  const cls = `relative grid h-full w-full place-items-center rounded font-num font-semibold tabular-nums ${big ? 'text-sm' : 'text-[12.5px]'} ${
+  const cls = `relative grid h-full w-full place-items-center rounded font-num font-semibold tabular-nums ${big ? 'text-sm' : 'text-label'} ${
     cur !== undefined ? PV_GRADE_CLS[gradeTone(cur)] : ''
   } ${picked ? 'ring-2 ring-[var(--teal)]' : ''} ${earlierVisit && cur !== undefined ? 'opacity-50' : ''}`;
   const inner = (
     <>
       {cell?.post !== undefined && (
+        // eslint-disable-next-line no-restricted-syntax -- the original grade in a grid cell corner
         <span className="absolute left-1 top-0.5 text-[9px] leading-none opacity-75">
           {cell.grade}
         </span>
       )}
       {cur}
       {cell?.treated && (
-        <span className="absolute right-1 top-0.5 text-[10px] font-extrabold leading-none text-[var(--teal-strong)]">
+        <span className="absolute right-1 top-0.5 text-hint font-extrabold leading-none text-[var(--teal-strong)]">
           ✓
         </span>
       )}
@@ -268,7 +269,7 @@ export function FmPvGrid({
     >
       {showDate && (
         <td
-          className={`sticky left-0 z-[1] border-b border-[var(--border)]/60 px-2 text-left font-num text-[11px] text-[var(--muted)] ${prior ? 'bg-[#fbfbfa]' : 'bg-[var(--surface)]'}`}
+          className={`sticky left-0 z-[1] border-b border-[var(--border)]/60 px-2 text-left font-num text-hint text-[var(--muted)] ${prior ? 'bg-[#fbfbfa]' : 'bg-[var(--surface)]'}`}
         >
           {source.date ? dm(source.date) : visitDate ? dm(visitDate) : 'Today'}
         </td>
@@ -338,7 +339,7 @@ export function FmPvGrid({
   );
 
   const headCls =
-    'bg-[var(--paper)] text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]';
+    'bg-[var(--paper)] text-hint font-semibold uppercase tracking-wide text-[var(--muted)]';
 
   return (
     <section
@@ -478,7 +479,7 @@ export function FmPvGrid({
                   <th
                     key={`${s}-${p}`}
                     scope="col"
-                    className={`border-b border-[var(--border)] py-1 text-center text-[11px] font-semibold ${isCf(p) ? CF_BAND_HEAD : 'bg-[var(--paper)] text-[var(--ink)]'} ${lineCls(si, p)}`}
+                    className={`border-b border-[var(--border)] py-1 text-center text-hint font-semibold ${isCf(p) ? CF_BAND_HEAD : 'bg-[var(--paper)] text-[var(--ink)]'} ${lineCls(si, p)}`}
                   >
                     {p}
                   </th>
@@ -511,7 +512,7 @@ export function FmPvGrid({
                 <tr key={`b-${vi}-${v.date}-${v.kind}`}>
                   <td
                     colSpan={colCount}
-                    className="bg-[var(--paper)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]"
+                    className="bg-[var(--paper)] px-2 py-0.5 text-hint font-semibold uppercase tracking-wide text-[var(--muted)]"
                   >
                     Earlier visit · {dm(v.date)}{' '}
                     {v.kind === 'session' ? 'session note' : 'assessment'}
@@ -532,7 +533,7 @@ export function FmPvGrid({
                 <td
                   colSpan={colCount}
                   data-testid="pv-today-head"
-                  className="bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--teal-strong)]"
+                  className="bg-[var(--teal-mist)] px-2 py-0.5 text-hint font-semibold uppercase tracking-wide text-[var(--teal-strong)]"
                 >
                   Today{visitDate ? ` · ${dmy(visitDate)}` : ''}
                   {visitKind ? ` · ${visitKind === 'session' ? 'session note' : 'assessment'}` : ''}
@@ -571,10 +572,10 @@ export function FmPvGrid({
                   key={g.segment}
                   type="button"
                   onClick={() => addRow(g.segment)}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-light)] px-3 text-[12.5px] text-[var(--amber-strong)] hover:brightness-95"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-light)] px-3 text-label text-[var(--amber-strong)] hover:brightness-95"
                 >
                   + <b className="font-num">{g.segment}</b> {segName(g.segment)}
-                  <span className="text-[11.5px] opacity-80">· {g.why}</span>
+                  <span className="text-xs opacity-80">· {g.why}</span>
                 </button>
               ))}
             </div>
@@ -593,10 +594,10 @@ export function FmPvGrid({
                   key={g.segment}
                   type="button"
                   onClick={() => addRow(g.segment)}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-dashed border-[var(--teal)] bg-[var(--surface)] px-3 text-[12.5px] text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-dashed border-[var(--teal)] bg-[var(--surface)] px-3 text-label text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
                 >
                   + <b className="font-num">{g.segment}</b> {segName(g.segment)}
-                  <span className="text-[11.5px] text-[var(--muted)]">· {g.why}</span>
+                  <span className="text-xs text-[var(--muted)]">· {g.why}</span>
                 </button>
               ))}
             </div>

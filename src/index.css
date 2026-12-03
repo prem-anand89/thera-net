@@ -32,6 +32,9 @@
   --text-hint--line-height: 1.4;
   --text-caption: 10px;
   --text-caption--line-height: 1.3;
+  /* Block titles inside a section (owner-approved type scale, 2026-12-03: 11 · 12 · 13 · 14 · 15 · 16). */
+  --text-block: 15px;
+  --text-block--line-height: 1.3;
 }
 
 /* A mouse-and-monitor screen reads small text from further away than a phone does: captions step up to 11px. */

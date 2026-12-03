@@ -4,11 +4,7 @@ import { diagnosisChips } from '@/domain/assessment/diagnosisSuggestions';
 import { keyFindings } from '@/domain/assessment/keyFindings';
 import { readFm } from '@/domain/fm/fmPayload';
 import { fmSummaryLine } from '@/domain/fm/fmPrint';
-import type {
-  AssessmentPayloadV14,
-  ImpressionV14,
-  RegionKey,
-} from '@/domain/assessment/payload';
+import type { AssessmentPayloadV14, ImpressionV14, RegionKey } from '@/domain/assessment/payload';
 import { TEMPLATE_LABEL } from '@/domain/assessment/sentences/impression';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { toneClasses } from './assessmentColours';
@@ -60,13 +56,12 @@ function hasAnyImpressionData(imp?: ImpressionV14): boolean {
   if (!imp) return false;
   return Boolean(
     imp.workingDiagnosis?.trim() ||
-      imp.irritability ||
-      imp.prognosis ||
-      imp.precautions?.trim() ||
-      imp.reasoning?.trim(),
+    imp.irritability ||
+    imp.prognosis ||
+    imp.precautions?.trim() ||
+    imp.reasoning?.trim()
   );
 }
-
 
 export function ImpressionSection({
   payload,
@@ -96,7 +91,7 @@ export function ImpressionSection({
   // The shared alerts rule, without the precaution itself (Claude review: one list for header, rail, print and here).
   const safetyReminderItems = useMemo(
     () => safetyAlerts(payload, { includePrecaution: false }).map((a) => `${a.label} — ${a.text}`),
-    [payload],
+    [payload]
   );
 
   const templateLabel = payload.template?.id ? TEMPLATE_LABEL[payload.template.id] : '';
@@ -170,13 +165,17 @@ export function ImpressionSection({
     const carriedKeys = Object.keys(carryPatch) as (keyof ImpressionV14)[];
     patchImpression(carryPatch);
 
-    notifyUndo('the previous impression', () => {
-      const revertPatch: Partial<ImpressionV14> = {};
-      for (const k of carriedKeys) {
-        revertPatch[k] = undefined;
-      }
-      patchImpression(revertPatch);
-    }, 'Carried forward');
+    notifyUndo(
+      'the previous impression',
+      () => {
+        const revertPatch: Partial<ImpressionV14> = {};
+        for (const k of carriedKeys) {
+          revertPatch[k] = undefined;
+        }
+        patchImpression(revertPatch);
+      },
+      'Carried forward'
+    );
   }
 
   const fmLine = fmSummaryLine(readFm(payload));
@@ -192,7 +191,7 @@ export function ImpressionSection({
               data-testid="impression-key-findings"
               className="flex flex-wrap items-center gap-1.5 py-1.5"
             >
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+              <span className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
                 Key findings
               </span>
               {findings.slice(0, 12).map((f, i) => {
@@ -204,7 +203,7 @@ export function ImpressionSection({
                     data-tone={isTest ? 'concern' : undefined}
                     onClick={() => onJump?.(f.kind === 'subj' ? 'chiefComplaint' : 'objective')}
                     title="Jump to where this was entered"
-                    className={`font-num rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors ${
+                    className={`font-num rounded-full border px-2 py-0.5 text-hint font-medium tabular-nums transition-colors ${
                       isTest
                         ? toneClasses('concern', true)
                         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]'
@@ -215,22 +214,33 @@ export function ImpressionSection({
                 );
               })}
               {findings.length > 12 && (
-                <span className="text-[11px] text-[var(--muted)]">+{findings.length - 12} more</span>
+                <span className="text-hint text-[var(--muted)]">+{findings.length - 12} more</span>
               )}
             </div>
           )}
 
           {fmLine && (
-            <div data-testid="impression-fm" className={findings.length > 0 || observedLine ? 'border-t border-[var(--border)]/55 pt-1.5' : 'py-1'}>
+            <div
+              data-testid="impression-fm"
+              className={
+                findings.length > 0 || observedLine
+                  ? 'border-t border-[var(--border)]/55 pt-1.5'
+                  : 'py-1'
+              }
+            >
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-0.5 text-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Fascial Manipulation</span>
+                <span className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Fascial Manipulation
+                </span>
                 <span className="text-[var(--ink)]">{fmLine.replace(/^FM: /, '')}</span>
               </div>
             </div>
           )}
 
           {observedLine && (
-            <div className={findings.length > 0 ? 'border-t border-[var(--border)]/55 pt-1.5' : 'py-1'}>
+            <div
+              className={findings.length > 0 ? 'border-t border-[var(--border)]/55 pt-1.5' : 'py-1'}
+            >
               <Button
                 type="button"
                 data-testid="impression-observed"
@@ -238,7 +248,7 @@ export function ImpressionSection({
                 title="Jump to Objective"
                 className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 py-0.5 text-left text-xs transition-colors hover:text-[var(--teal-strong)]"
               >
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                <span className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
                   Observed
                 </span>
                 <span className="text-[var(--ink)]">{observedLine}</span>
@@ -280,7 +290,7 @@ export function ImpressionSection({
             templateLabel ? (
               <span
                 data-testid="impression-template-badge"
-                className="inline-flex items-center rounded-full border border-[var(--teal)]/35 bg-[var(--teal-light)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal-strong)]"
+                className="inline-flex items-center rounded-full border border-[var(--teal)]/35 bg-[var(--teal-light)] px-2 py-0.5 text-hint font-medium text-[var(--teal-strong)]"
               >
                 {templateLabel}
               </span>
@@ -336,7 +346,7 @@ export function ImpressionSection({
           className="!mt-0 grid grid-cols-1 divide-y divide-[var(--border)]/55 border-t border-[var(--border)]/55 tab:grid-cols-2 tab:divide-y-0 tab:gap-x-6 tab:py-2"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 py-2 tab:flex-col tab:items-start tab:gap-1.5 tab:py-0">
-            <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+            <span className="text-label font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
               Irritability
             </span>
             <SegmentedChoice
@@ -349,7 +359,7 @@ export function ImpressionSection({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 py-2 tab:flex-col tab:items-start tab:gap-1.5 tab:py-0">
-            <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+            <span className="text-label font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
               Prognosis
             </span>
             <SegmentedChoice

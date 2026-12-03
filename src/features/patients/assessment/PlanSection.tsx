@@ -121,7 +121,7 @@ function goalHasDetail(g: GoalV14): boolean {
     g.targetDate?.trim() ||
     g.term === 'Long-term' ||
     g.status !== 'Active' ||
-    g.reason?.trim(),
+    g.reason?.trim()
   );
 }
 
@@ -131,7 +131,7 @@ function hepRowHasMore(e: HepLineV14): boolean {
     e.progression?.trim() ||
     e.teachBack ||
     e.adherenceBarrier?.trim() ||
-    e.category?.trim(),
+    e.category?.trim()
   );
 }
 
@@ -221,13 +221,14 @@ export function PlanSection({
   const reviewPresets = useMemo(() => {
     const base: { label: string; days: number }[] = [...REVIEW_PRESETS];
     const endDays = pl.durationWeeks ? pl.durationWeeks * 7 : 0;
-    if (endDays > 0 && !base.some((p) => p.days === endDays)) base.push({ label: 'End of plan', days: endDays });
+    if (endDays > 0 && !base.some((p) => p.days === endDays))
+      base.push({ label: 'End of plan', days: endDays });
     return base;
   }, [pl.durationWeeks]);
   const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
 
   const [showGoalDetail, setShowGoalDetail] = useState(
-    () => goals.length > 1 || goals.some(goalHasDetail),
+    () => goals.length > 1 || goals.some(goalHasDetail)
   );
   const [goalsCarried, setGoalsCarried] = useState(false);
   const [showHep, setShowHep] = useState(false);
@@ -238,23 +239,20 @@ export function PlanSection({
 
   const hasRedFlagYes = useMemo(
     () => Object.values(payload.screening.redFlags ?? {}).includes('Yes'),
-    [payload.screening.redFlags],
+    [payload.screening.redFlags]
   );
 
   const isDischarge = pl.phase === 'Discharge';
-  const goalDetailOpen = readOnly
-    ? goals.length > 1 || goals.some(goalHasDetail)
-    : showGoalDetail;
+  const goalDetailOpen = readOnly ? goals.length > 1 || goals.some(goalHasDetail) : showGoalDetail;
   const hepOpen = showHep || hepExercises.length > 0;
-  const criteriaOpen =
-    showCriteria || Boolean(pl.criteria?.trim()) || hasRedFlagYes || isDischarge;
+  const criteriaOpen = showCriteria || Boolean(pl.criteria?.trim()) || hasRedFlagYes || isDischarge;
   const educationOpen = showEducation || Boolean(pl.education?.length);
   const memoOpen = showMemo || Boolean(pl.nextVisitMemo?.trim());
 
   const prevMemo = previous?.plan.nextVisitMemo?.trim() ?? '';
   const prevGoals = useMemo(
     () => (previous?.plan.goals ?? []).filter((g) => g.description.trim()),
-    [previous?.plan.goals],
+    [previous?.plan.goals]
   );
 
   const linkedPriorities = useMemo(() => {
@@ -385,7 +383,7 @@ export function PlanSection({
         if (!merged.adherenceBarrier?.trim()) delete merged.adherenceBarrier;
         if (!merged.category?.trim()) delete merged.category;
         return merged;
-      }),
+      })
     );
   }
 
@@ -426,7 +424,7 @@ export function PlanSection({
         setGoalsCarried(false);
         setShowGoalDetail(hadDetailOpen);
       },
-      'Carried forward',
+      'Carried forward'
     );
   }
 
@@ -732,7 +730,7 @@ export function PlanSection({
               <span className="flex flex-col">
                 <span>Phase</span>
                 {suggestedPhase && (
-                  <span className="text-[11px] font-normal text-[var(--muted)]">
+                  <span className="text-hint font-normal text-[var(--muted)]">
                     suggested: {suggestedPhase} — tap to confirm
                   </span>
                 )}
@@ -892,7 +890,10 @@ export function PlanSection({
                   )}
                 </div>
                 {!readOnly && pl.nextReview && pl.nextReview < today ? (
-                  <p className="mt-1 text-xs font-medium text-[var(--amber-strong)]" data-testid="plan-review-passed">
+                  <p
+                    className="mt-1 text-xs font-medium text-[var(--amber-strong)]"
+                    data-testid="plan-review-passed"
+                  >
                     This date has already passed.
                   </p>
                 ) : null}
@@ -1088,7 +1089,9 @@ export function PlanSection({
                             disabled={readOnly}
                             aria-label={`Exercise ${idx + 1} load`}
                             value={ex.load ?? ''}
-                            onChange={(e) => patchHepRow(idx, { load: e.target.value || undefined })}
+                            onChange={(e) =>
+                              patchHepRow(idx, { load: e.target.value || undefined })
+                            }
                             placeholder="e.g. 2 kg ankle weight"
                             className={`${assessmentInputCls} text-xs`}
                           />

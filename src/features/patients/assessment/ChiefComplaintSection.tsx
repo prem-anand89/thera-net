@@ -81,10 +81,16 @@ import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
 
 /** Side choices: a midline main area (spine, head, trunk) also offers Central. */
-function sideChoices(areas: readonly ComplaintAreaKey[], region: string | undefined, current?: Side) {
+function sideChoices(
+  areas: readonly ComplaintAreaKey[],
+  region: string | undefined,
+  current?: Side
+) {
   if (!areas.length) return sideOptionsFor(region, current);
   const midline = MIDLINE_SEGMENTS.has(COMPLAINT_AREAS[areas[0]].segment);
-  const base: Side[] = midline ? ['Left', 'Right', 'Bilateral', 'Central', 'N/A'] : [...SIDE_OPTIONS];
+  const base: Side[] = midline
+    ? ['Left', 'Right', 'Bilateral', 'Central', 'N/A']
+    : [...SIDE_OPTIONS];
   if (current && !base.includes(current)) base.splice(base.length - 1, 0, current);
   return base;
 }
@@ -114,10 +120,10 @@ const SYS_DURATION_OPTIONS = ['Days', 'Weeks', 'Months', 'Years'] as const;
 const SYS_FREQ_OPTIONS = ['Constant', 'Intermittent', 'Occasional'] as const;
 
 /** A chip list plus any chosen values it does not offer (picked in FM Card 1), so every choice can be seen and undone. */
-const withChosen = (offered: readonly string[], chosen: readonly string[] | undefined): string[] => [
-  ...offered,
-  ...(chosen ?? []).filter((m) => !offered.includes(m)),
-];
+const withChosen = (
+  offered: readonly string[],
+  chosen: readonly string[] | undefined
+): string[] => [...offered, ...(chosen ?? []).filter((m) => !offered.includes(m))];
 
 export function ChiefComplaintSection({
   payload,
@@ -264,7 +270,7 @@ export function ChiefComplaintSection({
     notifyRemove(
       'the previous primary complaint to secondary',
       () => onChange((prev) => ({ ...prev, chiefComplaint: before })),
-      'Moved',
+      'Moved'
     );
   }
 
@@ -597,12 +603,12 @@ export function ChiefComplaintSection({
           {/* Today — Pain now + Course (Trend) are asked fresh every visit; hidden while Edit shows the full form */}
           {!editingCarried && (
             <div className="space-y-2.5 border-t border-[var(--border)]/60 pt-3">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+              <div className="text-hint font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
                 Today
               </div>
               {hasPain && (
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-[13px] font-medium text-[var(--ink)]">Pain now</span>
+                  <span className="text-label font-medium text-[var(--ink)]">Pain now</span>
                   <NrsStrip
                     label="Pain now"
                     disabled={readOnly}
@@ -622,7 +628,7 @@ export function ChiefComplaintSection({
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-[13px] font-medium text-[var(--ink)]">Course</span>
+                <span className="text-label font-medium text-[var(--ink)]">Course</span>
                 <SegmentedChoice
                   ariaLabel="Course"
                   disabled={readOnly}
@@ -1161,7 +1167,7 @@ export function ChiefComplaintSection({
             {/* Systemic & associated symptoms (one line until needed or tapped) */}
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-medium text-[var(--ink)]">
+                <span className="text-label font-medium text-[var(--ink)]">
                   Systemic &amp; associated symptoms
                 </span>
                 {!readOnly && (
@@ -1223,7 +1229,7 @@ export function ChiefComplaintSection({
                   <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
                     {SYSTEMIC_GROUPS.map((grp) => (
                       <div key={grp.id}>
-                        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                        <div className="mb-1 text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
                           {grp.label}
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -1497,22 +1503,24 @@ export function ChiefComplaintSection({
                 {cc.anatomicalRegion ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {/* The region's movements, then any chosen elsewhere (FM Card 1: from the exam or typed) so they can be taken off here. */}
-                    {withChosen(AGGRAVATING_BY_REGION[cc.anatomicalRegion], pain?.aggravating).map((mov) => (
-                      <ChipButton
-                        key={mov}
-                        tone="concern"
-                        selected={Boolean(pain?.aggravating.includes(mov))}
-                        disabled={readOnly}
-                        onClick={() =>
-                          updatePain((pp) => ({
-                            ...pp,
-                            aggravating: toggleInList(pp.aggravating, mov),
-                          }))
-                        }
-                      >
-                        {mov}
-                      </ChipButton>
-                    ))}
+                    {withChosen(AGGRAVATING_BY_REGION[cc.anatomicalRegion], pain?.aggravating).map(
+                      (mov) => (
+                        <ChipButton
+                          key={mov}
+                          tone="concern"
+                          selected={Boolean(pain?.aggravating.includes(mov))}
+                          disabled={readOnly}
+                          onClick={() =>
+                            updatePain((pp) => ({
+                              ...pp,
+                              aggravating: toggleInList(pp.aggravating, mov),
+                            }))
+                          }
+                        >
+                          {mov}
+                        </ChipButton>
+                      )
+                    )}
                     {!readOnly && (
                       <InlinePlusToggle
                         open={aggOtherOpen}
@@ -1846,12 +1854,17 @@ export function ChiefComplaintSection({
                           label={`Secondary complaint ${idx + 1} areas`}
                           areas={rowAreas}
                           radiatesTo={
-                            row.symptoms?.includes('Radiating pain') ? cleanAreas(row.radiatesTo) : []
+                            row.symptoms?.includes('Radiating pain')
+                              ? cleanAreas(row.radiatesTo)
+                              : []
                           }
                           disabled={readOnly}
                           onAreasChange={(next) => replaceRow(withSecondaryAreas(row, next))}
                           offChainActions={[
-                            { label: 'Add as another secondary complaint', onClick: addAreaAsSecondary },
+                            {
+                              label: 'Add as another secondary complaint',
+                              onClick: addAreaAsSecondary,
+                            },
                           ]}
                         />
                       </div>

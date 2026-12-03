@@ -153,7 +153,7 @@ function collectRiskAlerts(p: AssessmentPayloadV14): { alerts: string[]; hasAlle
     .join(', ');
   if (allergies) {
     alerts.push(
-      `Allergy: ${allergies}${/latex|adhesive|tape|plaster|rubber/i.test(allergies) ? ' — check before taping' : ''}`,
+      `Allergy: ${allergies}${/latex|adhesive|tape|plaster|rubber/i.test(allergies) ? ' — check before taping' : ''}`
     );
   }
   if (p.screening.bloodThinner?.yes) {
@@ -191,7 +191,7 @@ function doseHasDetails(d: InterventionDoseV14): boolean {
     d.reps !== undefined ||
     d.load?.trim() ||
     d.rpe !== undefined ||
-    d.assistance,
+    d.assistance
   );
 }
 
@@ -236,7 +236,7 @@ function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
 }
 
 function cleanLoadManagement(
-  lm?: TreatmentV14['loadManagement'],
+  lm?: TreatmentV14['loadManagement']
 ): TreatmentV14['loadManagement'] | undefined {
   if (!lm) return undefined;
   const next: NonNullable<TreatmentV14['loadManagement']> = {};
@@ -317,10 +317,11 @@ function RegionPickerTrigger({
       data-testid={testId}
       aria-expanded={open}
       onClick={onToggle}
-      className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-70 ${isOverridden
+      className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-70 ${
+        isOverridden
           ? 'border-[var(--teal)]/50 bg-[var(--teal-light)]/60 text-[var(--teal-strong)]'
           : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-        }`}
+      }`}
     >
       <span>{label}</span>
     </Button>
@@ -438,7 +439,7 @@ function RegionChoicesPanel({
 
       {regionHasSide(effective.region) && (
         <div className="flex items-center gap-1.5 border-t border-[var(--border)]/60 pt-2">
-          <span className="text-[11px] font-semibold text-[var(--muted)]">Side</span>
+          <span className="text-hint font-semibold text-[var(--muted)]">Side</span>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Treatment side">
             {SIDE_OPTIONS.map((s) => (
               <ChipButton
@@ -604,7 +605,7 @@ export function InterventionSection({
   const doses = useMemo(() => tx.interventionDosage ?? [], [tx.interventionDosage]);
   const selectedLower = useMemo(
     () => new Set(doses.map((d) => d.type.trim().toLowerCase())),
-    [doses],
+    [doses]
   );
   const hasTreatments = doses.length > 0;
 
@@ -647,7 +648,7 @@ export function InterventionSection({
   const { alerts, hasAllergy } = useMemo(() => collectRiskAlerts(payload), [payload]);
   const contraAlertText = useMemo(
     () => safetyAlerts(payload).map(formatSafetyAlert).join(' · '),
-    [payload],
+    [payload]
   );
   const tapingSelected = selectedLower.has('taping/kt');
 
@@ -657,11 +658,9 @@ export function InterventionSection({
   const hepNamesLower = useMemo(
     () =>
       new Set(
-        (payload.hep.exercises ?? [])
-          .map((e) => e.name.trim().toLowerCase())
-          .filter(Boolean),
+        (payload.hep.exercises ?? []).map((e) => e.name.trim().toLowerCase()).filter(Boolean)
       ),
-    [payload.hep.exercises],
+    [payload.hep.exercises]
   );
 
   // Exercise name suggestions in priority order: this note's HEP -> previous assessment's HEP -> cached clinic library.
@@ -688,7 +687,7 @@ export function InterventionSection({
         category,
         items: doses.filter((d) => d.category === category),
       })).filter((g) => g.items.length > 0),
-    [doses],
+    [doses]
   );
 
   const isPostOpTemplate = Boolean(payload.template?.id?.startsWith('postop-'));
@@ -703,7 +702,7 @@ export function InterventionSection({
   const loadGroup = regionGroup(region || '');
   const defaultLoadFields = useMemo(
     () => new Set<LoadField>(loadFieldsFor(region || '')),
-    [region],
+    [region]
   );
   const showLoad = (field: LoadField) =>
     showAllLoadFields || defaultLoadFields.has(field) || Boolean(tx.loadManagement?.[field]);
@@ -733,21 +732,14 @@ export function InterventionSection({
 
   const rows = useMemo(
     () => treatmentRows({ usual: usual ?? null, neuro: neuroOn, cardio: cardioOn }),
-    [usual, neuroOn, cardioOn],
+    [usual, neuroOn, cardioOn]
   );
   const searchResult = useMemo(() => searchTreatments(query), [query]);
   const showSearchResults =
-    query.trim().length > 0 &&
-    (searchResult.hits.length > 0 || Boolean(searchResult.offerCustom));
+    query.trim().length > 0 && (searchResult.hits.length > 0 || Boolean(searchResult.offerCustom));
 
-  const prevDoses = useMemo(
-    () => previous?.treatment?.interventionDosage ?? [],
-    [previous],
-  );
-  const toAddFromPrev = useMemo(
-    () => sameAsLastTime(prevDoses, doses),
-    [prevDoses, doses],
-  );
+  const prevDoses = useMemo(() => previous?.treatment?.interventionDosage ?? [], [previous]);
+  const toAddFromPrev = useMemo(() => sameAsLastTime(prevDoses, doses), [prevDoses, doses]);
 
   function updateTreatment(updater: (cur: TreatmentV14) => TreatmentV14) {
     onChange((prev) => ({
@@ -803,11 +795,11 @@ export function InterventionSection({
     setOpenRegionKey((cur) =>
       cur && (cur === `dose:${removedDose.type}` || cur.startsWith(`ex:${removedDose.type}:`))
         ? null
-        : cur,
+        : cur
     );
     updateTreatment((cur) => {
       const next = (cur.interventionDosage ?? []).filter(
-        (d) => d.type.trim().toLowerCase() !== key,
+        (d) => d.type.trim().toLowerCase() !== key
       );
       return { ...cur, interventionDosage: next.length ? next : undefined };
     });
@@ -873,12 +865,12 @@ export function InterventionSection({
       () => {
         updateTreatment((cur) => {
           const next = (cur.interventionDosage ?? []).filter(
-            (d) => !addedKeys.has(d.type.trim().toLowerCase()),
+            (d) => !addedKeys.has(d.type.trim().toLowerCase())
           );
           return { ...cur, interventionDosage: next.length ? next : undefined };
         });
       },
-      'Added',
+      'Added'
     );
   }
 
@@ -936,7 +928,7 @@ export function InterventionSection({
   /** Updates exercise lines on a dose; converts any older single exercise/sets/reps/load in the same patch. */
   function updateExerciseLines(
     type: string,
-    updater: (lines: ExerciseLineV14[]) => ExerciseLineV14[],
+    updater: (lines: ExerciseLineV14[]) => ExerciseLineV14[]
   ) {
     updateTreatment((cur) => {
       const next = (cur.interventionDosage ?? []).map((d) => {
@@ -1003,8 +995,8 @@ export function InterventionSection({
 
   const sessionResp =
     tx.session?.response === 'Better' ||
-      tx.session?.response === 'Same' ||
-      tx.session?.response === 'Worse'
+    tx.session?.response === 'Same' ||
+    tx.session?.response === 'Worse'
       ? tx.session.response
       : undefined;
 
@@ -1018,7 +1010,8 @@ export function InterventionSection({
           the treatment list automatically (FM plan rev 3.1). */}
       {fmTreated > 0 && (
         <p data-testid="tx-fm-derived" className="pb-2 text-xs text-[var(--muted)]">
-          <b className="font-semibold text-[var(--ink)]">Fascial Manipulation (FM)</b> — {fmTreated} point{fmTreated === 1 ? '' : 's'} treated today (from the FM tab)
+          <b className="font-semibold text-[var(--ink)]">Fascial Manipulation (FM)</b> — {fmTreated}{' '}
+          point{fmTreated === 1 ? '' : 's'} treated today (from the FM tab)
         </p>
       )}
 
@@ -1104,10 +1097,11 @@ export function InterventionSection({
                         >
                           <span className="font-medium text-[var(--ink)]">{hit.full}</span>
                           <span
-                            className={`shrink-0 text-[11px] ${alreadyAdded
+                            className={`shrink-0 text-hint ${
+                              alreadyAdded
                                 ? 'font-semibold text-[var(--teal-strong)]'
                                 : 'text-[var(--muted)]'
-                              }`}
+                            }`}
                           >
                             {alreadyAdded ? 'Added' : CUSTOM_BUTTON_LABEL[hit.category]}
                           </span>
@@ -1161,7 +1155,7 @@ export function InterventionSection({
                         <span className="flex flex-col">
                           <span>{label}</span>
                           {sourceNote && (
-                            <span className="text-[10px] font-normal text-[var(--muted)]">
+                            <span className="text-hint font-normal text-[var(--muted)]">
                               {sourceNote}
                             </span>
                           )}
@@ -1202,7 +1196,7 @@ export function InterventionSection({
                             {moreGroups.map((grp, idx) => (
                               <div key={grp.group ?? idx} className="flex flex-col gap-1">
                                 {grp.group && (
-                                  <div className="text-[11px] font-semibold text-[var(--muted)]">
+                                  <div className="text-hint font-semibold text-[var(--muted)]">
                                     {grp.group}
                                   </div>
                                 )}
@@ -1259,10 +1253,7 @@ export function InterventionSection({
             </div>
           )}
 
-          <div
-            data-testid="selected-treatments-list"
-            className="space-y-4"
-          >
+          <div data-testid="selected-treatments-list" className="space-y-4">
             {dosesByCategory.map(({ category, items }) => {
               const catHeading = CATEGORY_HEADING[category];
               const catResp = categoryResponse(tx, category);
@@ -1291,7 +1282,8 @@ export function InterventionSection({
                       const isOpen = hasDetails
                         ? !collapsedDoseTypes.has(dose.type)
                         : openDoseTypes.has(dose.type);
-                      const collapsedSummary = !isOpen && hasDetails ? collapsedDoseSummary(dose) : '';
+                      const collapsedSummary =
+                        !isOpen && hasDetails ? collapsedDoseSummary(dose) : '';
                       const isTyped = !findTreatment(dose.type);
                       const canonical = findTreatment(dose.type)?.full ?? dose.type;
                       const manualFields =
@@ -1299,16 +1291,16 @@ export function InterventionSection({
                           ? new Set(manualFieldsFor(canonical))
                           : null;
                       const showManualGrade = Boolean(
-                        manualFields && (manualFields.has('grade') || dose.grade),
+                        manualFields && (manualFields.has('grade') || dose.grade)
                       );
                       const showManualDuration = Boolean(
-                        manualFields && (manualFields.has('duration') || dose.duration?.trim()),
+                        manualFields && (manualFields.has('duration') || dose.duration?.trim())
                       );
                       const showManualLocation = Boolean(
-                        manualFields && (manualFields.has('location') || dose.location?.trim()),
+                        manualFields && (manualFields.has('location') || dose.location?.trim())
                       );
                       const showManualParameters = Boolean(
-                        manualFields && (manualFields.has('parameters') || dose.parameters?.trim()),
+                        manualFields && (manualFields.has('parameters') || dose.parameters?.trim())
                       );
                       const showContraindications =
                         asksContraindicationCheck(dose) ||
@@ -1348,7 +1340,7 @@ export function InterventionSection({
                                 {dose.type}
                               </span>
                               {isTyped && (
-                                <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                                <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-hint font-medium text-[var(--muted)]">
                                   typed
                                 </span>
                               )}
@@ -1360,7 +1352,7 @@ export function InterventionSection({
                                 testId={`dose-region-${dose.type}`}
                                 onToggle={() =>
                                   setOpenRegionKey((cur) =>
-                                    cur === doseRegionKey ? null : doseRegionKey,
+                                    cur === doseRegionKey ? null : doseRegionKey
                                   )
                                 }
                               />
@@ -1389,7 +1381,7 @@ export function InterventionSection({
                                       });
                                       if (hasDetails) {
                                         setCollapsedDoseTypes((prev) =>
-                                          new Set(prev).add(dose.type),
+                                          new Set(prev).add(dose.type)
                                         );
                                       }
                                     } else {
@@ -1474,7 +1466,9 @@ export function InterventionSection({
                                   )}
 
                                   {showManualParameters && (
-                                    <div className={showManualLocation ? undefined : 'tab:col-span-2'}>
+                                    <div
+                                      className={showManualLocation ? undefined : 'tab:col-span-2'}
+                                    >
                                       <FieldLabel htmlFor={`dose-param-${dose.type}`}>
                                         {canonical === 'Dry needling'
                                           ? 'Retention / technique'
@@ -1557,7 +1551,7 @@ export function InterventionSection({
                                             key={grp.label}
                                             className="flex flex-wrap items-center gap-1.5"
                                           >
-                                            <span className="text-[11px] font-medium text-[var(--muted)]">
+                                            <span className="text-hint font-medium text-[var(--muted)]">
                                               {grp.label}
                                             </span>
                                             {grp.options.map((opt) => (
@@ -1569,7 +1563,7 @@ export function InterventionSection({
                                                   const next = toggleSetting(
                                                     dose.parameters,
                                                     grp,
-                                                    opt,
+                                                    opt
                                                   );
                                                   patchDose(dose.type, {
                                                     parameters: next || undefined,
@@ -1639,7 +1633,8 @@ export function InterventionSection({
                                       {visibleLines.map((line, idx) => {
                                         const trimmedName = line.name.trim();
                                         const inHome = Boolean(
-                                          trimmedName && hepNamesLower.has(trimmedName.toLowerCase()),
+                                          trimmedName &&
+                                          hepNamesLower.has(trimmedName.toLowerCase())
                                         );
 
                                         const patchLine = (patch: Partial<ExerciseLineV14>) => {
@@ -1656,8 +1651,8 @@ export function InterventionSection({
                                           } else {
                                             updateExerciseLines(dose.type, (lines) =>
                                               lines.map((l, i) =>
-                                                i === idx ? { ...l, ...patch } : l,
-                                              ),
+                                                i === idx ? { ...l, ...patch } : l
+                                              )
                                             );
                                           }
                                         };
@@ -1665,7 +1660,7 @@ export function InterventionSection({
                                         const removeLine = () => {
                                           if (usingStarter) {
                                             setDismissedStarter((prev) =>
-                                              new Set(prev).add(dose.type),
+                                              new Set(prev).add(dose.type)
                                             );
                                             return;
                                           }
@@ -1673,11 +1668,11 @@ export function InterventionSection({
                                           const willBeEmpty = storedLines.length <= 1;
                                           if (willBeEmpty) {
                                             setDismissedStarter((prev) =>
-                                              new Set(prev).add(dose.type),
+                                              new Set(prev).add(dose.type)
                                             );
                                           }
                                           updateExerciseLines(dose.type, (lines) =>
-                                            lines.filter((_, i) => i !== idx),
+                                            lines.filter((_, i) => i !== idx)
                                           );
                                           if (removed) {
                                             notifyRemove(
@@ -1694,11 +1689,11 @@ export function InterventionSection({
                                                   copy.splice(
                                                     Math.min(idx, copy.length),
                                                     0,
-                                                    removed,
+                                                    removed
                                                   );
                                                   return copy;
                                                 });
-                                              },
+                                              }
                                             );
                                           }
                                         };
@@ -1714,7 +1709,7 @@ export function InterventionSection({
                                           >
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                               <div className="flex flex-wrap items-center gap-2">
-                                                <span className="text-[11px] font-semibold text-[var(--muted)]">
+                                                <span className="text-hint font-semibold text-[var(--muted)]">
                                                   Exercise {idx + 1}
                                                 </span>
                                                 <RegionPickerTrigger
@@ -1725,7 +1720,7 @@ export function InterventionSection({
                                                   testId={`exercise-region-${dose.type}-${idx}`}
                                                   onToggle={() =>
                                                     setOpenRegionKey((cur) =>
-                                                      cur === exRegionKey ? null : exRegionKey,
+                                                      cur === exRegionKey ? null : exRegionKey
                                                     )
                                                   }
                                                 />
@@ -1734,7 +1729,7 @@ export function InterventionSection({
                                               {!readOnly && (
                                                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
                                                   {inHome ? (
-                                                    <span className="text-[11px] font-medium text-[var(--moss-strong)]">
+                                                    <span className="text-hint font-medium text-[var(--moss-strong)]">
                                                       ✓ In home exercises
                                                     </span>
                                                   ) : (
@@ -1781,7 +1776,7 @@ export function InterventionSection({
                                                 data-testid={`exercise-presets-${dose.type}${idx ? `-${idx}` : ''}`}
                                                 className="flex flex-wrap items-center gap-1.5"
                                               >
-                                                <span className="text-[11px] font-medium text-[var(--muted)]">
+                                                <span className="text-hint font-medium text-[var(--muted)]">
                                                   Presets:
                                                 </span>
                                                 {EXERCISE_PRESETS.map((preset) => {
@@ -1825,7 +1820,9 @@ export function InterventionSection({
                                               </div>
 
                                               <div>
-                                                <FieldLabel htmlFor={`dose-sets-${dose.type}-${idx}`}>
+                                                <FieldLabel
+                                                  htmlFor={`dose-sets-${dose.type}-${idx}`}
+                                                >
                                                   Sets
                                                 </FieldLabel>
                                                 <input
@@ -1852,7 +1849,9 @@ export function InterventionSection({
                                               </div>
 
                                               <div>
-                                                <FieldLabel htmlFor={`dose-reps-${dose.type}-${idx}`}>
+                                                <FieldLabel
+                                                  htmlFor={`dose-reps-${dose.type}-${idx}`}
+                                                >
                                                   Reps
                                                 </FieldLabel>
                                                 <input
@@ -1879,7 +1878,9 @@ export function InterventionSection({
                                               </div>
 
                                               <div>
-                                                <FieldLabel htmlFor={`dose-hold-${dose.type}-${idx}`}>
+                                                <FieldLabel
+                                                  htmlFor={`dose-hold-${dose.type}-${idx}`}
+                                                >
                                                   Hold (s)
                                                 </FieldLabel>
                                                 <input
@@ -1906,7 +1907,9 @@ export function InterventionSection({
                                               </div>
 
                                               <div className="col-span-3 tab:col-span-1">
-                                                <FieldLabel htmlFor={`dose-load-${dose.type}-${idx}`}>
+                                                <FieldLabel
+                                                  htmlFor={`dose-load-${dose.type}-${idx}`}
+                                                >
                                                   Load
                                                 </FieldLabel>
                                                 <input
@@ -2040,7 +2043,7 @@ export function InterventionSection({
                                           label="Assistance"
                                           onToggle={() =>
                                             setOpenAssistanceTypes((prev) =>
-                                              new Set(prev).add(dose.type),
+                                              new Set(prev).add(dose.type)
                                             )
                                           }
                                         />
@@ -2072,7 +2075,7 @@ export function InterventionSection({
                                   {contraAlertText && (
                                     <span
                                       data-testid={`dose-contra-alerts-${dose.type}`}
-                                      className="text-[11px] text-[var(--muted)]"
+                                      className="text-hint text-[var(--muted)]"
                                     >
                                       {contraAlertText}
                                     </span>
@@ -2133,7 +2136,11 @@ export function InterventionSection({
             <div data-testid="load-management-panel">
               {showLoad('weightBearing') && (
                 <FieldRow label="Weight-bearing status">
-                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Weight-bearing status">
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    role="group"
+                    aria-label="Weight-bearing status"
+                  >
                     {WB_OPTIONS.map((wb) => (
                       <ChipButton
                         key={wb}

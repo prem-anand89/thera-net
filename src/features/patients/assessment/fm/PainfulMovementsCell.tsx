@@ -26,7 +26,12 @@ export function PainfulMovementsCell({
   const [typed, setTyped] = useState('');
   const box = useRef<HTMLSpanElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxH: number } | null>(null);
+  const [pos, setPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left: number;
+    maxH: number;
+  } | null>(null);
 
   // Under the button when there is room, else above it; kept inside the window on every side.
   const place = useCallback(() => {
@@ -39,7 +44,11 @@ export function PainfulMovementsCell({
     setPos(
       below >= 220 || below >= above
         ? { top: r.bottom + 4, left, maxH: Math.max(140, Math.min(380, below)) }
-        : { bottom: window.innerHeight - r.top + 4, left, maxH: Math.max(140, Math.min(380, above)) }
+        : {
+            bottom: window.innerHeight - r.top + 4,
+            left,
+            maxH: Math.max(140, Math.min(380, above)),
+          }
     );
   }, []);
 
@@ -69,7 +78,8 @@ export function PainfulMovementsCell({
     };
   }, [open]);
 
-  const toggle = (m: string) => onChange(selected.includes(m) ? selected.filter((x) => x !== m) : [...selected, m]);
+  const toggle = (m: string) =>
+    onChange(selected.includes(m) ? selected.filter((x) => x !== m) : [...selected, m]);
   const addTyped = () => {
     const v = typed.trim();
     if (!v) return;
@@ -83,7 +93,7 @@ export function PainfulMovementsCell({
   return (
     <span ref={box} className="flex min-w-0 items-center">
       {readOnly ? (
-        <span className="text-[13px]">{selected.length ? selected.join(', ') : '—'}</span>
+        <span className="text-label">{selected.length ? selected.join(', ') : '—'}</span>
       ) : (
         <Button
           data-movements-btn=""
@@ -92,75 +102,99 @@ export function PainfulMovementsCell({
           aria-label={`${segment} movements`}
           title={selected.join(', ') || undefined}
           onClick={() => setOpen((v) => !v)}
-          className={`-mx-2 inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md border border-transparent px-2 text-[13px] hover:border-[var(--border)] focus-visible:border-[var(--teal)] ${
+          className={`-mx-2 inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md border border-transparent px-2 text-label hover:border-[var(--border)] focus-visible:border-[var(--teal)] ${
             selected.length ? 'text-[var(--ink)]' : 'font-semibold text-[var(--teal)]'
           }`}
         >
-          <span className="truncate">{selected.length ? selected.slice(0, 2).join(', ') : 'Add movements'}</span>
+          <span className="truncate">
+            {selected.length ? selected.slice(0, 2).join(', ') : 'Add movements'}
+          </span>
           {selected.length > 2 && (
             <span className="shrink-0 rounded-full bg-[var(--paper)] px-1.5 text-xs text-[var(--muted)]">
               +{selected.length - 2}
             </span>
           )}
-          <span aria-hidden="true" className="shrink-0 text-[10px] text-[var(--muted)]">
+          <span aria-hidden="true" className="shrink-0 text-hint text-[var(--muted)]">
             {open ? '▲' : '▼'}
           </span>
         </Button>
       )}
-      {open && !readOnly && pos && createPortal(
-        <div
-          ref={menu}
-          role="group"
-          aria-label={`${segment} painful movements`}
-          style={{ position: 'fixed', top: pos.top, bottom: pos.bottom, left: pos.left, maxHeight: pos.maxH }}
-          className="z-50 w-72 max-w-[calc(100vw-16px)] space-y-2 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-xs shadow-lg"
-        >
-          {rows.length === 0 && <p className="text-[var(--muted)]">Nothing suggested — type one below.</p>}
-          {rows.map((g) => (
-            <div key={g.label}>
-              <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">{g.label}</div>
-              <ul className="m-0 grid list-none grid-cols-2 gap-x-2 gap-y-0.5 p-0">
-                {g.items.map((m) => (
-                  <li key={m}>
-                    <label className="flex min-h-7 cursor-pointer items-center gap-1.5 rounded px-1 hover:bg-[var(--paper)]">
-                      <input type="checkbox" checked={selected.includes(m)} onChange={() => toggle(m)} className="h-3.5 w-3.5 accent-[var(--teal-mid)]" />
-                      <span>{m}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
+      {open &&
+        !readOnly &&
+        pos &&
+        createPortal(
+          <div
+            ref={menu}
+            role="group"
+            aria-label={`${segment} painful movements`}
+            style={{
+              position: 'fixed',
+              top: pos.top,
+              bottom: pos.bottom,
+              left: pos.left,
+              maxHeight: pos.maxH,
+            }}
+            className="z-50 w-72 max-w-[calc(100vw-16px)] space-y-2 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-xs shadow-lg"
+          >
+            {rows.length === 0 && (
+              <p className="text-[var(--muted)]">Nothing suggested — type one below.</p>
+            )}
+            {rows.map((g) => (
+              <div key={g.label}>
+                <div className="mb-1 text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  {g.label}
+                </div>
+                <ul className="m-0 grid list-none grid-cols-2 gap-x-2 gap-y-0.5 p-0">
+                  {g.items.map((m) => (
+                    <li key={m}>
+                      <label className="flex min-h-7 cursor-pointer items-center gap-1.5 rounded px-1 hover:bg-[var(--paper)]">
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(m)}
+                          onChange={() => toggle(m)}
+                          className="h-3.5 w-3.5 accent-[var(--teal-mid)]"
+                        />
+                        <span>{m}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <div className="flex items-center gap-1.5 border-t border-[var(--border)] pt-2">
+              <input
+                type="text"
+                aria-label={`${segment} other painful movement`}
+                placeholder="+ other"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addTyped();
+                  }
+                }}
+                className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+              />
+              <Button
+                type="button"
+                disabled={!typed.trim()}
+                onClick={addTyped}
+                className="min-h-7 rounded-md bg-[var(--teal)] px-2.5 font-semibold text-white disabled:opacity-40"
+              >
+                Add
+              </Button>
+              <Button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="min-h-7 rounded-md px-2 font-semibold text-[var(--muted)] hover:underline"
+              >
+                Done
+              </Button>
             </div>
-          ))}
-          <div className="flex items-center gap-1.5 border-t border-[var(--border)] pt-2">
-            <input
-              type="text"
-              aria-label={`${segment} other painful movement`}
-              placeholder="+ other"
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addTyped();
-                }
-              }}
-              className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
-            />
-            <Button
-              type="button"
-              disabled={!typed.trim()}
-              onClick={addTyped}
-              className="min-h-7 rounded-md bg-[var(--teal)] px-2.5 font-semibold text-white disabled:opacity-40"
-            >
-              Add
-            </Button>
-            <Button type="button" onClick={() => setOpen(false)} className="min-h-7 rounded-md px-2 font-semibold text-[var(--muted)] hover:underline">
-              Done
-            </Button>
-          </div>
-        </div>,
-        document.body
-      )}
+          </div>,
+          document.body
+        )}
     </span>
   );
 }

@@ -9,8 +9,7 @@ export const REVEAL_SCROLL_MT =
 /** Subtle 800 ms highlight applied when a "+" reveal opens a block off-screen (skipped under reduced-motion). */
 export const REVEAL_HIGHLIGHT_CLS = 'bg-[var(--teal-mist)]/55';
 
-const FIRST_FIELD_SELECTOR =
-  'input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
+const FIRST_FIELD_SELECTOR = 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled)';
 const FIRST_BUTTON_SELECTOR = 'button:not(:disabled)';
 
 /**
@@ -155,7 +154,7 @@ export function ScaleKeyButton({
       >
         <span
           aria-hidden="true"
-          className={`inline-flex h-5 w-5 items-center justify-center rounded-full border text-[11px] font-bold leading-none transition-colors ${
+          className={`inline-flex h-5 w-5 items-center justify-center rounded-full border text-hint font-bold leading-none transition-colors ${
             open
               ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
               : 'border-[var(--border)] bg-[var(--surface)]'
@@ -174,7 +173,7 @@ export function ScaleKeyButton({
             alignRight ? 'tab:right-0 tab:left-auto' : 'tab:left-0 tab:right-auto'
           }`}
         >
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+          <div className="mb-1.5 text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
             {title}
           </div>
           <dl className="space-y-1 text-xs">
@@ -218,7 +217,7 @@ export function FieldLabel({
   // hints are no longer shown (examples live in placeholders instead).
   void hint;
   // Semibold so a label never reads like the pills under it (pill text is regular weight).
-  const inner = <span className="text-[13px] font-semibold text-[var(--ink)]">{children}</span>;
+  const inner = <span className="text-label font-semibold text-[var(--ink)]">{children}</span>;
   return (
     <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2">
       {htmlFor ? (
@@ -260,7 +259,7 @@ export function Block({
       data-highlighted={highlighted ? 'true' : undefined}
       className={`${REVEAL_SCROLL_MT} border-t-2 border-[var(--teal)]/30 pb-2 pt-4 transition-colors duration-700 first:border-t-0 first:pt-3 last:pb-0 tab:pt-5 motion-reduce:transition-none ${highlighted ? REVEAL_HIGHLIGHT_CLS : ''}`}
     >
-      <h3 className="font-display mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-semibold text-[var(--ink)]">
+      <h3 className="font-display mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-block font-semibold text-[var(--ink)]">
         <span aria-hidden="true" className="h-4 w-1 shrink-0 rounded-full bg-[var(--teal)]" />
         {title}
         {subtitle && (
@@ -299,7 +298,7 @@ export function FieldRow({
   highlighted?: boolean;
 }) {
   const text = (
-    <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+    <span className="text-label font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
       {label}
     </span>
   );
@@ -385,7 +384,7 @@ export function SegmentedChoice<T extends string>({
             aria-pressed={active}
             data-tone={active ? activeTone : undefined}
             onClick={() => onChange(active && allowDeselect ? undefined : opt.key)}
-            className={`min-h-8 px-3 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+            className={`min-h-8 px-3 py-1 text-label font-medium transition-colors disabled:opacity-50 ${
               idx > 0 ? 'border-l border-[var(--border)]' : ''
             } ${
               active
@@ -427,7 +426,7 @@ export function ChipButton({
       aria-pressed={selected}
       data-tone={selected ? tone : undefined}
       onClick={onClick}
-      className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${
+      className={`inline-flex min-h-[30px] items-center gap-1 rounded-full border px-2.5 py-1 text-label font-medium transition-colors disabled:opacity-50 ${
         dashed ? 'border-dashed' : ''
       } ${toneClasses(tone, selected)}`}
     >
@@ -448,7 +447,7 @@ export function ChipButton({
 /** Quiet "+" chip that reveals optional sub-fields directly below itself. Shows `· count` when populated. */
 /** The tinted-chip look of every "+" reveal or "+ add" button (owner, 2026-11-27). Use with `Button`. */
 export const revealChipCls =
-  'inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--teal-mist)] px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
+  'inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--teal-mist)] px-2.5 py-1 text-label font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50 motion-reduce:transition-none';
 
 /** Compact chip for a "+" placed in a label row (fits the 28 px label row height). */
 export const revealChipSmCls =
@@ -479,7 +478,7 @@ export function InlinePlusToggle({
       disabled={disabled}
       aria-expanded={open}
       onClick={onToggle}
-      className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold text-[var(--teal-strong)] transition-colors disabled:opacity-50 motion-reduce:transition-none ${
+      className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 py-1 text-label font-semibold text-[var(--teal-strong)] transition-colors disabled:opacity-50 motion-reduce:transition-none ${
         open
           ? 'bg-[var(--teal-light)] hover:bg-[var(--teal-light)]/80'
           : 'bg-[var(--teal-mist)] hover:bg-[var(--teal-light)]'
@@ -528,7 +527,7 @@ export function NrsStrip({
             aria-pressed={active}
             data-tone={active ? tone : undefined}
             onClick={() => onChange(active ? undefined : n)}
-            className={`font-num min-h-9 w-full rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-7 tab:min-h-0 tab:w-7 ${toneClasses(
+            className={`font-num min-h-9 w-full rounded-md border text-label font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-7 tab:min-h-0 tab:w-7 ${toneClasses(
               tone,
               active
             )}`}
@@ -614,7 +613,7 @@ export function SectionShell({
           className={`group flex min-h-11 w-full items-center gap-2.5 px-3.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--teal)] motion-reduce:transition-none tab:gap-3 tab:px-6 tab:py-2 ${folded ? 'tab:rounded-2xl' : 'tab:rounded-t-2xl'} ${headerBg}`}
         >
           <span
-            className={`font-num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums tab:h-7 tab:w-7 tab:rounded-lg tab:text-[13px] ${badgeCls}`}
+            className={`font-num inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold tabular-nums tab:h-7 tab:w-7 tab:rounded-lg tab:text-label ${badgeCls}`}
           >
             {number}
           </span>
@@ -624,7 +623,7 @@ export function SectionShell({
           {folded && !hasSummary && (
             <span
               data-testid={`${id}-empty`}
-              className="min-w-0 flex-1 truncate text-xs font-normal text-[var(--muted)]"
+              className="min-w-0 flex-1 truncate text-label font-normal text-[var(--muted)]"
             >
               {emptyText}
             </span>

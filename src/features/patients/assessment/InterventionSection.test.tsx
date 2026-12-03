@@ -248,7 +248,7 @@ describe('InterventionSection — Treatment today picker (P3 slices 10 & 11)', {
     const exMore = screen.getByTestId('treatment-more-Therapeutic exercise');
     expect(within(exMore).queryByRole('button', { name: 'Strengthening' })).toBeNull();
 
-    const headings = Array.from(exMore.querySelectorAll('div.text-\\[11px\\]')).map(
+    const headings = Array.from(exMore.querySelectorAll('div.text-hint')).map(
       (el) => el.textContent,
     );
     expect(headings).toEqual([

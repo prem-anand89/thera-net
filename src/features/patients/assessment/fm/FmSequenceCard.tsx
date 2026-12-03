@@ -7,9 +7,29 @@ import { useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
-import { FM_PLANES, FM_SEGMENTS, cellKey, readFm, restoreFmKeys, withFm, type FmModuleV1, type FmPlane, type FmSegment, type FmSide } from '@/domain/fm/fmPayload';
+import {
+  FM_PLANES,
+  FM_SEGMENTS,
+  cellKey,
+  readFm,
+  restoreFmKeys,
+  withFm,
+  type FmModuleV1,
+  type FmPlane,
+  type FmSegment,
+  type FmSide,
+} from '@/domain/fm/fmPayload';
 import { toggleTreated, type EarlierVisit } from '@/domain/fm/fmGrid';
-import { detectPairs, detectPatterns, hypothesisLabel, hypothesisReason, sequenceOnOneSegment, sideLetter, strongestCandidate, topFindings } from '@/domain/fm/fmPatterns';
+import {
+  detectPairs,
+  detectPatterns,
+  hypothesisLabel,
+  hypothesisReason,
+  sequenceOnOneSegment,
+  sideLetter,
+  strongestCandidate,
+  topFindings,
+} from '@/domain/fm/fmPatterns';
 import {
   REASONING_TAGS,
   addPattern,
@@ -47,12 +67,28 @@ export function FmSequenceCard({
   const pairs = detectPairs(cells);
   // Patterns and antagonist pairs are offered together; the densest one (grades added up) is the suggestion.
   const candidates = [
-    ...patterns.map((p) => ({ key: `${p.plane}|${p.side}`, text: p.text, segments: p.segments, bothOn: [] as string[], points: p.points, score: p.score })),
-    ...pairs.map((p) => ({ key: `pair|${p.planes.join('')}|${p.side}`, text: p.text, segments: p.segments, bothOn: p.bothOn as string[], points: p.points, score: p.score })),
+    ...patterns.map((p) => ({
+      key: `${p.plane}|${p.side}`,
+      text: p.text,
+      segments: p.segments,
+      bothOn: [] as string[],
+      points: p.points,
+      score: p.score,
+    })),
+    ...pairs.map((p) => ({
+      key: `pair|${p.planes.join('')}|${p.side}`,
+      text: p.text,
+      segments: p.segments,
+      bothOn: p.bothOn as string[],
+      points: p.points,
+      score: p.score,
+    })),
   ];
   const best = strongestCandidate(candidates);
   const lastVisit = [...earlier].reverse().find((v) => v.fm.sequence?.length);
-  const lastLabel = lastVisit ? [hypothesisLabel(lastVisit.fm.sequence), lastVisit.fm.direction].filter(Boolean).join(' · ') : '';
+  const lastLabel = lastVisit
+    ? [hypothesisLabel(lastVisit.fm.sequence), lastVisit.fm.direction].filter(Boolean).join(' · ')
+    : '';
   const label = hypothesisLabel(seq);
   const oneSeg = sequenceOnOneSegment(seq);
   const canTop = topFindings(cells).length > 0;
@@ -65,25 +101,36 @@ export function FmSequenceCard({
     side: firstRow?.side === 'Left' ? 'Left' : 'Right',
     plane: 'La',
   });
-  const dashedBtn = 'min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)] disabled:opacity-40';
+  const dashedBtn =
+    'min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)] disabled:opacity-40';
 
-  const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) => onChange((prev) => withFm(prev, fn(readFm(prev))));
+  const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
+    onChange((prev) => withFm(prev, fn(readFm(prev))));
 
   return (
-    <section id="fm-card-sequence" data-testid="fm-card-sequence" className="scroll-mt-28 space-y-3">
+    <section
+      id="fm-card-sequence"
+      data-testid="fm-card-sequence"
+      className="scroll-mt-28 space-y-3"
+    >
       <FmCardHeader number={4} title="Hypothesis & sequence" hint="Treated in numerical order" />
 
-      <div data-testid="fm-hypothesis" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[var(--teal-light)] px-3 py-2">
+      <div
+        data-testid="fm-hypothesis"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[var(--teal-light)] px-3 py-2"
+      >
         {label ? (
           <>
             <b className="font-display text-base text-[var(--teal-strong)]">{label}</b>
             <span className="text-xs text-[var(--muted)]">
-              from the planned sequence and the grades before treatment · <span className="font-num">{hypothesisReason(seq, cells)}</span>
+              from the planned sequence and the grades before treatment ·{' '}
+              <span className="font-num">{hypothesisReason(seq, cells)}</span>
             </span>
           </>
         ) : best ? (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--ink)]">
-            Suggested: <b>{best.text}</b> · <span className="font-num">{best.segments.join(', ')}</span>
+            Suggested: <b>{best.text}</b> ·{' '}
+            <span className="font-num">{best.segments.join(', ')}</span>
             {!readOnly && (
               <Button
                 type="button"
@@ -93,12 +140,23 @@ export function FmSequenceCard({
                 Use it
               </Button>
             )}
-            {candidates.length > 1 && <span className="text-xs text-[var(--muted)]">{candidates.length - 1} more below</span>}
+            {candidates.length > 1 && (
+              <span className="text-xs text-[var(--muted)]">
+                {candidates.length - 1} more below
+              </span>
+            )}
           </span>
         ) : (
-          <span className="text-sm text-[var(--muted)]">Grade points in the grid to see a pattern (2 or more segments graded 2 or higher on one plane and side).</span>
+          <span className="text-sm text-[var(--muted)]">
+            Grade points in the grid to see a pattern (2 or more segments graded 2 or higher on one
+            plane and side).
+          </span>
         )}
-        <span role="group" aria-label="Chain direction" className="ml-auto flex items-center gap-1 text-xs">
+        <span
+          role="group"
+          aria-label="Chain direction"
+          className="ml-auto flex items-center gap-1 text-xs"
+        >
           <span className="text-[var(--muted)]">A / D</span>
           {(['Ascending', 'Descending'] as const).map((d) => (
             <button
@@ -121,7 +179,11 @@ export function FmSequenceCard({
         </span>
       </div>
 
-      <div role="group" aria-label="Detected patterns" className="flex flex-wrap items-center gap-1.5 text-xs">
+      <div
+        role="group"
+        aria-label="Detected patterns"
+        className="flex flex-wrap items-center gap-1.5 text-xs"
+      >
         <span className="font-semibold text-[var(--muted)]">Detected patterns:</span>
         {candidates.length === 0 && <span className="text-[var(--muted)]">none yet</span>}
         {candidates.map((p) => {
@@ -132,7 +194,11 @@ export function FmSequenceCard({
               type="button"
               disabled={readOnly}
               aria-pressed={added}
-              title={added ? 'In the sequence — tap to take its points out' : 'Add its points to the sequence'}
+              title={
+                added
+                  ? 'In the sequence — tap to take its points out'
+                  : 'Add its points to the sequence'
+              }
               onClick={() => {
                 if (!added) {
                   update((cur) => addPattern(cur, p));
@@ -140,16 +206,23 @@ export function FmSequenceCard({
                 }
                 const before = fm;
                 update((cur) => removePattern(cur, p));
-                notifyRemove(`${p.text} from the sequence`, () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))));
+                notifyRemove(`${p.text} from the sequence`, () =>
+                  onChange((prev) =>
+                    withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))
+                  )
+                );
               }}
-              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] ${
+              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-label ${
                 added
                   ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                   : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--teal)]'
               }`}
             >
-              {added ? '✓' : '+'} {p.text} · <span className="font-num">{p.segments.join(', ')}</span>
-              {p.bothOn.length > 0 && <span className="text-[11.5px] text-[var(--muted)]">· both on {p.bothOn.join(', ')}</span>}
+              {added ? '✓' : '+'} {p.text} ·{' '}
+              <span className="font-num">{p.segments.join(', ')}</span>
+              {p.bothOn.length > 0 && (
+                <span className="text-xs text-[var(--muted)]">· both on {p.bothOn.join(', ')}</span>
+              )}
             </button>
           );
         })}
@@ -163,9 +236,13 @@ export function FmSequenceCard({
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-[13px] font-medium text-[var(--ink)]">Treatment sequence</span>
-          <span data-testid="fm-seq-count" className="font-num text-xs text-[var(--muted)] tabular-nums">
-            {seq.length} point{seq.length === 1 ? '' : 's'} planned{treatedN ? ` · ${treatedN} treated` : ''}
+          <span className="text-label font-medium text-[var(--ink)]">Treatment sequence</span>
+          <span
+            data-testid="fm-seq-count"
+            className="font-num text-xs text-[var(--muted)] tabular-nums"
+          >
+            {seq.length} point{seq.length === 1 ? '' : 's'} planned
+            {treatedN ? ` · ${treatedN} treated` : ''}
           </span>
           {!readOnly && seq.length > 1 && (
             <Button
@@ -183,7 +260,14 @@ export function FmSequenceCard({
               onClick={() => {
                 const before = fm;
                 update((cur) => clearSequence(cur));
-                notifyRemove('the planned sequence', () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))), 'Cleared');
+                notifyRemove(
+                  'the planned sequence',
+                  () =>
+                    onChange((prev) =>
+                      withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))
+                    ),
+                  'Cleared'
+                );
               }}
               className="text-xs font-semibold text-[var(--muted)] hover:text-[var(--rust)] hover:underline"
             >
@@ -205,19 +289,26 @@ export function FmSequenceCard({
               <li
                 key={cellKey(p)}
                 data-testid="fm-seq-step"
-                className={`inline-flex items-center gap-1.5 rounded-lg border bg-[var(--surface)] py-1 pl-1 pr-1.5 text-[12.5px] ${treated ? 'border-[var(--teal)]' : 'border-[var(--border)]'}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border bg-[var(--surface)] py-1 pl-1 pr-1.5 text-label ${treated ? 'border-[var(--teal)]' : 'border-[var(--border)]'}`}
               >
-                <span className={`font-num inline-grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${treated ? 'bg-[var(--teal)] text-white' : 'bg-[var(--paper)]'}`}>{i + 1}</span>
+                <span
+                  className={`font-num inline-grid h-5 w-5 place-items-center rounded-full text-hint font-bold ${treated ? 'bg-[var(--teal)] text-white' : 'bg-[var(--paper)]'}`}
+                >
+                  {i + 1}
+                </span>
                 <b className="font-num">{p.segment}</b> {sideLetter(p.side)} · {p.plane}
                 {graded ? (
-                  <span title="Grade before treatment" className="font-num rounded bg-[var(--paper)] px-1 text-[11px] font-semibold tabular-nums">
+                  <span
+                    title="Grade before treatment"
+                    className="font-num rounded bg-[var(--paper)] px-1 text-hint font-semibold tabular-nums"
+                  >
                     {cell?.grade}
                   </span>
                 ) : (
                   <a
                     href="#fm-card-grid"
                     title="Not graded yet — go to the grid"
-                    className="rounded border border-dashed border-[var(--amber)] px-1 text-[10.5px] font-semibold text-[var(--amber-strong)]"
+                    className="rounded border border-dashed border-[var(--amber)] px-1 text-hint font-semibold text-[var(--amber-strong)]"
                   >
                     not graded
                   </a>
@@ -227,7 +318,15 @@ export function FmSequenceCard({
                   aria-pressed={treated}
                   aria-label={`Treated ${p.segment} ${sideLetter(p.side)} ${p.plane}`}
                   disabled={readOnly || !graded}
-                  title={!cell ? 'Not in the grid yet' : !graded ? 'Grade this point in the grid first' : treated ? 'Treated — tap to undo' : 'Mark treated'}
+                  title={
+                    !cell
+                      ? 'Not in the grid yet'
+                      : !graded
+                        ? 'Grade this point in the grid first'
+                        : treated
+                          ? 'Treated — tap to undo'
+                          : 'Mark treated'
+                  }
                   onClick={() => update((cur) => toggleTreated(cur, p))}
                   className={`grid h-7 min-w-7 place-items-center rounded-md border font-extrabold ${treated ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : 'border-[var(--border)] text-[var(--muted)]'} disabled:opacity-40`}
                 >
@@ -235,15 +334,35 @@ export function FmSequenceCard({
                 </button>
                 {!readOnly && (
                   <span className="flex items-center">
-                    <button type="button" aria-label={`Move ${p.segment} ${p.plane} earlier`} disabled={i === 0} onClick={() => update((cur) => moveInSequence(cur, i, -1))} className="grid h-7 min-w-7 place-items-center text-[var(--muted)] disabled:opacity-30">‹</button>
-                    <button type="button" aria-label={`Move ${p.segment} ${p.plane} later`} disabled={i === seq.length - 1} onClick={() => update((cur) => moveInSequence(cur, i, 1))} className="grid h-7 min-w-7 place-items-center text-[var(--muted)] disabled:opacity-30">›</button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${p.segment} ${p.plane} earlier`}
+                      disabled={i === 0}
+                      onClick={() => update((cur) => moveInSequence(cur, i, -1))}
+                      className="grid h-7 min-w-7 place-items-center text-[var(--muted)] disabled:opacity-30"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${p.segment} ${p.plane} later`}
+                      disabled={i === seq.length - 1}
+                      onClick={() => update((cur) => moveInSequence(cur, i, 1))}
+                      className="grid h-7 min-w-7 place-items-center text-[var(--muted)] disabled:opacity-30"
+                    >
+                      ›
+                    </button>
                     <button
                       type="button"
                       aria-label={`Remove ${p.segment} ${p.plane} from the sequence`}
                       onClick={() => {
                         const before = fm;
                         update((cur) => removeFromSequence(cur, i));
-                        notifyRemove(`${p.segment} ${p.plane} from the sequence`, () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))));
+                        notifyRemove(`${p.segment} ${p.plane} from the sequence`, () =>
+                          onChange((prev) =>
+                            withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))
+                          )
+                        );
                       }}
                       className="ml-1.5 grid h-7 min-w-7 place-items-center border-l border-[var(--border)] pl-1 text-[var(--muted)] hover:text-[var(--rust)]"
                     >
@@ -266,22 +385,61 @@ export function FmSequenceCard({
             >
               Apply top findings
             </Button>
-            <Button type="button" aria-expanded={adding} onClick={() => setAdding((v) => !v)} className={dashedBtn}>
+            <Button
+              type="button"
+              aria-expanded={adding}
+              onClick={() => setAdding((v) => !v)}
+              className={dashedBtn}
+            >
               + Add point
             </Button>
             {adding && (
-              <span role="group" aria-label="New point" className="flex flex-wrap items-center gap-1.5">
-                <select aria-label="Segment" value={pick.segment} onChange={(e) => setPick({ ...pick, segment: e.target.value as FmSegment })} className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs">
-                  {FM_SEGMENTS.map((s) => <option key={s} value={s}>{s}</option>)}
+              <span
+                role="group"
+                aria-label="New point"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <select
+                  aria-label="Segment"
+                  value={pick.segment}
+                  onChange={(e) => setPick({ ...pick, segment: e.target.value as FmSegment })}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+                >
+                  {FM_SEGMENTS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
                 </select>
-                <select aria-label="Side" value={pick.side} onChange={(e) => setPick({ ...pick, side: e.target.value as FmSide })} className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs">
+                <select
+                  aria-label="Side"
+                  value={pick.side}
+                  onChange={(e) => setPick({ ...pick, side: e.target.value as FmSide })}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+                >
                   <option value="Right">R</option>
                   <option value="Left">L</option>
                 </select>
-                <select aria-label="Plane" value={pick.plane} onChange={(e) => setPick({ ...pick, plane: e.target.value as FmPlane })} className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs">
-                  {FM_PLANES.map((p) => <option key={p} value={p}>{p}</option>)}
+                <select
+                  aria-label="Plane"
+                  value={pick.plane}
+                  onChange={(e) => setPick({ ...pick, plane: e.target.value as FmPlane })}
+                  className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
+                >
+                  {FM_PLANES.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
                 </select>
-                <Button type="button" onClick={() => { update((cur) => addToSequence(cur, [pick])); setAdding(false); }} className="min-h-8 rounded-lg bg-[var(--teal)] px-3 text-xs font-semibold text-white">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    update((cur) => addToSequence(cur, [pick]));
+                    setAdding(false);
+                  }}
+                  className="min-h-8 rounded-lg bg-[var(--teal)] px-3 text-xs font-semibold text-white"
+                >
                   Add
                 </Button>
               </span>
@@ -290,8 +448,13 @@ export function FmSequenceCard({
         )}
       </div>
 
-      <details className="rounded-lg border border-[var(--border)] px-3 py-2" open={Boolean(fm?.reasoning)}>
-        <summary className="cursor-pointer text-[13px] font-medium text-[var(--ink)]">Clinical reasoning &amp; context (optional)</summary>
+      <details
+        className="rounded-lg border border-[var(--border)] px-3 py-2"
+        open={Boolean(fm?.reasoning)}
+      >
+        <summary className="cursor-pointer text-label font-medium text-[var(--ink)]">
+          Clinical reasoning &amp; context (optional)
+        </summary>
         <div className="mt-2 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-[var(--muted)]">Quick tags:</span>
@@ -305,7 +468,9 @@ export function FmSequenceCard({
                   onClick={() =>
                     update((cur) => {
                       const tags = cur?.reasoning?.tags ?? [];
-                      return setReasoning(cur, { tags: on ? tags.filter((t) => t !== tag) : [...tags, tag] });
+                      return setReasoning(cur, {
+                        tags: on ? tags.filter((t) => t !== tag) : [...tags, tag],
+                      });
                     })
                   }
                 >

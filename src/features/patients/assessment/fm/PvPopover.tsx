@@ -5,7 +5,15 @@
  */
 import { useEffect, useRef } from 'react';
 import { gradeTone, setGrade, setPost, toggleTreated } from '@/domain/fm/fmGrid';
-import { PV_GRADES, PV_POST_GRADES, type FmCell, type FmModuleV1, type FmPlane, type FmSegment, type FmSide } from '@/domain/fm/fmPayload';
+import {
+  PV_GRADES,
+  PV_POST_GRADES,
+  type FmCell,
+  type FmModuleV1,
+  type FmPlane,
+  type FmSegment,
+  type FmSide,
+} from '@/domain/fm/fmPayload';
 import { PV_GRADE_CLS } from '../assessmentColours';
 
 export type PvPoint = { segment: FmSegment; side: FmSide; plane: FmPlane };
@@ -83,13 +91,13 @@ export function PvPopover({
       style={{ top, left }}
       className="fixed z-50 space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg"
     >
-      <div className="text-[11px] text-[var(--muted)]">
+      <div className="text-hint text-[var(--muted)]">
         {point.segment} · {point.side === 'Right' ? 'R' : 'L'} · {point.plane}
       </div>
       <div className="flex items-center gap-[3px]">
         {cell?.treated ? (
           <span role="group" aria-label="After treatment" className="flex items-center gap-[3px]">
-            <span className="mr-0.5 text-[10.5px] font-bold text-[var(--muted)]">After</span>
+            <span className="mr-0.5 text-hint font-bold text-[var(--muted)]">After</span>
             {PV_POST_GRADES.map((g) => (
               <button
                 key={g}

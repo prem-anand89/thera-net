@@ -294,9 +294,7 @@ export function ObjectiveSpecialTestsCard({
     const oldKey = storedTestName(entry.test);
     const entryPrefixReg = entry.prefixRegion ?? splitRegionPrefix(entry.test).region;
     const inferred =
-      !entryPrefixReg && !entry.regionManual
-        ? inferRegionFromFindingName(nextDisplay)
-        : undefined;
+      !entryPrefixReg && !entry.regionManual ? inferRegionFromFindingName(nextDisplay) : undefined;
     const nextRegion = entry.regionManual
       ? entry.entryRegion
       : (inferred ?? entryPrefixReg ?? (resolvedActive || undefined));
@@ -329,9 +327,7 @@ export function ObjectiveSpecialTestsCard({
     const key = storedTestName(entry.test);
     setEntries((prev) =>
       prev.map((e) =>
-        e.id === entry.id
-          ? { ...e, entryRegion: nextRegion, regionManual: true }
-          : e
+        e.id === entry.id ? { ...e, entryRegion: nextRegion, regionManual: true } : e
       )
     );
     if (key) {
@@ -385,7 +381,7 @@ export function ObjectiveSpecialTestsCard({
 
   return (
     <Block title={heading} testId="objective-block-special-tests">
-      <p className="pb-1 text-[11px] text-[var(--muted)]">provocative / diagnostic</p>
+      <p className="pb-1 text-hint text-[var(--muted)]">provocative / diagnostic</p>
 
       <div>
         <FieldRow label="Add a test">
@@ -472,7 +468,7 @@ export function ObjectiveSpecialTestsCard({
               {showRegionPill && effectiveEntryRegion && (
                 <span
                   data-testid="row-region-pill"
-                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--muted)]"
+                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-hint font-medium leading-none text-[var(--muted)]"
                 >
                   {regionLabel(effectiveEntryRegion)}
                 </span>
@@ -495,12 +491,13 @@ export function ObjectiveSpecialTestsCard({
                     (complaintSide === 'Right' && side === 'R') ||
                     (complaintSide === 'Left' && side === 'L') ||
                     complaintSide === 'Bilateral';
-                  const ariaLabel = side === 'Value' ? `${label} result` : `${label} ${side} result`;
+                  const ariaLabel =
+                    side === 'Value' ? `${label} result` : `${label} ${side} result`;
                   return (
                     <div key={side} className="inline-flex items-center gap-1.5">
                       {side !== 'Value' && (
                         <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-hint font-bold ${
                             affected
                               ? 'bg-[var(--teal-mid)] text-white'
                               : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
@@ -760,7 +757,7 @@ export function ObjectiveSideScaleCard({
   return (
     <Block title={heading} testId={blockTestId} highlighted={highlighted}>
       <div className="flex items-center gap-1 pb-1">
-        <p className="text-[11px] text-[var(--muted)]">{hint}</p>
+        <p className="text-hint text-[var(--muted)]">{hint}</p>
         {scaleKey && <ScaleKeyButton title={scaleKey.title} rows={scaleKey.rows} />}
       </div>
 
@@ -843,10 +840,11 @@ export function ObjectiveSideScaleCard({
                     <div key={side} className="inline-flex items-center gap-1.5">
                       {side !== 'Value' && (
                         <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-bold ${affected
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-hint font-bold ${
+                            affected
                               ? 'bg-[var(--teal-mid)] text-white'
                               : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                            }`}
+                          }`}
                         >
                           {side}
                         </span>
@@ -889,11 +887,13 @@ export function ObjectiveSideScaleCard({
                                 aria-pressed={selected}
                                 data-tone={activeTone}
                                 onClick={() => toggleValue(entry.name, side, g)}
-                                className={`px-2 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                  } ${activeTone
+                                className={`px-2 py-1 text-xs font-medium transition-colors ${
+                                  idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                } ${
+                                  activeTone
                                     ? GRADE_ACTIVE_TONE[activeTone]
                                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                  }`}
+                                }`}
                               >
                                 {g}
                               </Button>
@@ -1138,7 +1138,7 @@ export function ObjectiveFuncScreenCard({
       testId="objective-block-functional-screening"
       highlighted={highlighted}
     >
-      <p className="pb-1 text-[11px] text-[var(--muted)]">
+      <p className="pb-1 text-hint text-[var(--muted)]">
         loaded / compound movement quality &amp; faults
       </p>
 
@@ -1199,10 +1199,11 @@ export function ObjectiveFuncScreenCard({
                 aria-pressed={isPinned}
                 title="Pin to re-measure at every visit"
                 onClick={() => onTogglePin(pinId, Boolean(trimmedName))}
-                className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${isPinned
+                className={`rounded-md px-1.5 py-1 text-sm leading-none transition-colors disabled:opacity-40 ${
+                  isPinned
                     ? 'text-[var(--amber-strong)]'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
+                }`}
               >
                 {isPinned ? '★' : '☆'}
               </Button>
@@ -1255,11 +1256,13 @@ export function ObjectiveFuncScreenCard({
                         disabled={readOnly}
                         aria-pressed={cur?.value === g}
                         onClick={() => toggleValue(entry.name, g)}
-                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                          } ${cur?.value === g
+                        className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+                          idx > 0 ? 'border-l border-[var(--border)]' : ''
+                        } ${
+                          cur?.value === g
                             ? 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                          }`}
+                        }`}
                       >
                         {g}
                       </Button>
@@ -1278,7 +1281,7 @@ export function ObjectiveFuncScreenCard({
                         {activeFaults.map((f) => (
                           <div
                             key={f.fault}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-light)]/55 py-0.5 pl-2.5 pr-1 text-[11px] font-medium text-[var(--ink)]"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-light)]/55 py-0.5 pl-2.5 pr-1 text-hint font-medium text-[var(--ink)]"
                           >
                             <span>{f.fault}</span>
                             <div
@@ -1295,11 +1298,13 @@ export function ObjectiveFuncScreenCard({
                                     disabled={readOnly}
                                     aria-pressed={active}
                                     onClick={() => setFaultSide(trimmedName, f.fault, opt.value)}
-                                    className={`px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                      } ${active
+                                    className={`px-1.5 py-0.5 text-hint font-semibold transition-colors ${
+                                      idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                    } ${
+                                      active
                                         ? 'bg-[var(--teal-mid)] text-white'
                                         : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                      }`}
+                                    }`}
                                   >
                                     {opt.label}
                                   </Button>
@@ -1311,7 +1316,7 @@ export function ObjectiveFuncScreenCard({
                                 type="button"
                                 aria-label={`Remove ${f.fault} fault`}
                                 onClick={() => removeFault(trimmedName, f.fault)}
-                                className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] text-[var(--muted)] hover:text-[var(--rust)]"
+                                className="inline-flex h-4 w-4 items-center justify-center rounded-full text-hint text-[var(--muted)] hover:text-[var(--rust)]"
                               >
                                 ✕
                               </Button>
@@ -1328,7 +1333,7 @@ export function ObjectiveFuncScreenCard({
                             key={fault}
                             type="button"
                             onClick={() => addFault(trimmedName, fault)}
-                            className="inline-flex min-h-6 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--ink)]"
+                            className="inline-flex min-h-6 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-hint font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--ink)]"
                           >
                             + {fault}
                           </Button>
@@ -1352,13 +1357,13 @@ export function ObjectiveFuncScreenCard({
                                 submitCustomFault();
                               }
                             }}
-                            className={`${assessmentInputCls} w-[132px] !px-2 !py-0.5 !text-[11px]`}
+                            className={`${assessmentInputCls} w-[132px] !px-2 !py-0.5 !text-hint`}
                           />
                           {customDraft.trim() && (
                             <Button
                               type="button"
                               onClick={submitCustomFault}
-                              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
+                              className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-hint font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
                             >
                               Add
                             </Button>
@@ -1472,7 +1477,7 @@ export function ObjectiveNeurodynamicsCard({
 
   return (
     <Block title="Neurodynamics" testId="objective-block-neurodynamics" highlighted={highlighted}>
-      <p className="pb-1 text-[11px] text-[var(--muted)]">NDT &amp; structural differentiation</p>
+      <p className="pb-1 text-hint text-[var(--muted)]">NDT &amp; structural differentiation</p>
 
       <div>
         <FieldRow label="Add a test">
@@ -1533,11 +1538,13 @@ export function ObjectiveNeurodynamicsCard({
                         disabled={readOnly}
                         aria-pressed={d.side === s}
                         onClick={() => updateDraft(d.id, { side: d.side === s ? undefined : s })}
-                        className={`px-2 py-1 text-[11px] font-semibold ${sIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                          } ${d.side === s
+                        className={`px-2 py-1 text-hint font-semibold ${
+                          sIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                        } ${
+                          d.side === s
                             ? 'bg-[var(--teal-mid)] text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                          }`}
+                        }`}
                       >
                         {s}
                       </Button>
@@ -1558,15 +1565,17 @@ export function ObjectiveNeurodynamicsCard({
                         onClick={() =>
                           updateDraft(d.id, { value: d.value === res ? undefined : res })
                         }
-                        className={`px-2.5 py-1 text-xs font-medium ${rIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                          } ${d.value === res
+                        className={`px-2.5 py-1 text-xs font-medium ${
+                          rIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                        } ${
+                          d.value === res
                             ? res === 'Positive'
                               ? 'bg-[var(--rust-light)] font-semibold text-[var(--rust)]'
                               : res === 'Equivocal'
                                 ? 'bg-[var(--amber-light)] font-semibold text-[var(--amber-strong)]'
                                 : 'bg-[var(--teal-mid)] font-semibold text-white'
                             : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                          }`}
+                        }`}
                       >
                         {res}
                       </Button>
@@ -1637,11 +1646,13 @@ export function ObjectiveNeurodynamicsCard({
                                     diffResult: d.diffResult === opt ? undefined : opt,
                                   })
                                 }
-                                className={`px-2 py-1 text-[11px] font-medium ${oIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                                  } ${d.diffResult === opt
+                                className={`px-2 py-1 text-hint font-medium ${
+                                  oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                } ${
+                                  d.diffResult === opt
                                     ? 'bg-[var(--teal-mid)] font-semibold text-white'
                                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                  }`}
+                                }`}
                               >
                                 {short}
                               </Button>
@@ -1938,7 +1949,9 @@ export function ObjectiveNeuroScreenCard({
                     <div className="col-span-2 flex flex-col gap-1.5 tab:col-span-1 tab:col-start-2 tab:row-start-1 tab:flex-row tab:flex-wrap tab:items-center tab:gap-2.5">
                       {(['R', 'L'] as const).map((side) => (
                         <div key={side} className="inline-flex items-center gap-1.5">
-                          <span className="w-3 text-[11px] font-bold text-[var(--muted)]">{side}</span>
+                          <span className="w-3 text-hint font-bold text-[var(--muted)]">
+                            {side}
+                          </span>
                           <div
                             role="group"
                             aria-label={`${title} ${lvl} ${side}`}
@@ -1955,11 +1968,13 @@ export function ObjectiveNeuroScreenCard({
                                   aria-pressed={isSelected}
                                   data-tone={activeTone}
                                   onClick={() => setGrade(group, lvl, side, opt)}
-                                  className={`font-num min-h-8 px-2.5 py-1 text-[11px] font-medium tabular-nums tab:min-h-0 tab:px-2 tab:py-0.5 ${oIdx > 0 ? 'border-l border-[var(--border)]' : ''
-                                    } ${activeTone
+                                  className={`font-num min-h-8 px-2.5 py-1 text-hint font-medium tabular-nums tab:min-h-0 tab:px-2 tab:py-0.5 ${
+                                    oIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                  } ${
+                                    activeTone
                                       ? GRADE_ACTIVE_TONE[activeTone]
                                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                    }`}
+                                  }`}
                                 >
                                   {opt}
                                 </Button>
@@ -1996,7 +2011,7 @@ export function ObjectiveNeuroScreenCard({
       testId="objective-block-neuro-screen"
       highlighted={highlighted}
     >
-      <p className="pb-1 text-[11px] text-[var(--muted)]">
+      <p className="pb-1 text-hint text-[var(--muted)]">
         dermatomes, myotomes &amp; reflexes (untouched rows stay absent)
       </p>
 
@@ -2087,7 +2102,9 @@ export function ObjectiveNeuroScreenCard({
                     value=""
                     onChange={(e) => {
                       if (e.target.value) {
-                        setUmnRows((p) => (p.includes(e.target.value) ? p : [...p, e.target.value]));
+                        setUmnRows((p) =>
+                          p.includes(e.target.value) ? p : [...p, e.target.value]
+                        );
                       }
                     }}
                     className={`${assessmentSelectCls} !py-0.5 !text-xs`}
@@ -2116,7 +2133,7 @@ export function ObjectiveNeuroScreenCard({
                       <div className="col-span-2 flex flex-col gap-1.5 tab:col-span-1 tab:col-start-2 tab:row-start-1 tab:flex-row tab:flex-wrap tab:items-center tab:gap-2.5">
                         {(['R', 'L'] as const).map((side) => (
                           <div key={side} className="inline-flex items-center gap-1.5">
-                            <span className="w-3 text-[11px] font-bold text-[var(--muted)]">
+                            <span className="w-3 text-hint font-bold text-[var(--muted)]">
                               {side}
                             </span>
                             <div
@@ -2139,7 +2156,7 @@ export function ObjectiveNeuroScreenCard({
                                     aria-pressed={isSelected}
                                     data-tone={activeTone}
                                     onClick={() => setUmnResult(sign, side, opt)}
-                                    className={`min-h-8 px-2.5 py-1 text-[11px] font-medium tab:min-h-0 tab:px-2 tab:py-0.5 ${
+                                    className={`min-h-8 px-2.5 py-1 text-hint font-medium tab:min-h-0 tab:px-2 tab:py-0.5 ${
                                       oIdx > 0 ? 'border-l border-[var(--border)]' : ''
                                     } ${
                                       activeTone

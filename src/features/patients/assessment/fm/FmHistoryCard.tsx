@@ -217,7 +217,7 @@ export function FmHistoryCard({
   const label = (r: FmHistoryRow) => `${r.kind} ${r.ref.index + 1}`;
   const typeBadge = (r: FmHistoryRow) => (
     <span
-      className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${HISTORY_BADGE_CLS[r.kind]}`}
+      className={`rounded-md px-2 py-0.5 text-hint font-bold uppercase tracking-wide ${HISTORY_BADGE_CLS[r.kind]}`}
     >
       {r.kind}
     </span>
@@ -339,7 +339,7 @@ export function FmHistoryCard({
             <div
               key={rowKey(r)}
               data-testid="fm-history-row"
-              className={`space-y-1.5 rounded-lg border border-[var(--border)] p-2.5 text-[13px] ${TONE[r.tone].stripe}`}
+              className={`space-y-1.5 rounded-lg border border-[var(--border)] p-2.5 text-label ${TONE[r.tone].stripe}`}
             >
               {isEditing(r) ? (
                 editor(r)
@@ -366,7 +366,7 @@ export function FmHistoryCard({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[720px] table-fixed border-collapse text-[13px]">
+          <table className="w-full min-w-[720px] table-fixed border-collapse text-label">
             <colgroup>
               <col className="w-[96px]" />
               <col className="w-[190px]" />
@@ -375,7 +375,7 @@ export function FmHistoryCard({
               <col className="w-[72px]" />
             </colgroup>
             <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
+              <tr className="text-left text-hint uppercase tracking-wide text-[var(--muted)]">
                 {['Type', 'Where', 'When', 'What happened', ''].map((h, i) => (
                   <th
                     key={i}

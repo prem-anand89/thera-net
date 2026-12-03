@@ -25,10 +25,7 @@ export interface QuestionnaireSheetProps {
 
 const fmt = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-function safeScore(
-  scale: OutcomeScale,
-  answers: Record<string, number | boolean>,
-): ScoreResult {
+function safeScore(scale: OutcomeScale, answers: Record<string, number | boolean>): ScoreResult {
   const res = scoreQuestionnaire(scale, answers);
   if (res) return res;
   const total = scale.items?.length ?? 0;
@@ -39,7 +36,7 @@ function safeScore(
 function answersNeeded(
   scale: OutcomeScale,
   answers: Record<string, number | boolean>,
-  res: ScoreResult,
+  res: ScoreResult
 ): number {
   if (res.complete) return 0;
   const sc = scale.scoring;
@@ -109,7 +106,7 @@ function groupItems(scale: OutcomeScale): ItemGroup[] {
     const meta = key === '__default__' ? undefined : sectionById.get(key);
     return {
       section: meta,
-      fallbackTitle: key === '__default__' ? undefined : meta?.title ?? titleCase(key),
+      fallbackTitle: key === '__default__' ? undefined : (meta?.title ?? titleCase(key)),
       items: buckets.get(key)!,
     };
   });
@@ -150,8 +147,9 @@ export function QuestionnaireSheet({
   }, [open, viewMode, onClose]);
 
   const scoreRes = useMemo(
-    () => (scale ? safeScore(scale, answers) : { score: null, answered: 0, total: 0, complete: false }),
-    [scale, answers],
+    () =>
+      scale ? safeScore(scale, answers) : { score: null, answered: 0, total: 0, complete: false },
+    [scale, answers]
   );
   const groups = useMemo(() => (scale ? groupItems(scale) : []), [scale]);
 
@@ -324,7 +322,7 @@ export function QuestionnaireSheet({
                                     onClick={() => setAnswer(item.id, opt.value)}
                                     className={`min-h-11 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors disabled:opacity-50 tab:min-h-11 tab:text-center ${toneClasses(
                                       'neutral',
-                                      selected,
+                                      selected
                                     )}`}
                                   >
                                     {opt.label}
@@ -357,7 +355,7 @@ export function QuestionnaireSheet({
                                           onClick={() => setAnswer(item.id, n)}
                                           className={`font-num min-h-11 w-full rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-9 tab:min-h-0 tab:w-9 ${toneClasses(
                                             'neutral',
-                                            selected,
+                                            selected
                                           )}`}
                                         >
                                           {n}
@@ -365,7 +363,7 @@ export function QuestionnaireSheet({
                                       );
                                     })}
                                   </div>
-                                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
+                                  <div className="flex items-center justify-between gap-2 text-hint text-[var(--muted)]">
                                     <span>
                                       {min} = {minLbl}
                                     </span>
@@ -398,7 +396,7 @@ export function QuestionnaireSheet({
                                     onClick={() => setAnswer(item.id, boolVal)}
                                     className={`min-h-11 min-w-24 rounded-lg border px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 ${toneClasses(
                                       'neutral',
-                                      selected,
+                                      selected
                                     )}`}
                                   >
                                     {lbl}
@@ -419,7 +417,7 @@ export function QuestionnaireSheet({
           {/* Source & copyright credit */}
           <div
             data-testid="sheet-source"
-            className="mt-6 border-t border-[var(--border)]/60 pt-3 text-[11px] leading-relaxed text-[var(--muted)]"
+            className="mt-6 border-t border-[var(--border)]/60 pt-3 text-hint leading-relaxed text-[var(--muted)]"
           >
             <div>Source: {scale.source}</div>
             {scale.copyright && <div className="mt-0.5">{scale.copyright}</div>}

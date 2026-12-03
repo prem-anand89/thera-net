@@ -28,7 +28,11 @@ import {
 import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
-import { areaForRegion, secondaryFromArea, withPrimaryAreas } from '@/domain/assessment/complaintSiteEdit';
+import {
+  areaForRegion,
+  secondaryFromArea,
+  withPrimaryAreas,
+} from '@/domain/assessment/complaintSiteEdit';
 import { FmTabs, type EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
 import { hasFmData } from '@/domain/fm/fmPayload';
@@ -98,7 +102,7 @@ function readViewportFlags(): {
   let isTablet = !isPhone && w > PHONE_MAX_WIDTH && w <= TABLET_MAX_WIDTH;
   if (!isPhone && typeof window.matchMedia === 'function') {
     const mqTab = window.matchMedia(
-      `(min-width: ${PHONE_MAX_WIDTH + 1}px) and (max-width: ${TABLET_MAX_WIDTH}px)`,
+      `(min-width: ${PHONE_MAX_WIDTH + 1}px) and (max-width: ${TABLET_MAX_WIDTH}px)`
     );
     if (mqTab && typeof mqTab.matches === 'boolean') {
       isTablet = mqTab.matches || isTablet;
@@ -128,7 +132,7 @@ function useViewportFlags(): {
     const mqTab =
       typeof window.matchMedia === 'function'
         ? window.matchMedia(
-            `(min-width: ${PHONE_MAX_WIDTH + 1}px) and (max-width: ${TABLET_MAX_WIDTH}px)`,
+            `(min-width: ${PHONE_MAX_WIDTH + 1}px) and (max-width: ${TABLET_MAX_WIDTH}px)`
           )
         : null;
     mqPhone?.addEventListener?.('change', update);
@@ -225,7 +229,11 @@ function AssessmentEditorInner() {
     patientId: string;
     noteId?: string;
   };
-  const { visitId, appointmentId, from: backTo } = useSearch({ strict: false }) as {
+  const {
+    visitId,
+    appointmentId,
+    from: backTo,
+  } = useSearch({ strict: false }) as {
     visitId?: string;
     appointmentId?: string;
     from?: PatientProfileBackTarget;
@@ -245,7 +253,7 @@ function AssessmentEditorInner() {
         },
       });
     },
-    [navigate, patientId, noteId, visitId, appointmentId, backTo],
+    [navigate, patientId, noteId, visitId, appointmentId, backTo]
   );
 
   // Completing keeps you on the (now read-only) note with a quiet banner; saving a draft still leaves for the profile.
@@ -265,7 +273,7 @@ function AssessmentEditorInner() {
         search: backTo ? { from: backTo } : undefined,
       });
     },
-    [navigate, patientId, backTo],
+    [navigate, patientId, backTo]
   );
 
   const editor = useAssessmentEditor({
@@ -314,7 +322,7 @@ function AssessmentEditorInner() {
 
   // Open section(s): defaults to single-section accordion; Expand all / Collapse all lets clinicians open or fold every section at once.
   const [openSections, setOpenSections] = useState<ReadonlySet<AssessmentSectionKey>>(
-    () => new Set<AssessmentSectionKey>(['chiefComplaint']),
+    () => new Set<AssessmentSectionKey>(['chiefComplaint'])
   );
 
   // The v1.4 editor hides Shell's phone bottom nav (`editorFocus`, replaced by this page's own
@@ -404,7 +412,7 @@ function AssessmentEditorInner() {
       intervention: interventionSentence(editor.payload, 'print'),
       plan: planSentence(editor.payload, 'print'),
     }),
-    [editor.payload],
+    [editor.payload]
   );
 
   // On initial load: a brand-new empty assessment opens Chief complaint; an existing note
@@ -433,7 +441,7 @@ function AssessmentEditorInner() {
         const firstVisible = ALL_SECTION_KEYS.find((k) => visible.has(k));
         if (firstVisible) setActiveSection(firstVisible);
       },
-      { rootMargin: '-120px 0px -55% 0px', threshold: 0 },
+      { rootMargin: '-120px 0px -55% 0px', threshold: 0 }
     );
 
     for (const key of ALL_SECTION_KEYS) {
@@ -490,19 +498,22 @@ function AssessmentEditorInner() {
       ALL_SECTION_KEYS.filter((k) =>
         k === 'chiefComplaint'
           ? Boolean(summaries.chiefComplaint || summaries.secondary)
-          : Boolean(summaries[k]),
+          : Boolean(summaries[k])
       ).length,
-    [summaries],
+    [summaries]
   );
 
   const completeReminders = useMemo(
     () => getCompleteReminders(editor.payload, summaries),
-    [editor.payload, summaries],
+    [editor.payload, summaries]
   );
   const hasRedFlagYes = completeReminders.some((item) => item.tone === 'concern');
 
   function handleRequestComplete() {
-    const hasRegion = Boolean(editor.payload.chiefComplaint.anatomicalRegion || editor.payload.chiefComplaint.complaintAreas?.length);
+    const hasRegion = Boolean(
+      editor.payload.chiefComplaint.anatomicalRegion ||
+      editor.payload.chiefComplaint.complaintAreas?.length
+    );
     const hasSystemic = Boolean(editor.payload.chiefComplaint.systemicSymptoms?.length);
     if (!hasRegion && !hasSystemic) {
       void editor.save('completed');
@@ -656,7 +667,9 @@ function AssessmentEditorInner() {
   if (editor.notFound) {
     return (
       <div className="mx-auto max-w-2xl space-y-3 p-6 text-sm" data-testid="assessment-not-found">
-        <p className="text-[var(--muted)]">This note was not found or has not synced to this device yet.</p>
+        <p className="text-[var(--muted)]">
+          This note was not found or has not synced to this device yet.
+        </p>
         <Button
           type="button"
           onClick={() =>
@@ -675,15 +688,18 @@ function AssessmentEditorInner() {
 
   if (!editor.ready || !editor.patient) {
     return (
-      <div className="mx-auto max-w-5xl p-6 text-sm text-[var(--muted)]">
-        Loading assessment…
-      </div>
+      <div className="mx-auto max-w-5xl p-6 text-sm text-[var(--muted)]">Loading assessment…</div>
     );
   }
 
-  const lenses = editor.payload.lenses ?? { msk: true, neuro: false, cardio: false, internal: false };
+  const lenses = editor.payload.lenses ?? {
+    msk: true,
+    neuro: false,
+    cardio: false,
+    internal: false,
+  };
   const activeLensLabels = LENS_OPTIONS.filter(([key]) => Boolean(lenses[key])).map(
-    ([, label]) => label,
+    ([, label]) => label
   );
   const lensSummary =
     activeLensLabels.length === 0
@@ -739,49 +755,49 @@ function AssessmentEditorInner() {
         Choose the attending therapist to save
       </span>
     ) : editor.error ? (
-    <span role="status" data-testid="save-status" className="inline-flex shrink-0 items-center">
-      <Button
-        type="button"
-        disabled={editor.busy}
-        onClick={() => void editor.save('draft')}
-        className="inline-flex shrink-0 items-center text-xs font-semibold text-[var(--rust)] hover:underline disabled:opacity-50"
+      <span role="status" data-testid="save-status" className="inline-flex shrink-0 items-center">
+        <Button
+          type="button"
+          disabled={editor.busy}
+          onClick={() => void editor.save('draft')}
+          className="inline-flex shrink-0 items-center text-xs font-semibold text-[var(--rust)] hover:underline disabled:opacity-50"
+        >
+          Not saved — Retry
+        </Button>
+      </span>
+    ) : editor.saveIndicator === 'saving' || editor.busy ? (
+      <span
+        role="status"
+        data-testid="save-status"
+        className="shrink-0 text-xs font-medium text-[var(--muted)]"
       >
-        Not saved — Retry
-      </Button>
-    </span>
-  ) : editor.saveIndicator === 'saving' || editor.busy ? (
-    <span
-      role="status"
-      data-testid="save-status"
-      className="shrink-0 text-xs font-medium text-[var(--muted)]"
-    >
-      Saving…
-    </span>
-  ) : isOffline ? (
-    <span
-      role="status"
-      data-testid="save-status"
-      className="truncate text-xs font-medium text-[var(--amber-strong)]"
-    >
-      Offline — saved on this device
-    </span>
-  ) : editor.saveIndicator === 'unsaved' ? (
-    <span
-      role="status"
-      data-testid="save-status"
-      className="shrink-0 text-xs font-medium text-[var(--muted)]"
-    >
-      Unsaved
-    </span>
-  ) : (
-    <span
-      role="status"
-      data-testid="save-status"
-      className="font-num shrink-0 text-xs font-medium tabular-nums text-[var(--moss-strong)]"
-    >
-      {savedTime ? `✓ Saved ${savedTime}` : '✓ Saved'}
-    </span>
-  );
+        Saving…
+      </span>
+    ) : isOffline ? (
+      <span
+        role="status"
+        data-testid="save-status"
+        className="truncate text-xs font-medium text-[var(--amber-strong)]"
+      >
+        Offline — saved on this device
+      </span>
+    ) : editor.saveIndicator === 'unsaved' ? (
+      <span
+        role="status"
+        data-testid="save-status"
+        className="shrink-0 text-xs font-medium text-[var(--muted)]"
+      >
+        Unsaved
+      </span>
+    ) : (
+      <span
+        role="status"
+        data-testid="save-status"
+        className="font-num shrink-0 text-xs font-medium tabular-nums text-[var(--moss-strong)]"
+      >
+        {savedTime ? `✓ Saved ${savedTime}` : '✓ Saved'}
+      </span>
+    );
 
   function toggleLens(key: (typeof LENS_OPTIONS)[number][0]) {
     const active = Boolean(lenses[key]);
@@ -810,11 +826,11 @@ function AssessmentEditorInner() {
         className={
           isDesktop
             ? 'inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50'
-            : 'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50'
+            : 'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-hint font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50'
         }
       >
         <span>{isDesktop ? `Focus: ${lensSummary}` : lensSummary}</span>
-        <span aria-hidden="true" className="text-[10px] text-[var(--muted)]">
+        <span aria-hidden="true" className="text-hint text-[var(--muted)]">
           ▾
         </span>
       </Button>
@@ -826,7 +842,7 @@ function AssessmentEditorInner() {
           data-testid="focus-lens-menu"
           className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg"
         >
-          <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+          <div className="mb-1.5 px-1 text-hint font-semibold uppercase tracking-wider text-[var(--muted)]">
             Clinical focus
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -864,7 +880,7 @@ function AssessmentEditorInner() {
           aria-expanded={alertPopoverOpen}
           aria-label={`${alerts.length} safety ${alerts.length === 1 ? 'alert' : 'alerts'}`}
           onClick={() => setAlertPopoverOpen((v) => !v)}
-          className={`font-num inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+          className={`font-num inline-flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-hint font-semibold tabular-nums ${
             hasRedFlagAlert
               ? 'border-[var(--rust)]/45 bg-[var(--rust-light)] text-[var(--rust)]'
               : 'border-[var(--amber)]/40 bg-[var(--amber-light)] text-[var(--amber-strong)]'
@@ -881,7 +897,7 @@ function AssessmentEditorInner() {
             data-testid="header-safety-popover"
             className="fixed inset-x-4 top-[calc(var(--app-header-h,3.5rem)+3.5rem)] z-40 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg tab:absolute tab:inset-x-auto tab:left-0 tab:top-full tab:mt-1.5 tab:w-72"
           >
-            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
+            <div className="mb-1.5 text-hint font-bold uppercase tracking-wider text-[var(--muted)]">
               Safety alerts
             </div>
             <ul className="space-y-1.5">
@@ -907,8 +923,9 @@ function AssessmentEditorInner() {
   // away on short landscape screens (<= 500px tall) so >= 60% viewport height stays free for the form.
   const sectionStripEl = (
     <div
-      className={`relative flex items-center border-t border-[var(--border)]/70 ${isShortLandscape ? '-mx-4 border-b bg-[var(--surface)] px-4' : ''
-        }`}
+      className={`relative flex items-center border-t border-[var(--border)]/70 ${
+        isShortLandscape ? '-mx-4 border-b bg-[var(--surface)] px-4' : ''
+      }`}
     >
       {isPhone && (
         <span
@@ -931,7 +948,7 @@ function AssessmentEditorInner() {
             const hasContent = item.sectionKeys.some((k) =>
               k === 'chiefComplaint'
                 ? Boolean(summaries.chiefComplaint || summaries.secondary)
-                : Boolean(summaries[k]),
+                : Boolean(summaries[k])
             );
             const state: 'filled' | 'empty' = hasContent ? 'filled' : 'empty';
             const isActive = item.sectionKeys.includes(activeSection);
@@ -950,16 +967,24 @@ function AssessmentEditorInner() {
                   data-state={state}
                   aria-current={isActive ? 'location' : undefined}
                   onClick={() => jumpTo(item.key)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border text-xs font-medium transition-colors ${isPhone ? 'min-h-9 px-2.5 py-1.5' : 'px-3 py-1'} ${isActive
-                    ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                    }`}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border text-xs font-medium transition-colors ${isPhone ? 'min-h-9 px-2.5 py-1.5' : 'px-3 py-1'} ${
+                    isActive
+                      ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  }`}
                 >
                   <span
                     aria-hidden="true"
                     // On the active (dark teal) pill the dot is white so it stays visible.
-                    className={`h-2 w-2 shrink-0 rounded-full ${isActive ? (hasContent ? 'bg-white' : 'bg-white/45') : hasContent ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
-                      }`}
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      isActive
+                        ? hasContent
+                          ? 'bg-white'
+                          : 'bg-white/45'
+                        : hasContent
+                          ? 'bg-[var(--teal)]'
+                          : 'bg-[var(--border)]'
+                    }`}
                   />
                   <span>{item.label}</span>
                 </Button>
@@ -1047,8 +1072,9 @@ function AssessmentEditorInner() {
       {/* Sticky assessment sub-bar (opaque surface so scrolled text never bleeds behind buttons) */}
       <header
         ref={setBarEl}
-        className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
-          }`}
+        className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${
+          isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
+        }`}
       >
         {isPhone ? (
           /* Phone (< 744 px): back · name + ⚠ badge over "34 F · Initial · MSK ▾" · ⋯ menu */
@@ -1070,12 +1096,12 @@ function AssessmentEditorInner() {
                 </span>
                 {compactAlertBadgeEl}
                 {editor.status === 'completed' && (
-                  <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-1.5 py-0.25 text-[10px] font-semibold text-[var(--moss-strong)]">
+                  <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-1.5 py-0.25 text-hint font-semibold text-[var(--moss-strong)]">
                     Completed
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1 text-[11px] leading-tight text-[var(--muted)]">
+              <div className="flex items-center gap-1 text-hint leading-tight text-[var(--muted)]">
                 <span className="truncate">{compactSubtitlePrefix}</span>
                 <span aria-hidden="true">·</span>
                 {focusChipEl}
@@ -1117,12 +1143,12 @@ function AssessmentEditorInner() {
                 </span>
                 {compactAlertBadgeEl}
                 {editor.status === 'completed' && (
-                  <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--moss-strong)]">
+                  <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-1.5 py-0.5 text-hint font-semibold text-[var(--moss-strong)]">
                     Completed
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1 text-[11px] leading-tight text-[var(--muted)]">
+              <div className="flex items-center gap-1 text-hint leading-tight text-[var(--muted)]">
                 <span className="truncate">{compactSubtitlePrefix}</span>
                 <span aria-hidden="true">·</span>
                 {focusChipEl}
@@ -1137,19 +1163,21 @@ function AssessmentEditorInner() {
                 data-testid="header-chart-btn"
                 aria-pressed={railOpen}
                 onClick={() => setRailOpen((v) => !v)}
-                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${railOpen
-                  ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                  }`}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  railOpen
+                    ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                }`}
               >
                 <span>Body chart</span>
                 {chartMarkCount > 0 && (
                   <span
                     data-testid="chart-mark-count"
-                    className={`font-num inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums ${railOpen
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[var(--teal-mist)] text-[var(--teal-strong)]'
-                      }`}
+                    className={`font-num inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-hint font-bold tabular-nums ${
+                      railOpen
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                    }`}
                   >
                     {chartMarkCount}
                   </span>
@@ -1209,12 +1237,12 @@ function AssessmentEditorInner() {
               )}
             </div>
 
-            <span className="shrink-0 rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)]">
+            <span className="shrink-0 rounded-full bg-[var(--paper)] px-2 py-0.5 text-hint font-medium text-[var(--muted)]">
               {assessmentTypeDesktop}
             </span>
 
             {editor.status === 'completed' && (
-              <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--moss-strong)]">
+              <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-2 py-0.5 text-hint font-semibold text-[var(--moss-strong)]">
                 Completed
               </span>
             )}
@@ -1226,10 +1254,11 @@ function AssessmentEditorInner() {
               <span
                 data-testid="header-safety-alert"
                 title={alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
-                className={`inline-flex max-w-[240px] shrink-0 items-center gap-1 truncate rounded-full border px-2.5 py-0.5 text-xs font-semibold ${hasRedFlagAlert
-                  ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
-                  : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
-                  }`}
+                className={`inline-flex max-w-[240px] shrink-0 items-center gap-1 truncate rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                  hasRedFlagAlert
+                    ? 'border-[var(--rust)]/40 bg-[var(--rust-light)] text-[var(--rust)]'
+                    : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                }`}
               >
                 <span className="truncate">
                   {alerts[0].label}: {alerts[0].text}
@@ -1275,19 +1304,21 @@ function AssessmentEditorInner() {
                 data-testid="header-chart-btn"
                 aria-pressed={railOpen}
                 onClick={() => setRailOpen((v) => !v)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${railOpen
-                  ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                  }`}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  railOpen
+                    ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                }`}
               >
                 <span>Body chart</span>
                 {chartMarkCount > 0 && (
                   <span
                     data-testid="chart-mark-count"
-                    className={`font-num inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums ${railOpen
-                      ? 'bg-white/20 text-white'
-                      : 'bg-[var(--teal-mist)] text-[var(--teal-strong)]'
-                      }`}
+                    className={`font-num inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-hint font-bold tabular-nums ${
+                      railOpen
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                    }`}
                   >
                     {chartMarkCount}
                   </span>
@@ -1337,7 +1368,10 @@ function AssessmentEditorInner() {
           aria-label="Assessment actions"
           data-testid={isPhone ? 'phone-header-menu' : 'tablet-header-menu'}
         >
-          <div className="absolute inset-0 bg-black/30" onClick={() => setOverflowMenuOpen(false)} />
+          <div
+            className="absolute inset-0 bg-black/30"
+            onClick={() => setOverflowMenuOpen(false)}
+          />
           <div
             role="menu"
             className="absolute right-3 top-[calc(var(--app-header-h,3.5rem)+3.25rem)] w-[min(19rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
@@ -1349,9 +1383,7 @@ function AssessmentEditorInner() {
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
                 {editor.patient.mrno && (
-                  <span className="font-num tabular-nums">
-                    Patient ID: {editor.patient.mrno}
-                  </span>
+                  <span className="font-num tabular-nums">Patient ID: {editor.patient.mrno}</span>
                 )}
                 {editor.visitDate && (
                   <span className="font-num tabular-nums">· {formatDateDM(editor.visitDate)}</span>
@@ -1366,10 +1398,11 @@ function AssessmentEditorInner() {
               </div>
               {alerts.length > 0 && (
                 <div
-                  className={`mt-2 rounded-lg border px-2.5 py-1 text-xs font-semibold ${hasRedFlagAlert
-                    ? 'border-[var(--rust)]/35 bg-[var(--rust-light)] text-[var(--rust)]'
-                    : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
-                    }`}
+                  className={`mt-2 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                    hasRedFlagAlert
+                      ? 'border-[var(--rust)]/35 bg-[var(--rust-light)] text-[var(--rust)]'
+                      : 'border-[var(--amber)]/35 bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                  }`}
                 >
                   {alerts.map((a) => `${a.label}: ${a.text}`).join(' · ')}
                 </div>
@@ -1381,7 +1414,7 @@ function AssessmentEditorInner() {
               <div className="px-2 py-2">
                 <label
                   htmlFor="overflow-therapist-select"
-                  className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]"
+                  className="mb-1 block text-hint font-semibold uppercase tracking-wider text-[var(--muted)]"
                 >
                   Therapist
                 </label>
@@ -1493,7 +1526,9 @@ function AssessmentEditorInner() {
             patientId={patientId}
             noteId={editor.persistedNoteId}
             backTo={backTo}
-            completeVisitAppointment={editor.canCollectPayment ? (editor.unvisitedAppointment ?? null) : null}
+            completeVisitAppointment={
+              editor.canCollectPayment ? (editor.unvisitedAppointment ?? null) : null
+            }
             showHomeProgram={Boolean(editor.canUseExercises)}
             canPrint={editor.canPrintNotes}
             onDismiss={() => setJustCompleted(false)}
@@ -1523,12 +1558,7 @@ function AssessmentEditorInner() {
       {/* 2-zone shell: Center continuous sheet · Right collapsible rail */}
       <div className="flex items-start gap-3.5 pt-4 xl:gap-5">
         {/* Center canvas */}
-        <main
-          data-number-nav-root="1"
-          onKeyDown={handleNumberEnterNav}
-          className="min-w-0 flex-1"
-        >
-
+        <main data-number-nav-root="1" onKeyDown={handleNumberEnterNav} className="min-w-0 flex-1">
           {/* One card per section (owner, 2026-11-27) — accordion by default, or all expanded/collapsed.
               No overflow clipping here: it would stop the open section's header from pinning. */}
           {editor.previous && !baselineDismissed && (
@@ -1560,7 +1590,11 @@ function AssessmentEditorInner() {
           )}
           <div
             hidden={editorView === 'fm' && (fmAdded || hasFmData(editor.payload))}
-            className={editorView === 'fm' && (fmAdded || hasFmData(editor.payload)) ? 'hidden' : 'flex flex-col gap-2.5'}
+            className={
+              editorView === 'fm' && (fmAdded || hasFmData(editor.payload))
+                ? 'hidden'
+                : 'flex flex-col gap-2.5'
+            }
           >
             {/* 1. Chief complaint */}
             <SectionShell
@@ -1731,7 +1765,10 @@ function AssessmentEditorInner() {
             editor.updatePayload((prev) => {
               const area = areaForRegion(region);
               const base = area
-                ? secondaryFromArea(`sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, area)
+                ? secondaryFromArea(
+                    `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    area
+                  )
                 : { id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, region };
               return {
                 ...prev,
@@ -1762,7 +1799,7 @@ function AssessmentEditorInner() {
           onSetMark={(mark) =>
             editor.updatePayload((prev) => {
               const rest = (prev.bodyChart?.segments ?? []).filter(
-                (m) => m.segment !== mark.segment,
+                (m) => m.segment !== mark.segment
               );
               return {
                 ...prev,
@@ -1797,7 +1834,7 @@ function AssessmentEditorInner() {
                       bodyChart: { ...prev.bodyChart, segments: list },
                     };
                   });
-                },
+                }
               );
             }
           }}
@@ -1817,10 +1854,11 @@ function AssessmentEditorInner() {
               data-testid="phone-bottom-chart-btn"
               aria-pressed={railOpen}
               onClick={() => setRailOpen((v) => !v)}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${railOpen
-                ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                }`}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                railOpen
+                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+              }`}
             >
               <svg
                 aria-hidden="true"
@@ -1839,7 +1877,7 @@ function AssessmentEditorInner() {
               {chartMarkCount > 0 && (
                 <span
                   data-testid="chart-mark-count"
-                  className="font-num inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--teal-mist)] px-1 text-[10px] font-bold tabular-nums text-[var(--teal-strong)]"
+                  className="font-num inline-flex min-w-[18px] items-center justify-center rounded-full bg-[var(--teal-mist)] px-1 text-hint font-bold tabular-nums text-[var(--teal-strong)]"
                 >
                   {chartMarkCount}
                 </span>

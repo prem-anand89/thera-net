@@ -40,7 +40,7 @@ const PREGNANCY_OPTIONS = [
 ] as const;
 
 const RED_FLAG_SYSTEMIC_LABELS: ReadonlySet<string> = new Set(
-  SYSTEMIC_GROUPS.flatMap((g) => g.items.filter((i) => i.redFlag).map((i) => i.label)),
+  SYSTEMIC_GROUPS.flatMap((g) => g.items.filter((i) => i.redFlag).map((i) => i.label))
 );
 
 export function SafetySection({
@@ -63,12 +63,12 @@ export function SafetySection({
 
   const activeDefs = useMemo(
     () => RED_FLAGS.filter((def) => isRedFlagActive(payload, def, rfMap?.[def.id] ?? '')),
-    [payload, rfMap],
+    [payload, rfMap]
   );
 
   const yesDefs = useMemo(
     () => activeDefs.filter((def) => rfMap?.[def.id] === 'Yes'),
-    [activeDefs, rfMap],
+    [activeDefs, rfMap]
   );
   const hasYes = yesDefs.length > 0;
   const allActiveAnswered =
@@ -85,19 +85,17 @@ export function SafetySection({
 
   // Systemic red-flag symptoms noted in Chief Complaint (read-only reminder; never marks a red flag)
   const systemicRedFlags = (payload.chiefComplaint.systemicSymptoms ?? []).filter((sym) =>
-    RED_FLAG_SYSTEMIC_LABELS.has(sym),
+    RED_FLAG_SYSTEMIC_LABELS.has(sym)
   );
 
   function updateScreening(
     updater: (cur: ScreeningV14) => ScreeningV14,
-    statementsPatch?: Partial<NonNullable<AssessmentPayloadV14['statements']>>,
+    statementsPatch?: Partial<NonNullable<AssessmentPayloadV14['statements']>>
   ) {
     onChange((prev) => ({
       ...prev,
       screening: updater(prev.screening),
-      ...(statementsPatch
-        ? { statements: { ...prev.statements, ...statementsPatch } }
-        : {}),
+      ...(statementsPatch ? { statements: { ...prev.statements, ...statementsPatch } } : {}),
     }));
   }
 
@@ -111,7 +109,7 @@ export function SafetySection({
           redFlags: undefined,
           redFlagBulkNegative: undefined,
         }),
-        { noRedFlagsReviewed: undefined },
+        { noRedFlagsReviewed: undefined }
       );
       return;
     }
@@ -124,7 +122,7 @@ export function SafetySection({
         redFlags: nextFlags,
         redFlagBulkNegative: true,
       }),
-      { noRedFlagsReviewed: true },
+      { noRedFlagsReviewed: true }
     );
   }
 
@@ -148,16 +146,13 @@ export function SafetySection({
           redFlagBulkNegative: remainingKeys.length ? cur.redFlagBulkNegative : undefined,
           disposition: stillHasYes ? cur.disposition : undefined,
         }),
-        !stillHasYes && remainingKeys.length === 0 ? { noRedFlagsReviewed: undefined } : undefined,
+        !stillHasYes && remainingKeys.length === 0 ? { noRedFlagsReviewed: undefined } : undefined
       );
       return;
     }
 
     const nextFlags: Record<string, 'Yes' | 'No'> = { ...(rfMap ?? {}), [id]: 'Yes' };
-    updateScreening(
-      (cur) => ({ ...cur, redFlags: nextFlags }),
-      { noRedFlagsReviewed: undefined },
-    );
+    updateScreening((cur) => ({ ...cur, redFlags: nextFlags }), { noRedFlagsReviewed: undefined });
     if (!hasYes) reveal('safety-disposition');
   }
 
@@ -174,7 +169,7 @@ export function SafetySection({
         redFlags: nextFlags,
         redFlagBulkNegative: true,
       }),
-      anyYes ? undefined : { noRedFlagsReviewed: true },
+      anyYes ? undefined : { noRedFlagsReviewed: true }
     );
   }
 
@@ -189,7 +184,7 @@ export function SafetySection({
   const btVal = s.bloodThinner === undefined ? undefined : s.bloodThinner.yes ? 'yes' : 'no';
   const impVal = s.implants === undefined ? undefined : s.implants.yes ? 'yes' : 'no';
   const precautionsHasYes = Boolean(
-    s.bloodThinner?.yes || s.implants?.yes || (showPregnancy && s.pregnancy === 'Yes'),
+    s.bloodThinner?.yes || s.implants?.yes || (showPregnancy && s.pregnancy === 'Yes')
   );
   const precautionsAllNo =
     btVal === 'no' && impVal === 'no' && (!showPregnancy || s.pregnancy === 'No');
@@ -206,7 +201,7 @@ export function SafetySection({
           implants: cur.implants?.yes === false ? undefined : cur.implants,
           ...(showPregnancy && cur.pregnancy === 'No' ? { pregnancy: undefined } : {}),
         }),
-        { noPrecautionsReviewed: undefined },
+        { noPrecautionsReviewed: undefined }
       );
       return;
     }
@@ -217,7 +212,7 @@ export function SafetySection({
         implants: cur.implants === undefined ? { yes: false } : cur.implants,
         ...(showPregnancy ? { pregnancy: cur.pregnancy === undefined ? 'No' : cur.pregnancy } : {}),
       }),
-      { noPrecautionsReviewed: true },
+      { noPrecautionsReviewed: true }
     );
   }
 
@@ -240,8 +235,9 @@ export function SafetySection({
             <div
               data-testid="safety-gate-bar"
               data-tone={gateOn && !reopenedPills ? 'clear' : undefined}
-              className={`flex flex-wrap items-center gap-2 transition-colors ${gateOn && !reopenedPills ? 'text-[var(--moss-strong)]' : ''
-                }`}
+              className={`flex flex-wrap items-center gap-2 transition-colors ${
+                gateOn && !reopenedPills ? 'text-[var(--moss-strong)]' : ''
+              }`}
             >
               <Button
                 type="button"
@@ -283,7 +279,7 @@ export function SafetySection({
                       onClick={() => handlePillClick(def.id)}
                       className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
                         'concern',
-                        isYes,
+                        isYes
                       )}`}
                     >
                       {isYes && <span aria-hidden="true">⚠</span>}
@@ -301,9 +297,7 @@ export function SafetySection({
           <>
             <FieldRow
               testId="safety-disposition"
-              label={
-                <span className="font-semibold text-[var(--rust)]">⚠ Safety disposition</span>
-              }
+              label={<span className="font-semibold text-[var(--rust)]">⚠ Safety disposition</span>}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[var(--rust)]">
@@ -397,7 +391,7 @@ export function SafetySection({
             >
               <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
                 <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
-                  <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+                  <span className="text-label font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
                     Blood thinner
                   </span>
                   <SegmentedChoice
@@ -419,7 +413,7 @@ export function SafetySection({
                                     : {}),
                                 },
                         }),
-                        { noPrecautionsReviewed: undefined },
+                        { noPrecautionsReviewed: undefined }
                       )
                     }
                   />
@@ -447,7 +441,7 @@ export function SafetySection({
 
               <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
                 <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
-                  <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+                  <span className="text-label font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
                     Implants / pacemaker
                   </span>
                   <SegmentedChoice
@@ -469,7 +463,7 @@ export function SafetySection({
                                     : {}),
                                 },
                         }),
-                        { noPrecautionsReviewed: undefined },
+                        { noPrecautionsReviewed: undefined }
                       )
                     }
                   />
@@ -498,7 +492,7 @@ export function SafetySection({
               {showPregnancy && (
                 <div className="flex flex-col gap-1.5 py-2 first:pt-0.5 last:pb-0 tab:py-0">
                   <div className="flex items-center justify-between gap-2 tab:flex-col tab:items-start tab:gap-1.5">
-                    <span className="text-[13px] font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
+                    <span className="text-label font-semibold text-[var(--ink)] tab:font-medium tab:text-[var(--muted)]">
                       Pregnancy
                     </span>
                     <SegmentedChoice
@@ -507,10 +501,9 @@ export function SafetySection({
                       value={s.pregnancy}
                       options={PREGNANCY_OPTIONS}
                       onChange={(pregnancy) =>
-                        updateScreening(
-                          (cur) => ({ ...cur, pregnancy }),
-                          { noPrecautionsReviewed: undefined },
-                        )
+                        updateScreening((cur) => ({ ...cur, pregnancy }), {
+                          noPrecautionsReviewed: undefined,
+                        })
                       }
                     />
                   </div>

@@ -186,7 +186,7 @@ export function ObjectiveSection({
       hintItems(payload, SCHOOLS_OFF)
         .filter((item) => !UNBUILT_HINTS.has(item.key) && !dismissedHints.has(item.key))
         .slice(0, 3),
-    [payload, dismissedHints],
+    [payload, dismissedHints]
   );
   const obsPalpRecorded = useMemo(() => {
     const items = findingsSummary(obj);
@@ -201,8 +201,14 @@ export function ObjectiveSection({
       .map((c) => c.region)
       .filter((r): r is RegionKey => isRegionKey(r));
     const past = [
-      ...(payload.history.surgeries ?? []).map((r) => ({ region: r.region, kind: 'surgery' as const })),
-      ...(payload.history.traumas ?? []).map((r) => ({ region: r.region, kind: 'injury' as const })),
+      ...(payload.history.surgeries ?? []).map((r) => ({
+        region: r.region,
+        kind: 'surgery' as const,
+      })),
+      ...(payload.history.traumas ?? []).map((r) => ({
+        region: r.region,
+        kind: 'injury' as const,
+      })),
     ].filter((r): r is { region: RegionKey; kind: 'surgery' | 'injury' } => isRegionKey(r.region));
     const areas = cleanAreas(payload.chiefComplaint.complaintAreas);
     return alsoAssessChips({
@@ -771,7 +777,7 @@ export function ObjectiveSection({
 
                 {tendernessItem?.grade === 'Localised' && tenderSites.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--muted)]">Site:</span>
+                    <span className="text-hint text-[var(--muted)]">Site:</span>
                     {tenderSites.map((site) => (
                       <ChipButton
                         key={site}
@@ -888,7 +894,11 @@ export function ObjectiveSection({
           complaintSide={complaintSide}
           suggestions={
             effectiveRegion
-              ? orderByArea(JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? [], effectiveRegion, complaintAreas)
+              ? orderByArea(
+                  JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? [],
+                  effectiveRegion,
+                  complaintAreas
+                )
               : []
           }
           grades={JOINT_MOBILITY_GRADES}
@@ -914,7 +924,11 @@ export function ObjectiveSection({
           complaintSide={complaintSide}
           suggestions={
             effectiveRegion
-              ? orderByArea(MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? [], effectiveRegion, complaintAreas)
+              ? orderByArea(
+                  MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? [],
+                  effectiveRegion,
+                  complaintAreas
+                )
               : []
           }
           grades={MUSCLE_LENGTH_GRADES}
@@ -970,8 +984,9 @@ export function ObjectiveSection({
           testId="objective-block-beighton"
           highlighted={isHighlighted('objective-block-beighton')}
         >
-          <p className="pb-1 text-[11px] text-[var(--muted)]">
-            Beighton score 0–9 (whole-body constitutional trait — separate from focal joint mobility)
+          <p className="pb-1 text-hint text-[var(--muted)]">
+            Beighton score 0–9 (whole-body constitutional trait — separate from focal joint
+            mobility)
           </p>
           <FieldRow
             label={
@@ -1035,7 +1050,7 @@ export function ObjectiveSection({
           testId="objective-block-another-region"
           highlighted={isHighlighted('objective-block-another-region')}
         >
-          <p className="pb-1 text-[11px] text-[var(--muted)]">
+          <p className="pb-1 text-hint text-[var(--muted)]">
             ROM, Strength &amp; Special tests share one card each — pick the region above them
           </p>
           <div>
@@ -1079,7 +1094,6 @@ export function ObjectiveSection({
                 />
               </div>
             </FieldRow>
-
           </div>
         </Block>
       )}
@@ -1236,14 +1250,12 @@ export function ObjectiveSection({
                           reveal('objective-block-neuro-screen');
                           setOpenNeuroScreen(true);
                         }}
-                        className="text-left text-[13px] font-medium text-[var(--teal-strong)] underline decoration-[var(--teal)]/45 underline-offset-2 hover:text-[var(--teal)]"
+                        className="text-left text-label font-medium text-[var(--teal-strong)] underline decoration-[var(--teal)]/45 underline-offset-2 hover:text-[var(--teal)]"
                       >
                         {item.label}
                       </Button>
                     ) : (
-                      <span className="text-[13px] font-medium text-[var(--ink)]">
-                        {item.label}
-                      </span>
+                      <span className="text-label font-medium text-[var(--ink)]">{item.label}</span>
                     )}
                     <span className="text-xs text-[var(--muted)]"> — {item.sub}</span>
                   </div>

@@ -53,7 +53,7 @@ export function FmTabs({
   }
 
   const tabCls = (on: boolean) =>
-    `inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors ${
+    `inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 text-label font-semibold transition-colors ${
       on
         ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--surface)]'
         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
@@ -81,7 +81,7 @@ export function FmTabs({
           >
             FM
             {badge > 0 && (
-              <span className="font-num rounded-full bg-[var(--teal-light)] px-1.5 text-[11px] tabular-nums text-[var(--teal-strong)]">
+              <span className="font-num rounded-full bg-[var(--teal-light)] px-1.5 text-hint tabular-nums text-[var(--teal-strong)]">
                 {badge}
               </span>
             )}
@@ -132,7 +132,9 @@ export function FmTabs({
         </Button>
       )}
       {!shown && !readOnly && complaintSegments >= 2 && (
-        <span className="text-xs text-[var(--muted)]">suggested — the complaint spans {complaintSegments} segments</span>
+        <span className="text-xs text-[var(--muted)]">
+          suggested — the complaint spans {complaintSegments} segments
+        </span>
       )}
     </div>
   );

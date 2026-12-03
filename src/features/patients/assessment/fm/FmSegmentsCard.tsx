@@ -74,10 +74,18 @@ const ROLE_HEAD: Readonly<Record<FmRole, { title: string; code: string; stripe: 
 const SEVERITIES: readonly FmSeverity[] = ['Mild', 'Moderate', 'Severe'];
 /** A quiet choice in a table cell: reads as text with a caret; the border shows on hover and focus. */
 const GHOST =
-  'h-8 max-w-full rounded-md border bg-transparent px-1.5 text-[13px] hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
+  'h-8 max-w-full rounded-md border bg-transparent px-1.5 text-label hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
 const ghost = (set: boolean) =>
   `${GHOST} ${set ? 'border-transparent text-[var(--ink)]' : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)]'}`;
-const HEADS = ['Segments', 'Side', 'Since', 'Trauma', 'Rec/Con', 'Pain', 'Painful movements'] as const;
+const HEADS = [
+  'Segments',
+  'Side',
+  'Since',
+  'Trauma',
+  'Rec/Con',
+  'Pain',
+  'Painful movements',
+] as const;
 
 export function FmSegmentsCard({
   payload,
@@ -213,7 +221,7 @@ export function FmSegmentsCard({
                 type="button"
                 aria-label={`Remove ${row.segment}`}
                 onClick={() => removeRow(row)}
-                className="inline-flex h-6 w-5 items-center justify-center rounded text-[11px] text-[#8a949b] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                className="inline-flex h-6 w-5 items-center justify-center rounded text-hint text-[#8a949b] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
               >
                 ✕
               </Button>
@@ -256,7 +264,11 @@ export function FmSegmentsCard({
         value={row.side ?? ''}
         onChange={(e) =>
           e.target.value &&
-          onChange((prev) => unconfirmCarried(setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')))
+          onChange((prev) =>
+            unconfirmCarried(
+              setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')
+            )
+          )
         }
         className={ghost(Boolean(row.side))}
       >
@@ -272,9 +284,13 @@ export function FmSegmentsCard({
     const row = g.main;
     if (readOnly || !row.fromCore)
       return row.trauma === 'Yes' ? (
-        <span className="font-semibold text-[var(--amber-strong)]">{ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? 'Yes'}</span>
+        <span className="font-semibold text-[var(--amber-strong)]">
+          {ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? 'Yes'}
+        </span>
       ) : (
-        <span className={row.onset ? '' : 'text-[var(--muted)]'}>{ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? row.trauma ?? '—'}</span>
+        <span className={row.onset ? '' : 'text-[var(--muted)]'}>
+          {ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? row.trauma ?? '—'}
+        </span>
       );
     return (
       <select
@@ -282,7 +298,9 @@ export function FmSegmentsCard({
         value={row.onset ?? ''}
         onChange={(e) =>
           e.target.value &&
-          onChange((prev) => setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>))
+          onChange((prev) =>
+            setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>)
+          )
         }
         className={`${ghost(Boolean(row.onset))} ${row.trauma === 'Yes' ? 'font-semibold text-[var(--amber-strong)]' : ''}`}
       >
@@ -303,7 +321,9 @@ export function FmSegmentsCard({
         <>
           {row.duration ?? '—'}
           {row.durationDerived && !readOnly && (
-            <span className="block text-xs text-[var(--muted)]">from the injury / surgery date</span>
+            <span className="block text-xs text-[var(--muted)]">
+              from the injury / surgery date
+            </span>
           )}
         </>
       );
@@ -323,7 +343,7 @@ export function FmSegmentsCard({
               const n = digits ? parseInt(digits, 10) : 0;
               onChange((prev) => setRowDuration(prev, row, n > 0 ? { n, unit } : null));
             }}
-            className={`font-num h-8 w-10 rounded-md border bg-transparent text-center text-[13px] tabular-nums placeholder:text-[var(--muted)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none ${row.durationExact || row.duration ? 'border-transparent' : 'border-dashed border-[var(--amber)]'}`}
+            className={`font-num h-8 w-10 rounded-md border bg-transparent text-center text-label tabular-nums placeholder:text-[var(--muted)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none ${row.durationExact || row.duration ? 'border-transparent' : 'border-dashed border-[var(--amber)]'}`}
           />
           <select
             aria-label={`${row.segment} duration unit`}
@@ -331,7 +351,8 @@ export function FmSegmentsCard({
             onChange={(e) => {
               const u = e.target.value as SinceUnit;
               setUnitDraft((d) => ({ ...d, [g.key]: u }));
-              if (row.durationExact) onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
+              if (row.durationExact)
+                onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
             }}
             className={`${GHOST} border-transparent px-1`}
           >
@@ -360,7 +381,9 @@ export function FmSegmentsCard({
         value={g.severity ?? ''}
         onChange={(e) =>
           onChange((prev) =>
-            unconfirmCarried(setGroupSeverity(prev, g, (e.target.value || null) as FmSeverity | null))
+            unconfirmCarried(
+              setGroupSeverity(prev, g, (e.target.value || null) as FmSeverity | null)
+            )
           )
         }
         className={ghost(Boolean(g.severity))}
@@ -404,9 +427,15 @@ export function FmSegmentsCard({
   const groupHead = (g: FmComplaintGroup | null, role: FmRole) => (
     <div className="flex flex-wrap items-center gap-2 px-3 pb-1 pt-2.5">
       <span className="text-sm font-semibold text-[var(--ink)]">{ROLE_HEAD[role].title}</span>
-      <span className="font-mono rounded bg-[var(--paper)] px-1.5 text-xs text-[var(--muted)]">{ROLE_HEAD[role].code}</span>
+      <span className="font-mono rounded bg-[var(--paper)] px-1.5 text-xs text-[var(--muted)]">
+        {ROLE_HEAD[role].code}
+      </span>
       {!g && role === 'SiPa' && !readOnly && (
-        <Button type="button" onClick={() => openPicker('SiPa')} className="text-xs font-semibold text-[var(--teal)] hover:underline">
+        <Button
+          type="button"
+          onClick={() => openPicker('SiPa')}
+          className="text-xs font-semibold text-[var(--teal)] hover:underline"
+        >
           + Segment
         </Button>
       )}
@@ -415,7 +444,11 @@ export function FmSegmentsCard({
   const boxCls = (role: FmRole) =>
     `overflow-hidden rounded-xl border border-l-4 border-[var(--border)] bg-[var(--surface)] ${ROLE_HEAD[role].stripe}`;
   const primaryGroups = groups.filter((g) => g.role === 'SiPa');
-  const ordered = [...primaryGroups, ...groups.filter((g) => g.role === 'PaConc'), ...groups.filter((g) => g.role === 'Int')];
+  const ordered = [
+    ...primaryGroups,
+    ...groups.filter((g) => g.role === 'PaConc'),
+    ...groups.filter((g) => g.role === 'Int'),
+  ];
   const emptyPrimary =
     'No primary segment yet — add one, or record the Chief complaint. Optional: you can go straight to the grid.';
 
@@ -432,9 +465,13 @@ export function FmSegmentsCard({
       />
 
       {primaryGroups.length === 0 && (
-        <section data-testid="fm-group-SiPa" aria-label="Primary complaint" className={boxCls('SiPa')}>
+        <section
+          data-testid="fm-group-SiPa"
+          aria-label="Primary complaint"
+          className={boxCls('SiPa')}
+        >
           {groupHead(null, 'SiPa')}
-          <p className="px-3 pb-3 text-[13px] text-[var(--muted)]">{emptyPrimary}</p>
+          <p className="px-3 pb-3 text-label text-[var(--muted)]">{emptyPrimary}</p>
         </section>
       )}
 
@@ -453,19 +490,23 @@ export function FmSegmentsCard({
               <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
                 {HEADS.slice(1, 6).map((h, k) => (
                   <div key={h} className="min-w-0">
-                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{h}</dt>
+                    <dt className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
+                      {h}
+                    </dt>
                     <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
                   </div>
                 ))}
               </dl>
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Painful movements</div>
+                <div className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Painful movements
+                </div>
                 {painfulCell(g)}
               </div>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] table-fixed border-collapse text-[13px]">
+              <table className="w-full min-w-[760px] table-fixed border-collapse text-label">
                 <colgroup>
                   <col className="w-[150px]" />
                   <col className="w-[92px]" />
@@ -476,9 +517,13 @@ export function FmSegmentsCard({
                   <col />
                 </colgroup>
                 <thead className={i === 0 ? '' : 'sr-only'}>
-                  <tr className="text-left text-[11px] uppercase tracking-wide">
+                  <tr className="text-left text-hint uppercase tracking-wide">
                     {HEADS.map((h) => (
-                      <th key={h} scope="col" className="border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)]">
+                      <th
+                        key={h}
+                        scope="col"
+                        className="border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)]"
+                      >
                         {h}
                       </th>
                     ))}

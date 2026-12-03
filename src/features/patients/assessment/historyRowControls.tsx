@@ -309,7 +309,7 @@ export function HistoryWhere({
       : region;
   if (!name && !s) return <span className="text-[var(--muted)]">—</span>;
   return (
-    <span className="min-w-0 text-[13px]">
+    <span className="min-w-0 text-label">
       {code && <span className="font-num mr-1 font-semibold">{code}</span>}
       <span className="text-[var(--muted)]">
         {name}

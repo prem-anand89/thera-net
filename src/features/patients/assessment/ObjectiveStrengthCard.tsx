@@ -510,15 +510,21 @@ export function ObjectiveStrengthCard({
     const hasSavedRows = Boolean(oldMuscle && rows.some((r) => r.muscle === oldMuscle));
     const nextSides =
       !hasSavedRows &&
-        nextRegion &&
-        entry.sides.length === 1 &&
-        sidesForRegion(nextRegion).length === 2
+      nextRegion &&
+      entry.sides.length === 1 &&
+      sidesForRegion(nextRegion).length === 2
         ? (['R', 'L'] as const)
         : entry.sides;
     setEntries((prev) =>
       prev.map((e) =>
         e.id === entry.id
-          ? { ...e, name: nextStoredRaw, fixedHhd: isGrip, entryRegion: nextRegion, sides: nextSides }
+          ? {
+              ...e,
+              name: nextStoredRaw,
+              fixedHhd: isGrip,
+              entryRegion: nextRegion,
+              sides: nextSides,
+            }
           : e
       )
     );
@@ -542,9 +548,9 @@ export function ObjectiveStrengthCard({
     const hasSavedRows = Boolean(muscle && rows.some((r) => r.muscle === muscle));
     const nextSides =
       !hasSavedRows &&
-        nextRegion &&
-        entry.sides.length === 1 &&
-        sidesForRegion(nextRegion).length === 2
+      nextRegion &&
+      entry.sides.length === 1 &&
+      sidesForRegion(nextRegion).length === 2
         ? (['R', 'L'] as const)
         : entry.sides;
     setEntries((prev) =>
@@ -626,7 +632,7 @@ export function ObjectiveStrengthCard({
 
   return (
     <Block title={heading} testId="objective-block-strength">
-      <p className="pb-1 text-[11px] text-[var(--muted)]">standard 0–5 grading or dynamometer</p>
+      <p className="pb-1 text-hint text-[var(--muted)]">standard 0–5 grading or dynamometer</p>
 
       <div onKeyDown={handleNumberEnterNav}>
         {/* Suggestion chips + "+ Other" as the first row of the block */}
@@ -670,10 +676,11 @@ export function ObjectiveStrengthCard({
                 disabled={readOnly}
                 aria-pressed={stripMmt}
                 onClick={() => toggleStrip('mmt')}
-                className={`px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${stripMmt
+                className={`px-2.5 py-1 text-hint font-medium transition-colors disabled:opacity-50 ${
+                  stripMmt
                     ? 'bg-[var(--teal-mid)] text-white'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
+                }`}
               >
                 Manual grade
               </Button>
@@ -682,20 +689,18 @@ export function ObjectiveStrengthCard({
                 disabled={readOnly}
                 aria-pressed={stripHhd}
                 onClick={() => toggleStrip('hhd')}
-                className={`border-l border-[var(--border)] px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${stripHhd
+                className={`border-l border-[var(--border)] px-2.5 py-1 text-hint font-medium transition-colors disabled:opacity-50 ${
+                  stripHhd
                     ? 'bg-[var(--teal-mid)] text-white'
                     : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                  }`}
+                }`}
               >
                 Dynamometer
               </Button>
             </div>
 
             {stripMmt && (
-              <ScaleKeyButton
-                title="MRC manual muscle testing (0–5)"
-                rows={MMT_SCALE_KEY}
-              />
+              <ScaleKeyButton title="MRC manual muscle testing (0–5)" rows={MMT_SCALE_KEY} />
             )}
 
             {stripHhd && (
@@ -712,11 +717,13 @@ export function ObjectiveStrengthCard({
                       disabled={readOnly}
                       aria-pressed={stripUnit === u}
                       onClick={() => changeStripUnit(u)}
-                      className={`px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${stripUnit === u
+                      className={`px-2 py-1 text-hint font-medium transition-colors disabled:opacity-50 ${
+                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                      } ${
+                        stripUnit === u
                           ? 'bg-[var(--teal-mid)] text-white'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
+                      }`}
                     >
                       {u}
                     </Button>
@@ -735,11 +742,13 @@ export function ObjectiveStrengthCard({
                       disabled={readOnly}
                       aria-pressed={stripMethod === m}
                       onClick={() => changeStripMethod(stripMethod === m ? undefined : m)}
-                      className={`px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                        } ${stripMethod === m
+                      className={`px-2 py-1 text-hint font-medium transition-colors disabled:opacity-50 ${
+                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                      } ${
+                        stripMethod === m
                           ? 'bg-[var(--teal-mid)] text-white'
                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                        }`}
+                      }`}
                     >
                       {m === 'make' ? 'Make' : 'Break'}
                     </Button>
@@ -808,10 +817,11 @@ export function ObjectiveStrengthCard({
                 aria-label={`More options for ${display || 'muscle'}`}
                 title="Trials, make / break, position, measures"
                 onClick={() => setDetailOpen((prev) => ({ ...prev, [entry.id]: !isDetailOpen }))}
-                className={`inline-flex h-6 items-center justify-center rounded border px-1.5 text-xs font-bold leading-none transition-colors disabled:opacity-40 ${isDetailOpen
+                className={`inline-flex h-6 items-center justify-center rounded border px-1.5 text-xs font-bold leading-none transition-colors disabled:opacity-40 ${
+                  isDetailOpen
                     ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                  }`}
+                }`}
               >
                 ⋯
               </Button>
@@ -824,10 +834,11 @@ export function ObjectiveStrengthCard({
                   aria-pressed={isPinned}
                   title="Pin to re-measure at every visit"
                   onClick={() => onTogglePin(pinId, Boolean(display.trim()))}
-                  className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${isPinned
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded text-sm leading-none transition-colors disabled:opacity-40 ${
+                    isPinned
                       ? 'text-[var(--amber-strong)]'
                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                    }`}
+                  }`}
                 >
                   {isPinned ? '★' : '☆'}
                 </Button>
@@ -865,11 +876,13 @@ export function ObjectiveStrengthCard({
             </div>
           ) : (
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span title={display} className="min-w-0 break-words font-semibold text-[var(--ink)]">{display}</span>
+              <span title={display} className="min-w-0 break-words font-semibold text-[var(--ink)]">
+                {display}
+              </span>
               {showRegionPill && effectiveEntryRegion && (
                 <span
                   data-testid="row-region-pill"
-                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--muted)]"
+                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-hint font-medium leading-none text-[var(--muted)]"
                 >
                   {regionLabel(effectiveEntryRegion)}
                 </span>
@@ -888,10 +901,11 @@ export function ObjectiveStrengthCard({
                 <div className="flex flex-col gap-1.5 tab:flex-row tab:items-start tab:gap-2.5">
                   {/* R and L: stacked on phones, two plain side-by-side columns with a thin divider from iPad portrait up */}
                   <div
-                    className={`grid min-w-0 flex-1 ${entry.sides.length === 2
+                    className={`grid min-w-0 flex-1 ${
+                      entry.sides.length === 2
                         ? 'grid-cols-1 divide-y divide-[var(--border)]/70 tab:grid-cols-2 tab:divide-x tab:divide-y-0'
                         : 'grid-cols-1'
-                      }`}
+                    }`}
                   >
                     {entry.sides.map((side, sideIdx) => {
                       const sideRow = findSideRow(entry.name, side);
@@ -936,10 +950,11 @@ export function ObjectiveStrengthCard({
                               painful: !cur.painful,
                             }))
                           }
-                          className={`rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${sideRow?.painful
+                          className={`rounded-full border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
+                            sideRow?.painful
                               ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]'
                               : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
-                            }`}
+                          }`}
                         >
                           Pain
                         </Button>
@@ -949,12 +964,13 @@ export function ObjectiveStrengthCard({
                         <div
                           key={side}
                           data-side={side}
-                          className={`flex min-w-0 flex-col gap-1.5 ${entry.sides.length === 2
+                          className={`flex min-w-0 flex-col gap-1.5 ${
+                            entry.sides.length === 2
                               ? sideIdx === 0
                                 ? 'pb-2 tab:pb-0 tab:pr-2.5'
                                 : 'pt-2 tab:pt-0 tab:pl-2.5'
                               : ''
-                            }`}
+                          }`}
                         >
                           {/* Manual grade: 0–5 + −/+ + grade + Pain */}
                           {cfg.showMmt && (
@@ -966,10 +982,11 @@ export function ObjectiveStrengthCard({
                               <div className="flex items-center gap-1">
                                 {side !== 'Value' && (
                                   <span
-                                    className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${affected
+                                    className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-hint font-bold ${
+                                      affected
                                         ? 'bg-[var(--teal-mid)] text-white'
                                         : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                                      }`}
+                                    }`}
                                   >
                                     {side}
                                   </span>
@@ -977,7 +994,11 @@ export function ObjectiveStrengthCard({
                                 {/* A single-value row (e.g. spine) takes the width of the R / L badge the other rows have, so every
                                     row's grade buttons start at the same x. */}
                                 {side === 'Value' && hasSidedRows && (
-                                  <span aria-hidden="true" data-testid="row-side-spacer" className="inline-block h-4.5 w-4.5 shrink-0" />
+                                  <span
+                                    aria-hidden="true"
+                                    data-testid="row-side-spacer"
+                                    className="inline-block h-4.5 w-4.5 shrink-0"
+                                  />
                                 )}
                                 <div className="inline-flex overflow-hidden rounded border border-[var(--border)] bg-[var(--surface)]">
                                   {MRC_NUMBERS.map((n, idx) => (
@@ -999,11 +1020,13 @@ export function ObjectiveStrengthCard({
                                           };
                                         })
                                       }
-                                      className={`font-num h-8 w-7 tab:h-6 tab:w-[20px] desktop:w-6 text-[11px] font-semibold tabular-nums transition-colors disabled:opacity-50 ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                        } ${num === n
+                                      className={`font-num h-8 w-7 tab:h-6 tab:w-[20px] desktop:w-6 text-hint font-semibold tabular-nums transition-colors disabled:opacity-50 ${
+                                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                      } ${
+                                        num === n
                                           ? 'bg-[var(--teal-mid)] text-white'
                                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                        }`}
+                                      }`}
                                     >
                                       {n}
                                     </Button>
@@ -1035,11 +1058,13 @@ export function ObjectiveStrengthCard({
                                           };
                                         })
                                       }
-                                      className={`h-8 w-7 tab:h-6 tab:w-5 text-xs font-semibold transition-colors disabled:opacity-35 ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                        } ${mod === val
+                                      className={`h-8 w-7 tab:h-6 tab:w-5 text-xs font-semibold transition-colors disabled:opacity-35 ${
+                                        idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                      } ${
+                                        mod === val
                                           ? 'bg-[var(--teal-mid)] text-white'
                                           : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                        }`}
+                                      }`}
                                     >
                                       {glyph}
                                     </Button>
@@ -1047,10 +1072,11 @@ export function ObjectiveStrengthCard({
                                 </div>
 
                                 <span
-                                  className={`font-num inline-block w-[28px] text-center text-[11px] tabular-nums ${sideRow?.grade
+                                  className={`font-num inline-block w-[28px] text-center text-hint tabular-nums ${
+                                    sideRow?.grade
                                       ? 'font-semibold text-[var(--ink)]'
                                       : 'text-[var(--muted)]'
-                                    }`}
+                                  }`}
                                 >
                                   {sideRow?.grade ? `${sideRow.grade}/5` : '—'}
                                 </span>
@@ -1065,15 +1091,16 @@ export function ObjectiveStrengthCard({
                             <div className="flex flex-wrap items-center gap-1.5">
                               {!cfg.showMmt && side !== 'Value' && (
                                 <span
-                                  className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${affected
+                                  className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-hint font-bold ${
+                                    affected
                                       ? 'bg-[var(--teal-mid)] text-white'
                                       : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
-                                    }`}
+                                  }`}
                                 >
                                   {side}
                                 </span>
                               )}
-                              <span className="text-[11px] font-medium text-[var(--muted)]">
+                              <span className="text-hint font-medium text-[var(--muted)]">
                                 Peak
                               </span>
                               <input
@@ -1108,17 +1135,18 @@ export function ObjectiveStrengthCard({
                                     ...(!cfg.showMmt ? { gradeHidden: true } : {}),
                                   }));
                                 }}
-                                className={`${noSpinnerCls} font-num w-[56px] tab:w-[64px] rounded border bg-[var(--surface)] px-1.5 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none read-only:opacity-75 ${peakImplausible
+                                className={`${noSpinnerCls} font-num w-[56px] tab:w-[64px] rounded border bg-[var(--surface)] px-1.5 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none read-only:opacity-75 ${
+                                  peakImplausible
                                     ? 'border-[var(--amber)] ring-1 ring-[var(--amber)]/40'
                                     : 'border-[var(--border)]'
-                                  }`}
+                                }`}
                               />
-                              <span className="text-[11px] font-medium text-[var(--muted)]">
+                              <span className="text-hint font-medium text-[var(--muted)]">
                                 {cfg.unit}
                               </span>
 
                               {mean !== null && (
-                                <span className="inline-flex items-center gap-1 text-[11px] text-[var(--muted)]">
+                                <span className="inline-flex items-center gap-1 text-hint text-[var(--muted)]">
                                   <span>Mean</span>
                                   <span
                                     aria-label={`${sideLabel} mean force`}
@@ -1137,7 +1165,7 @@ export function ObjectiveStrengthCard({
                           {prevStrengthText && (
                             <div
                               data-testid={`strength-last-${entry.name}-${side}`}
-                              className="font-num text-[10px] leading-tight text-[var(--muted)]/80 tabular-nums"
+                              className="font-num text-hint leading-tight text-[var(--muted)]/80 tabular-nums"
                             >
                               {prevStrengthText}
                             </div>
@@ -1150,11 +1178,11 @@ export function ObjectiveStrengthCard({
                               className="flex flex-col gap-1 border-t border-[var(--border)]/50 pt-1.5"
                             >
                               <div className="flex flex-wrap items-center gap-1">
-                                <span className="text-[10px] font-semibold text-[var(--muted)]">
+                                <span className="text-hint font-semibold text-[var(--muted)]">
                                   Trials
                                 </span>
                                 {mean !== null && (
-                                  <span className="font-num text-[10px] text-[var(--muted)] tabular-nums">
+                                  <span className="font-num text-hint text-[var(--muted)] tabular-nums">
                                     · mean {mean}
                                   </span>
                                 )}
@@ -1180,10 +1208,11 @@ export function ObjectiveStrengthCard({
                                       onChange={(e) =>
                                         handleTrialChange(entry, side, slotIdx, e.target.value)
                                       }
-                                      className={`${noSpinnerCls} font-num w-[39px] tab:w-[48px] rounded border bg-[var(--surface)] px-1 py-0.5 text-center text-[11px] tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none ${bad
+                                      className={`${noSpinnerCls} font-num w-[39px] tab:w-[48px] rounded border bg-[var(--surface)] px-1 py-0.5 text-center text-hint tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none ${
+                                        bad
                                           ? 'border-[var(--amber)] ring-1 ring-[var(--amber)]/40'
                                           : 'border-[var(--border)]'
-                                        }`}
+                                      }`}
                                     />
                                   );
                                 })}
@@ -1199,16 +1228,17 @@ export function ObjectiveStrengthCard({
                   <div className="hidden shrink-0 items-center gap-1 pt-0.5 tab:flex">
                     <div
                       data-testid={`strength-diff-${entry.name}`}
-                      className={`font-num hidden w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums desktop:block ${diffFlagged
+                      className={`font-num hidden w-[88px] shrink-0 text-right text-hint leading-tight tabular-nums desktop:block ${
+                        diffFlagged
                           ? 'font-semibold text-[var(--amber-strong)]'
                           : 'text-[var(--muted)]'
-                        }`}
+                      }`}
                     >
                       {diffParts.length > 0 ? (
                         <>
                           <div>{diffParts[0]}</div>
                           {diffParts[1] && (
-                            <div className="text-[10px] opacity-85">{diffParts[1]}</div>
+                            <div className="text-hint opacity-85">{diffParts[1]}</div>
                           )}
                         </>
                       ) : (
@@ -1223,15 +1253,14 @@ export function ObjectiveStrengthCard({
                 {diffParts.length > 0 && (
                   <div
                     data-testid={`strength-diff-phone-${entry.name}`}
-                    className={`font-num flex items-center gap-1.5 text-[11px] leading-tight tabular-nums desktop:hidden ${diffFlagged
+                    className={`font-num flex items-center gap-1.5 text-hint leading-tight tabular-nums desktop:hidden ${
+                      diffFlagged
                         ? 'font-semibold text-[var(--amber-strong)]'
                         : 'text-[var(--muted)]'
-                      }`}
+                    }`}
                   >
                     <span>{diffParts[0]}</span>
-                    {diffParts[1] && (
-                      <span className="text-[10px] opacity-85">· {diffParts[1]}</span>
-                    )}
+                    {diffParts[1] && <span className="text-hint opacity-85">· {diffParts[1]}</span>}
                   </div>
                 )}
 
@@ -1259,10 +1288,11 @@ export function ObjectiveStrengthCard({
                               gradeHidden: nextMmt ? undefined : true,
                             });
                           }}
-                          className={`px-2 py-0.5 text-[11px] font-medium transition-colors ${cfg.showMmt
+                          className={`px-2 py-0.5 text-hint font-medium transition-colors ${
+                            cfg.showMmt
                               ? 'bg-[var(--teal-mid)] text-white'
                               : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                            }`}
+                          }`}
                         >
                           MMT
                         </Button>
@@ -1278,10 +1308,11 @@ export function ObjectiveStrengthCard({
                               [entry.id]: { ...cfg, showHhd: nextHhd, overridden: true },
                             }));
                           }}
-                          className={`border-l border-[var(--border)] px-2 py-0.5 text-[11px] font-medium transition-colors ${cfg.showHhd
+                          className={`border-l border-[var(--border)] px-2 py-0.5 text-hint font-medium transition-colors ${
+                            cfg.showHhd
                               ? 'bg-[var(--teal-mid)] text-white'
                               : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                            }`}
+                          }`}
                         >
                           Dynamometer
                         </Button>
@@ -1313,7 +1344,7 @@ export function ObjectiveStrengthCard({
 
                         {!entry.fixedHhd && (
                           <div className="inline-flex items-center gap-1">
-                            <span className="text-[11px] text-[var(--muted)]">Test</span>
+                            <span className="text-hint text-[var(--muted)]">Test</span>
                             <div
                               role="group"
                               aria-label={`${entry.name || 'Muscle'} test method`}
@@ -1330,11 +1361,13 @@ export function ObjectiveStrengthCard({
                                       method: rowMethod === m ? undefined : m,
                                     })
                                   }
-                                  className={`px-2 py-0.5 text-[11px] font-medium transition-colors ${idx > 0 ? 'border-l border-[var(--border)]' : ''
-                                    } ${rowMethod === m
+                                  className={`px-2 py-0.5 text-hint font-medium transition-colors ${
+                                    idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                  } ${
+                                    rowMethod === m
                                       ? 'bg-[var(--teal-mid)] text-white'
                                       : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                                    }`}
+                                  }`}
                                 >
                                   {m === 'make' ? 'Make' : 'Break'}
                                 </Button>
@@ -1345,7 +1378,7 @@ export function ObjectiveStrengthCard({
 
                         {/* Position input capped at 16rem (max-w-64), wraps cleanly on narrow screens */}
                         <div className="inline-flex w-full max-w-64 items-center gap-1.5">
-                          <span className="shrink-0 text-[11px] text-[var(--muted)]">Position</span>
+                          <span className="shrink-0 text-hint text-[var(--muted)]">Position</span>
                           <input
                             type="text"
                             disabled={readOnly}

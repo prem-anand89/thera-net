@@ -161,7 +161,10 @@ export function OutcomeMeasuresBlock({
   function commitTotal(scale: OutcomeScale) {
     const raw = (totalDrafts[scale.id] ?? '').trim();
     if (!raw) {
-      setTotalErrors((prev) => ({ ...prev, [scale.id]: `Enter a number (${scale.min}–${scale.max}).` }));
+      setTotalErrors((prev) => ({
+        ...prev,
+        [scale.id]: `Enter a number (${scale.min}–${scale.max}).`,
+      }));
       return;
     }
     const n = Number(raw);
@@ -191,9 +194,7 @@ export function OutcomeMeasuresBlock({
   }
 
   const activeSheetScale = activeSheetId ? (getOutcomeScale(activeSheetId) ?? null) : null;
-  const activeSheetEntry = activeSheetId
-    ? outcomes.find((e) => e.id === activeSheetId)
-    : undefined;
+  const activeSheetEntry = activeSheetId ? outcomes.find((e) => e.id === activeSheetId) : undefined;
 
   const limitedActivities = (payload.chiefComplaint.limitedActivities ?? [])
     .map((x) => x.trim())
@@ -214,14 +215,14 @@ export function OutcomeMeasuresBlock({
               if (scale.kind === 'psfs') {
                 const rows = entry.psfs?.length ? entry.psfs : [{ activity: '' }];
                 const existingLower = new Set(
-                  rows.map((r) => r.activity.trim().toLowerCase()).filter(Boolean),
+                  rows.map((r) => r.activity.trim().toLowerCase()).filter(Boolean)
                 );
                 const importable = limitedActivities.filter(
-                  (act) => !existingLower.has(act.toLowerCase()),
+                  (act) => !existingLower.has(act.toLowerCase())
                 );
 
                 const setPsfsRows = (
-                  nextRows: { activity: string; score?: number; last?: number }[],
+                  nextRows: { activity: string; score?: number; last?: number }[]
                 ) => {
                   upsertEntry(scale.id, (cur) => ({
                     ...cur,
@@ -232,10 +233,7 @@ export function OutcomeMeasuresBlock({
                 const importFromLimited = () => {
                   if (readOnly || importable.length === 0) return;
                   const seeded = rows.filter(
-                    (r) =>
-                      r.activity.trim() !== '' ||
-                      r.score !== undefined ||
-                      r.last !== undefined,
+                    (r) => r.activity.trim() !== '' || r.score !== undefined || r.last !== undefined
                   );
                   for (const act of importable) {
                     if (seeded.length >= PSFS_MAX_ROWS) break;
@@ -252,7 +250,7 @@ export function OutcomeMeasuresBlock({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-[13px] font-semibold text-[var(--ink)]">
+                        <span className="text-label font-semibold text-[var(--ink)]">
                           {line ? line.head : scale.short}
                         </span>
                         {line?.tail ? (
@@ -296,11 +294,7 @@ export function OutcomeMeasuresBlock({
 
                     <div className="space-y-2">
                       {rows.map((row, idx) => (
-                        <div
-                          key={idx}
-                          data-testid={`psfs-row-${idx}`}
-                          className="space-y-1.5"
-                        >
+                        <div key={idx} data-testid={`psfs-row-${idx}`} className="space-y-1.5">
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
@@ -361,7 +355,7 @@ export function OutcomeMeasuresBlock({
                                   }}
                                   className={`font-num min-h-11 w-full rounded-md border text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-7 tab:min-h-0 tab:w-7 ${toneClasses(
                                     'neutral',
-                                    active,
+                                    active
                                   )}`}
                                 >
                                   {n}
@@ -372,7 +366,7 @@ export function OutcomeMeasuresBlock({
                         </div>
                       ))}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-hint text-[var(--muted)]">
                         <span>0 = Unable · 10 = Able at pre-injury level</span>
                         {!readOnly && rows.length < PSFS_MAX_ROWS && (
                           <Button
@@ -400,7 +394,7 @@ export function OutcomeMeasuresBlock({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-[13px] font-semibold text-[var(--ink)]">
+                        <span className="text-label font-semibold text-[var(--ink)]">
                           {line ? line.head : `${scale.short} — ${scale.name}`}
                         </span>
                         {!line && <span className="text-xs text-[var(--muted)]">Not scored</span>}
@@ -442,7 +436,7 @@ export function OutcomeMeasuresBlock({
                             }
                             className={`font-num min-h-9 min-w-[34px] rounded-md border px-1.5 text-xs font-semibold tabular-nums transition-colors disabled:opacity-50 tab:h-7 tab:min-h-0 tab:min-w-[30px] ${toneClasses(
                               tone,
-                              active,
+                              active
                             )}`}
                           >
                             {fmtSigned(v)}
@@ -451,7 +445,7 @@ export function OutcomeMeasuresBlock({
                       })}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
+                    <div className="flex items-center justify-between gap-2 text-hint text-[var(--muted)]">
                       <span>−7 A very great deal worse</span>
                       <span>0 About the same</span>
                       <span className="text-right">+7 A very great deal better</span>
@@ -473,7 +467,7 @@ export function OutcomeMeasuresBlock({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="font-num text-[13px] font-semibold tabular-nums text-[var(--ink)]">
+                      <span className="font-num text-label font-semibold tabular-nums text-[var(--ink)]">
                         {line ? line.head : scale.short}
                       </span>
                       {line?.tail ? (

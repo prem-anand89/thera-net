@@ -5,7 +5,11 @@
  */
 import { useState } from 'react';
 import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS } from '@/domain/assessment/complaintAreas';
-import { COMPLAINT_AREA_KEYS, type ComplaintAreaKey, type RegionKey } from '@/domain/assessment/payload';
+import {
+  COMPLAINT_AREA_KEYS,
+  type ComplaintAreaKey,
+  type RegionKey,
+} from '@/domain/assessment/payload';
 import { regionLabel } from '@/domain/assessment/regions';
 import { assessmentSelectCls } from './AssessmentControls';
 
@@ -49,7 +53,7 @@ export function ExamAreaSelect({
         setPicked(area);
         onPick({ area, region: r });
       }}
-      className={className ?? `${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-[11px]`}
+      className={className ?? `${assessmentSelectCls} w-full !px-1.5 !py-0.5 !text-hint`}
     >
       <option value="">{placeholder}</option>
       {region && !known && (
@@ -59,7 +63,9 @@ export function ExamAreaSelect({
       )}
       {COMPLAINT_AREA_GROUPS.map((g) => (
         <optgroup key={g.key} label={g.label}>
-          {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === g.key && COMPLAINT_AREAS[k].region).map((k) => (
+          {COMPLAINT_AREA_KEYS.filter(
+            (k) => COMPLAINT_AREAS[k].group === g.key && COMPLAINT_AREAS[k].region
+          ).map((k) => (
             <option key={k} value={k}>
               {COMPLAINT_AREAS[k].label}
             </option>

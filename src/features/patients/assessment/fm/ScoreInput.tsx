@@ -34,7 +34,7 @@ export function ScoreInput({
           const digits = e.target.value.replace(/\D/g, '');
           onValue(digits === '' ? null : Math.min(10, Number(digits)));
         }}
-        className={`font-num h-8 w-10 rounded-lg border bg-[var(--surface)] text-center text-[15px] font-semibold tabular-nums focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:opacity-60 ${
+        className={`font-num h-8 w-10 rounded-lg border bg-[var(--surface)] text-center text-block font-semibold tabular-nums focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:opacity-60 ${
           muted
             ? 'border-dashed border-[#8a949b] font-medium text-[var(--muted)]'
             : high

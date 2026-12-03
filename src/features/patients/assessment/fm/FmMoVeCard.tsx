@@ -119,9 +119,9 @@ export function FmMoVeCard({
         </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[440px] border-collapse text-[13px]">
+          <table className="w-full min-w-[440px] border-collapse text-label">
             <thead>
-              <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
+              <tr className="bg-[var(--paper)] text-left text-hint uppercase tracking-wide text-[var(--muted)]">
                 {['Segment', 'Movement', 'Plane pair', 'Pre', 'Post', 'Change', ''].map((h, i) => (
                   <th
                     key={i}
@@ -142,7 +142,7 @@ export function FmMoVeCard({
                       <tr data-testid="fm-move-pair-head" className="bg-[var(--paper)]">
                         <td
                           colSpan={7}
-                          className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]"
+                          className="px-2.5 py-0.5 text-hint font-semibold uppercase tracking-wide text-[var(--muted)]"
                         >
                           {r.pair ?? 'No plane pair'}
                         </td>
@@ -201,7 +201,9 @@ export function FmMoVeCard({
                               const before = fm;
                               update((cur) => removeMoVe(cur, r.key));
                               notifyRemove(`${r.segment} ${r.movement}`, () =>
-                                onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['moVe'])))
+                                onChange((prev) =>
+                                  withFm(prev, restoreFmKeys(readFm(prev), before, ['moVe']))
+                                )
                               );
                             }}
                             className="min-h-8 min-w-8 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
@@ -276,7 +278,7 @@ export function FmMoVeCard({
 
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-3">
-          <span className="text-[13px] font-medium text-[var(--ink)]">Palpatory re-check</span>
+          <span className="text-label font-medium text-[var(--ink)]">Palpatory re-check</span>
           <span
             data-testid="fm-recheck-count"
             className="font-num text-xs text-[var(--muted)] tabular-nums"
@@ -294,7 +296,7 @@ export function FmMoVeCard({
               <li
                 key={`${c.segment}${c.side}${c.plane}`}
                 data-testid="fm-recheck-item"
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-[12.5px]"
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-label"
               >
                 <span>
                   <b className="font-num">{c.segment}</b> {sideLetter(c.side)} {c.plane}
@@ -334,7 +336,7 @@ export function FmMoVeCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <span className="text-[13px] font-medium text-[var(--ink)]">Response to treatment</span>
+        <span className="text-label font-medium text-[var(--ink)]">Response to treatment</span>
         <SegmentedChoice
           ariaLabel="Response to treatment"
           disabled={readOnly}

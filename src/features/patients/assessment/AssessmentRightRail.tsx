@@ -16,7 +16,7 @@ import type { AssessmentSectionKey } from './useAssessmentEditor';
 
 const CARD =
   'block w-full rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5 text-left transition-colors hover:border-[var(--teal)]';
-const CARD_TITLE = 'text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]';
+const CARD_TITLE = 'text-hint font-bold uppercase tracking-wider text-[var(--muted)]';
 
 /**
  * Visit Snapshot: a read-only digest of the note. It computes nothing itself — safety comes from `safetyAlerts` /
@@ -42,20 +42,22 @@ function VisitSnapshotPane({
   const impressionLine = [
     impression?.workingDiagnosis?.trim(),
     impression?.irritability ? `${impression.irritability} irritability` : '',
-    impression?.prognosis ? `${impression.prognosis === 'Favorable' ? 'Favourable' : impression.prognosis} prognosis` : '',
+    impression?.prognosis
+      ? `${impression.prognosis === 'Favorable' ? 'Favourable' : impression.prognosis} prognosis`
+      : '',
   ]
     .filter(Boolean)
     .join(' · ');
 
   const hasAny = Boolean(
     alerts.length ||
-      red.text ||
-      impressionLine ||
-      findings.length ||
-      outcomes.length ||
-      pins.length ||
-      goals.length ||
-      nextReview,
+    red.text ||
+    impressionLine ||
+    findings.length ||
+    outcomes.length ||
+    pins.length ||
+    goals.length ||
+    nextReview
   );
 
   if (!hasAny) {
@@ -76,7 +78,7 @@ function VisitSnapshotPane({
           onClick={() => onJump('safety')}
           className="block w-full rounded-lg border border-[var(--rust)]/45 bg-[var(--rust-light)] p-2.5 text-left transition-colors hover:border-[var(--rust)]"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--rust)]">
+          <div className="text-hint font-bold uppercase tracking-wider text-[var(--rust)]">
             Red flag{red.positives.length > 1 ? 's' : ''}
           </div>
           <div className="mt-0.5 text-xs font-semibold text-[var(--rust)]">{red.text}</div>
@@ -89,7 +91,7 @@ function VisitSnapshotPane({
           onClick={() => onJump('impression')}
           className="block w-full rounded-lg border border-[var(--amber)]/35 bg-[var(--amber-light)] p-2.5 text-left transition-colors hover:border-[var(--amber)]"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--amber-strong)]">
+          <div className="text-hint font-bold uppercase tracking-wider text-[var(--amber-strong)]">
             Active precautions
           </div>
           <ul className="mt-0.5 space-y-0.5 text-xs font-medium text-[var(--ink)]">
@@ -122,7 +124,9 @@ function VisitSnapshotPane({
                 {f.text}
               </li>
             ))}
-            {findings.length > 6 && <li className="text-[var(--muted)]">+{findings.length - 6} more</li>}
+            {findings.length > 6 && (
+              <li className="text-[var(--muted)]">+{findings.length - 6} more</li>
+            )}
           </ul>
         </Button>
       )}
@@ -198,14 +202,21 @@ function VisitSnapshotPane({
               </div>
             )}
             {nextReview && (
-              <div className="font-num mt-0.5 text-[var(--muted)] tabular-nums">Next review: {dmy(nextReview)}</div>
+              <div className="font-num mt-0.5 text-[var(--muted)] tabular-nums">
+                Next review: {dmy(nextReview)}
+              </div>
             )}
           </div>
         </Button>
       )}
 
       {red.state !== 'positive' && red.text && (
-        <Button type="button" data-testid="snapshot-red-flag-status" onClick={() => onJump('safety')} className={CARD}>
+        <Button
+          type="button"
+          data-testid="snapshot-red-flag-status"
+          onClick={() => onJump('safety')}
+          className={CARD}
+        >
           <div className={CARD_TITLE}>Safety</div>
           <div
             className={`mt-0.5 text-xs font-medium ${

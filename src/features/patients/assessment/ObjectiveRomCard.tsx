@@ -107,7 +107,7 @@ function DegreeBox({
           const n = Number(raw);
           if (Number.isFinite(n)) onChange(n);
         }}
-        className={`${noSpinnerCls} font-num w-[48px] tab:w-[56px] rounded-l-md border bg-[var(--surface)] px-1 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 disabled:text-[var(--muted)] ${
+        className={`${noSpinnerCls} font-num w-[48px] tab:w-[56px] rounded-l-md border bg-[var(--surface)] px-1 py-0.5 text-center text-label tabular-nums text-[var(--ink)] focus:z-10 focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 disabled:text-[var(--muted)] ${
           implausible
             ? 'border-[var(--amber)] ring-1 ring-[var(--amber)]/40'
             : 'border-[var(--border)]'
@@ -120,6 +120,7 @@ function DegreeBox({
           disabled={disabled}
           aria-label={`${ariaLabel} up one degree`}
           onClick={() => step(1)}
+          // eslint-disable-next-line no-restricted-syntax -- a ▲ / ▼ glyph in a 14px stepper, not text
           className="flex h-3.5 w-4 items-center justify-center text-[8px] leading-none text-[var(--muted)] hover:bg-[var(--teal-light)] hover:text-[var(--teal-strong)] disabled:opacity-40"
         >
           ▲
@@ -130,6 +131,7 @@ function DegreeBox({
           disabled={disabled}
           aria-label={`${ariaLabel} down one degree`}
           onClick={() => step(-1)}
+          // eslint-disable-next-line no-restricted-syntax -- a ▲ / ▼ glyph in a 14px stepper, not text
           className="flex h-3.5 w-4 items-center justify-center border-t border-[var(--border)] text-[8px] leading-none text-[var(--muted)] hover:bg-[var(--teal-light)] hover:text-[var(--teal-strong)] disabled:opacity-40"
         >
           ▼
@@ -453,7 +455,7 @@ export function ObjectiveRomCard({
 
   return (
     <Block title={heading} testId="objective-block-rom" highlighted={highlighted}>
-      <p className="pb-1 text-[11px] text-[var(--muted)]">{hintText}</p>
+      <p className="pb-1 text-hint text-[var(--muted)]">{hintText}</p>
 
       <div onKeyDown={handleNumberEnterNav}>
         {/* Suggestion chips + "+ Other" as the first row of the block */}
@@ -554,7 +556,7 @@ export function ObjectiveRomCard({
               {showRegionPill && effectiveEntryRegion && (
                 <span
                   data-testid="row-region-pill"
-                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-[10px] font-medium leading-none text-[var(--muted)]"
+                  className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--paper)] px-1.5 py-0.5 text-hint font-medium leading-none text-[var(--muted)]"
                 >
                   {regionLabel(effectiveEntryRegion)}
                 </span>
@@ -609,7 +611,7 @@ export function ObjectiveRomCard({
                             <div className="flex items-center gap-1">
                               {side !== 'Value' && (
                                 <span
-                                  className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-[10px] font-bold ${
+                                  className={`inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded text-hint font-bold ${
                                     affected
                                       ? 'bg-[var(--teal-mid)] text-white'
                                       : 'border border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
@@ -631,7 +633,7 @@ export function ObjectiveRomCard({
                                   }))
                                 }
                               />
-                              <span className="text-[11px] text-[var(--muted)]">°</span>
+                              <span className="text-hint text-[var(--muted)]">°</span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1">
@@ -652,7 +654,7 @@ export function ObjectiveRomCard({
                                     };
                                   })
                                 }
-                                className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                                className={`rounded border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
                                   isFull
                                     ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
@@ -673,7 +675,7 @@ export function ObjectiveRomCard({
                                     [sideKey]: !isPassiveOpen,
                                   }));
                                 }}
-                                className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                                className={`rounded border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
                                   isPassiveOpen
                                     ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
                                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
@@ -694,7 +696,7 @@ export function ObjectiveRomCard({
                                     painNote: !cur.painful ? cur.painNote : undefined,
                                   }))
                                 }
-                                className={`rounded-full border px-1.5 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                                className={`rounded-full border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
                                   isPainful
                                     ? 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]'
                                     : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--rust)] hover:text-[var(--rust)]'
@@ -709,7 +711,7 @@ export function ObjectiveRomCard({
                           {prevRomText && (
                             <div
                               data-testid={`rom-last-${entry.name}-${side}`}
-                              className="font-num text-[10px] leading-tight text-[var(--muted)]/80 tabular-nums"
+                              className="font-num text-hint leading-tight text-[var(--muted)]/80 tabular-nums"
                             >
                               {prevRomText}
                             </div>
@@ -718,7 +720,7 @@ export function ObjectiveRomCard({
                           {/* Passive° + End-feel opens directly below its own side (grows downwards only) */}
                           {isPassiveOpen && (
                             <div className="flex flex-wrap items-center gap-1 border-t border-[var(--border)]/50 pt-1.5">
-                              <span className="text-[10px] font-medium text-[var(--muted)]">
+                              <span className="text-hint font-medium text-[var(--muted)]">
                                 Pass.
                               </span>
                               <span className="inline-flex items-center gap-0.5">
@@ -734,7 +736,7 @@ export function ObjectiveRomCard({
                                     }))
                                   }
                                 />
-                                <span className="text-[11px] text-[var(--muted)]">°</span>
+                                <span className="text-hint text-[var(--muted)]">°</span>
                               </span>
                               <select
                                 disabled={readOnly}
@@ -746,7 +748,7 @@ export function ObjectiveRomCard({
                                     endFeel: e.target.value || undefined,
                                   }))
                                 }
-                                className={`${assessmentSelectCls} max-w-full min-w-0 !px-1.5 !py-0.5 !text-[11px]`}
+                                className={`${assessmentSelectCls} max-w-full min-w-0 !px-1.5 !py-0.5 !text-hint`}
                               >
                                 <option value="">End-feel…</option>
                                 {END_FEEL_OPTIONS.map((ef) => (
@@ -773,7 +775,7 @@ export function ObjectiveRomCard({
                                     painNote: e.target.value,
                                   }))
                                 }
-                                className={`${assessmentInputCls} !px-2 !py-0.5 !text-[11px]`}
+                                className={`${assessmentInputCls} !px-2 !py-0.5 !text-hint`}
                               />
                             </div>
                           )}
@@ -786,7 +788,7 @@ export function ObjectiveRomCard({
                   <div className="hidden shrink-0 items-center gap-1 pt-0.5 tab:flex">
                     <div
                       data-testid={`rom-diff-${entry.name}`}
-                      className={`font-num hidden w-[88px] shrink-0 text-right text-[11px] leading-tight tabular-nums desktop:block ${
+                      className={`font-num hidden w-[88px] shrink-0 text-right text-hint leading-tight tabular-nums desktop:block ${
                         diff?.flagged
                           ? 'font-semibold text-[var(--amber-strong)]'
                           : 'text-[var(--muted)]'
@@ -795,7 +797,7 @@ export function ObjectiveRomCard({
                       {diff ? (
                         <>
                           <div>{diff.text}</div>
-                          {diff.sub && <div className="text-[10px] opacity-85">{diff.sub}</div>}
+                          {diff.sub && <div className="text-hint opacity-85">{diff.sub}</div>}
                         </>
                       ) : (
                         <span aria-hidden="true">&nbsp;</span>
@@ -809,14 +811,14 @@ export function ObjectiveRomCard({
                 {diff && (
                   <div
                     data-testid={`rom-diff-phone-${entry.name}`}
-                    className={`font-num flex items-center gap-1.5 text-[11px] leading-tight tabular-nums desktop:hidden ${
+                    className={`font-num flex items-center gap-1.5 text-hint leading-tight tabular-nums desktop:hidden ${
                       diff.flagged
                         ? 'font-semibold text-[var(--amber-strong)]'
                         : 'text-[var(--muted)]'
                     }`}
                   >
                     <span>{diff.text}</span>
-                    {diff.sub && <span className="text-[10px] opacity-85">· {diff.sub}</span>}
+                    {diff.sub && <span className="text-hint opacity-85">· {diff.sub}</span>}
                   </div>
                 )}
               </div>

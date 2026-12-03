@@ -342,7 +342,7 @@ function PartialDateLine({
                       handleYearChange('');
                     }
                   }}
-                  className="px-1 text-[11px] font-medium text-[var(--teal-strong)] hover:underline"
+                  className="px-1 text-hint font-medium text-[var(--teal-strong)] hover:underline"
                 >
                   List
                 </Button>
@@ -926,7 +926,7 @@ export function HistorySection({
           className={`${REVEAL_SCROLL_MT} space-y-2 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-timeline') ? REVEAL_HIGHLIGHT_CLS : ''}`}
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+            <span className="text-hint font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
               Past surgeries, injuries &amp; pain episodes
             </span>
             <span className="text-hint text-[var(--muted)]">Past history only — newest first</span>
@@ -952,12 +952,12 @@ export function HistorySection({
                       className={`${REVEAL_SCROLL_MT} flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-1 last:pb-0.5 tab:grid tab:grid-cols-[4.5rem_11rem_6rem_minmax(0,1fr)_auto] ${isHighlighted(`history-timeline-row-${key}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
                     >
                       <span
-                        className={`w-[4.5rem] shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-semibold uppercase tracking-wide ${meta.badgeCls}`}
+                        className={`w-[4.5rem] shrink-0 rounded-md px-2 py-0.5 text-center text-hint font-semibold uppercase tracking-wide ${meta.badgeCls}`}
                       >
                         {meta.label}
                       </span>
                       <HistoryWhere area={row.area} region={row.region} side={row.side} />
-                      <span className="font-num text-[13px] tabular-nums text-[var(--muted)]">
+                      <span className="font-num text-label tabular-nums text-[var(--muted)]">
                         {row.date ? dmy(row.date) : '—'}
                       </span>
                       <span className="basis-full tab:basis-auto">
@@ -993,7 +993,7 @@ export function HistorySection({
                   >
                     <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem] tab:items-center">
                       <span
-                        className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide tab:col-start-1 tab:row-start-1 ${meta.badgeCls}`}
+                        className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-hint font-bold uppercase tracking-wide tab:col-start-1 tab:row-start-1 ${meta.badgeCls}`}
                       >
                         {meta.label}
                       </span>
@@ -1182,7 +1182,7 @@ export function HistorySection({
           className={`${REVEAL_SCROLL_MT} space-y-2.5 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-conditions') ? REVEAL_HIGHLIGHT_CLS : ''}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+            <span className="text-hint font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
               Medical conditions
             </span>
             {!readOnly && !condUnremarkable && (
@@ -1227,7 +1227,7 @@ export function HistorySection({
               <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
                 {CONDITION_GROUPS.map((grp) => (
                   <div key={grp.label}>
-                    <div className="mb-1 text-[11px] font-semibold text-[var(--muted)]">
+                    <div className="mb-1 text-hint font-semibold text-[var(--muted)]">
                       {grp.label}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -1352,7 +1352,7 @@ export function HistorySection({
           className={`${REVEAL_SCROLL_MT} space-y-2 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-family') ? REVEAL_HIGHLIGHT_CLS : ''}`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
+            <span className="text-hint font-semibold uppercase tracking-[0.09em] text-[var(--muted)]">
               Family history
             </span>
             {!readOnly && (

@@ -16,7 +16,11 @@ import {
   type ComplaintAreaGroup,
 } from '@/domain/assessment/complaintAreas';
 import { canAddDestination } from '@/domain/assessment/complaintSiteEdit';
-import { COMPLAINT_AREA_KEYS, type ComplaintAreaKey, type ComplaintSiteV14 } from '@/domain/assessment/payload';
+import {
+  COMPLAINT_AREA_KEYS,
+  type ComplaintAreaKey,
+  type ComplaintSiteV14,
+} from '@/domain/assessment/payload';
 import { ChipButton, SegmentedChoice } from './AssessmentControls';
 
 const GROUP_KEY = 'theranet.complaintAreaGroup';
@@ -65,9 +69,11 @@ export function ComplaintAreaPicker({
   offChainActions: readonly OffChainAction[];
 }) {
   const [group, setGroup] = useState<ComplaintAreaGroup>(
-    () => (areas[0] ? COMPLAINT_AREAS[areas[0]].group : undefined) ?? readGroup() ?? 'trunk',
+    () => (areas[0] ? COMPLAINT_AREAS[areas[0]].group : undefined) ?? readGroup() ?? 'trunk'
   );
-  const [blocked, setBlocked] = useState<{ area: ComplaintAreaKey; why: 'cap' | 'chain' } | null>(null);
+  const [blocked, setBlocked] = useState<{ area: ComplaintAreaKey; why: 'cap' | 'chain' } | null>(
+    null
+  );
   const [bridge, setBridge] = useState<ComplaintAreaKey | null>(null);
 
   function pickGroup(g: ComplaintAreaGroup) {
@@ -180,8 +186,10 @@ export function ComplaintAreaPicker({
                   {count > 0 && (
                     <span
                       aria-hidden="true"
-                      className={`font-num rounded-full px-1.5 text-[11px] tabular-nums ${
-                        active ? 'bg-[var(--surface)] text-[var(--ink)]' : 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                      className={`font-num rounded-full px-1.5 text-hint tabular-nums ${
+                        active
+                          ? 'bg-[var(--surface)] text-[var(--ink)]'
+                          : 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
                       }`}
                     >
                       {count}
@@ -279,7 +287,10 @@ export function RadiatesToRow({
               disabled={disabled || (!on && !canAddDestination(areas, dests, d))}
               onClick={() => {
                 const next = on ? dests.filter((x) => x !== d) : [...dests, d];
-                onChange({ radiatesTo: next.length ? next : undefined, radiationSide: site.radiationSide });
+                onChange({
+                  radiatesTo: next.length ? next : undefined,
+                  radiationSide: site.radiationSide,
+                });
               }}
             >
               {COMPLAINT_AREAS[d].label}
