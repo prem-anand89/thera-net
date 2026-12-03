@@ -3,7 +3,7 @@
  * (rows are derived every time, never copied in) and writes changes back through the same rules as the area picker.
  * FM stores only what is FM-only: VRS, painful movements, Int rows, notes.
  */
-import { AGGRAVATING_BY_REGION } from '../assessment/catalogs';
+import { AGGRAVATING_BY_REGION, bandFromExact } from '../assessment/catalogs';
 import {
   canAddArea,
   canRemoveArea,
@@ -14,7 +14,7 @@ import {
   type StecSegment,
 } from '../assessment/complaintAreas';
 import { secondaryFromArea, withPrimaryAreas } from '../assessment/complaintSiteEdit';
-import { MIDLINE_SEGMENTS, REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
+import { MIDLINE_SEGMENTS, REGION_TO_SEGMENTS, SEGMENT_TO_REGION } from '../assessment/bodyChartSegments';
 import { splitRegionPrefix } from '../assessment/regionPrefix';
 import { sinceExactText, sinceText } from '../assessment/sentences/secondary';
 import type {
@@ -23,6 +23,7 @@ import type {
   ComplaintAreaKey,
   RegionKey,
   SecondaryComplaintV14,
+  SinceUnit,
 } from '../assessment/payload';
 import { readFm, withFm, type FmModuleV1, type FmRowSide, type FmSegment } from './fmPayload';
 
@@ -39,6 +40,12 @@ export interface FmSegmentRow {
   /** Read from the Chief complaint (false for an Int row, which is FM-only). */
   fromCore: boolean;
   duration?: string;
+  /** The exact duration the complaint holds (number + unit), when there is one. */
+  durationExact?: { n: number; unit: SinceUnit };
+  /** True when the duration is worked out from the injury / surgery date (edit the date in Core, not here). */
+  durationDerived?: boolean;
+  /** The complaint's onset as Core stores it (Insidious = Gradual, Sudden, Post-Surgical, Flare-up). */
+  onset?: string;
   trauma?: 'Yes' | 'No';
   /** The chart's Rec / Con: Intermittent pain reads Rec, Constant reads Con (the Chief complaint's pain pattern; concurrent complaints have none). */
   recCon?: 'Rec' | 'Con';
@@ -105,6 +112,9 @@ export function fmSegmentRows(
       ...(seed.radiates ? { radiates: true } : {}),
       fromCore: true,
       duration: durationOf(source),
+      ...(source.sinceExact ? { durationExact: source.sinceExact } : {}),
+      ...(!secondary && cc.sinceDerivedFrom ? { durationDerived: true } : {}),
+      ...(source.onset ? { onset: source.onset } : {}),
       trauma: traumaOf(source.onset),
       ...(!secondary && cc.painProfile?.pattern ? { recCon: cc.painProfile.pattern === 'Constant' ? ('Con' as const) : ('Rec' as const) } : {}),
       vrs: extra?.vrs ?? (vrsSuggested ? cc.painProfile?.nrs.current : undefined),
@@ -137,11 +147,16 @@ export function painfulSuggestions(
     if (t && !out.includes(t)) out.push(t);
   };
   const cc = p.chiefComplaint;
-  if (row.role === 'SiPa' && row.main) (cc.painProfile?.aggravating ?? []).forEach(add);
+  let recorded = 0;
+  if (row.role === 'SiPa' && row.main) {
+    recorded += cc.painProfile?.aggravating?.length ?? 0;
+    (cc.painProfile?.aggravating ?? []).forEach(add);
+  }
   if (row.role === 'PaConc') {
     const sec = (cc.secondaryComplaints ?? []).find((s) =>
       cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment)
     );
+    recorded += sec?.aggravating?.length ?? 0;
     (sec?.aggravating ?? []).forEach(add);
   }
   const inSegment = (region: string | undefined) =>
@@ -153,6 +168,12 @@ export function painfulSuggestions(
     if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.movement).display);
   for (const r of p.objective.strength ?? [])
     if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.muscle).display);
+  // A segment the complaint says nothing about (added from FM directly, or no aggravating movements recorded) falls back
+  // to the common aggravating movements of its region, so there is always something to tap.
+  if (recorded === 0) {
+    const region = SEGMENT_TO_REGION[row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment];
+    (region ? (AGGRAVATING_BY_REGION[region] ?? []) : []).forEach(add);
+  }
   return out.filter((m) => !row.painful.includes(m));
 }
 
@@ -312,6 +333,61 @@ export function segmentsOfGroup(group: ComplaintAreaGroup, splitHead = false): F
 /** Midline segments (head, neck, thoracic, lumbar, pelvis) have no side. */
 export const isMidlineSegment = (s: FmSegment): boolean =>
   MIDLINE_SEGMENTS.has(s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s);
+
+/** The complaint a Core row belongs to: the Chief complaint, or the concurrent complaint that holds the row's segment. */
+function patchRowComplaint(
+  p: AssessmentPayloadV14,
+  row: FmSegmentRow,
+  fn: <T extends { since?: ChiefComplaintV14['since']; sinceExact?: { n: number; unit: SinceUnit } }>(c: T) => T
+): AssessmentPayloadV14 {
+  if (row.role === 'SiPa') return { ...p, chiefComplaint: fn(p.chiefComplaint) };
+  if (row.role !== 'PaConc') return p;
+  const stec = row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment;
+  const secondaries = (p.chiefComplaint.secondaryComplaints ?? []).map((s) =>
+    cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === stec) ? fn(s) : s
+  );
+  return { ...p, chiefComplaint: { ...p.chiefComplaint, secondaryComplaints: secondaries } };
+}
+
+/**
+ * Sets the onset of the complaint a row comes from (Card 1's Trauma / onset dropdown). A duration that was worked
+ * out from the injury or surgery date no longer fits a changed onset, so it is cleared, as in the Chief complaint.
+ */
+export function setRowOnset(
+  p: AssessmentPayloadV14,
+  row: FmSegmentRow,
+  onset: NonNullable<ChiefComplaintV14['onset']>
+): AssessmentPayloadV14 {
+  if (row.onset === onset) return p;
+  const next = patchRowComplaint(p, row, (c) => ({ ...c, onset }));
+  const cc = next.chiefComplaint;
+  if (row.role === 'SiPa' && cc.sinceDerivedFrom) {
+    const { since: _s, sinceExact: _e, sinceDerivedFrom: _d, ...rest } = cc;
+    void _s; void _e; void _d;
+    return { ...next, chiefComplaint: rest };
+  }
+  return next;
+}
+
+/** Types an exact duration for a row's complaint (`null` clears it). Keeps the six-band `since` in step. */
+export function setRowDuration(
+  p: AssessmentPayloadV14,
+  row: FmSegmentRow,
+  d: { n: number; unit: SinceUnit } | null
+): AssessmentPayloadV14 {
+  if (row.durationDerived) return p;
+  const next = patchRowComplaint(p, row, (c) => {
+    const { sinceExact: _e, ...rest } = c;
+    void _e;
+    return d && d.n > 0 ? ({ ...rest, since: bandFromExact(d.n, d.unit), sinceExact: d } as typeof c) : (rest as typeof c);
+  });
+  if (row.role === 'SiPa') {
+    const { sinceDerivedFrom: _d, ...cc } = next.chiefComplaint;
+    void _d;
+    return { ...next, chiefComplaint: cc };
+  }
+  return next;
+}
 
 /**
  * Sets a segment row's side from FM (Left / Right / Bilateral), writing it where Core keeps it: the Chief complaint's

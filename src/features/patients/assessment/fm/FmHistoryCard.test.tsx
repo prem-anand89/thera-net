@@ -21,8 +21,8 @@ describe('FM Card 2 — History (read-only)', () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('Hip pain after running');
     expect(rows[0].textContent).toContain('CX / PV'); // region only (older row): both segments
-    expect(rows[1].textContent).toMatch(/Ankle\s*R/);
-    expect(rows[1].textContent).toContain('TA'); // an area names exactly one segment
+    expect(rows[1].textContent).toMatch(/Ankle · TA\s*R/); // area and segment share one column
+    expect(screen.queryByRole('columnheader', { name: 'Segment' })).toBeNull();
     expect(rows[1].textContent).not.toContain('TA / PE');
     expect(within(rows[1]).getByText('Residual issues')).toBeTruthy();
     expect(within(rows[1]).getByText('Instability')).toBeTruthy();
@@ -73,7 +73,7 @@ describe('FM Card 2 — editing in place', () => {
     p.history.previousPainHistory = [{ date: '2024', region: 'Hip', detail: 'Hip pain', status: 'Resolved' }];
     render(<EditHarness initial={p} />);
     const area = screen.getByLabelText('Past pain 1 area') as HTMLSelectElement;
-    expect([...area.options].some((o) => /Hip \/ Pelvis \(older entry/.test(o.textContent ?? ''))).toBe(true);
+    expect([...area.options].some((o) => /Hip \/ Pelvis · CX \/ PV \(older entry/.test(o.textContent ?? ''))).toBe(true);
     fireEvent.change(area, { target: { value: 'groin' } });
     expect(read().history.previousPainHistory?.[0]).toMatchObject({ area: 'groin', region: 'Hip' });
     expect(screen.getAllByTestId('fm-history-row')[0].textContent).toContain('CX'); // groin is one segment

@@ -104,7 +104,7 @@ function AreaSelect({
         <optgroup key={g.key} label={g.label}>
           {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === g.key).map((k) => (
             <option key={k} value={k}>
-              {COMPLAINT_AREAS[k].label}
+              {COMPLAINT_AREAS[k].label} · {COMPLAINT_AREAS[k].segment}
             </option>
           ))}
         </optgroup>
@@ -157,19 +157,20 @@ export function FmHistoryCard({
   }
 
   const where = (r: FmHistoryRow) => {
+    // One column: the area and the FM segment(s) it falls on, e.g. "Knee · GE" (an older region-only row lists both).
     const area = r.area
       ? COMPLAINT_AREAS[r.area].label
       : r.region && r.region !== 'Other'
         ? regionLabel(r.region)
         : (r.region ?? '');
-    return area || '—';
+    return area ? (r.segments.length ? `${area} · ${r.segments.join(' / ')}` : area) : '—';
   };
   const whereCell = (r: FmHistoryRow) =>
     editable ? (
       <AreaSelect
         label={`${r.kind} ${r.ref.index + 1} area`}
         value={r.area}
-        older={!r.area && r.region && r.region !== 'Other' ? regionLabel(r.region) : undefined}
+        older={!r.area && r.region && r.region !== 'Other' ? `${regionLabel(r.region)} · ${r.segments.join(' / ')}` : undefined}
         onPick={(a) => patch(r, areaPatch(a))}
       />
     ) : (
@@ -288,7 +289,7 @@ export function FmHistoryCard({
           <table className="w-full min-w-[720px] border-collapse text-[13px]">
             <thead>
               <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
-                {['Type', 'Area', 'Side', 'Segment', 'Date', 'Detail', ''].map((h, i) => (
+                {['Type', 'Area · segment', 'Side', 'Date', 'Detail', ''].map((h, i) => (
                   <th
                     key={i}
                     className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold"
@@ -308,7 +309,6 @@ export function FmHistoryCard({
                   <td className="whitespace-nowrap px-2.5 py-2">{typeBadge(r)}</td>
                   <td className="whitespace-nowrap px-2.5 py-2">{whereCell(r)}</td>
                   <td className="whitespace-nowrap px-2.5 py-2">{sideCell(r)}</td>
-                  <td className="font-num whitespace-nowrap px-2.5 py-2 font-semibold">{r.segments.join(' / ') || '—'}</td>
                   <td className="font-num whitespace-nowrap px-2.5 py-2 tabular-nums">{dateCell(r)}</td>
                   <td className="px-2.5 py-2">{detailCell(r)}</td>
                   <td className="px-1 py-2">{removeBtn(r)}</td>

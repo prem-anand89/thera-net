@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyPayloadV14 } from '../assessment/catalogs';
+import { AGGRAVATING_BY_REGION, emptyPayloadV14 } from '../assessment/catalogs';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
 import {
   addConcurrentArea,
@@ -7,6 +7,8 @@ import {
   fmSegmentRows,
   painfulSuggestions,
   segmentAreaOptions,
+  setRowDuration,
+  setRowOnset,
   unconfirmCarried,
 } from './fmBridge';
 import { fmHistoryRows } from './fmHistory';
@@ -158,7 +160,32 @@ describe('Card 1 rows are read from the Chief complaint', () => {
     const p = withComplaint({ complaintAreas: ['knee'], side: 'Right' });
     p.objective.rom = [{ movement: 'Flexion', region: 'Knee', side: 'R', painful: true, unit: 'deg' }];
     p.objective.strength = [{ muscle: 'Quadriceps', region: 'Knee', painful: true }, { muscle: 'Biceps', region: 'Elbow', painful: true }];
-    expect(painfulSuggestions(p, fmSegmentRows(p)[0])).toEqual(['Flexion', 'Quadriceps']);
+    const chips = painfulSuggestions(p, fmSegmentRows(p)[0]);
+    expect(chips.slice(0, 2)).toEqual(['Flexion', 'Quadriceps']); // the objective findings come first
+    expect(chips).not.toContain('Biceps');
+  });
+  it('a segment the complaint says nothing about falls back to its region\'s common movements; recorded ones win', () => {
+    const p = withComplaint({ complaintAreas: ['knee'], side: 'Right' });
+    expect(painfulSuggestions(p, fmSegmentRows(p)[0])).toEqual([...AGGRAVATING_BY_REGION.Knee]);
+    p.chiefComplaint.painProfile = { nrs: {}, aggravating: ['Stairs ↓'], easing: [] };
+    expect(painfulSuggestions(p, fmSegmentRows(p)[0])).toEqual(['Stairs ↓']);
+  });
+  it('onset and duration are written back to the complaint the row came from', () => {
+    const p = withComplaint({ complaintAreas: ['knee'], side: 'Right', onset: 'Insidious', since: '1-3 months', sinceExact: { n: 2, unit: 'months' } });
+    const row = fmSegmentRows(p)[0];
+    expect(row.onset).toBe('Insidious');
+    expect(row.trauma).toBe('No');
+    const sudden = setRowOnset(p, row, 'Sudden');
+    expect(sudden.chiefComplaint.onset).toBe('Sudden');
+    expect(fmSegmentRows(sudden)[0].trauma).toBe('Yes');
+    const six = setRowDuration(p, row, { n: 6, unit: 'weeks' });
+    expect(six.chiefComplaint.sinceExact).toEqual({ n: 6, unit: 'weeks' });
+    expect(six.chiefComplaint.since).toBe('1-3 months');
+    expect(setRowDuration(six, fmSegmentRows(six)[0], null).chiefComplaint.sinceExact).toBeUndefined();
+    // A duration worked out from a date is not editable here, and a changed onset drops it as in the Chief complaint.
+    const derived = withComplaint({ complaintAreas: ['knee'], side: 'Right', onset: 'Sudden', injuryDate: '2026-10-01', since: '1-3 months', sinceExact: { n: 9, unit: 'weeks' }, sinceDerivedFrom: 'injuryDate' });
+    expect(setRowDuration(derived, fmSegmentRows(derived)[0], { n: 3, unit: 'days' })).toBe(derived);
+    expect(setRowOnset(derived, fmSegmentRows(derived)[0], 'Insidious').chiefComplaint.sinceDerivedFrom).toBeUndefined();
   });
 });
 

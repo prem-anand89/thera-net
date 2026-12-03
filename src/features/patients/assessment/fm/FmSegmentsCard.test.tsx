@@ -93,8 +93,8 @@ describe('FM Card 1 — segments', () => {
     const rows = screen.getAllByTestId('fm-seg-row');
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('TA');
-    expect(rows[0].textContent).toContain('over 6 months');
-    expect(rows[0].textContent).toContain('Yes');
+    expect((within(rows[0]).getByLabelText('TA duration') as HTMLInputElement).placeholder).toBe('over 6 months');
+    expect((within(rows[0]).getByLabelText('TA trauma and onset') as HTMLSelectElement).value).toBe('Sudden');
     expect((within(rows[0]).getByLabelText('TA VRS') as HTMLInputElement).value).toBe('6');
     expect(rows[2].textContent).toContain('LU');
     expect(screen.getByTestId('fm-group-PaConc')).toBeTruthy();
@@ -111,6 +111,27 @@ describe('FM Card 1 — segments', () => {
     expect(p.chiefComplaint.side).toBe('Left');
     expect(readFm(p)?.segments).toEqual([{ segment: 'GE', side: 'Left', vrs: 4 }]);
     expect((within(screen.getAllByTestId('fm-seg-row')[0]).getByLabelText('TA side') as HTMLSelectElement).value).toBe('Left');
+  });
+
+  it('onset (with trauma) and duration are editable and write to the Chief complaint; a date-derived duration stays read-only', () => {
+    open(ankle());
+    const row = () => screen.getAllByTestId('fm-seg-row')[0];
+    fireEvent.change(within(row()).getByLabelText('TA trauma and onset'), { target: { value: 'Insidious' } });
+    expect(read().chiefComplaint.onset).toBe('Insidious');
+    fireEvent.change(within(row()).getByLabelText('TA duration'), { target: { value: '8' } });
+    fireEvent.change(within(row()).getByLabelText('TA duration unit'), { target: { value: 'months' } });
+    expect(read().chiefComplaint.sinceExact).toEqual({ n: 8, unit: 'months' });
+    expect(read().chiefComplaint.since).toBe('6+ months');
+    fireEvent.change(within(row()).getByLabelText('TA duration'), { target: { value: '' } });
+    expect(read().chiefComplaint.sinceExact).toBeUndefined();
+  });
+
+  it('a segment added from FM with nothing recorded offers its region\'s common movements, and tapping one keeps it', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
+    open(p);
+    fireEvent.click(within(screen.getAllByTestId('fm-seg-row')[0]).getByRole('button', { name: '+ Flexion' }));
+    expect(readFm(read())?.segments?.[0].painful).toEqual(['Flexion']);
   });
 
   it('a midline segment has no side toggle', () => {

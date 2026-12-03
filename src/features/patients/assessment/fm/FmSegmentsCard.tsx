@@ -11,7 +11,7 @@ import {
   type ComplaintAreaGroup,
 } from '@/domain/assessment/complaintAreas';
 import { promoteAreaToPrimary } from '@/domain/assessment/complaintSiteEdit';
-import type { AssessmentPayloadV14, ComplaintAreaKey } from '@/domain/assessment/payload';
+import type { AssessmentPayloadV14, ChiefComplaintV14, ComplaintAreaKey, SinceUnit } from '@/domain/assessment/payload';
 import {
   addConcurrentArea,
   addPrimaryArea,
@@ -23,6 +23,8 @@ import {
   isMidlineSegment,
   segmentsOfGroup,
   setHeadSegment,
+  setRowDuration,
+  setRowOnset,
   setRowSide,
   unconfirmCarried,
   type FmRole,
@@ -42,6 +44,15 @@ const segmentName = (s: FmSegment): string =>
 const CORE_COL = 'bg-[#f8f8f7]';
 const CORE_CELL = 'bg-[#f8f8f7] text-[#4b5257]';
 const FM_COL = 'bg-[var(--teal-mist)] text-[var(--teal-strong)]';
+
+/** Onset as Core stores it; the Yes / No in front is what the Trauma column has always meant. */
+const ONSET_CHOICES: readonly { key: NonNullable<ChiefComplaintV14['onset']>; label: string }[] = [
+  { key: 'Insidious', label: 'No · gradual' },
+  { key: 'Flare-up', label: 'No · flare-up' },
+  { key: 'Sudden', label: 'Yes · sudden injury' },
+  { key: 'Post-Surgical', label: 'Yes · post-surgical' },
+];
+const DURATION_UNITS: readonly SinceUnit[] = ['days', 'weeks', 'months', 'years'];
 
 const ROLE_HEAD: Readonly<Record<FmRole, { title: string; note: string }>> = {
   SiPa: { title: 'Primary · SiPa', note: 'neighbouring segments only' },
@@ -72,6 +83,7 @@ export function FmSegmentsCard({
   );
   const [note, setNote] = useState('');
   const [typed, setTyped] = useState<Record<string, string>>({});
+  const [unitDraft, setUnitDraft] = useState<Record<string, SinceUnit>>({});
 
   function updateFm(fn: (cur: FmModuleV1 | undefined) => FmModuleV1) {
     onChange((prev) => withFm(prev, fn(readFm(prev))));
@@ -273,6 +285,72 @@ export function FmSegmentsCard({
         ✕
       </Button>
     );
+  /** Trauma and its onset in one quiet dropdown; it writes the complaint's onset (Core's Gradual / Flare-up / Sudden / Post-surgical). */
+  const onsetCell = (row: FmSegmentRow) =>
+    readOnly || !row.fromCore ? (
+      traumaCell(row)
+    ) : (
+      <select
+        aria-label={`${row.segment} trauma and onset`}
+        value={row.onset ?? ''}
+        onChange={(e) => e.target.value && onChange((prev) => setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>))}
+        className={`h-8 rounded-md border bg-[var(--surface)] px-1.5 text-xs font-semibold focus:border-[var(--teal)] focus:outline-none ${row.trauma === 'Yes' ? 'border-[var(--amber)] text-[var(--amber-strong)]' : row.onset ? 'border-[var(--border)]' : 'border-dashed border-[var(--border)] text-[var(--muted)]'}`}
+      >
+        {!row.onset && <option value="">Onset…</option>}
+        {ONSET_CHOICES.map((o) => (
+          <option key={o.key} value={o.key}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    );
+  /** Duration: the complaint's exact number and unit, typed here; one worked out from a date stays read-only. */
+  const durationCell = (row: FmSegmentRow) => {
+    if (readOnly || !row.fromCore || row.durationDerived) {
+      return (
+        <>
+          {row.duration ?? '—'}
+          {row.durationDerived && !readOnly && (
+            <span className="block text-[11px] text-[var(--muted)]">from the injury / surgery date</span>
+          )}
+        </>
+      );
+    }
+    const unit = row.durationExact?.unit ?? unitDraft[row.key] ?? 'weeks';
+    return (
+      <span className="inline-flex items-center gap-1">
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={`${row.segment} duration`}
+          placeholder={row.duration ?? 'e.g. 6'}
+          value={row.durationExact?.n ?? ''}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
+            const n = digits ? parseInt(digits, 10) : 0;
+            onChange((prev) => setRowDuration(prev, row, n > 0 ? { n, unit } : null));
+          }}
+          className="font-num h-8 w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none"
+        />
+        <select
+          aria-label={`${row.segment} duration unit`}
+          value={unit}
+          onChange={(e) => {
+            const u = e.target.value as SinceUnit;
+            setUnitDraft((d) => ({ ...d, [row.key]: u }));
+            if (row.durationExact) onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
+          }}
+          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs focus:border-[var(--teal)] focus:outline-none"
+        >
+          {DURATION_UNITS.map((u) => (
+            <option key={u} value={u}>
+              {u}
+            </option>
+          ))}
+        </select>
+      </span>
+    );
+  };
   const traumaText = (row: FmSegmentRow) =>
     row.trauma ? (row.trauma === 'Yes' ? 'Yes' : 'No') : '—';
   const traumaCell = (row: FmSegmentRow) =>
@@ -349,13 +427,13 @@ export function FmSegmentsCard({
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                           Duration
                         </dt>
-                        <dd className="m-0">{row.duration ?? '—'}</dd>
+                        <dd className="m-0">{durationCell(row)}</dd>
                       </div>
                       <div>
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                           Trauma
                         </dt>
-                        <dd className="m-0">{traumaText(row)}</dd>
+                        <dd className="m-0">{onsetCell(row)}</dd>
                       </div>
                       <div>
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
@@ -442,10 +520,10 @@ export function FmSegmentsCard({
                         {sidePill(row)}
                       </td>
                       <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
-                        {row.duration ?? '—'}
+                        {durationCell(row)}
                       </td>
                       <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
-                        {traumaCell(row)}
+                        {onsetCell(row)}
                       </td>
                       <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
                         {row.recCon ?? '—'}
