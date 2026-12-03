@@ -30,8 +30,9 @@ function sessionNote(id: string, updatedAt: string, payload: unknown, over: Part
   } as ConsultationNote;
 }
 
-const legacyV10 = {
-  version: '1.0',
+const visitPayload = {
+  version: '1.1',
+  noteDepth: 'visit',
   kind: 'session',
   enrollmentId: 'enr-1',
   subjective: { painNrs: 4, oneLiner: 'Less stiffness' },
@@ -60,11 +61,9 @@ function renderLog(notes: ConsultationNote[], visitDates?: ReadonlyMap<string, s
 afterEach(cleanup);
 
 describe('SessionLogContent', () => {
-  it('prints an old v1.0 session exactly as before: no "Progress reviews" card, no session details (A1)', () => {
-    renderLog([sessionNote('s1', '2026-11-10T09:00:00Z', legacyV10)]);
+  it('a visit note prints no "Progress reviews" card', () => {
+    renderLog([sessionNote('s1', '2026-11-10T09:00:00Z', visitPayload)]);
     expect(screen.queryByText('Progress reviews')).not.toBeInTheDocument();
-    expect(screen.queryByText('Session details')).not.toBeInTheDocument();
-    expect(screen.getByText('Improving')).toBeInTheDocument(); // the trend grid still shows its assessment
     expect(screen.getByText('Less stiffness')).toBeInTheDocument();
   });
 
@@ -112,8 +111,8 @@ describe('SessionLogContent', () => {
 
 describe('buildSessionLog dates (A5, A8)', () => {
   it('orders and dates by the visit date, and reads an unlinked note in the clinic zone', () => {
-    const early = sessionNote('s-late-edit', '2026-12-01T08:00:00Z', legacyV10, { visitId: 'v1' });
-    const later = sessionNote('s2', '2026-11-29T23:30:00Z', legacyV10); // 05:00 IST on 30 Nov
+    const early = sessionNote('s-late-edit', '2026-12-01T08:00:00Z', visitPayload, { visitId: 'v1' });
+    const later = sessionNote('s2', '2026-11-29T23:30:00Z', visitPayload); // 05:00 IST on 30 Nov
     const log = buildSessionLog([later, early], [therapist], new Map([['v1', '2026-11-20']]), 'Asia/Kolkata');
     expect(log.sessions.map((s) => s.note.id)).toEqual(['s-late-edit', 's2']);
     expect(log.sessions[0].clinicalDate).toBe('2026-11-20');

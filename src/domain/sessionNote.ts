@@ -6,8 +6,7 @@
  * safety, type-aware measures, per-technique parameters, progression,
  * sessionResponse, nextVisitMemo, home-visit blocks) and periodic progress
  * reviews (noteDepth: 'visit' | 'progress', outcomes, goalCheckins,
- * planOfCare). v1.0 notes upcast with noteDepth: 'progress' so their
- * assessment and plan remain visible.
+ * planOfCare). A payload without a noteDepth reads as a visit note.
  */
 import { cleanFm, type FmModuleV1 } from './fm/fmPayload';
 import type { OutcomeEntryV14 } from './assessment/outcomes/types';
@@ -141,11 +140,11 @@ export interface SessionHomeVisitBlock {
 }
 
 export interface SessionNotePayload {
-  version: '1.0' | '1.1';
+  version: '1.1';
   /** Self-tag, independent of the outer ConsultationNote.noteMode column. */
   kind: 'session';
   enrollmentId: string;
-  /** 'visit' for routine follow-ups, 'progress' when progress review is on (v1.0 notes upcast as 'progress'). */
+  /** 'visit' for routine follow-ups, 'progress' when progress review is on. */
   noteDepth?: SessionNoteDepth;
   subjective: {
     painNrs: number | null;
@@ -189,9 +188,8 @@ export function emptySessionPayload(enrollmentId: string): SessionNotePayload {
 }
 
 /**
- * Upcasts an older/partial stored payload to the current shape — read-time
- * upcast, not backfill. A v1.0 note (no `noteDepth`) becomes `noteDepth: 'progress'`
- * so its recorded `assessment` and `plan` remain visible.
+ * Fills a partial stored payload to the current shape (read-time, not backfill). A payload with no `noteDepth` reads
+ * as a visit note. Version 1.0 session notes no longer exist (the last test ones were deleted 2026-12-02).
  */
 export function upcastSessionPayload(stored: Record<string, unknown>): SessionNotePayload {
   const enrollmentId = typeof stored.enrollmentId === 'string' ? stored.enrollmentId : '';
@@ -204,18 +202,12 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
     stored.intervention && typeof stored.intervention === 'object'
       ? (stored.intervention as Record<string, unknown>)
       : {};
-  const noteDepth: SessionNoteDepth =
-    stored.noteDepth === 'visit' || stored.noteDepth === 'progress'
-      ? stored.noteDepth
-      : 'progress';
-  // A note written before v1.1 carries no marker of its own: it keeps `version: '1.0'` so it is never read as a periodic
-  // progress review (see `isProgressReviewPayload`), even though its assessment and plan stay visible as noteDepth 'progress'.
-  const isV11 = stored.version === '1.1' || stored.noteDepth === 'visit' || stored.noteDepth === 'progress';
+  const noteDepth: SessionNoteDepth = stored.noteDepth === 'progress' ? 'progress' : 'visit';
 
   const merged: SessionNotePayload = {
     ...base,
     ...(stored as Partial<SessionNotePayload>),
-    version: isV11 ? '1.1' : '1.0',
+    version: SESSION_PAYLOAD_VERSION,
     kind: 'session',
     noteDepth,
     subjective: {
@@ -234,12 +226,9 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
   return noteDepth === 'progress' ? merged : withoutReviewFields(merged);
 }
 
-/**
- * True for a real periodic progress review: a v1.1 note with the review switched on. A v1.0 note is upcast to
- * noteDepth 'progress' only so its assessment and plan stay visible; it is NOT a review (print, cadence anchor).
- */
-export function isProgressReviewPayload(p: Pick<SessionNotePayload, 'version' | 'noteDepth'>): boolean {
-  return p.version === '1.1' && p.noteDepth === 'progress';
+/** True for a periodic progress review: a session note with the review switched on. */
+export function isProgressReviewPayload(p: Pick<SessionNotePayload, 'noteDepth'>): boolean {
+  return p.noteDepth === 'progress';
 }
 
 /**

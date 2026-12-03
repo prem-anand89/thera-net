@@ -25,21 +25,16 @@ describe('sessionNote v1.1', () => {
     expect(p.intervention).toEqual({ treatments: [] });
   });
 
-  it('upcastSessionPayload marks v1.0 notes as noteDepth progress so assessment/plan stay visible', () => {
-    const legacy = {
-      version: '1.0',
+  it('upcastSessionPayload reads a payload with no depth as a visit note', () => {
+    const up = upcastSessionPayload({
       kind: 'session',
       enrollmentId: 'enr-1',
       subjective: { painNrs: 4, oneLiner: 'Less stiffness' },
       objective: 'Flexion 110 deg',
-      intervention: { treatments: ['ROM', 'Strengthening'] },
-      assessment: 'improving',
-      plan: 'continue',
-    };
-    const up = upcastSessionPayload(legacy);
-    expect(up.noteDepth).toBe('progress');
-    expect(up.assessment).toBe('improving');
-    expect(up.plan).toBe('continue');
+      intervention: { treatments: ['ROM'] },
+    });
+    expect(up.version).toBe('1.1');
+    expect(up.noteDepth).toBe('visit');
     expect(up.subjective).toEqual({ painNrs: 4, oneLiner: 'Less stiffness' });
     expect(computeSessionDerivedFields(up)).toEqual({ nrsScore: 4 });
   });
@@ -77,31 +72,11 @@ describe('sessionNote v1.1', () => {
   });
 });
 
-describe('v1.0 is not a progress review (A1)', () => {
-  const legacy = {
-    version: '1.0',
-    kind: 'session',
-    enrollmentId: 'e',
-    subjective: { painNrs: 4, oneLiner: '' },
-    objective: '',
-    intervention: { treatments: [] },
-    assessment: 'improving',
-    plan: 'continue',
-  };
-
-  it('keeps version 1.0 on upcast, so it never counts as a review', () => {
-    const up = upcastSessionPayload(legacy);
-    expect(up.version).toBe('1.0');
-    expect(up.noteDepth).toBe('progress');
-    expect(isProgressReviewPayload(up)).toBe(false);
-  });
-
-  it('treats a versionless payload with no depth as legacy, and an explicit depth as v1.1', () => {
-    const { version: _v, ...noVersion } = legacy;
-    void _v;
-    expect(isProgressReviewPayload(upcastSessionPayload(noVersion))).toBe(false);
-    expect(isProgressReviewPayload(upcastSessionPayload({ ...noVersion, noteDepth: 'progress' }))).toBe(true);
-    expect(isProgressReviewPayload(upcastSessionPayload({ ...legacy, version: '1.1', noteDepth: 'visit' }))).toBe(false);
+describe('progress review detection', () => {
+  it('only noteDepth progress is a review', () => {
+    expect(isProgressReviewPayload(upcastSessionPayload({ noteDepth: 'progress' }))).toBe(true);
+    expect(isProgressReviewPayload(upcastSessionPayload({ noteDepth: 'visit' }))).toBe(false);
+    expect(isProgressReviewPayload(upcastSessionPayload({}))).toBe(false);
   });
 });
 
@@ -118,7 +93,6 @@ describe('a removed progress review leaves no review fields (A12)', () => {
       plan: 'discharge',
       goalCheckins: [{ goalId: 'g', status: 'behind' }],
       planOfCare: { dischargeReason: 'Goals achieved' },
-
       outcomes: [{ id: 'lefs' }],
     };
     const visit = upcastSessionPayload({ ...stored, noteDepth: 'visit' });
@@ -143,6 +117,7 @@ describe('goalCheckinId (A7)', () => {
     expect(goalCheckinId(g, 0)).not.toBe(goalCheckinId({ description: 'Climb stairs' }, 0));
   });
 });
+
 
 describe('session note — FM data', () => {
   it('a session payload keeps valid FM data and drops junk', () => {

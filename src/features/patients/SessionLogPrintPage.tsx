@@ -43,7 +43,7 @@ const STAIRS_LABEL: Record<string, string> = {
   reciprocal: 'reciprocal',
 };
 
-/** True for a periodic progress review (a v1.1 note with the review on); a v1.0 note upcast to depth 'progress' is not one. */
+/** True for a periodic progress review (a session note with the review on). */
 function isReviewSession(payload: SessionNotePayload): boolean {
   return (
     isProgressReviewPayload(payload) &&
@@ -57,7 +57,7 @@ function isReviewSession(payload: SessionNotePayload): boolean {
   );
 }
 
-/** One compact line of the daily charting a v1.0 note never had: safety, daily measures, response, HEP, memo, home block. '' when none. */
+/** One compact line of the daily charting: safety, daily measures, response, HEP, memo, home block. '' when none. */
 export function sessionDetailLine(payload: SessionNotePayload): string {
   const parts: string[] = [];
   const safety = payload.safety;
@@ -325,7 +325,7 @@ export function SessionLogContent({
             </section>
           )}
 
-          {/* Daily charting beyond the trend grid — one compact line per session; v1.0 notes carry none of it. */}
+          {/* Daily charting beyond the trend grid — one compact line per session. */}
           {sessions.some(({ payload }) => sessionDetailLine(payload)) && (
             <section className="mt-5">
               <h2 className="border-b border-[var(--border)] pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">

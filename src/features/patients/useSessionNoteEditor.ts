@@ -439,7 +439,7 @@ export function useSessionNoteEditor({
       const { nextStatus, explicit, overridePayload } = options;
       if (readOnly || !enrollmentId || !therapistId) return false;
       const effectivePayload = overridePayload ?? payload;
-      // What is stored: always the current payload version (an edited v1.0 draft now carries v1.1 fields), and no stale
+      // What is stored: always the current payload version, and no stale
       // review fields on a note whose progress review was removed. The editor state itself stays as typed.
       const toStore: SessionNotePayload = {
         ...(effectivePayload.noteDepth === 'progress' ? effectivePayload : withoutReviewFields(effectivePayload)),

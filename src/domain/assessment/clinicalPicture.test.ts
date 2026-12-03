@@ -281,20 +281,18 @@ describe('reassessmentDue', () => {
   });
 });
 
-describe('progressReviewStatus: only a v1.1 review anchors the cadence (A1)', () => {
+describe('progressReviewStatus: only a progress review anchors the cadence (A1)', () => {
   const assess = note('a', '2026-11-01T09:00:00Z', kneePayload(90));
-  const legacy = (id: string, at: string) =>
-    note(id, at, { version: '1.0', kind: 'session', enrollmentId: 'e', subjective: { painNrs: 3, oneLiner: '' }, objective: '', intervention: { treatments: ['IFT'] }, assessment: 'improving', plan: 'continue' }, { noteMode: 'session' });
   const v11 = (id: string, at: string, noteDepth: 'visit' | 'progress') =>
     note(id, at, { ...emptySessionPayload('e'), noteDepth }, { noteMode: 'session' });
 
-  it('a legacy v1.0 session is not a review: the cadence still counts from the assessment', () => {
-    const st = progressReviewStatus([assess, legacy('l1', '2026-11-10T09:00:00Z'), legacy('l2', '2026-11-20T09:00:00Z')], '2026-11-25');
+  it('visit-depth sessions are not reviews: the cadence still counts from the assessment', () => {
+    const st = progressReviewStatus([assess, v11('l1', '2026-11-10T09:00:00Z', 'visit'), v11('l2', '2026-11-20T09:00:00Z', 'visit')], '2026-11-25');
     expect(st.visitsSince).toBe(2);
     expect(st.daysSince).toBe(24);
   });
 
-  it('a v1.1 progress-depth session is the anchor', () => {
+  it('a progress-depth session is the anchor', () => {
     const st = progressReviewStatus(
       [assess, v11('r1', '2026-11-10T09:00:00Z', 'progress'), v11('v2', '2026-11-20T09:00:00Z', 'visit')],
       '2026-11-25'

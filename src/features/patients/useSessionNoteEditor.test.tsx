@@ -325,36 +325,14 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     expect(screen.getByTestId('visit-number').textContent).toBe('2');
   });
 
-  it('only a v1.1 review counts as the previous review, not a legacy v1.0 session (A1)', async () => {
+  it('only a progress review counts as the previous review, not a visit note (A1)', async () => {
     mockNotes = [
-      completedSession('legacy', null, '2026-11-20T09:00:00Z', { version: '1.0', noteDepth: undefined, assessment: 'improving', plan: 'continue' }),
+      completedSession('visit', null, '2026-11-20T09:00:00Z', { noteDepth: 'visit' }),
       completedSession('review', null, '2026-11-10T09:00:00Z', { noteDepth: 'progress', assessment: 'on_track', plan: 'continue' }),
     ];
     render(<Harness />);
-    await waitFor(() => expect(screen.getByTestId('previous-session').textContent).toBe('legacy'));
+    await waitFor(() => expect(screen.getByTestId('previous-session').textContent).toBe('visit'));
     expect(screen.getByTestId('previous-review').textContent).toBe('review');
-  });
-
-  it('stamps version 1.1 on save, even for an edited v1.0 draft (A13)', async () => {
-    mockExistingNote = {
-      ...completedSession('d1', null, '2026-11-29T09:00:00Z'),
-      status: 'draft',
-      assessmentPayload: {
-        version: '1.0',
-        kind: 'session',
-        enrollmentId: 'enr-1',
-        subjective: { painNrs: 4, oneLiner: '' },
-        objective: '',
-        intervention: { treatments: [] },
-        assessment: 'improving',
-        plan: 'continue',
-      },
-    } as ConsultationNote;
-    render(<Harness noteId="d1" />);
-    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
-    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
-    expect(saveSessionNoteMock.mock.calls[0][1]).toMatchObject({ version: '1.1', noteDepth: 'progress', assessment: 'improving' });
   });
 
   it('a failed push of the episode (patient_module_enrollments) shows the Not synced state (A15)', async () => {
