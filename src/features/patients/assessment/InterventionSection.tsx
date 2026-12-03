@@ -1,5 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
+import { readFm } from '@/domain/fm/fmPayload';
+import { fmCounts } from '@/domain/fm/fmRemaining';
 import { usePermissions } from '@/app/usePermissions';
 import { Button } from '@/components/Button';
 import type {
@@ -597,6 +599,7 @@ export function InterventionSection({
 }) {
   const clinic = useContext(ClinicContext);
   const notifyRemove = useUndoRemove();
+  const fmTreated = fmCounts(readFm(payload)).treated;
   const tx = payload.treatment;
   const doses = useMemo(() => tx.interventionDosage ?? [], [tx.interventionDosage]);
   const selectedLower = useMemo(
@@ -1009,6 +1012,14 @@ export function InterventionSection({
     <div onKeyDown={handleNumberEnterNav}>
       {clinic && !readOnly && (
         <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setCachedExerciseNames} />
+      )}
+
+      {/* Fascial Manipulation is shown here, derived from the FM tab's treated points — never ticked or written into
+          the treatment list automatically (FM plan rev 3.1). */}
+      {fmTreated > 0 && (
+        <p data-testid="tx-fm-derived" className="pb-2 text-xs text-[var(--muted)]">
+          <b className="font-semibold text-[var(--ink)]">Fascial Manipulation (FM)</b> — {fmTreated} point{fmTreated === 1 ? '' : 's'} treated today (from the FM tab)
+        </p>
       )}
 
       {/* 1. Treatment today */}

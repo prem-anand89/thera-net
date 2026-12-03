@@ -259,3 +259,35 @@ describe('Card 1 edits', () => {
     expect(int.segments).toEqual([{ segment: 'TH', role: 'Int' }]);
   });
 });
+
+describe('Card 4 sequence edits', () => {
+  const pts = (...xs: [FmCell['segment'], FmCell['plane']][]) => xs.map(([segment, plane]) => ({ segment, side: 'Right' as const, plane }));
+  it('adds points in order without duplicates; remove and move; empty sequence is dropped', async () => {
+    const { addToSequence, moveInSequence, removeFromSequence } = await import('./fmSequence');
+    let fm = addToSequence(undefined, pts(['TA', 'La'], ['GE', 'La'], ['TA', 'La']));
+    expect(fm.sequence?.map((p) => p.segment)).toEqual(['TA', 'GE']);
+    fm = addToSequence(fm, pts(['CX', 'La'], ['GE', 'La']));
+    expect(fm.sequence?.map((p) => p.segment)).toEqual(['TA', 'GE', 'CX']);
+    fm = moveInSequence(fm, 2, -1);
+    expect(fm.sequence?.map((p) => p.segment)).toEqual(['TA', 'CX', 'GE']);
+    expect(moveInSequence(fm, 0, -1).sequence?.map((p) => p.segment)).toEqual(['TA', 'CX', 'GE']); // ends stay put
+    fm = removeFromSequence(removeFromSequence(removeFromSequence(fm, 0), 0), 0);
+    expect('sequence' in fm).toBe(false);
+  });
+  it('a detected pattern and "Apply top findings" add their points', async () => {
+    const { addPattern, applyTopFindings } = await import('./fmSequence');
+    const { detectPatterns } = await import('./fmPatterns');
+    const cells: FmCell[] = [cell('TA', 'La', '3+'), cell('GE', 'La', '2+'), cell('CX', 'La', '2')];
+    const la = detectPatterns(cells)[0];
+    expect(addPattern({ version: '1.0', cells }, la).sequence?.map((p) => p.segment)).toEqual(['TA', 'GE', 'CX']);
+    expect(applyTopFindings({ version: '1.0', cells }).sequence?.map((p) => p.segment)).toEqual(['TA']);
+  });
+  it('reasoning: tags and text; empty removes it', async () => {
+    const { setReasoning } = await import('./fmSequence');
+    let fm = setReasoning(undefined, { tags: ['Density chain'] });
+    fm = setReasoning(fm, { text: 'Ascending lateral line.' });
+    expect(fm.reasoning).toEqual({ tags: ['Density chain'], text: 'Ascending lateral line.' });
+    fm = setReasoning(setReasoning(fm, { tags: [] }), { text: ' ' });
+    expect('reasoning' in fm).toBe(false);
+  });
+});

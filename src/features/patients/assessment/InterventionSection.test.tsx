@@ -994,3 +994,25 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     }
   });
 });
+
+describe('InterventionSection — Fascial Manipulation (derived)', () => {
+  it('shows the treated FM points from the FM tab; nothing is written into the treatment list', () => {
+    const { unmount } = render(<Harness />);
+    expect(screen.queryByTestId('tx-fm-derived')).toBeNull();
+    unmount();
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        cells: [
+          { segment: 'GE', side: 'Right', plane: 'La', grade: '2+', treated: true },
+          { segment: 'TA', side: 'Right', plane: 'La', grade: '3', treated: true },
+          { segment: 'CX', side: 'Right', plane: 'La', grade: '2' },
+        ],
+      },
+    };
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('tx-fm-derived').textContent).toContain('2 points treated today (from the FM tab)');
+    expect(JSON.parse(screen.getByTestId('payload-json').textContent!).treatment.interventionDosage ?? []).toEqual([]);
+  });
+});

@@ -510,3 +510,21 @@ describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 },
     expect(screen.queryByTestId('impression-diagnosis-chips')).toBeNull();
   });
 });
+
+describe('ImpressionSection — Fascial Manipulation line', () => {
+  it('shows a read-only FM summary only when the note holds graded FM points', () => {
+    const { unmount } = render(<Harness />);
+    expect(screen.queryByTestId('impression-fm')).toBeNull();
+    unmount();
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2+', treated: true }, { segment: 'TA', side: 'Right', plane: 'La', grade: '3' }],
+        sequence: [{ segment: 'TA', side: 'Right', plane: 'La' }, { segment: 'GE', side: 'Right', plane: 'La' }],
+      },
+    };
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('impression-fm').textContent).toBe('Fascial ManipulationLa sequence · R — 2 points, 1 treated');
+  });
+});

@@ -3,12 +3,16 @@
  */
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
+import { FmHistoryCard } from './FmHistoryCard';
 import { FmPvGrid, type PvDensity } from './FmPvGrid';
 import { FmSegmentsCard } from './FmSegmentsCard';
+import { FmSequenceCard } from './FmSequenceCard';
 
 const CARDS: readonly { id: string; label: string }[] = [
   { id: 'fm-card-segments', label: '1 Segments' },
+  { id: 'fm-card-history', label: '2 History' },
   { id: 'fm-card-grid', label: '3 Grid' },
+  { id: 'fm-card-sequence', label: '4 Sequence' },
 ];
 
 export function FmWorkspace({
@@ -40,7 +44,9 @@ export function FmWorkspace({
         ))}
       </nav>
       <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} isPhone={density === 'phone'} />
+      <FmHistoryCard payload={payload} isPhone={density === 'phone'} />
       <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
+      <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} />
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { diagnosisChips } from '@/domain/assessment/diagnosisSuggestions';
 import { keyFindings } from '@/domain/assessment/keyFindings';
+import { readFm } from '@/domain/fm/fmPayload';
+import { fmSummaryLine } from '@/domain/fm/fmPrint';
 import type {
   AssessmentPayloadV14,
   ImpressionV14,
@@ -177,7 +179,8 @@ export function ImpressionSection({
     }, 'Carried forward');
   }
 
-  const showSummaryCard = findings.length > 0 || Boolean(observedLine);
+  const fmLine = fmSummaryLine(readFm(payload));
+  const showSummaryCard = findings.length > 0 || Boolean(observedLine) || Boolean(fmLine);
 
   return (
     <div>
@@ -214,6 +217,15 @@ export function ImpressionSection({
               {findings.length > 12 && (
                 <span className="text-[11px] text-[var(--muted)]">+{findings.length - 12} more</span>
               )}
+            </div>
+          )}
+
+          {fmLine && (
+            <div data-testid="impression-fm" className={findings.length > 0 || observedLine ? 'border-t border-[var(--border)]/55 pt-1.5' : 'py-1'}>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-0.5 text-xs">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Fascial Manipulation</span>
+                <span className="text-[var(--ink)]">{fmLine.replace(/^FM: /, '')}</span>
+              </div>
             </div>
           )}
 

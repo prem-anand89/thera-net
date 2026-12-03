@@ -43,6 +43,7 @@ export interface FmPrintBlock {
   /** Graded points grouped by segment, e.g. { segment: 'GE', points: ['R La 2+ ✓ → 1'] }. */
   points: { segment: string; points: string[] }[];
   moVe: string[];
+  reasoning?: string;
   notes?: string;
 }
 
@@ -65,6 +66,7 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined): FmPrintBlock | null {
         `${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}` +
         (m.pre !== undefined || m.post !== undefined ? `: ${m.pre ?? '–'} → ${m.post ?? '–'}` : ''),
     ),
+    ...(fm.reasoning ? { reasoning: [...(fm.reasoning.tags ?? []), ...(fm.reasoning.text ? [fm.reasoning.text] : [])].join(' · ') } : {}),
     ...(fm.notes ? { notes: fm.notes } : {}),
   };
 }

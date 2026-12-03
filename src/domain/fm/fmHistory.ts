@@ -5,13 +5,15 @@
  */
 import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
 import { cleanAreas, COMPLAINT_AREAS } from '../assessment/complaintAreas';
-import type { HistoryV14, RegionKey } from '../assessment/payload';
+import type { ComplaintAreaKey, HistoryV14, RegionKey } from '../assessment/payload';
 import type { FmSegment } from './fmPayload';
 
 export interface FmHistoryRow {
   kind: 'Surgery' | 'Injury' | 'Past pain';
   date?: string;
   region?: string;
+  /** The area picked (an older row has only a region). */
+  area?: ComplaintAreaKey;
   side?: string;
   detail?: string;
   /** "Recovered", "Residual issues", "Still symptomatic", or the past-pain status. */
@@ -46,7 +48,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
 
   for (const s of h.surgeries ?? []) {
     rows.push({
-      kind: 'Surgery', date: s.date, region: s.region, side: s.side, detail: s.detail,
+      kind: 'Surgery', date: s.date, region: s.region, area: cleanAreas([s.area])[0], side: s.side, detail: s.detail,
       status: s.recovery ? RECOVERY_LABEL[s.recovery] : undefined,
       tone: recTone(s.recovery, Boolean(s.adherentScar)),
       scar: Boolean(s.adherentScar), residual: s.residual ?? [], segments: segmentsFor(s.region, s.area),
@@ -54,7 +56,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
   }
   for (const t of h.traumas ?? []) {
     rows.push({
-      kind: 'Injury', date: t.date, region: t.region, side: t.side, detail: t.detail,
+      kind: 'Injury', date: t.date, region: t.region, area: cleanAreas([t.area])[0], side: t.side, detail: t.detail,
       status: t.recovery ? RECOVERY_LABEL[t.recovery] : undefined,
       tone: recTone(t.recovery, Boolean(t.adherentScar)),
       scar: Boolean(t.adherentScar), residual: t.residual ?? [], segments: segmentsFor(t.region, t.area),
@@ -66,6 +68,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
       kind: 'Past pain',
       date: typeof r.date === 'string' ? r.date : undefined,
       region: typeof r.region === 'string' ? r.region : undefined,
+      area: cleanAreas([r.area])[0],
       side: typeof r.side === 'string' ? r.side : undefined,
       detail: typeof r.detail === 'string' ? r.detail : undefined,
       status,

@@ -1,0 +1,53 @@
+/**
+ * Card 4 edits (FM plan rev 3.1, §4.4): the ordered treatment sequence and the clinical reasoning. Pure.
+ * Treated lives on the grid cell only; the sequence only keeps the order of the points. The hypothesis label is
+ * derived (fmPatterns.hypothesisLabel), never stored.
+ */
+import { cellKey, type FmCell, type FmModuleV1, type FmSeqPoint } from './fmPayload';
+import { topFindings, type FmPattern } from './fmPatterns';
+
+const same = (a: FmSeqPoint, b: FmSeqPoint) => cellKey(a) === cellKey(b);
+const point = (c: Pick<FmCell, 'segment' | 'side' | 'plane'>): FmSeqPoint => ({ segment: c.segment, side: c.side, plane: c.plane });
+
+function withSequence(fm: FmModuleV1 | undefined, seq: FmSeqPoint[]): FmModuleV1 {
+  const { sequence: _old, ...rest } = fm ?? { version: '1.0' as const };
+  void _old;
+  return { ...rest, ...(seq.length ? { sequence: seq } : {}) };
+}
+
+/** Appends points that are not already planned, keeping the order given. */
+export function addToSequence(fm: FmModuleV1 | undefined, points: readonly FmSeqPoint[]): FmModuleV1 {
+  const cur = fm?.sequence ?? [];
+  const add = points.map(point).filter((p, i, all) => !cur.some((c) => same(c, p)) && all.findIndex((q) => same(q, p)) === i);
+  return withSequence(fm, [...cur, ...add]);
+}
+
+export const removeFromSequence = (fm: FmModuleV1 | undefined, index: number): FmModuleV1 =>
+  withSequence(fm, (fm?.sequence ?? []).filter((_, i) => i !== index));
+
+/** Moves a point one step earlier (-1) or later (+1). */
+export function moveInSequence(fm: FmModuleV1 | undefined, index: number, by: -1 | 1): FmModuleV1 {
+  const seq = [...(fm?.sequence ?? [])];
+  const to = index + by;
+  if (index < 0 || index >= seq.length || to < 0 || to >= seq.length) return withSequence(fm, seq);
+  [seq[index], seq[to]] = [seq[to], seq[index]];
+  return withSequence(fm, seq);
+}
+
+/** "Apply top findings": the highest-graded points (grade 2 or higher). */
+export const applyTopFindings = (fm: FmModuleV1 | undefined): FmModuleV1 => addToSequence(fm, topFindings(fm?.cells ?? []).map(point));
+
+/** Tapping a detected pattern adds its points to the sequence. */
+export const addPattern = (fm: FmModuleV1 | undefined, pattern: FmPattern): FmModuleV1 => addToSequence(fm, pattern.points);
+
+/** Reasoning tags and text (empty values remove them). */
+export function setReasoning(fm: FmModuleV1 | undefined, patch: { tags?: string[]; text?: string }): FmModuleV1 {
+  const base: FmModuleV1 = fm ?? { version: '1.0' };
+  const tags = patch.tags ?? base.reasoning?.tags ?? [];
+  const text = patch.text ?? base.reasoning?.text ?? '';
+  const { reasoning: _old, ...rest } = base;
+  void _old;
+  return { ...rest, ...(tags.length || text.trim() ? { reasoning: { ...(tags.length ? { tags } : {}), ...(text.trim() ? { text } : {}) } } : {}) };
+}
+
+export const REASONING_TAGS = ['Density chain', 'Referred pattern', 'Compensatory'] as const;

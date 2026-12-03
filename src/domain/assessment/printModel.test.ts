@@ -790,3 +790,31 @@ describe('assessmentPrintModel', () => {
     expect(rowText(ob, 'Special tests')).toBe('Lumbar Spine: Slump positive');
   });
 });
+
+describe('print — Fascial Manipulation block', () => {
+  it('a note with FM data prints the hypothesis, sequence and graded points by segment; no FM data prints nothing', async () => {
+    const { emptyPayloadV14 } = await import('./catalogs');
+    const p = emptyPayloadV14();
+    expect(assessmentPrintModel(p, { noteId: 'n1' }).sections.some((s) => s.id === 'fm')).toBe(false);
+    p.modules = {
+      fm: {
+        version: '1.0',
+        cells: [
+          { segment: 'TA', side: 'Right', plane: 'La', grade: '3+', treated: true, post: '2' },
+          { segment: 'GE', side: 'Right', plane: 'La', grade: '2+', treated: true, post: '1' },
+          { segment: 'GE', side: 'Right', plane: 'An', grade: '2' },
+        ],
+        sequence: [{ segment: 'TA', side: 'Right', plane: 'La' }, { segment: 'GE', side: 'Right', plane: 'La' }],
+        reasoning: { tags: ['Density chain'], text: 'Ascending lateral line.' },
+      },
+    };
+    const fm = assessmentPrintModel(p, { noteId: 'n1' }).sections.find((s) => s.id === 'fm')!;
+    const text = (label: string) => fm.rows.find((r) => r.label === label)!.lines.map((l) => l.map((x) => x.text).join('')).join(' | ');
+    expect(fm.title).toBe('Fascial Manipulation (FM)');
+    expect(text('Hypothesis')).toBe('La sequence · R');
+    expect(text('Sequence')).toBe('TA R La | GE R La');
+    expect(text('GE')).toBe('R An 2 · R La 2+ ✓ → 1');
+    expect(text('TA')).toBe('R La 3+ ✓ → 2');
+    expect(text('Reasoning')).toBe('Density chain · Ascending lateral line.');
+  });
+});

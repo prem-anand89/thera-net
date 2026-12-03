@@ -38,6 +38,8 @@ import {
   resolvedPlace,
   treatmentRegionsDiffer,
 } from './treatmentDose';
+import { fmPrintBlock } from '../fm/fmPrint';
+import { readFm } from '../fm/fmPayload';
 import { HHD_LSI_FLAG, peakOf, romDifference, strengthLsi } from './symmetry';
 
 /* ---------------------------------------------------------------- types */
@@ -93,7 +95,7 @@ export interface RedFlagCallout {
   plural?: boolean;
 }
 export type PrintSectionId =
-  'chief-complaint' | 'history-safety' | 'objective' | 'treatment' | 'plan';
+  'chief-complaint' | 'history-safety' | 'objective' | 'fm' | 'treatment' | 'plan';
 export interface PrintSection {
   id: PrintSectionId;
   title: string;
@@ -936,6 +938,23 @@ function nameFirst(line: string, name: string, emphasise: boolean): Span[] {
   return [t(name, { strong: true }), t(line.slice(name.length))];
 }
 
+/** Fascial Manipulation (only when the note holds FM data): the hypothesis, the sequence and the graded points as a
+ *  list grouped by segment ("R La 2+ ✓ → 1") — never the 20-column grid. */
+function fmSection(p: AssessmentPayloadV14): PrintSection | null {
+  const block = fmPrintBlock(readFm(p));
+  if (!block) return null;
+  const rows: PrintRow[] = [];
+  if (block.hypothesis) rows.push({ label: 'Hypothesis', lines: [[t(block.hypothesis, { strong: true })]] });
+  if (block.sequence.length) {
+    rows.push({ label: 'Sequence', lines: block.sequence.map((s) => [t(s.replace(/^\d+\. /, ''))]), list: 'number' });
+  }
+  for (const g of block.points) rows.push({ label: g.segment, lines: [[t(g.points.join(' · '))]] });
+  if (block.moVe.length) rows.push({ label: 'Mo/Ve', lines: block.moVe.map((m) => [t(m)]), ...(block.moVe.length > 1 ? { list: 'bullet' as const } : {}) });
+  if (block.reasoning) rows.push({ label: 'Reasoning', lines: [[t(block.reasoning)]] });
+  if (block.notes) rows.push({ label: 'Notes', lines: [[t(block.notes)]] });
+  return { id: 'fm', title: block.heading, rows };
+}
+
 function treatmentSection(p: AssessmentPayloadV14): PrintSection | null {
   const rows: PrintRow[] = [];
   const doses = (p.treatment.interventionDosage ?? []).filter((d) => trimmed(d.type));
@@ -1113,6 +1132,7 @@ export function assessmentPrintModel(
     chiefComplaintSection(p, ctx),
     historySafetySection(p, ctx),
     objectiveSection(p),
+    fmSection(p),
     treatmentSection(p),
     planSection(p),
   ].filter((s): s is PrintSection => s !== null);
