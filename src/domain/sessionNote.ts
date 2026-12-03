@@ -8,8 +8,8 @@
  * reviews (noteDepth: 'visit' | 'progress', outcomes, goalCheckins,
  * planOfCare). v1.0 notes upcast with noteDepth: 'progress' so their
  * assessment and plan remain visible.
-import { cleanFm, type FmModuleV1 } from './fm/fmPayload';
  */
+import { cleanFm, type FmModuleV1 } from './fm/fmPayload';
 import type { OutcomeEntryV14 } from './assessment/outcomes/types';
 
 export const SESSION_PAYLOAD_VERSION = '1.1' as const;
@@ -219,10 +219,6 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
     kind: 'session',
     noteDepth,
     subjective: {
-  // FM data is read through the FM cleaner (junk is dropped, never carried).
-  const fm = cleanFm(stored.fm);
-  if (fm) merged.fm = fm;
-  else delete merged.fm;
       ...base.subjective,
       ...(rawSubj as Partial<SessionNotePayload['subjective']>),
     },
@@ -231,6 +227,10 @@ export function upcastSessionPayload(stored: Record<string, unknown>): SessionNo
       ...(rawInt as Partial<SessionNotePayload['intervention']>),
     },
   };
+  // FM data is read through the FM cleaner (junk is dropped, never carried).
+  const fm = cleanFm(stored.fm);
+  if (fm) merged.fm = fm;
+  else delete merged.fm;
   return noteDepth === 'progress' ? merged : withoutReviewFields(merged);
 }
 
