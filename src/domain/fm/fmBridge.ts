@@ -14,7 +14,7 @@ import {
   type StecSegment,
 } from '../assessment/complaintAreas';
 import { secondaryFromArea, withPrimaryAreas } from '../assessment/complaintSiteEdit';
-import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
+import { MIDLINE_SEGMENTS, REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
 import { splitRegionPrefix } from '../assessment/regionPrefix';
 import { sinceExactText, sinceText } from '../assessment/sentences/secondary';
 import type {
@@ -24,7 +24,7 @@ import type {
   RegionKey,
   SecondaryComplaintV14,
 } from '../assessment/payload';
-import { readFm, type FmModuleV1, type FmRowSide, type FmSegment } from './fmPayload';
+import { readFm, withFm, type FmModuleV1, type FmRowSide, type FmSegment } from './fmPayload';
 
 export type FmRole = 'SiPa' | 'PaConc' | 'Int';
 
@@ -49,17 +49,25 @@ export interface FmSegmentRow {
 const stecToFm = (s: StecSegment): FmSegment => s;
 
 /** 'Left' | 'Right' | 'Bilateral' or undefined (midline / not set). */
-const rowSide = (s: string): FmRowSide | undefined => (s === 'Left' || s === 'Right' || s === 'Bilateral' ? s : undefined);
+const rowSide = (s: string): FmRowSide | undefined =>
+  s === 'Left' || s === 'Right' || s === 'Bilateral' ? s : undefined;
 
-const durationOf = (c: { since?: string; sinceExact?: { n: number; unit: string } }): string | undefined => {
-  const text = c.sinceExact ? sinceExactText(c.sinceExact.n, c.sinceExact.unit) : sinceText(c.since);
+const durationOf = (c: {
+  since?: string;
+  sinceExact?: { n: number; unit: string };
+}): string | undefined => {
+  const text = c.sinceExact
+    ? sinceExactText(c.sinceExact.n, c.sinceExact.unit)
+    : sinceText(c.since);
   return text || undefined;
 };
 const traumaOf = (onset: string | undefined): 'Yes' | 'No' | undefined =>
   !onset ? undefined : onset === 'Sudden' || onset === 'Post-Surgical' ? 'Yes' : 'No';
 
 /** Card 1's rows: the complaint's segments (Primary then Concurrent), then the FM-only Int rows. */
-export function fmSegmentRows(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modules'>): FmSegmentRow[] {
+export function fmSegmentRows(
+  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modules'>
+): FmSegmentRow[] {
   const cc = p.chiefComplaint;
   const fm = readFm(p);
   const extras = fm?.segments ?? [];
@@ -74,13 +82,18 @@ export function fmSegmentRows(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | '
         : undefined;
     const segment: FmSegment = refined ? refined.segment : stecToFm(seed.segment);
     const side = rowSide(seed.side);
-    const extra = extras.find((e) => e.segment === segment && (e.side ?? undefined) === side && e.role !== 'Int');
+    const extra = extras.find(
+      (e) => e.segment === segment && (e.side ?? undefined) === side && e.role !== 'Int'
+    );
     const secondary =
       seed.role === 'PaConc'
-        ? (cc.secondaryComplaints ?? []).find((s) => cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === seed.segment))
+        ? (cc.secondaryComplaints ?? []).find((s) =>
+            cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === seed.segment)
+          )
         : undefined;
     const source = secondary ?? cc;
-    const vrsSuggested = extra?.vrs === undefined && seed.main && cc.painProfile?.nrs.current !== undefined;
+    const vrsSuggested =
+      extra?.vrs === undefined && seed.main && cc.painProfile?.nrs.current !== undefined;
     rows.push({
       key: `${segment}|${side ?? ''}|${seed.role}`,
       segment,
@@ -111,7 +124,10 @@ export function fmSegmentRows(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | '
 }
 
 /** One-tap painful-movement chips: the complaint's aggravating movements plus Objective rows marked painful. */
-export function painfulSuggestions(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective'>, row: FmSegmentRow): string[] {
+export function painfulSuggestions(
+  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective'>,
+  row: FmSegmentRow
+): string[] {
   const out: string[] = [];
   const add = (s: string | undefined) => {
     const t = (s ?? '').trim();
@@ -120,23 +136,34 @@ export function painfulSuggestions(p: Pick<AssessmentPayloadV14, 'chiefComplaint
   const cc = p.chiefComplaint;
   if (row.role === 'SiPa' && row.main) (cc.painProfile?.aggravating ?? []).forEach(add);
   if (row.role === 'PaConc') {
-    const sec = (cc.secondaryComplaints ?? []).find((s) => cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment));
+    const sec = (cc.secondaryComplaints ?? []).find((s) =>
+      cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment)
+    );
     (sec?.aggravating ?? []).forEach(add);
   }
   const inSegment = (region: string | undefined) =>
-    region !== undefined && (REGION_TO_SEGMENTS[region as RegionKey] ?? []).includes(row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment);
-  for (const r of p.objective.rom ?? []) if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.movement).display);
-  for (const r of p.objective.strength ?? []) if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.muscle).display);
+    region !== undefined &&
+    (REGION_TO_SEGMENTS[region as RegionKey] ?? []).includes(
+      row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment
+    );
+  for (const r of p.objective.rom ?? [])
+    if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.movement).display);
+  for (const r of p.objective.strength ?? [])
+    if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.muscle).display);
   return out.filter((m) => !row.painful.includes(m));
 }
 
 /** The movements a region offers, for typed suggestions (kept for the "+ other" input). */
-export const aggravatingFor = (region: RegionKey): readonly string[] => AGGRAVATING_BY_REGION[region] ?? [];
+export const aggravatingFor = (region: RegionKey): readonly string[] =>
+  AGGRAVATING_BY_REGION[region] ?? [];
 
 /** The complaint areas that live on one FM segment: one → added directly, several → the therapist picks one. */
 export function segmentAreaOptions(segment: FmSegment): ComplaintAreaKey[] {
-  const stec: StecSegment = segment === 'CP1' || segment === 'CP2' || segment === 'CP3' ? 'CP' : (segment as StecSegment);
-  return (Object.keys(COMPLAINT_AREAS) as ComplaintAreaKey[]).filter((a) => COMPLAINT_AREAS[a].segment === stec);
+  const stec: StecSegment =
+    segment === 'CP1' || segment === 'CP2' || segment === 'CP3' ? 'CP' : (segment as StecSegment);
+  return (Object.keys(COMPLAINT_AREAS) as ComplaintAreaKey[]).filter(
+    (a) => COMPLAINT_AREAS[a].segment === stec
+  );
 }
 
 export type FmAddResult =
@@ -146,20 +173,28 @@ export type FmAddResult =
 /** Adding a segment under "Primary": the same connected-run / 3-segment rule as the area picker. */
 export function addPrimaryArea(cc: ChiefComplaintV14, area: ComplaintAreaKey): FmAddResult {
   const areas = cleanAreas(cc.complaintAreas);
-  const dests = (cc.primaryComplaint ?? []).includes('Radiating pain') ? cleanAreas(cc.radiatesTo) : [];
+  const dests = (cc.primaryComplaint ?? []).includes('Radiating pain')
+    ? cleanAreas(cc.radiatesTo)
+    : [];
   const check = canAddArea(areas, dests, area);
   if (!check.ok) return { ok: false, why: check.why, area };
   return { ok: true, chiefComplaint: withPrimaryAreas(cc, [...areas, area]) };
 }
 
 /** Adding a segment under "Concurrent": a new secondary complaint on that area. */
-export function addConcurrentArea(cc: ChiefComplaintV14, area: ComplaintAreaKey, id: string): ChiefComplaintV14 {
+export function addConcurrentArea(
+  cc: ChiefComplaintV14,
+  area: ComplaintAreaKey,
+  id: string
+): ChiefComplaintV14 {
   const sec: SecondaryComplaintV14 = secondaryFromArea(id, area);
   return { ...cc, secondaryComplaints: [...(cc.secondaryComplaints ?? []), sec] };
 }
 
 /** A carried complaint marked "Still the same" becomes "From the last assessment" once FM changes it. */
-export function unconfirmCarried<T extends Pick<AssessmentPayloadV14, 'chiefComplaintCarried'>>(p: T): T {
+export function unconfirmCarried<T extends Pick<AssessmentPayloadV14, 'chiefComplaintCarried'>>(
+  p: T
+): T {
   const c = p.chiefComplaintCarried;
   return c?.confirmed ? { ...p, chiefComplaintCarried: { ...c, confirmed: false } } : p;
 }
@@ -168,14 +203,17 @@ const stecOf = (segment: FmSegment): StecSegment =>
   segment === 'CP1' || segment === 'CP2' || segment === 'CP3' ? 'CP' : (segment as StecSegment);
 
 export type FmRemoveResult =
-  | { ok: true; chiefComplaint: ChiefComplaintV14 }
-  | { ok: false; bridge: ComplaintAreaKey };
+  { ok: true; chiefComplaint: ChiefComplaintV14 } | { ok: false; bridge: ComplaintAreaKey };
 
 /**
  * Removing a Core-derived row removes that segment's areas from the complaint, by the same rules as the area picker:
  * under Primary the area that joins the others cannot go; under Concurrent a secondary with no area left is removed.
  */
-export function removeSegmentFromComplaint(cc: ChiefComplaintV14, segment: FmSegment, role: 'SiPa' | 'PaConc'): FmRemoveResult {
+export function removeSegmentFromComplaint(
+  cc: ChiefComplaintV14,
+  segment: FmSegment,
+  role: 'SiPa' | 'PaConc'
+): FmRemoveResult {
   const stec = stecOf(segment);
   if (role === 'SiPa') {
     let areas = cleanAreas(cc.complaintAreas);
@@ -195,13 +233,24 @@ export function removeSegmentFromComplaint(cc: ChiefComplaintV14, segment: FmSeg
   }
   const { secondaryComplaints: _old, ...others } = cc;
   void _old;
-  return { ok: true, chiefComplaint: { ...others, ...(secondaries.length ? { secondaryComplaints: secondaries } : {}) } };
+  return {
+    ok: true,
+    chiefComplaint: {
+      ...others,
+      ...(secondaries.length ? { secondaryComplaints: secondaries } : {}),
+    },
+  };
 }
 
 /** Sets the head segment to CP / CP1 / CP2 / CP3 (stored as a segment extra; `CP` clears it). */
-export function setHeadSegment(fm: FmModuleV1 | undefined, choice: 'CP' | 'CP1' | 'CP2' | 'CP3'): FmModuleV1 {
+export function setHeadSegment(
+  fm: FmModuleV1 | undefined,
+  choice: 'CP' | 'CP1' | 'CP2' | 'CP3'
+): FmModuleV1 {
   const base: FmModuleV1 = fm ?? { version: '1.0' };
-  const rest = (base.segments ?? []).filter((e) => !(e.segment === 'CP1' || e.segment === 'CP2' || e.segment === 'CP3'));
+  const rest = (base.segments ?? []).filter(
+    (e) => !(e.segment === 'CP1' || e.segment === 'CP2' || e.segment === 'CP3')
+  );
   const segments = choice === 'CP' ? rest : [...rest, { segment: choice }];
   const { segments: _old, ...others } = base;
   void _old;
@@ -212,13 +261,21 @@ export function setHeadSegment(fm: FmModuleV1 | undefined, choice: 'CP' | 'CP1' 
 export function patchSegmentExtra(
   fm: FmModuleV1 | undefined,
   row: { segment: FmSegment; side?: FmRowSide; role: FmRole },
-  patch: { vrs?: number | null; painful?: string[] },
+  patch: { vrs?: number | null; painful?: string[] }
 ): FmModuleV1 {
   const base: FmModuleV1 = fm ?? { version: '1.0' };
   const same = (e: { segment: FmSegment; side?: FmRowSide; role?: string }) =>
-    e.segment === row.segment && (e.side ?? undefined) === (row.side ?? undefined) && (e.role === 'Int') === (row.role === 'Int');
+    e.segment === row.segment &&
+    (e.side ?? undefined) === (row.side ?? undefined) &&
+    (e.role === 'Int') === (row.role === 'Int');
   const cur = (base.segments ?? []).find(same);
-  const next = { ...(cur ?? { segment: row.segment, ...(row.side ? { side: row.side } : {}), ...(row.role === 'Int' ? { role: 'Int' as const } : {}) }) };
+  const next = {
+    ...(cur ?? {
+      segment: row.segment,
+      ...(row.side ? { side: row.side } : {}),
+      ...(row.role === 'Int' ? { role: 'Int' as const } : {}),
+    }),
+  };
   if ('vrs' in patch) {
     if (patch.vrs === null || patch.vrs === undefined) delete next.vrs;
     else next.vrs = Math.max(0, Math.min(10, Math.round(patch.vrs)));
@@ -242,8 +299,64 @@ export function segmentsOfGroup(group: ComplaintAreaGroup, splitHead = false): F
   for (const a of Object.keys(COMPLAINT_AREAS) as ComplaintAreaKey[]) {
     const def = COMPLAINT_AREAS[a];
     if (def.group !== group) continue;
-    const segs: FmSegment[] = def.segment === 'CP' && splitHead ? ['CP1', 'CP2', 'CP3'] : [def.segment];
+    const segs: FmSegment[] =
+      def.segment === 'CP' && splitHead ? ['CP1', 'CP2', 'CP3'] : [def.segment];
     for (const s of segs) if (!out.includes(s)) out.push(s);
   }
   return out;
+}
+
+/** Midline segments (head, neck, thoracic, lumbar, pelvis) have no side. */
+export const isMidlineSegment = (s: FmSegment): boolean =>
+  MIDLINE_SEGMENTS.has(s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s);
+
+/**
+ * Sets a segment row's side from FM (Left / Right / Bilateral), writing it where Core keeps it: the Chief complaint's
+ * side (or its radiation side for a radiated-to row), a concurrent complaint's side, or an Int row's own side. The
+ * row's VRS and painful movements follow it to the new side. Returns the payload unchanged when there is nothing to set.
+ */
+export function setRowSide(
+  p: AssessmentPayloadV14,
+  row: FmSegmentRow,
+  side: FmRowSide
+): AssessmentPayloadV14 {
+  if (isMidlineSegment(row.segment) || row.side === side) return p;
+  let next: AssessmentPayloadV14 = p;
+  if (row.role === 'SiPa') {
+    const cc = { ...p.chiefComplaint };
+    if (row.radiates) cc.radiationSide = side;
+    else cc.side = side;
+    next = { ...p, chiefComplaint: cc };
+  } else if (row.role === 'PaConc') {
+    const secondaries = (p.chiefComplaint.secondaryComplaints ?? []).map((s) =>
+      cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment) &&
+      (s.side ?? '') === (row.side ?? '')
+        ? { ...s, side }
+        : s
+    );
+    next = { ...p, chiefComplaint: { ...p.chiefComplaint, secondaryComplaints: secondaries } };
+  }
+  // The FM-only extras (VRS, painful movements) belong to a row: every row whose side changed (a primary side covers
+  // all its segments) takes its extras to the new side; an extra already there wins.
+  const fm = readFm(p);
+  if (fm?.segments?.length) {
+    const before = fmSegmentRows(p);
+    const after = fmSegmentRows(next);
+    let segments = [...fm.segments];
+    const same = (e: { segment: FmSegment; side?: FmRowSide; role?: string }, seg: FmSegment, at: FmRowSide | undefined, isInt: boolean) =>
+      e.segment === seg && (e.side ?? undefined) === (at ?? undefined) && (e.role === 'Int') === isInt;
+    if (row.role === 'Int') {
+      const taken = segments.some((e) => same(e, row.segment, side, true));
+      segments = segments.filter((e) => !(taken && same(e, row.segment, row.side, true))).map((e) => (same(e, row.segment, row.side, true) ? { ...e, side } : e));
+    } else if (before.length === after.length) {
+      before.forEach((b, i) => {
+        const a = after[i];
+        if (a.segment !== b.segment || a.side === b.side || b.role === 'Int') return;
+        const taken = segments.some((e) => same(e, b.segment, a.side, false));
+        segments = segments.filter((e) => !(taken && same(e, b.segment, b.side, false))).map((e) => (same(e, b.segment, b.side, false) ? { ...e, side: a.side } : e));
+      });
+    }
+    next = withFm(next, { ...fm, segments });
+  }
+  return next;
 }

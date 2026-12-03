@@ -18,13 +18,24 @@ function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
   const [added, setAdded] = useState(false);
   return (
     <AssessmentUndoProvider>
-      <FmTabs payload={payload} view={view} onView={setView} fmAdded={added} onAdded={setAdded} onChange={(u) => setPayload(u)} readOnly={false} />
-      {view === 'fm' && <FmWorkspace payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />}
+      <FmTabs
+        payload={payload}
+        view={view}
+        onView={setView}
+        fmAdded={added}
+        onAdded={setAdded}
+        onChange={(u) => setPayload(u)}
+        readOnly={false}
+      />
+      {view === 'fm' && (
+        <FmWorkspace payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />
+      )}
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
 }
-const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+const read = () =>
+  JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
 
 function ankle(): AssessmentPayloadV14 {
   const p = emptyPayloadV14();
@@ -37,7 +48,9 @@ function ankle(): AssessmentPayloadV14 {
     onset: 'Sudden',
     primaryComplaint: ['Pain'],
     painProfile: { nrs: { current: 6 }, aggravating: ['Stairs ↓'], easing: [] },
-    secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'], region: 'Lumbar Spine', side: 'Central' }],
+    secondaryComplaints: [
+      { id: 's1', complaintAreas: ['lowBack'], region: 'Lumbar Spine', side: 'Central' },
+    ],
   };
   return p;
 }
@@ -55,7 +68,9 @@ describe('FM tabs', () => {
   });
   it('a note that already holds FM data always shows the tab; removing it asks first and can be undone', () => {
     const p = ankle();
-    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] } };
+    p.modules = {
+      fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] },
+    };
     render(<Harness initial={p} />);
     expect(screen.getByRole('tab', { name: /FM/ }).textContent).toContain('1');
     fireEvent.click(screen.getByRole('button', { name: 'Remove FM' }));
@@ -79,12 +94,41 @@ describe('FM Card 1 — segments', () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('TA');
     expect(rows[0].textContent).toContain('over 6 months');
-    expect(rows[0].textContent).toContain('trauma');
-    expect(rows[0].textContent).toContain('Primary · from Chief complaint');
+    expect(rows[0].textContent).toContain('Yes');
     expect((within(rows[0]).getByLabelText('TA VRS') as HTMLInputElement).value).toBe('6');
     expect(rows[2].textContent).toContain('LU');
-    expect(rows[2].textContent).toContain('Concurrent · from Chief complaint');
+    expect(screen.getByTestId('fm-group-PaConc')).toBeTruthy();
     expect(within(rows[0]).getByRole('button', { name: '+ Stairs ↓' })).toBeTruthy();
+  });
+
+  it('side is an L · R · B toggle that writes to the complaint it came from (primary, concurrent), keeping VRS with the row', () => {
+    open(ankle());
+    const rows = screen.getAllByTestId('fm-seg-row');
+    // VRS typed on GE (Right) first, then the primary side changes: the row and its VRS move together
+    fireEvent.change(within(rows[1]).getByLabelText('GE VRS'), { target: { value: '4' } });
+    fireEvent.click(within(screen.getAllByTestId('fm-seg-row')[0]).getByRole('button', { name: 'Left' }));
+    const p = read();
+    expect(p.chiefComplaint.side).toBe('Left');
+    expect(readFm(p)?.segments).toEqual([{ segment: 'GE', side: 'Left', vrs: 4 }]);
+    expect(within(screen.getAllByTestId('fm-seg-row')[0]).getByRole('button', { name: 'Left' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a midline segment has no side toggle', () => {
+    open(ankle());
+    const lu = screen.getAllByTestId('fm-seg-row')[2];
+    expect(within(lu).queryByRole('button', { name: 'Left' })).toBeNull();
+  });
+
+  it('VRS is a plain 0–10 field with a /10 hint: digits only, held to 10', () => {
+    open(ankle());
+    const row = screen.getAllByTestId('fm-seg-row')[0];
+    const field = within(row).getByLabelText('TA VRS') as HTMLInputElement;
+    expect(field.type).toBe('text');
+    expect(row.textContent).toContain('/10');
+    fireEvent.change(field, { target: { value: '7x' } });
+    expect(readFm(read())?.segments?.[0]).toMatchObject({ segment: 'TA', vrs: 7 });
+    fireEvent.change(field, { target: { value: '99' } });
+    expect(readFm(read())?.segments?.[0]).toMatchObject({ vrs: 10 });
   });
 
   it('typing a VRS and picking painful movements are saved as FM-only data', () => {
@@ -94,15 +138,21 @@ describe('FM Card 1 — segments', () => {
     const other = within(row).getByLabelText('GE other painful movement');
     fireEvent.change(other, { target: { value: 'Kneeling' } });
     fireEvent.keyDown(other, { key: 'Enter' });
-    expect(readFm(read())?.segments).toEqual([{ segment: 'GE', side: 'Right', vrs: 4, painful: ['Kneeling'] }]);
+    expect(readFm(read())?.segments).toEqual([
+      { segment: 'GE', side: 'Right', vrs: 4, painful: ['Kneeling'] },
+    ]);
   });
 
   it('adding a one-area segment under Primary joins the complaint, with an Undo note', () => {
     const p = ankle();
     p.chiefComplaint.complaintAreas = ['ankle'];
     open(p);
-    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Primary segment' }));
-    fireEvent.click(within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ }));
+    fireEvent.click(
+      within(screen.getByTestId('fm-group-SiPa')).getByRole('button', { name: '+ Add segment' })
+    );
+    fireEvent.click(
+      within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ })
+    );
     expect(read().chiefComplaint.complaintAreas).toEqual(['ankle', 'knee']);
     expect(screen.getAllByTestId('fm-seg-row')).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
@@ -113,8 +163,12 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaint.complaintAreas = ['ankle', 'knee'];
     open(p);
-    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Primary segment' }));
-    fireEvent.click(within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /CX Hip/ }));
+    fireEvent.click(
+      within(screen.getByTestId('fm-group-SiPa')).getByRole('button', { name: '+ Add segment' })
+    );
+    fireEvent.click(
+      within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /CX Hip/ })
+    );
     const which = screen.getByRole('group', { name: 'Which area' });
     expect(which.textContent).toContain('covers several areas');
     fireEvent.click(within(which).getByRole('button', { name: 'Thigh' }));
@@ -123,23 +177,33 @@ describe('FM Card 1 — segments', () => {
 
   it('an off-chain segment asks: Add as secondary complaint', () => {
     open(ankle());
-    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Primary segment' }));
+    fireEvent.click(
+      within(screen.getByTestId('fm-group-SiPa')).getByRole('button', { name: '+ Add segment' })
+    );
     const picker = screen.getByTestId('fm-seg-picker');
     fireEvent.click(within(picker).getByRole('button', { name: 'Upper limb' }));
     fireEvent.click(within(picker).getByRole('button', { name: /CA Wrist/ }));
     expect(screen.getByTestId('fm-seg-blocked').textContent).toContain('not next to');
     expect(read().chiefComplaint.complaintAreas).toEqual(['ankle', 'knee']);
     fireEvent.click(screen.getByRole('button', { name: 'Add as secondary complaint' }));
-    expect(read().chiefComplaint.secondaryComplaints?.map((s) => s.complaintAreas)).toEqual([['lowBack'], ['wrist']]);
+    expect(read().chiefComplaint.secondaryComplaints?.map((s) => s.complaintAreas)).toEqual([
+      ['lowBack'],
+      ['wrist'],
+    ]);
   });
 
   it('adding under Concurrent creates a secondary complaint', () => {
     open(ankle());
-    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Concurrent segment' }));
+    fireEvent.click(
+      within(screen.getByTestId('fm-group-PaConc')).getByRole('button', { name: '+ Add segment' })
+    );
     const picker = screen.getByTestId('fm-seg-picker');
     fireEvent.click(within(picker).getByRole('button', { name: 'Upper limb' }));
     fireEvent.click(within(picker).getByRole('button', { name: /DI Hand/ }));
-    expect(read().chiefComplaint.secondaryComplaints?.map((s) => s.complaintAreas)).toEqual([['lowBack'], ['hand']]);
+    expect(read().chiefComplaint.secondaryComplaints?.map((s) => s.complaintAreas)).toEqual([
+      ['lowBack'],
+      ['hand'],
+    ]);
   });
 
   it('removing a row removes its area from the complaint (Undo restores); the joining area is refused', () => {
@@ -158,14 +222,22 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaintCarried = { from: '2026-11-01', confirmed: true };
     open(p);
-    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Concurrent segment' }));
-    fireEvent.click(within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ }));
+    fireEvent.click(
+      within(screen.getByTestId('fm-group-PaConc')).getByRole('button', { name: '+ Add segment' })
+    );
+    fireEvent.click(
+      within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ })
+    );
     expect(read().chiefComplaintCarried?.confirmed).toBe(false);
   });
 
   it('a head complaint offers CP / CP1 / CP2 / CP3 on its row', () => {
     const p = emptyPayloadV14();
-    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['head'], anatomicalRegion: 'Head / Face' };
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      complaintAreas: ['head'],
+      anatomicalRegion: 'Head / Face',
+    };
     open(p);
     const head = screen.getByRole('group', { name: 'Head segment' });
     fireEvent.click(within(head).getByRole('button', { name: 'CP2' }));
@@ -175,12 +247,17 @@ describe('FM Card 1 — segments', () => {
 });
 
 describe('FM Card 1 — header and phone layout', () => {
-  it('the card has Core\'s header band; on a phone each segment is a block with labelled fields', () => {
+  it("the card has Core's header band; on a phone each segment is a block with labelled fields", () => {
     function PhoneHarness() {
       const [payload, setPayload] = useState<AssessmentPayloadV14>(() => ankle());
       return (
         <AssessmentUndoProvider>
-          <FmSegmentsCard payload={payload} onChange={(u) => setPayload(u)} readOnly={false} isPhone />
+          <FmSegmentsCard
+            payload={payload}
+            onChange={(u) => setPayload(u)}
+            readOnly={false}
+            isPhone
+          />
           <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
         </AssessmentUndoProvider>
       );
@@ -190,7 +267,7 @@ describe('FM Card 1 — header and phone layout', () => {
     expect(screen.queryByRole('table')).toBeNull();
     const rows = screen.getAllByTestId('fm-seg-row');
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText('VRS')).toBeTruthy();
+    expect(within(rows[0]).getByText('Duration')).toBeTruthy();
     fireEvent.change(within(rows[1]).getByLabelText('GE VRS'), { target: { value: '3' } });
     expect(readFm(read())?.segments).toEqual([{ segment: 'GE', side: 'Right', vrs: 3 }]);
   });
