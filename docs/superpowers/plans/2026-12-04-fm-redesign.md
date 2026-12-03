@@ -103,14 +103,14 @@ export function bandPlaceholder(band: SinceBand | undefined): { n: string; unit:
 - Writes go through `onChange(normalizeDuration(...))`.
 - The caller sets `since: bandFromExact(n, unit)` along with `sinceExact`, and clears `sinceDerivedFrom` as today.
 
-**First-episode row** (chief complaint):
+**First started** (chief complaint), on the **same line as Since**, right of the current duration (no separate row; wraps on phone):
 - Hidden when `episodePattern === 'First'`.
-- Shown as a `DurationInput` labelled "First episode (optional)" when Recurrent or Chronic.
-- A quiet "+ 1st episode" link when the Episode is unanswered.
+- Shown as "First started" + a `DurationInput` (label "First started") + "ago" when Recurrent or Chronic.
+- A quiet "+ first started" link when the Episode is unanswered.
 
 **Secondary complaint rows:**
 - `DurationInput` for since.
-- Always the quiet "+ 1st episode" link.
+- Always the quiet "+ first started" link, at the end of the Since line.
 
 **Behaviour kept as today:** a derived since (from the injury or surgery date) keeps its read-only readout.
 
@@ -149,7 +149,7 @@ export function setGroupPainMax(p, g: FmComplaintGroup, v: number | null): Asses
 
 **Card 1 UI changes:**
 - **Since:** a compact `DurationInput` with `legacyBand`. The "recorded:" line is removed.
-- **First episode:** a small sub-row under Since, following the same rules as Task 2.
+- **First started:** a small line under Since ("1st: [n] [unit]"), following the same visibility rules as Task 2.
 - **Rec/Con:** a ghost select (Rec / Con / Not set).
 - **Pain (primary):** two `ScoreInput`s, "now / max", with the head label `Pain now / max`.
 - **Phone layout:** shows the same fields.

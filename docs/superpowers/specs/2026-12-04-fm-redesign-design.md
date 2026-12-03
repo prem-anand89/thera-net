@@ -64,8 +64,11 @@ These would make the change a failure even if it technically works:
 - **Older notes with only a band** show the band greyed in the number field, e.g. `3–6` with `months`. The number counts as empty until typed, and nothing is saved until then. This replaces Card 1's "recorded: …" line.
 - **Durations worked out from a date** (injury or surgery date) stay read-only, as today.
 - **First episode.** A new optional `firstEpisode?: { n; unit; to? }` on the chief complaint and on secondary complaints.
-  - Chief complaint: hidden when Episode = First; shown when Recurrent or Chronic; a quiet "+ 1st episode" link when Episode is unanswered.
-  - Secondary complaints have no Episode field, so they always show the quiet "+ 1st episode" link.
+  - Chief complaint: hidden when Episode = First; shown when Recurrent or Chronic; a quiet "+ first started" link when Episode is unanswered.
+  - Secondary complaints have no Episode field, so they always show the quiet "+ first started" link.
+  - **Placement (owner, 2026-12-04):** on the **Since** line, to the right of the current duration: "First started [n] [unit] ago". No separate row. It wraps to the next line on a phone.
+  - The label is "First started … ago"; the quiet link is "+ first started". The visibility rules above are unchanged.
+  - Card 1's narrow Since column shows it as one small line under the current duration ("1st: [n] [unit]").
 - **Sentences.** The HPI and secondary sentences mention the first episode ("first episode 3 years ago") when it is present.
 - **One component.** One shared duration input is used in Core and Card 1.
 
