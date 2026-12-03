@@ -507,3 +507,71 @@ describe('SessionNoteEditor review fixes', () => {
   });
 });
 
+
+describe('SessionNoteEditor — Fascial Manipulation block', () => {
+  function withFmPlan() {
+    const a = mockNotes[0].assessmentPayload as unknown as { modules?: Record<string, unknown>; chiefComplaint: Record<string, unknown> };
+    a.chiefComplaint = { ...a.chiefComplaint, complaintAreas: ['knee'], side: 'Right' };
+    a.modules = {
+      fm: {
+        version: '1.0',
+        cells: [
+          { segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '2' },
+          { segment: 'TA', side: 'Right', plane: 'La', grade: '2' },
+        ],
+        sequence: [
+          { segment: 'GE', side: 'Right', plane: 'La' },
+          { segment: 'TA', side: 'Right', plane: 'La' },
+        ],
+        segments: [{ segment: 'GE', side: 'Right', painful: ['Squat'] }],
+        moVe: [{ segment: 'GE', side: 'Right', movement: 'Squat', pre: 6, post: 4 }],
+      },
+    };
+  }
+
+  it('is invisible for a patient with no FM assessment', async () => {
+    render(<SessionNoteEditorPage />);
+    await screen.findByLabelText('S — Subjective');
+    expect(screen.queryByTestId('session-fm-block')).toBeNull();
+  });
+
+  it('opens by itself when the episode\'s assessment has FM: the plan\'s points with last visit\'s grade, remaining first', async () => {
+    withFmPlan();
+    render(<SessionNoteEditorPage />);
+    const block = await screen.findByTestId('session-fm-block');
+    const rows = within(block).getAllByTestId('session-fm-row');
+    expect(rows.map((r) => r.textContent?.slice(0, 2))).toEqual(['GE', 'TA']);
+    // Both are remaining today (nothing graded yet); last visit: GE treated down to 2, TA 2
+    expect(within(block).getByRole('button', { name: /GE right La, not graded/ }).parentElement?.textContent).toContain('last 2');
+    expect(within(block).getByRole('link', { name: 'start a re-assessment' })).toBeTruthy();
+  });
+
+  it('grading and treating a point is saved on the note as `fm`; Mo/Ve today and the response are saved too', async () => {
+    withFmPlan();
+    render(<SessionNoteEditorPage />);
+    const block = await screen.findByTestId('session-fm-block');
+    fireEvent.click(within(block).getByRole('button', { name: /TA right La, not graded/ }));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: '2+' }));
+    fireEvent.click(within(block).getByRole('button', { name: /TA right La, grade 2\+/ }));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
+    fireEvent.change(within(block).getByLabelText('GE Squat before today'), { target: { value: '5' } });
+    fireEvent.change(within(block).getByLabelText('GE Squat after today'), { target: { value: '2' } });
+    fireEvent.click(within(block).getByRole('button', { name: 'Eased' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    const saved = saveSessionNoteMock.mock.calls[0][1] as { fm?: { cells?: unknown[]; moVe?: unknown[] }; sessionResponse?: string };
+    expect(saved.fm?.cells).toEqual([{ segment: 'TA', side: 'Right', plane: 'La', grade: '2+', treated: true }]);
+    expect(saved.fm?.moVe).toEqual([{ segment: 'GE', side: 'Right', movement: 'Squat', pre: 5, post: 2 }]);
+    expect(saved.sessionResponse).toBe('eased');
+  });
+
+  it('"Open full grid" shows the PV grid with the assessment as an earlier visit', async () => {
+    withFmPlan();
+    render(<SessionNoteEditorPage />);
+    const block = await screen.findByTestId('session-fm-block');
+    fireEvent.click(within(block).getByRole('button', { name: 'Open full grid' }));
+    expect(within(block).getByTestId('fm-card-grid')).toBeTruthy();
+    expect(within(block).getAllByTestId('pv-prior-row').length).toBeGreaterThan(0);
+  });
+});

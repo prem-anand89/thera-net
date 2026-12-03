@@ -1,3 +1,6 @@
+import { useMediaQuery } from '@/components/useMediaQuery';
+import { hasFmPlan } from '@/domain/fm/fmFollowUp';
+import { SessionFmBlock } from './SessionFmBlock';
 import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -180,6 +183,7 @@ export function SessionNoteEditorView({
   extraActions,
 }: SessionNoteEditorViewProps) {
   const clinic = useClinic();
+  const isPhoneWidth = useMediaQuery('(max-width: 743px)');
   const [showPainScale, setShowPainScale] = useState(false);
   const [showCustomTx, setShowCustomTx] = useState(false);
   const [customTxInput, setCustomTxInput] = useState('');
@@ -1041,6 +1045,23 @@ export function SessionNoteEditorView({
                   className="w-full max-w-[75ch] rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)]"
                 />
               </div>
+
+              {/* Fascial Manipulation: opens by itself when the episode's latest assessment holds FM points. */}
+              {(hasFmPlan(editor.fmEpisode.plan) || payload.fm) && (
+                <SessionFmBlock
+                  patientId={patientId}
+                  plan={editor.fmEpisode.plan}
+                  earlier={editor.fmEpisode.earlier}
+                  assessment={editor.fmEpisode.planAssessment}
+                  fm={payload.fm}
+                  onFmChange={(next) => update('fm', next)}
+                  response={payload.sessionResponse}
+                  onResponse={(v) => update('sessionResponse', v)}
+                  readOnly={readOnly}
+                  isProgressReview={payload.noteDepth === 'progress'}
+                  isPhone={isPhoneWidth}
+                />
+              )}
 
               {/* Compact optional Progression / Response */}
               {!progRespOpen && !readOnly ? (

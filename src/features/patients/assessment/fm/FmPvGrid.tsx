@@ -26,19 +26,14 @@ import {
   orderEarlierVisits,
   PV_LAYOUT_LABEL,
   PV_LAYOUTS,
-  setGrade,
-  setPost,
   sideCounts,
   todayGridSegments,
-  toggleTreated,
   type EarlierVisit,
   type PvLayout,
 } from '@/domain/fm/fmGrid';
 import {
   cellKey,
   FM_CF_PLANES,
-  PV_GRADES,
-  PV_POST_GRADES,
   readFm,
   withFm,
   type FmCell,
@@ -52,6 +47,7 @@ import { PV_GRADE_CLS } from '../assessmentColours';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
 import { FmCardHeader } from './FmCardHeader';
+import { popoverPosition, PvPopover } from './PvPopover';
 
 export type PvDensity = 'desktop' | 'tablet' | 'phone';
 type SideView = FmSide | 'Both';
@@ -116,6 +112,7 @@ function PvCell({
       ref={cellRef}
       aria-label={cellLabel(point, cell)}
       aria-haspopup="dialog"
+      data-pv-cell=""
       onClick={(e) => onOpen?.(e.currentTarget)}
       className={`${cls} ${cur === undefined ? 'hover:bg-[var(--teal)]/10' : ''} focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--teal)]`}
     >
@@ -157,7 +154,6 @@ export function FmPvGrid({
   const [showOthers, setShowOthers] = useState(false);
   const [picked, setPicked] = useState<{ point: Point; top: number; left: number } | null>(null);
   const cellRefs = useRef(new Map<string, HTMLButtonElement>());
-  const popRef = useRef<HTMLDivElement>(null);
 
   // Turning a phone changes the width: drop a hand-picked side so landscape shows Both and portrait one side.
   useEffect(() => setSideChoice(null), [density]);
@@ -195,58 +191,21 @@ export function FmPvGrid({
     });
   }, []);
 
+  // Escape leaves full screen (the popover handles its own Escape, outside tap, scroll and resize).
   useEffect(() => {
-    if (!picked && !full) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (picked) close();
-      else setFull(false);
-    };
+    if (!full || picked) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
     document.addEventListener('keydown', onKey);
-    if (!picked) return () => document.removeEventListener('keydown', onKey);
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Node;
-      if (popRef.current?.contains(t)) return;
-      if ([...cellRefs.current.values()].some((el) => el.contains(t))) return;
-      close(false);
-    };
-    // Position goes stale when anything scrolls; closing is simpler than tracking (prototype rule).
-    const onScroll = () => close(false);
-    document.addEventListener('pointerdown', onDown);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onScroll);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, [picked, full, close]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [full, picked]);
 
-  useEffect(() => {
-    if (picked) popRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-  }, [picked]);
-
-  /** The popover opens beside the cell (right, else left), centred on it; above / below only when neither side fits. */
   function open(point: Point, el: HTMLButtonElement) {
     if (readOnly) return;
     if (picked && cellKey(picked.point) === cellKey(point)) {
       close();
       return;
     }
-    const r = el.getBoundingClientRect();
-    const W = isPhone ? 340 : 300;
-    const H = 104;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let left = r.right + 8;
-    if (left + W > vw - 8) left = r.left - W - 8;
-    let top = Math.max(8, Math.min(r.top + r.height / 2 - H / 2, vh - H - 8));
-    if (left < 8) {
-      left = Math.max(8, Math.min(r.left + r.width / 2 - W / 2, vw - W - 8));
-      top = r.bottom + 6 + H > vh ? Math.max(8, r.top - H - 6) : r.bottom + 6;
-    }
-    setPicked({ point, top, left });
+    setPicked({ point, ...popoverPosition(el, isPhone) });
   }
 
   function clear(point: Point) {
@@ -340,7 +299,6 @@ export function FmPvGrid({
   );
 
   const headCls = 'bg-[var(--paper)] text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]';
-  const btnSize = isPhone ? 'h-10 w-9' : 'h-[30px] w-[30px]';
 
   return (
     <section
@@ -572,77 +530,16 @@ export function FmPvGrid({
       )}
 
       {picked && (
-        <div
-          ref={popRef}
-          role="dialog"
-          aria-label={`Grade ${picked.point.segment} ${sideWord(picked.point.side)} ${picked.point.plane}`}
-          data-testid="pv-popover"
-          style={{ top: picked.top, left: picked.left }}
-          className="fixed z-50 space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg"
-        >
-          <div className="text-[11px] text-[var(--muted)]">
-            {picked.point.segment} · {picked.point.side === 'Right' ? 'R' : 'L'} · {picked.point.plane}
-          </div>
-          {/* One row that swaps (owner, 2026-12-03): the grades before ✓, the after-grades once ✓ is ticked. */}
-          <div className="flex items-center gap-[3px]">
-            {pickedCell?.treated ? (
-              <span role="group" aria-label="After treatment" className="flex items-center gap-[3px]">
-                <span className="mr-0.5 text-[10.5px] font-bold text-[var(--muted)]">After</span>
-                {PV_POST_GRADES.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    aria-pressed={pickedCell.post === g}
-                    onClick={() => {
-                      update((cur) => setPost(cur, picked.point, pickedCell.post === g ? undefined : g));
-                      close();
-                    }}
-                    className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${isPhone ? 'h-10 w-[34px]' : 'h-[30px] w-[28px]'} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </span>
-            ) : (
-              <span role="group" aria-label="Grade" className="flex items-center gap-[3px]">
-                {PV_GRADES.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    aria-pressed={pickedCell?.grade === g}
-                    onClick={() => {
-                      update((cur) => setGrade(cur, picked.point, g));
-                      close();
-                    }}
-                    className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${btnSize} ${PV_GRADE_CLS[gradeTone(g)]} ${pickedCell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </span>
-            )}
-            <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-[var(--border)]" />
-            <button
-              type="button"
-              aria-label="Treated today"
-              aria-pressed={Boolean(pickedCell?.treated)}
-              disabled={!pickedCell?.grade}
-              onClick={() => update((cur) => toggleTreated(cur, picked.point))}
-              className={`inline-grid place-items-center rounded-md border border-[var(--border)] text-xs font-extrabold disabled:opacity-40 ${btnSize} ${pickedCell?.treated ? 'bg-[var(--teal-light)] text-[var(--teal-strong)] ring-2 ring-[var(--teal)]' : 'text-[var(--teal-strong)]'}`}
-            >
-              ✓
-            </button>
-            <button
-              type="button"
-              aria-label="Clear"
-              disabled={!pickedCell}
-              onClick={() => clear(picked.point)}
-              className={`inline-grid place-items-center rounded-md border border-[var(--border)] text-xs text-[var(--muted)] hover:text-[var(--rust)] disabled:opacity-40 ${btnSize}`}
-            >
-              ⌫
-            </button>
-          </div>
-        </div>
+        <PvPopover
+          point={picked.point}
+          cell={pickedCell}
+          top={picked.top}
+          left={picked.left}
+          isPhone={isPhone}
+          update={update}
+          onClear={() => clear(picked.point)}
+          onClose={(refocus) => close(refocus)}
+        />
       )}
     </section>
   );
