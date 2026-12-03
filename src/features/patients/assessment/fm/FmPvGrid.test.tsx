@@ -191,4 +191,19 @@ describe('PV grid — what to palpate next', () => {
     expect(within(after).queryByRole('button', { name: /TA/ })).toBeNull();
     expect(within(after).getByRole('button', { name: /PE/ })).toBeTruthy();
   });
+
+  it('works with nothing else filled in: add a segment from Other segments, grade it, and nothing is written to Core', () => {
+    const empty = emptyPayloadV14();
+    render(<Harness initial={empty} />);
+    expect(screen.getByText(/The grid works on its own/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Other segments/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lower limb' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Segments to add to the grid' })).getByRole('button', { name: /^GE/ }));
+    fireEvent.click(cell('GE right La'));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: '2+' }));
+    expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '2+' }]);
+    const after = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(after.chiefComplaint).toEqual(empty.chiefComplaint);
+    expect(after.history).toEqual(empty.history);
+  });
 });

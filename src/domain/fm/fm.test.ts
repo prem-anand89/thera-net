@@ -392,4 +392,10 @@ describe('A / D, Rec / Con and Mo/Ve plane pairs', () => {
     expect(fmSegmentRows(p)[0].recCon).toBe('Con');
   });
 });
+
+  it('a PV-only note (no complaint, no history) still prints and summarises', () => {
+    const p = withFm(emptyPayloadV14(), { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' }] });
+    expect(fmPrintBlock(readFm(p))?.points).toEqual([{ segment: 'GE', points: ['R La 3 ✓ → 1'] }]);
+    expect(fmSummaryLine(readFm(p))).toContain('1 point, 1 treated');
+  });
 });

@@ -261,7 +261,7 @@ export function FmHistoryCard({
           data-testid="fm-history-empty"
           className="rounded-lg border border-dashed border-[var(--border)] px-3 py-3 text-xs text-[var(--muted)]"
         >
-          No surgeries, injuries or past pain recorded
+          No surgeries, injuries or past pain recorded (optional)
           {editable ? ' — add one below.' : '. Add them in the History section.'}
         </p>
       ) : isPhone ? (

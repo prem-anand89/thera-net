@@ -175,7 +175,7 @@ export function FmSegmentsCard({
     </>
   );
   const emptyText = (role: FmRole) =>
-    role === 'SiPa' ? 'No primary segment yet — add one, or record the Chief complaint.' : 'None.';
+    role === 'SiPa' ? 'No primary segment yet — add one, or record the Chief complaint. Optional: you can go straight to the grid.' : 'None.';
   const segCell = (row: FmSegmentRow) => (
     <>
       <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}

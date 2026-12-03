@@ -437,7 +437,7 @@ export function FmPvGrid({
             {todaySegs.length === 0 && (
               <tr>
                 <td colSpan={colCount} className="px-2 py-3 text-xs text-[var(--muted)]">
-                  No segments yet — add them in Card 1, or add one to the grid below.
+                  No segments yet — add one below, or in Card 1. The grid works on its own; the cards above are optional.
                 </td>
               </tr>
             )}
