@@ -62,6 +62,8 @@
   --teal-mist: #f1f6f5;
   --rust: #a6552f;
   --rust-light: #f3e4dd;
+  /* Rust text on the stronger selected tint (4.9:1 on #ecd0c2, where --rust is 3.6:1). */
+  --rust-text: #8a4325;
   --moss: #5b7a52;
   --moss-strong: #41583b;
   --moss-light: #eaf0e7;

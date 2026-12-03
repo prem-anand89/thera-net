@@ -343,10 +343,10 @@ export function FieldRow({
 
 const SEG_ACTIVE_TONE: Record<Tone | 'quiet', string> = {
   neutral: 'bg-[var(--teal-mid)] text-white',
-  caution: 'bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  concern: 'bg-[var(--rust-light)] text-[var(--rust)]',
-  clear: 'bg-[var(--moss-light)] text-[var(--moss-strong)]',
-  quiet: 'bg-[var(--slate-light)] text-[var(--ink)]',
+  caution: 'bg-[#f0dcb4] text-[var(--amber-strong)] ring-1 ring-inset ring-[var(--amber)]',
+  concern: 'bg-[#ecd0c2] text-[var(--rust-text)] ring-1 ring-inset ring-[var(--rust)]',
+  clear: 'bg-[#d3e4cc] text-[var(--moss-strong)] ring-1 ring-inset ring-[var(--moss)]',
+  quiet: 'bg-[#d5dde3] text-[var(--ink)] ring-1 ring-inset ring-[#8a949b]',
 };
 
 /**
@@ -390,7 +390,7 @@ export function SegmentedChoice<T extends string>({
             } ${
               active
                 ? SEG_ACTIVE_TONE[activeTone]
-                : 'bg-transparent text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                : 'bg-transparent text-[#5c6469] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
             }`}
           >
             {opt.label}

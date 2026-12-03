@@ -17,14 +17,20 @@ import type { FillStrength } from '@/domain/assessment/chartLayers';
 
 export type Tone = 'neutral' | 'caution' | 'concern' | 'clear';
 
+/*
+ * Selected vs unselected must be told apart at a glance (owner, 2026-12-03: the Safety pills were hard to read). The old
+ * tints were only 1.06–1.14 : 1 against the unselected chip, so a 1px border carried it alone. Now: a stronger tint
+ * (about 1.2–1.3 : 1), the same border plus an inset ring of the same colour (2px in all, with no change in size, so
+ * toggling never moves anything), and unselected text a step lighter than the selected text.
+ */
 const SELECTED: Record<Tone, string> = {
   neutral: 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white',
-  caution: 'border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)]',
-  concern: 'border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust)]',
-  clear: 'border-[var(--moss)] bg-[var(--moss-light)] text-[var(--moss-strong)]',
+  caution: 'border-[var(--amber)] bg-[#f0dcb4] text-[var(--amber-strong)] ring-1 ring-inset ring-[var(--amber)]',
+  concern: 'border-[var(--rust)] bg-[#ecd0c2] text-[var(--rust-text)] ring-1 ring-inset ring-[var(--rust)]',
+  clear: 'border-[var(--moss)] bg-[#d3e4cc] text-[var(--moss-strong)] ring-1 ring-inset ring-[var(--moss)]',
 };
 const UNSELECTED =
-  'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]';
+  'border-[var(--border)] bg-[var(--paper)] text-[#5c6469] hover:border-[var(--teal)] hover:text-[var(--ink)]';
 
 /** Border + background + text classes for a chip or segment button in the given tone. */
 export function toneClasses(tone: Tone, selected: boolean): string {

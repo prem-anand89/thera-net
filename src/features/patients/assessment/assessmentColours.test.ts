@@ -22,4 +22,12 @@ describe('assessment colour rules', () => {
     expect(chartFill('Pain', 'primary')).toBe('rgb(230, 177, 174)');
     expect(chartFill('Pain', 'older')).toBe('rgb(246, 228, 227)');
   });
+
+  it('tinted selected chips use the stronger fill and an inset ring, so they stand out from unselected ones', () => {
+    for (const t of ['caution', 'concern', 'clear'] as const) {
+      const sel = toneClasses(t, true);
+      expect(sel).toContain('ring-inset');
+      expect(sel).not.toMatch(/-light\)\]/); // the old, almost-invisible tints
+    }
+  });
 });
