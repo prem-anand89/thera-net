@@ -1,6 +1,5 @@
 import { useMediaQuery } from '@/components/useMediaQuery';
-import { hasFmPlan } from '@/domain/fm/fmFollowUp';
-import { SessionFmBlock } from './SessionFmBlock';
+import { SessionFmPanel } from './SessionFmPanel';
 import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -184,6 +183,7 @@ export function SessionNoteEditorView({
 }: SessionNoteEditorViewProps) {
   const clinic = useClinic();
   const isPhoneWidth = useMediaQuery('(max-width: 743px)');
+  const isTabletWidth = useMediaQuery('(max-width: 999px)');
   const [showPainScale, setShowPainScale] = useState(false);
   const [showCustomTx, setShowCustomTx] = useState(false);
   const [customTxInput, setCustomTxInput] = useState('');
@@ -1046,22 +1046,16 @@ export function SessionNoteEditorView({
                 />
               </div>
 
-              {/* Fascial Manipulation: opens by itself when the episode's latest assessment holds FM points. */}
-              {(hasFmPlan(editor.fmEpisode.plan) || payload.fm) && (
-                <SessionFmBlock
-                  patientId={patientId}
-                  plan={editor.fmEpisode.plan}
-                  earlier={editor.fmEpisode.earlier}
-                  assessment={editor.fmEpisode.planAssessment}
-                  fm={payload.fm}
-                  onFmChange={(next) => update('fm', next)}
-                  response={payload.sessionResponse}
-                  onResponse={(v) => update('sessionResponse', v)}
-                  readOnly={readOnly}
-                  isProgressReview={payload.noteDepth === 'progress'}
-                  isPhone={isPhoneWidth}
-                />
-              )}
+              {/* Fascial Manipulation: + FM / Continue FM opens the module; the log lists segments treated by date. */}
+              <SessionFmPanel
+                earlier={editor.fmEpisode.earlier}
+                assessment={editor.fmEpisode.assessment}
+                fm={payload.fm}
+                onFmChange={(next) => update('fm', next)}
+                readOnly={readOnly}
+                density={isPhoneWidth ? 'phone' : isTabletWidth ? 'tablet' : 'desktop'}
+                today={editor.fmEpisode.clinicalDate}
+              />
 
               {/* Compact optional Progression / Response */}
               {!progRespOpen && !readOnly ? (

@@ -18,9 +18,8 @@ import {
 } from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
-import { episodeFmVisits, fmOfNote } from '@/domain/fm/fmEpisode';
+import { episodeFmVisits, latestEpisodeAssessment } from '@/domain/fm/fmEpisode';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
-import type { FmModuleV1 } from '@/domain/fm/fmPayload';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import {
   emptySessionPayload,
@@ -90,7 +89,7 @@ export interface SessionNoteEditor {
   picture: ClinicalPicture | null;
   latestAssessment: AssessmentPayloadV14 | null;
   /** FM across this episode: earlier visits (assessments and sessions, by clinical date) and the latest FM assessment's plan. */
-  fmEpisode: { earlier: EarlierVisit[]; plan: FmModuleV1 | undefined; planAssessment: AssessmentPayloadV14 | null };
+  fmEpisode: { earlier: EarlierVisit[]; assessment: AssessmentPayloadV14 | null; clinicalDate: string };
   previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   previousReview: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   visitNumber: number;
@@ -642,23 +641,21 @@ export function useSessionNoteEditor({
   // Ordered by clinical date, not by when the note was last edited.
   const visitNumber = completedSessions.length + 1;
 
-  // FM across the episode (read from the earlier notes, never copied): the plan is the latest FM assessment.
+  // FM across the episode (read from the earlier notes, never copied). The assessment feeds the FM module's complaint
+  // and history; it is the episode's latest assessment, whether or not it holds FM.
   const fmEpisode = useMemo(() => {
-    const earlier = episodeFmVisits(notes, {
+    const opts = {
       enrollmentId,
       exceptId: persistedNoteId,
-      before: { date: currentClinicalDate, updatedAt: currentUpdatedAt },
+      before: { date: currentClinicalDate, updatedAt: currentUpdatedAt, kind: 'session' as const },
       visitDates,
       zone,
-    });
-    const lastAssessment = [...earlier].reverse().find((v) => v.kind === 'assessment');
-    const planNote = lastAssessment
-      ? notes.find((n) => n.noteMode !== 'session' && n.assessmentPayload && clinicalDateFor(n, visitDates, zone) === lastAssessment.date && fmOfNote(n))
-      : undefined;
+    };
+    const assessmentNote = latestEpisodeAssessment(notes, opts);
     return {
-      earlier,
-      plan: lastAssessment?.fm,
-      planAssessment: planNote?.assessmentPayload ? upcastToV14(planNote.assessmentPayload) : null,
+      earlier: episodeFmVisits(notes, opts),
+      assessment: assessmentNote?.assessmentPayload ? upcastToV14(assessmentNote.assessmentPayload) : null,
+      clinicalDate: currentClinicalDate,
     };
   }, [notes, enrollmentId, persistedNoteId, currentClinicalDate, currentUpdatedAt, visitDates, zone]);
 

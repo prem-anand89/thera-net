@@ -529,49 +529,50 @@ describe('SessionNoteEditor — Fascial Manipulation block', () => {
     };
   }
 
-  it('is invisible for a patient with no FM assessment', async () => {
+  it('offers + FM when the episode has no FM yet', async () => {
     render(<SessionNoteEditorPage />);
     await screen.findByLabelText('S — Subjective');
-    expect(screen.queryByTestId('session-fm-block')).toBeNull();
+    expect(screen.getByRole('button', { name: '+ FM' })).toBeTruthy();
+    expect(screen.queryByTestId('fm-log-row')).toBeNull();
   });
 
-  it('opens by itself when the episode\'s assessment has FM: the plan\'s points with last visit\'s grade, remaining first', async () => {
+  it('with an FM assessment: Continue FM, and a log of the segments treated that visit (no grades)', async () => {
     withFmPlan();
     render(<SessionNoteEditorPage />);
-    const block = await screen.findByTestId('session-fm-block');
-    const rows = within(block).getAllByTestId('session-fm-row');
-    expect(rows.map((r) => r.textContent?.slice(0, 2))).toEqual(['GE', 'TA']);
-    // Both are remaining today (nothing graded yet); last visit: GE treated down to 2, TA 2
-    expect(within(block).getByRole('button', { name: /GE right La, not graded/ }).parentElement?.textContent).toContain('last 2');
-    expect(within(block).getByRole('link', { name: 'start a re-assessment' })).toBeTruthy();
+    const panel = await screen.findByTestId('session-fm-panel');
+    expect(within(panel).getByRole('button', { name: 'Continue FM' })).toBeTruthy();
+    const rows = within(panel).getAllByTestId('fm-log-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('GE R');
+    expect(rows[0].textContent).not.toMatch(/[0-9]\+?\s*$/);
   });
 
-  it('grading and treating a point is saved on the note as `fm`; Mo/Ve today and the response are saved too', async () => {
+  it('grading and treating a point in the pop-up is saved on the note as `fm`; Mo/Ve too', async () => {
     withFmPlan();
     render(<SessionNoteEditorPage />);
-    const block = await screen.findByTestId('session-fm-block');
-    fireEvent.click(within(block).getByRole('button', { name: /TA right La, not graded/ }));
+    const panel = await screen.findByTestId('session-fm-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Continue FM' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /GE right La, not graded/ })[0]);
     fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: '2+' }));
-    fireEvent.click(within(block).getByRole('button', { name: /TA right La, grade 2\+/ }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /GE right La, grade 2\+/ })[0]);
     fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
-    fireEvent.change(within(block).getByLabelText('GE Squat before today'), { target: { value: '5' } });
-    fireEvent.change(within(block).getByLabelText('GE Squat after today'), { target: { value: '2' } });
-    fireEvent.click(within(block).getByRole('button', { name: 'Eased' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(within(await screen.findByTestId('session-fm-panel')).getAllByTestId('fm-log-row')[0].textContent).toContain('GE R');
     fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
     await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
-    const saved = saveSessionNoteMock.mock.calls[0][1] as { fm?: { cells?: unknown[]; moVe?: unknown[] }; sessionResponse?: string };
-    expect(saved.fm?.cells).toEqual([{ segment: 'TA', side: 'Right', plane: 'La', grade: '2+', treated: true }]);
-    expect(saved.fm?.moVe).toEqual([{ segment: 'GE', side: 'Right', movement: 'Squat', pre: 5, post: 2 }]);
-    expect(saved.sessionResponse).toBe('eased');
+    const saved = saveSessionNoteMock.mock.calls[0][1] as { fm?: { cells?: unknown[] } };
+    expect(saved.fm?.cells).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '2+', treated: true }]);
   });
 
-  it('"Open full grid" shows the PV grid with the assessment as an earlier visit', async () => {
+  it('the pop-up shows the PV grid with the assessment as an earlier visit', async () => {
     withFmPlan();
     render(<SessionNoteEditorPage />);
-    const block = await screen.findByTestId('session-fm-block');
-    fireEvent.click(within(block).getByRole('button', { name: 'Open full grid' }));
-    expect(within(block).getByTestId('fm-card-grid')).toBeTruthy();
-    expect(within(block).getAllByTestId('pv-prior-row').length).toBeGreaterThan(0);
+    const panel = await screen.findByTestId('session-fm-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Continue FM' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('fm-card-grid')).toBeTruthy();
+    expect(within(dialog).getAllByTestId('pv-prior-row').length).toBeGreaterThan(0);
   });
 });

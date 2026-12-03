@@ -659,7 +659,7 @@ export function useAssessmentEditor({
     return episodeFmVisits(episodeNotes ?? [], {
       enrollmentId,
       exceptId: persistedNoteId,
-      before: { date, updatedAt: existingNote?.updatedAt ?? '\uffff' },
+      before: { date, updatedAt: existingNote?.updatedAt ?? '\uffff', kind: 'assessment' },
       visitDates,
       zone,
     });

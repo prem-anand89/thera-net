@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from '../types';
-import { episodeFmVisits, fmOfNote } from './fmEpisode';
+import { episodeFmVisits, fmOfNote, latestEpisodeAssessment } from './fmEpisode';
 
 const cell = { segment: 'GE', side: 'Right', plane: 'La', grade: '3' };
 function note(p: Partial<ConsultationNote> & { id: string }, payload: Record<string, unknown>): ConsultationNote {
@@ -16,7 +16,7 @@ const session = (id: string, updatedAt: string, extra: Partial<ConsultationNote>
   note({ id, updatedAt, noteMode: 'session', ...extra }, { fm: { version: '1.0', cells: [{ ...cell, grade: '2' }] } });
 
 describe('episodeFmVisits', () => {
-  const before = { date: '2026-12-09', updatedAt: '￿' };
+  const before = { date: '2026-12-09', updatedAt: '￿', kind: 'session' as const };
   it('reads assessments (modules.fm) and session notes (fm), by clinical date, oldest first, assessment before session on one date', () => {
     const visits = episodeFmVisits(
       [session('s1', '2026-12-05T09:00:00Z'), assess('a1', '2026-12-02T09:00:00Z'), session('s0', '2026-12-02T12:00:00Z')],
@@ -46,12 +46,24 @@ describe('episodeFmVisits', () => {
     );
     expect(visits.map((v) => v.date)).toEqual(['2026-12-02']);
   });
-  it('same date: only notes saved before the current one count', () => {
+  it('same date: two session notes go by save time', () => {
     const v = episodeFmVisits([session('s1', '2026-12-09T08:00:00Z'), session('s2', '2026-12-09T15:00:00Z')], {
       enrollmentId: 'e1',
-      before: { date: '2026-12-09', updatedAt: '2026-12-09T10:00:00Z' },
+      before: { date: '2026-12-09', updatedAt: '2026-12-09T10:00:00Z', kind: 'session' },
     });
     expect(v).toHaveLength(1);
+  });
+  it('same date: an assessment comes before a session note, whenever each was saved', () => {
+    const notes = [assess('a1', '2026-12-09T18:00:00Z'), session('s1', '2026-12-09T08:00:00Z')];
+    const forSession = episodeFmVisits(notes, { enrollmentId: 'e1', before: { date: '2026-12-09', updatedAt: '2026-12-09T07:00:00Z', kind: 'session' } });
+    expect(forSession.map((x) => x.kind)).toEqual(['assessment']);
+    const forAssessment = episodeFmVisits(notes, { enrollmentId: 'e1', before: { date: '2026-12-09', updatedAt: '2026-12-09T07:00:00Z', kind: 'assessment' } });
+    expect(forAssessment).toEqual([]);
+  });
+  it('latestEpisodeAssessment: the latest completed assessment of the episode, with or without FM', () => {
+    const notes = [assess('a1', '2026-12-02T09:00:00Z'), note({ id: 'a2', updatedAt: '2026-12-05T09:00:00Z' }, { modules: {} }), assess('other', '2026-12-06T09:00:00Z', { enrollmentId: 'e2' })];
+    expect(latestEpisodeAssessment(notes, { enrollmentId: 'e1', before })?.id).toBe('a2');
+    expect(latestEpisodeAssessment([], { enrollmentId: 'e1', before })).toBeUndefined();
   });
   it('fmOfNote: a note with no FM, or a session with junk, has none', () => {
     expect(fmOfNote(note({ id: 'x', noteMode: 'session' }, { fm: 'junk' }))).toBeUndefined();

@@ -340,34 +340,21 @@ describe('Card 2 editing in place', () => {
   });
 });
 
-describe('follow-up rows (session notes)', () => {
-  const seq = ['TA', 'GE', 'CX', 'LU'].map((segment) => ({ segment: segment as FmCell['segment'], side: 'Right' as const, plane: 'La' as const }));
-  const plan: FmModuleV1 = {
-    version: '1.0', sequence: seq,
-    cells: [cell('TA', 'La', '3+', { treated: true, post: '2' }), cell('GE', 'La', '2+', { treated: true, post: '1' }), cell('CX', 'La', '2'), cell('LU', 'La', '2')],
-  };
-  const earlier = [{ date: '2026-12-02', kind: 'assessment' as const, fm: plan }];
-  it('remaining first, then treated, then cleared; last visit\'s current grade (post ?? grade) shown', async () => {
-    const { followUpRows } = await import('./fmFollowUp');
-    const today: FmModuleV1 = { version: '1.0', cells: [cell('CX', 'La', '2+', { treated: true, post: '1' })] };
-    const rows = followUpRows(plan, earlier, today);
-    expect(rows.map((r) => `${r.point.segment}:${r.status}`)).toEqual(['TA:remaining', 'LU:remaining', 'CX:treated', 'GE:cleared']);
-    expect(rows.find((r) => r.point.segment === 'TA')?.last).toEqual({ grade: '2', date: '2026-12-02' }); // 3+ → 2 last time
-    expect(rows.find((r) => r.point.segment === 'GE')?.last?.grade).toBe('1'); // cleared last visit
-    expect(rows.find((r) => r.point.segment === 'CX')?.today?.post).toBe('1');
-  });
-  it('today\'s own grade decides: a point cleared last visit that is re-graded 2 today is remaining again', async () => {
-    const { followUpRows } = await import('./fmFollowUp');
-    const rows = followUpRows(plan, earlier, { version: '1.0', cells: [cell('GE', 'La', '2')] });
-    expect(rows.find((r) => r.point.segment === 'GE')?.status).toBe('remaining');
-  });
-  it('points added today are listed (not planned); with no sequence the plan is the graded 2+ cells; the latest earlier visit wins', async () => {
-    const { followUpRows, plannedPoints, hasFmPlan } = await import('./fmFollowUp');
-    expect(plannedPoints({ version: '1.0', cells: [cell('TA', 'La', '3+'), cell('GE', 'La', '1'), cell('LU', 'An', '2')] }).map((p) => p.segment)).toEqual(['LU', 'TA']);
-    expect(hasFmPlan(undefined)).toBe(false);
-    const later = [...earlier, { date: '2026-12-09', kind: 'session' as const, fm: { version: '1.0' as const, cells: [cell('TA', 'La', '2', { post: '1', treated: true })] } }];
-    const rows = followUpRows(plan, later, { version: '1.0', cells: [cell('PE', 'An', '2')] });
-    expect(rows.find((r) => r.point.segment === 'TA')).toMatchObject({ last: { grade: '1', date: '2026-12-09' }, status: 'cleared' });
-    expect(rows.find((r) => r.point.segment === 'PE')).toMatchObject({ planned: false, status: 'remaining' });
+describe('FM log', () => {
+  it('lists treated segments only (no grades), once per segment and side, newest visit first', async () => {
+    const { fmLog, treatedSegments } = await import('./fmLog');
+    const fm: FmModuleV1 = {
+      version: '1.0',
+      cells: [cell('TA', 'La', '2', { treated: true, post: '0' }), cell('GE', 'La', '3', { treated: true }), cell('GE', 'Re', '2', { treated: true }), cell('CX', 'La', '2')],
+    };
+    expect(treatedSegments(fm)).toEqual(['GE R', 'TA R']);
+    expect(treatedSegments(undefined)).toEqual([]);
+    const rows = fmLog([
+      { date: '2026-11-21', kind: 'assessment', fm: { version: '1.0', cells: [cell('GE', 'La', '3', { treated: true })] } },
+      { date: '2026-11-25', kind: 'session', fm: { version: '1.0', cells: [cell('CX', 'La', '2')] } },
+      { date: '2026-11-28', kind: 'session', fm },
+    ]);
+    expect(rows.map((r) => r.date)).toEqual(['2026-11-28', '2026-11-21']);
+    expect(rows[0].segments).toEqual(['GE R', 'TA R']);
   });
 });

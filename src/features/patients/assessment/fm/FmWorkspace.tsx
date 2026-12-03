@@ -23,6 +23,7 @@ export function FmWorkspace({
   readOnly,
   earlier = [],
   density = 'desktop',
+  coreReadOnly = false,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -31,6 +32,8 @@ export function FmWorkspace({
   earlier?: readonly EarlierVisit[];
   /** Desktop shows segment names; tablet both sides with codes; phone one side. */
   density?: PvDensity;
+  /** Cards 1 and 2 are the Chief complaint and History: on a session note they are read-only (edited in an assessment). */
+  coreReadOnly?: boolean;
 }) {
   return (
     <div data-testid="fm-workspace" className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4">
@@ -45,8 +48,8 @@ export function FmWorkspace({
           </a>
         ))}
       </nav>
-      <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} isPhone={density === 'phone'} />
-      <FmHistoryCard payload={payload} onChange={onChange} readOnly={readOnly} isPhone={density === 'phone'} />
+      <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly || coreReadOnly} isPhone={density === 'phone'} />
+      <FmHistoryCard payload={payload} onChange={onChange} readOnly={readOnly || coreReadOnly} isPhone={density === 'phone'} />
       <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
       <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} />
       <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} />

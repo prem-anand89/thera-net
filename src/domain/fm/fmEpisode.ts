@@ -20,23 +20,47 @@ export interface EpisodeFmOptions {
   enrollmentId: string | null;
   /** The note being edited (never its own earlier visit). */
   exceptId?: string;
-  /** Where the current note sits on the clinical timeline: only notes strictly before it count. */
-  before: { date: string; updatedAt: string };
+  /**
+   * Where the current note sits on the clinical timeline. On the same date an assessment comes before a session note
+   * (an assessment never counts a same-day session note as earlier); two notes of one kind go by when they were saved.
+   */
+  before: { date: string; updatedAt: string; kind: 'assessment' | 'session' };
   visitDates?: ReadonlyMap<string, string>;
   zone?: string;
+}
+
+const kindOf = (n: Pick<ConsultationNote, 'noteMode'>): 'assessment' | 'session' => (n.noteMode === 'session' ? 'session' : 'assessment');
+
+/** Completed notes of this episode that sit before the current note, with their clinical date. */
+function earlierNotes(notes: readonly ConsultationNote[], o: EpisodeFmOptions): { n: ConsultationNote; date: string; kind: 'assessment' | 'session' }[] {
+  const out: { n: ConsultationNote; date: string; kind: 'assessment' | 'session' }[] = [];
+  for (const n of notes) {
+    if (n.status !== 'completed' || !n.assessmentPayload || n.id === o.exceptId) continue;
+    if (o.enrollmentId && n.enrollmentId && n.enrollmentId !== o.enrollmentId) continue;
+    const date = clinicalDateFor(n, o.visitDates, o.zone);
+    const kind = kindOf(n);
+    const sameDayEarlier =
+      kind === o.before.kind ? n.updatedAt < o.before.updatedAt : kind === 'assessment'; // assessment before session
+    if (!(date < o.before.date || (date === o.before.date && sameDayEarlier))) continue;
+    out.push({ n, date, kind });
+  }
+  return out;
 }
 
 /** Earlier visits with graded FM points, oldest first (the assessment before a session note on one date). */
 export function episodeFmVisits(notes: readonly ConsultationNote[], o: EpisodeFmOptions): EarlierVisit[] {
   const out: EarlierVisit[] = [];
-  for (const n of notes) {
-    if (n.status !== 'completed' || !n.assessmentPayload || n.id === o.exceptId) continue;
-    if (o.enrollmentId && n.enrollmentId && n.enrollmentId !== o.enrollmentId) continue;
-    const date = clinicalDateFor(n, o.visitDates, o.zone);
-    if (!(date < o.before.date || (date === o.before.date && n.updatedAt < o.before.updatedAt))) continue;
+  for (const { n, date, kind } of earlierNotes(notes, o)) {
     const fm = fmOfNote(n);
     if (!fm || !(fm.cells ?? []).some((c) => c.grade)) continue;
-    out.push({ date, kind: n.noteMode === 'session' ? 'session' : 'assessment', fm });
+    out.push({ date, kind, fm });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === 'assessment' ? -1 : 1));
+}
+
+/** The episode's latest earlier assessment, with or without FM: its complaint and history feed the FM module on a session note. */
+export function latestEpisodeAssessment(notes: readonly ConsultationNote[], o: EpisodeFmOptions): ConsultationNote | undefined {
+  const list = earlierNotes(notes, o).filter((x) => x.kind === 'assessment');
+  list.sort((a, b) => a.date.localeCompare(b.date) || a.n.updatedAt.localeCompare(b.n.updatedAt));
+  return list[list.length - 1]?.n;
 }
