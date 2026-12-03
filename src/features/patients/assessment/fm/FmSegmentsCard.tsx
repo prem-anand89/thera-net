@@ -344,7 +344,7 @@ export function FmSegmentsCard({
                       {sidePill(row)}
                       {removeBtn(row)}
                     </div>
-                    <dl className="grid grid-cols-3 gap-2">
+                    <dl className="grid grid-cols-4 gap-2">
                       <div>
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                           Duration
@@ -356,6 +356,12 @@ export function FmSegmentsCard({
                           Trauma
                         </dt>
                         <dd className="m-0">{traumaText(row)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                          Rec/Con
+                        </dt>
+                        <dd className="m-0">{row.recCon ?? '—'}</dd>
                       </div>
                       <div>
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
@@ -388,7 +394,7 @@ export function FmSegmentsCard({
                 <th className="whitespace-nowrap border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1 font-semibold text-[var(--muted)]">
                   Segment
                 </th>
-                {(['Side', 'Duration', 'Trauma'] as const).map((h, i) => (
+                {(['Side', 'Duration', 'Trauma', 'Rec/Con'] as const).map((h, i) => (
                   <th
                     key={h}
                     className={`${CORE_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold text-[var(--muted)] ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}
@@ -419,7 +425,7 @@ export function FmSegmentsCard({
                     data-testid={`fm-group-${role}`}
                     className="bg-[var(--paper)]"
                   >
-                    <td colSpan={7} className="px-2.5 py-0.5">
+                    <td colSpan={8} className="px-2.5 py-0.5">
                       {groupHead(role)}
                     </td>
                   </tr>,
@@ -441,6 +447,9 @@ export function FmSegmentsCard({
                       <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
                         {traumaCell(row)}
                       </td>
+                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
+                        {row.recCon ?? '—'}
+                      </td>
                       <td className="border-l-2 border-l-[var(--border)] px-2.5 py-2">
                         {vrsInput(row)}
                       </td>
@@ -451,7 +460,7 @@ export function FmSegmentsCard({
                   ...(groupRows.length === 0 && role !== 'Int'
                     ? [
                         <tr key={`e-${role}`}>
-                          <td colSpan={7} className="px-2.5 py-2 text-xs text-[var(--muted)]">
+                          <td colSpan={8} className="px-2.5 py-2 text-xs text-[var(--muted)]">
                             {emptyText(role)}
                           </td>
                         </tr>,

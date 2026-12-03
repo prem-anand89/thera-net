@@ -26,20 +26,23 @@ export function sortedCells(fm: Pick<FmModuleV1, 'cells'>): FmCell[] {
     );
 }
 
+/** "La balance (An + Re) · R · Ascending" — the chart's A / D marker rides on the hypothesis. */
+const withDirection = (label: string | null, d?: string): string | null => (label && d ? `${label} · ${d}` : label);
+
 /** One line for Impression and the print: "FM: La sequence · R — 4 points, 2 treated". `''` when nothing is recorded. */
 export function fmSummaryLine(fm: FmModuleV1 | undefined): string {
   if (!fm) return '';
   const { graded, treated } = fmCounts(fm);
   if (!graded) return '';
-  const label = hypothesisLabel(fm.sequence) ?? detectPatterns(fm.cells ?? [])[0]?.text.replace(' (', ' · ').replace(')', '') ?? '';
+  const label = withDirection(hypothesisLabel(fm.sequence), fm.direction) ?? detectPatterns(fm.cells ?? [])[0]?.text.replace(' (', ' · ').replace(')', '') ?? '';
   const pts = `${graded} point${graded === 1 ? '' : 's'}${treated ? `, ${treated} treated` : ''}`;
   return `FM: ${label ? `${label} — ` : ''}${pts}`;
 }
 
 /** "GE R Squat: 6 → 3" (a missing number reads –). */
-export function moVeLine(m: { segment: string; side?: string; movement: string; pre?: number; post?: number }): string {
+export function moVeLine(m: { segment: string; side?: string; movement: string; pair?: string; pre?: number; post?: number }): string {
   return (
-    `${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}` +
+    `${m.pair ? `${m.pair} · ` : ''}${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}` +
     (m.pre !== undefined || m.post !== undefined ? `: ${m.pre ?? '–'} → ${m.post ?? '–'}` : '')
   );
 }
@@ -66,7 +69,7 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined): FmPrintBlock | null {
   }
   return {
     heading: 'Fascial Manipulation (FM)',
-    hypothesis: hypothesisLabel(fm.sequence),
+    hypothesis: withDirection(hypothesisLabel(fm.sequence), fm.direction),
     sequence: (fm.sequence ?? []).map((p, i) => `${i + 1}. ${p.segment} ${sideLetter(p.side)} ${p.plane}`),
     points: [...groups].map(([segment, points]) => ({ segment, points })),
     moVe: (fm.moVe ?? []).map(moVeLine),

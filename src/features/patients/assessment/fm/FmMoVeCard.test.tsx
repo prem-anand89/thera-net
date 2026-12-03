@@ -92,4 +92,13 @@ describe('FM Card 5 — Mo/Ve & re-check', () => {
     fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: '' } });
     expect(readFm(read())?.notes).toBeUndefined();
   });
+
+  it('groups Mo/Ve by plane pair and stores the pair on the row', () => {
+    render(<Harness initial={ankle()} />);
+    fireEvent.change(screen.getByLabelText('TA Inversion plane pair'), { target: { value: 'Re-La' } });
+    expect(readFm(read())?.moVe).toEqual([{ segment: 'TA', side: 'Right', movement: 'Inversion', pair: 'Re-La' }]);
+    const heads = screen.getAllByTestId('fm-move-pair-head').map((h) => h.textContent);
+    expect(heads).toEqual(['Re-La', 'No plane pair']);
+    expect(screen.getAllByTestId('fm-move-row')[0].textContent).toContain('Inversion');
+  });
 });

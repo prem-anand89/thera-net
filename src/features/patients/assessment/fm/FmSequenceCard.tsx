@@ -76,6 +76,27 @@ export function FmSequenceCard({
         ) : (
           <span className="text-sm text-[var(--muted)]">Grade points in the grid to see a pattern (2 or more segments graded 2 or higher on one plane and side).</span>
         )}
+        <span role="group" aria-label="Chain direction" className="ml-auto flex items-center gap-1 text-xs">
+          <span className="text-[var(--muted)]">A / D</span>
+          {(['Ascending', 'Descending'] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              disabled={readOnly}
+              aria-pressed={fm?.direction === d}
+              onClick={() =>
+                update((cur) => {
+                  const { direction: _d, ...rest } = cur ?? { version: '1.0' as const };
+                  void _d;
+                  return fm?.direction === d ? rest : { ...rest, direction: d };
+                })
+              }
+              className={`min-h-8 rounded-full border px-2.5 font-semibold disabled:opacity-60 ${fm?.direction === d ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'}`}
+            >
+              {d}
+            </button>
+          ))}
+        </span>
       </div>
 
       <div role="group" aria-label="Detected patterns" className="flex flex-wrap items-center gap-1.5 text-xs">

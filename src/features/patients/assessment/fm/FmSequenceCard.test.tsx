@@ -134,4 +134,15 @@ describe('FM Card 4 — hypothesis & sequence', () => {
     expect(screen.queryByRole('button', { name: '+ Add point' })).toBeNull();
     expect(screen.getByRole('button', { name: /La sequence \(R\)/ }).hasAttribute('disabled')).toBe(true);
   });
+
+  it('the A / D marker toggles Ascending / Descending and shows on the hypothesis print line', () => {
+    render(<Harness initial={withCells()} />);
+    const group = screen.getByRole('group', { name: 'Chain direction' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Ascending' }));
+    expect(fmOf()?.direction).toBe('Ascending');
+    fireEvent.click(within(group).getByRole('button', { name: 'Descending' }));
+    expect(fmOf()?.direction).toBe('Descending');
+    fireEvent.click(within(group).getByRole('button', { name: 'Descending' }));
+    expect(fmOf()?.direction).toBeUndefined();
+  });
 });

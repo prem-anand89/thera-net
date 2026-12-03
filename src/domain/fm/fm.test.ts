@@ -372,4 +372,24 @@ describe('hypothesis label — antagonist pairs', () => {
     expect(hypothesisLabel([pt('An'), pt('Re'), pt('La')])).toBe('Mixed');
     expect(hypothesisLabel([pt('La'), pt('La', 'Right', 'TA')])).toBe('La sequence · R');
   });
+
+describe('A / D, Rec / Con and Mo/Ve plane pairs', () => {
+  it('cleanFm keeps a valid direction and pair, drops junk', () => {
+    const fm = cleanFm({ version: '1.0', direction: 'Ascending', moVe: [{ segment: 'GE', movement: 'Squat', pair: 'An-Me' }, { segment: 'GE', movement: 'Hop', pair: 'X' }] });
+    expect(fm?.direction).toBe('Ascending');
+    expect(fm?.moVe?.map((m) => m.pair)).toEqual(['An-Me', undefined]);
+    expect(cleanFm({ version: '1.0', direction: 'Sideways' })?.direction).toBeUndefined();
+  });
+  it('the print hypothesis carries the direction', () => {
+    const fm = cleanFm({ version: '1.0', direction: 'Descending', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3' }], sequence: [{ segment: 'GE', side: 'Right', plane: 'La' }] });
+    expect(fmPrintBlock(fm)?.hypothesis).toMatch(/· Descending$/);
+  });
+  it('Rec / Con reads the complaint pain pattern on Core rows only', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['ankle'], anatomicalRegion: 'Ankle / Foot', side: 'Right', primaryComplaint: ['Pain'], painProfile: { nrs: {}, aggravating: [], easing: [], pattern: 'Intermittent' } };
+    expect(fmSegmentRows(p)[0].recCon).toBe('Rec');
+    p.chiefComplaint.painProfile!.pattern = 'Constant';
+    expect(fmSegmentRows(p)[0].recCon).toBe('Con');
+  });
+});
 });

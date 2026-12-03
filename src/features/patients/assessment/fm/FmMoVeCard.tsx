@@ -4,7 +4,7 @@
  * list of the treated points: tapping an after-grade sets it on the grid cell itself (no second table). Response to
  * treatment is Intervention's own whole-visit field, shown in both places.
  */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14, Response3 } from '@/domain/assessment/payload';
 import { setPost } from '@/domain/fm/fmGrid';
@@ -19,10 +19,12 @@ import {
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
 import { sideLetter } from '@/domain/fm/fmPatterns';
 import {
+  FM_MOVE_PAIRS,
   PV_POST_GRADES,
   readFm,
   withFm,
   type FmModuleV1,
+  type FmMovePair,
   type FmSegment,
 } from '@/domain/fm/fmPayload';
 import { gradeTone } from '@/domain/fm/fmGrid';
@@ -119,7 +121,7 @@ export function FmMoVeCard({
           <table className="w-full min-w-[440px] border-collapse text-[13px]">
             <thead>
               <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
-                {['Segment', 'Movement', 'Pre', 'Post', 'Change', ''].map((h, i) => (
+                {['Segment', 'Movement', 'Plane pair', 'Pre', 'Post', 'Change', ''].map((h, i) => (
                   <th
                     key={i}
                     className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold"
@@ -130,45 +132,85 @@ export function FmMoVeCard({
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              {rows.map((r, i) => {
                 const d = moVeChange(r);
+                const heading = i === 0 || rows[i - 1].pair !== r.pair;
                 return (
-                  <tr
-                    key={r.key}
-                    data-testid="fm-move-row"
-                    className="border-b border-[var(--border)]/60 last:border-b-0"
-                  >
-                    <td className="whitespace-nowrap px-2.5 py-2">
-                      <b className="font-num">{r.segment}</b> {sideLetter(r.side)}
-                    </td>
-                    <td className="px-2.5 py-2">{r.movement}</td>
-                    <td className="px-2.5 py-2">{scoreInput(r, 'pre')}</td>
-                    <td className="px-2.5 py-2">{scoreInput(r, 'post')}</td>
-                    <td
-                      data-testid="fm-move-change"
-                      className={`font-num px-2.5 py-2 font-semibold tabular-nums ${d === undefined ? 'text-[var(--muted)]' : d < 0 ? 'text-[var(--moss-strong)]' : d > 0 ? 'text-[var(--rust)]' : 'text-[var(--muted)]'}`}
-                    >
-                      {d === undefined ? '—' : d > 0 ? `+${d}` : d === 0 ? '0' : `−${Math.abs(d)}`}
-                    </td>
-                    <td className="px-1">
-                      {!readOnly && !r.fromCard1 && (
-                        <Button
-                          type="button"
-                          aria-label={`Remove ${r.segment} ${r.movement}`}
-                          onClick={() => {
-                            const before = fm;
-                            update((cur) => removeMoVe(cur, r.key));
-                            notifyRemove(`${r.segment} ${r.movement}`, () =>
-                              onChange((prev) => withFm(prev, before))
-                            );
-                          }}
-                          className="min-h-8 min-w-8 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                  <Fragment key={r.key}>
+                    {heading && (rows.some((x) => x.pair) || false) && (
+                      <tr data-testid="fm-move-pair-head" className="bg-[var(--paper)]">
+                        <td
+                          colSpan={7}
+                          className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]"
                         >
-                          ✕
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
+                          {r.pair ?? 'No plane pair'}
+                        </td>
+                      </tr>
+                    )}
+                    <tr
+                      data-testid="fm-move-row"
+                      className="border-b border-[var(--border)]/60 last:border-b-0"
+                    >
+                      <td className="whitespace-nowrap px-2.5 py-2">
+                        <b className="font-num">{r.segment}</b> {sideLetter(r.side)}
+                      </td>
+                      <td className="px-2.5 py-2">{r.movement}</td>
+                      <td className="px-2.5 py-2">
+                        <select
+                          aria-label={`${r.segment} ${r.movement} plane pair`}
+                          disabled={readOnly}
+                          value={r.pair ?? ''}
+                          onChange={(e) =>
+                            update((cur) =>
+                              setMoVe(cur, r, {
+                                pair: (e.target.value || null) as FmMovePair | null,
+                              })
+                            )
+                          }
+                          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-xs"
+                        >
+                          <option value="">—</option>
+                          {FM_MOVE_PAIRS.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-2.5 py-2">{scoreInput(r, 'pre')}</td>
+                      <td className="px-2.5 py-2">{scoreInput(r, 'post')}</td>
+                      <td
+                        data-testid="fm-move-change"
+                        className={`font-num px-2.5 py-2 font-semibold tabular-nums ${d === undefined ? 'text-[var(--muted)]' : d < 0 ? 'text-[var(--moss-strong)]' : d > 0 ? 'text-[var(--rust)]' : 'text-[var(--muted)]'}`}
+                      >
+                        {d === undefined
+                          ? '—'
+                          : d > 0
+                            ? `+${d}`
+                            : d === 0
+                              ? '0'
+                              : `−${Math.abs(d)}`}
+                      </td>
+                      <td className="px-1">
+                        {!readOnly && !r.fromCard1 && (
+                          <Button
+                            type="button"
+                            aria-label={`Remove ${r.segment} ${r.movement}`}
+                            onClick={() => {
+                              const before = fm;
+                              update((cur) => removeMoVe(cur, r.key));
+                              notifyRemove(`${r.segment} ${r.movement}`, () =>
+                                onChange((prev) => withFm(prev, before))
+                              );
+                            }}
+                            className="min-h-8 min-w-8 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                          >
+                            ✕
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  </Fragment>
                 );
               })}
             </tbody>

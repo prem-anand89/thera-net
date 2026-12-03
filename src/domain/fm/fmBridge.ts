@@ -40,6 +40,8 @@ export interface FmSegmentRow {
   fromCore: boolean;
   duration?: string;
   trauma?: 'Yes' | 'No';
+  /** The chart's Rec / Con: Intermittent pain reads Rec, Constant reads Con (the Chief complaint's pain pattern; concurrent complaints have none). */
+  recCon?: 'Rec' | 'Con';
   vrs?: number;
   /** True when the VRS is the suggested pain score (main SiPa row) and not typed in FM. */
   vrsSuggested?: boolean;
@@ -104,6 +106,7 @@ export function fmSegmentRows(
       fromCore: true,
       duration: durationOf(source),
       trauma: traumaOf(source.onset),
+      ...(!secondary && cc.painProfile?.pattern ? { recCon: cc.painProfile.pattern === 'Constant' ? ('Con' as const) : ('Rec' as const) } : {}),
       vrs: extra?.vrs ?? (vrsSuggested ? cc.painProfile?.nrs.current : undefined),
       ...(vrsSuggested ? { vrsSuggested: true } : {}),
       painful: extra?.painful ?? [],

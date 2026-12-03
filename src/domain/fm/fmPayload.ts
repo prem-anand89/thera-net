@@ -51,7 +51,12 @@ export interface FmSeqPoint {
   side: FmSide;
   plane: FmPlane;
 }
+/** The plane pairs the FM chart groups Mo/Ve under (Antemotion-Mediomotion, Retromotion-Lateromotion, …). */
+export const FM_MOVE_PAIRS = ['An-Me', 'Re-La', 'Re-Me', 'An-La'] as const;
+export type FmMovePair = (typeof FM_MOVE_PAIRS)[number];
+export type FmDirection = 'Ascending' | 'Descending';
 export interface FmMoVe {
+  pair?: FmMovePair;
   segment: FmSegment;
   side?: FmRowSide;
   movement: string;
@@ -65,6 +70,8 @@ export interface FmModuleV1 {
   sequence?: FmSeqPoint[];
   reasoning?: { tags?: string[]; text?: string };
   moVe?: FmMoVe[];
+  /** The chart's HYP. A / D marker: does the chain run up or down from the segment treated. */
+  direction?: FmDirection;
   internalDysfunction?: { apparatuses?: string[]; tensileStructures?: string[]; catenary?: string; notes?: string };
   notes?: string;
 }
@@ -139,11 +146,14 @@ export function cleanFm(raw: unknown): FmModuleV1 | undefined {
     if (!isFmSegment(o?.segment) || typeof o.movement !== 'string' || !o.movement.trim()) continue;
     const m: FmMoVe = { segment: o.segment, movement: o.movement };
     if (isRowSide(o.side)) m.side = o.side;
+    if ((FM_MOVE_PAIRS as readonly unknown[]).includes(o.pair)) m.pair = o.pair as FmMovePair;
     if (typeof o.pre === 'number') m.pre = o.pre;
     if (typeof o.post === 'number') m.post = o.post;
     moVe.push(m);
   }
   if (moVe.length) out.moVe = moVe;
+
+  if (r.direction === 'Ascending' || r.direction === 'Descending') out.direction = r.direction;
 
   const rs = r.reasoning as Record<string, unknown> | undefined;
   if (rs && typeof rs === 'object') {

@@ -4,7 +4,7 @@
  * own. Only the numbers the therapist types (and their own rows) are stored in `moVe`. Pure.
  */
 import { fmSegmentRows } from './fmBridge';
-import { readFm, type FmModuleV1, type FmMoVe, type FmRowSide, type FmSegment } from './fmPayload';
+import { FM_MOVE_PAIRS, readFm, type FmModuleV1, type FmMoVe, type FmMovePair, type FmRowSide, type FmSegment } from './fmPayload';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
 
 export interface MoVeRow {
@@ -12,6 +12,7 @@ export interface MoVeRow {
   segment: FmSegment;
   side?: FmRowSide;
   movement: string;
+  pair?: FmMovePair;
   /** Pre-treatment 0–10 (the segment's VRS until typed). */
   pre?: number;
   post?: number;
@@ -35,14 +36,16 @@ export function moVeRows(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modul
       seen.add(key);
       const s = stored.get(key);
       const pre = s?.pre ?? r.vrs;
-      rows.push({ key, segment: r.segment, ...(r.side ? { side: r.side } : {}), movement, ...(pre !== undefined ? { pre } : {}), ...(s?.post !== undefined ? { post: s.post } : {}), fromCard1: true, ...(s?.pre === undefined && r.vrs !== undefined ? { preSuggested: true } : {}) });
+      rows.push({ key, segment: r.segment, ...(r.side ? { side: r.side } : {}), movement, ...(s?.pair ? { pair: s.pair } : {}), ...(pre !== undefined ? { pre } : {}), ...(s?.post !== undefined ? { post: s.post } : {}), fromCard1: true, ...(s?.pre === undefined && r.vrs !== undefined ? { preSuggested: true } : {}) });
     }
   }
   for (const [key, s] of stored) {
     if (seen.has(key)) continue;
-    rows.push({ key, segment: s.segment, ...(s.side ? { side: s.side } : {}), movement: s.movement, ...(s.pre !== undefined ? { pre: s.pre } : {}), ...(s.post !== undefined ? { post: s.post } : {}), fromCard1: false });
+    rows.push({ key, segment: s.segment, ...(s.side ? { side: s.side } : {}), movement: s.movement, ...(s.pair ? { pair: s.pair } : {}), ...(s.pre !== undefined ? { pre: s.pre } : {}), ...(s.post !== undefined ? { post: s.post } : {}), fromCard1: false });
   }
-  return rows;
+  // Grouped by plane pair (chart order), movements without a pair last; otherwise the order stays as it was.
+  const rank = (r: MoVeRow) => (r.pair ? FM_MOVE_PAIRS.indexOf(r.pair) : FM_MOVE_PAIRS.length);
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r);
 }
 
 /** Change after treatment: negative = better (pain went down). */
@@ -55,7 +58,7 @@ function put(fm: FmModuleV1 | undefined, next: FmMoVe[]): FmModuleV1 {
 }
 
 /** Types Pre and / or Post (null clears). A Card 1 movement with nothing typed is not stored at all. */
-export function setMoVe(fm: FmModuleV1 | undefined, row: Pick<MoVeRow, 'segment' | 'side' | 'movement' | 'fromCard1'>, patch: { pre?: number | null; post?: number | null }): FmModuleV1 {
+export function setMoVe(fm: FmModuleV1 | undefined, row: Pick<MoVeRow, 'segment' | 'side' | 'movement' | 'fromCard1'>, patch: { pre?: number | null; post?: number | null; pair?: FmMovePair | null }): FmModuleV1 {
   const key = moVeKey(row);
   const cur = fm?.moVe ?? [];
   const old = cur.find((m) => moVeKey(m) === key);
@@ -68,18 +71,22 @@ export function setMoVe(fm: FmModuleV1 | undefined, row: Pick<MoVeRow, 'segment'
     if (patch.post == null) delete next.post;
     else next.post = clamp(patch.post);
   }
-  const keep = !row.fromCard1 || next.pre !== undefined || next.post !== undefined;
+  if ('pair' in patch) {
+    if (patch.pair == null) delete next.pair;
+    else next.pair = patch.pair;
+  }
+  const keep = !row.fromCard1 || next.pre !== undefined || next.post !== undefined || next.pair !== undefined;
   return put(fm, [...cur.filter((m) => moVeKey(m) !== key), ...(keep ? [next] : [])]);
 }
 
 /** A movement of the therapist's own (not in Card 1). */
-export function addMoVe(fm: FmModuleV1 | undefined, m: { segment: FmSegment; side?: FmRowSide; movement: string }): FmModuleV1 {
+export function addMoVe(fm: FmModuleV1 | undefined, m: { segment: FmSegment; side?: FmRowSide; movement: string; pair?: FmMovePair }): FmModuleV1 {
   const movement = m.movement.trim();
   if (!movement) return fm ?? { version: '1.0' };
   const key = moVeKey({ ...m, movement });
   const cur = fm?.moVe ?? [];
   if (cur.some((x) => moVeKey(x) === key)) return fm ?? { version: '1.0' };
-  return put(fm, [...cur, { segment: m.segment, ...(m.side ? { side: m.side } : {}), movement }]);
+  return put(fm, [...cur, { segment: m.segment, ...(m.side ? { side: m.side } : {}), ...(m.pair ? { pair: m.pair } : {}), movement }]);
 }
 
 export const removeMoVe = (fm: FmModuleV1 | undefined, key: string): FmModuleV1 => put(fm, (fm?.moVe ?? []).filter((m) => moVeKey(m) !== key));
