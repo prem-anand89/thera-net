@@ -5,7 +5,11 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { SEGMENT_NAMES } from '@/domain/assessment/bodyChartSegments';
-import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS, type ComplaintAreaGroup } from '@/domain/assessment/complaintAreas';
+import {
+  COMPLAINT_AREA_GROUPS,
+  COMPLAINT_AREAS,
+  type ComplaintAreaGroup,
+} from '@/domain/assessment/complaintAreas';
 import { promoteAreaToPrimary } from '@/domain/assessment/complaintSiteEdit';
 import type { AssessmentPayloadV14, ComplaintAreaKey } from '@/domain/assessment/payload';
 import {
@@ -29,17 +33,17 @@ import { useUndoRemove } from '../AssessmentRefinements';
 import { FmCardHeader } from './FmCardHeader';
 
 const GROUP_LABEL = 'Segment';
-const segmentName = (s: FmSegment): string => SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
+const segmentName = (s: FmSegment): string =>
+  SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
 
-/** Card 1 column bands (owner, 2026-12-03): grey = read from the Chief complaint, teal = FM's own entries. */
-const CORE_COL = 'bg-[#f8f8f7]';
-const CORE_CELL = 'bg-[#f8f8f7] text-[#4b5257]';
-const FM_COL = 'bg-[var(--teal-mist)] text-[var(--teal-strong)]';
-
-const ROLE_HEAD: Readonly<Record<FmRole, { title: string; note: string }>> = {
-  SiPa: { title: 'Primary · SiPa', note: 'neighbouring segments only' },
-  PaConc: { title: 'Concurrent · PaConc', note: 'creates a secondary complaint' },
-  Int: { title: 'Internal · Int', note: 'FM only' },
+const ROLE_LABEL: Readonly<Record<FmRole, string>> = {
+  SiPa: 'Primary',
+  PaConc: 'Concurrent',
+  Int: 'Internal',
+};
+const ADD_TITLE: Readonly<Record<'SiPa' | 'PaConc', string>> = {
+  SiPa: 'Primary · SiPa: neighbouring segments only',
+  PaConc: 'Concurrent · PaConc: creates a secondary complaint',
 };
 
 export function FmSegmentsCard({
@@ -60,7 +64,9 @@ export function FmSegmentsCard({
   const [adding, setAdding] = useState<'SiPa' | 'PaConc' | null>(null);
   const [group, setGroup] = useState<ComplaintAreaGroup>('ll');
   const [chosenSegment, setChosenSegment] = useState<FmSegment | null>(null);
-  const [blocked, setBlocked] = useState<{ area: ComplaintAreaKey; why: 'cap' | 'chain' } | null>(null);
+  const [blocked, setBlocked] = useState<{ area: ComplaintAreaKey; why: 'cap' | 'chain' } | null>(
+    null
+  );
   const [note, setNote] = useState('');
   const [typed, setTyped] = useState<Record<string, string>>({});
 
@@ -72,7 +78,7 @@ export function FmSegmentsCard({
   function changeComplaint(
     make: (cc: AssessmentPayloadV14['chiefComplaint']) => AssessmentPayloadV14['chiefComplaint'],
     label: string,
-    verb: string,
+    verb: string
   ) {
     const before = { cc: payload.chiefComplaint, carried: payload.chiefComplaintCarried };
     onChange((prev) => unconfirmCarried({ ...prev, chiefComplaint: make(prev.chiefComplaint) }));
@@ -85,7 +91,7 @@ export function FmSegmentsCard({
           else delete next.chiefComplaintCarried;
           return next;
         }),
-      verb,
+      verb
     );
   }
 
@@ -98,7 +104,11 @@ export function FmSegmentsCard({
   function applyArea(area: ComplaintAreaKey) {
     const name = COMPLAINT_AREAS[area].label;
     if (adding === 'PaConc') {
-      changeComplaint((cc) => addConcurrentArea(cc, area, crypto.randomUUID()), `${name} to the concurrent complaints`, 'Added');
+      changeComplaint(
+        (cc) => addConcurrentArea(cc, area, crypto.randomUUID()),
+        `${name} to the concurrent complaints`,
+        'Added'
+      );
       closePicker();
       return;
     }
@@ -121,56 +131,78 @@ export function FmSegmentsCard({
     setNote('');
     if (row.role === 'Int') {
       const before = fm;
-      updateFm((cur) => ({ ...cur!, segments: (cur?.segments ?? []).filter((e) => !(e.segment === row.segment && e.role === 'Int')) }));
+      updateFm((cur) => ({
+        ...cur!,
+        segments: (cur?.segments ?? []).filter(
+          (e) => !(e.segment === row.segment && e.role === 'Int')
+        ),
+      }));
       notifyRemove(`${row.segment} (internal)`, () => onChange((prev) => withFm(prev, before)));
       return;
     }
     const result = removeSegmentFromComplaint(payload.chiefComplaint, row.segment, row.role);
     if (!result.ok) {
-      setNote(`${COMPLAINT_AREAS[result.bridge].label} joins the other areas — remove the ones beyond it first.`);
+      setNote(
+        `${COMPLAINT_AREAS[result.bridge].label} joins the other areas — remove the ones beyond it first.`
+      );
       return;
     }
     changeComplaint(() => result.chiefComplaint, `${row.segment} from the complaint`, 'Removed');
   }
 
-  const groupHead = (role: FmRole) => (
-    <>
-      <span className="mr-2 text-xs font-semibold text-[var(--teal-strong)]">{ROLE_HEAD[role].title}</span>
-      {!readOnly && role !== 'Int' && (
+  const addButtons = !readOnly && (
+    <div data-testid="fm-seg-add" className="flex flex-wrap items-center gap-2">
+      {(['SiPa', 'PaConc'] as const).map((role) => (
         <Button
+          key={role}
           type="button"
+          title={ADD_TITLE[role]}
           onClick={() => {
             setAdding(role);
             setChosenSegment(null);
             setBlocked(null);
           }}
-          className="mr-2 rounded-full border border-dashed border-[var(--teal)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+          className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
         >
-          + Add segment
+          + {role === 'SiPa' ? 'Primary' : 'Concurrent'} segment
         </Button>
-      )}
-      <span className="text-[11px] text-[var(--muted)]">{ROLE_HEAD[role].note}</span>
-    </>
+      ))}
+    </div>
   );
-  const emptyText = (role: FmRole) =>
-    role === 'SiPa' ? 'No primary segment yet — add one, or record the Chief complaint.' : 'None.';
+  /** Under the segment name: where the row comes from, then its duration and trauma (one small line). */
+  const originLine = (row: FmSegmentRow) => (
+    <span className="block text-[11px] text-[var(--muted)]">
+      {ROLE_LABEL[row.role]} · {row.fromCore ? 'from Chief complaint' : 'FM only'}
+      {row.radiates ? ' · radiates' : ''}
+      {row.duration ? ` · ${row.duration}` : ''}
+      {row.trauma === 'Yes' && (
+        <span className="ml-1 rounded-full bg-[var(--amber-light)] px-1.5 font-semibold text-[var(--amber-strong)]">
+          trauma
+        </span>
+      )}
+    </span>
+  );
   const segCell = (row: FmSegmentRow) => (
     <>
       <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}
-      {row.fromCore && (
-        <span className="block text-[11px] text-[var(--muted)]">
-          ↳ Chief complaint{row.radiates ? ' · radiates' : ''}
-        </span>
-      )}
-      {(row.segment === 'CP' || row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3') && !readOnly && (
-        <span className="mt-1 flex gap-1" role="group" aria-label="Head segment">
-          {(['CP', 'CP1', 'CP2', 'CP3'] as const).map((c) => (
-            <ChipButton key={c} selected={row.segment === c} onClick={() => updateFm((cur) => setHeadSegment(cur, c))}>
-              {c}
-            </ChipButton>
-          ))}
-        </span>
-      )}
+      {originLine(row)}
+      {(row.segment === 'CP' ||
+        row.segment === 'CP1' ||
+        row.segment === 'CP2' ||
+        row.segment === 'CP3') &&
+        !readOnly && (
+          <span className="mt-1 flex gap-1" role="group" aria-label="Head segment">
+            {(['CP', 'CP1', 'CP2', 'CP3'] as const).map((c) => (
+              <ChipButton
+                key={c}
+                selected={row.segment === c}
+                onClick={() => updateFm((cur) => setHeadSegment(cur, c))}
+              >
+                {c}
+              </ChipButton>
+            ))}
+          </span>
+        )}
     </>
   );
   const vrsInput = (row: FmSegmentRow) => (
@@ -183,7 +215,13 @@ export function FmSegmentsCard({
       title={row.vrsSuggested ? 'Suggested from the pain score — type to change' : undefined}
       disabled={readOnly}
       value={row.vrs ?? ''}
-      onChange={(e) => updateFm((cur) => patchSegmentExtra(cur, row, { vrs: e.target.value === '' ? null : Number(e.target.value) }))}
+      onChange={(e) =>
+        updateFm((cur) =>
+          patchSegmentExtra(cur, row, {
+            vrs: e.target.value === '' ? null : Number(e.target.value),
+          })
+        )
+      }
       className={`font-num h-9 w-14 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-[15px] font-semibold tabular-nums focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:opacity-60 ${row.vrsSuggested ? 'italic font-normal text-[var(--muted)]' : ''}`}
     />
   );
@@ -194,14 +232,25 @@ export function FmSegmentsCard({
           key={m}
           selected
           disabled={readOnly}
-          onClick={() => updateFm((cur) => patchSegmentExtra(cur, row, { painful: row.painful.filter((x) => x !== m) }))}
+          onClick={() =>
+            updateFm((cur) =>
+              patchSegmentExtra(cur, row, { painful: row.painful.filter((x) => x !== m) })
+            )
+          }
         >
           {m}
         </ChipButton>
       ))}
       {!readOnly &&
         painfulSuggestions(payload, row).map((m) => (
-          <ChipButton key={m} selected={false} dashed onClick={() => updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, m] }))}>
+          <ChipButton
+            key={m}
+            selected={false}
+            dashed
+            onClick={() =>
+              updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, m] }))
+            }
+          >
             + {m}
           </ChipButton>
         ))}
@@ -236,133 +285,95 @@ export function FmSegmentsCard({
         ✕
       </Button>
     );
-  const traumaText = (row: FmSegmentRow) => (row.trauma ? (row.trauma === 'Yes' ? 'Yes' : 'No') : '—');
-  const traumaCell = (row: FmSegmentRow) =>
-    row.trauma === 'Yes' ? (
-      <span className="rounded-full bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">Yes</span>
-    ) : (
-      <span className="text-[var(--muted)]">{traumaText(row)}</span>
-    );
   const sidePill = (row: FmSegmentRow) => (
     <span className="inline-grid h-6 min-w-7 place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-xs font-bold">
       {sideLetter(row.side) || '—'}
     </span>
   );
 
-  const groups: FmRole[] = ['SiPa', 'PaConc', 'Int'];
-  const visibleGroups = groups.filter((r) => r !== 'Int' || rows.some((x) => x.role === 'Int'));
-
   return (
-    <section data-testid="fm-card-segments" id="fm-card-segments" className="space-y-3 scroll-mt-28">
-      <FmCardHeader number={1} title="Segments" hint="Rows marked ↳ are read from the Chief complaint; adding or removing one changes the complaint" />
+    <section
+      data-testid="fm-card-segments"
+      id="fm-card-segments"
+      className="space-y-3 scroll-mt-28"
+    >
+      <FmCardHeader
+        number={1}
+        title="Segments"
+        hint="Read from the Chief complaint; adding or removing one changes the complaint"
+      />
 
-      {isPhone ? (
-        // Phone: one block per segment (owner, 2026-12-03: keep the content, improve the layout for phones).
+      {rows.length === 0 && (
+        <p className="text-xs text-[var(--muted)]">
+          No segments yet — add one, or record the Chief complaint.
+        </p>
+      )}
+
+      {rows.length > 0 && isPhone && (
+        // Phone: one block per segment.
         <div className="space-y-2">
-          {visibleGroups.map((role) => {
-            const groupRows = rows.filter((r) => r.role === role);
-            return (
-              <div key={role} className="space-y-1.5">
-                <div data-testid={`fm-group-${role}`} className="rounded-md bg-[var(--paper)] px-2.5 py-1.5">
-                  {groupHead(role)}
-                </div>
-                {groupRows.map((row) => (
-                  <div key={row.key} data-testid="fm-seg-row" className="space-y-2 rounded-lg border border-[var(--border)] p-2.5 text-[13px]">
-                    <div className="flex items-start gap-2">
-                      <div className="min-w-0 flex-1">{segCell(row)}</div>
-                      <span className="pt-0.5 text-xs font-semibold text-[var(--muted)]">{sideLetter(row.side) || '—'}</span>
-                      {removeBtn(row)}
-                    </div>
-                    <dl className="grid grid-cols-3 gap-2">
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Duration</dt>
-                        <dd className="m-0">{row.duration ?? '—'}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Trauma</dt>
-                        <dd className="m-0">{traumaText(row)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">VRS</dt>
-                        <dd className="m-0">{vrsInput(row)}</dd>
-                      </div>
-                    </dl>
-                    <div>
-                      <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">Painful movements</div>
-                      {painfulCell(row)}
-                    </div>
-                  </div>
-                ))}
-                {groupRows.length === 0 && role !== 'Int' && <p className="px-2.5 text-xs text-[var(--muted)]">{emptyText(role)}</p>}
+          {rows.map((row) => (
+            <div
+              key={row.key}
+              data-testid="fm-seg-row"
+              className="space-y-2 rounded-lg border border-[var(--border)] p-2.5 text-[13px]"
+            >
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">{segCell(row)}</div>
+                <span className="pt-0.5 text-xs font-semibold text-[var(--muted)]">
+                  {sideLetter(row.side) || '—'}
+                </span>
+                {removeBtn(row)}
               </div>
-            );
-          })}
+              <div className="flex items-center gap-2">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  VRS
+                </span>
+                {vrsInput(row)}
+              </div>
+              <div>
+                <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Painful movements
+                </div>
+                {painfulCell(row)}
+              </div>
+            </div>
+          ))}
         </div>
-      ) : (
+      )}
+
+      {rows.length > 0 && !isPhone && (
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[640px] border-collapse text-[13px]">
+          <table className="w-full min-w-[560px] border-collapse text-[13px]">
             <thead>
-              {/* Two bands (owner, 2026-12-03): the complaint's facts in grey, FM's own entries in teal. */}
-              <tr className="text-left">
-                <th rowSpan={2} className="whitespace-nowrap border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5 align-bottom text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Segment
-                </th>
-                <th colSpan={3} className={`${CORE_COL} border-l-2 border-l-[var(--border)] px-2.5 pb-0.5 pt-1.5 text-xs font-semibold text-[var(--ink)]`}>
-                  From Chief complaint
-                </th>
-                <th colSpan={2} className={`${FM_COL} border-l-2 border-l-[var(--border)] px-2.5 pb-0.5 pt-1.5 text-xs font-semibold`}>
-                  FM
-                </th>
-                <th rowSpan={2} className="border-b border-[var(--border)] bg-[var(--paper)]" aria-hidden="true" />
-              </tr>
-              <tr className="text-left text-[11px] uppercase tracking-wide">
-                {(['Side', 'Duration', 'Trauma'] as const).map((h, i) => (
-                  <th key={h} className={`${CORE_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold text-[var(--muted)] ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}>
-                    {h}
-                  </th>
-                ))}
-                {(['VRS', 'Painful movements'] as const).map((h, i) => (
-                  <th key={h} className={`${FM_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}>
-                    {h}
-                  </th>
-                ))}
+              <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
+                <th className="px-2.5 py-1.5 font-semibold">Segment</th>
+                <th className="px-2.5 py-1.5 font-semibold">Side</th>
+                <th className="px-2.5 py-1.5 font-semibold">VRS</th>
+                <th className="px-2.5 py-1.5 font-semibold">Painful movements</th>
+                <th className="px-1 py-1.5" aria-hidden="true" />
               </tr>
             </thead>
             <tbody>
-              {visibleGroups.map((role) => {
-                const groupRows = rows.filter((r) => r.role === role);
-                return [
-                  <tr key={`h-${role}`} data-testid={`fm-group-${role}`} className="bg-[var(--paper)]">
-                    <td colSpan={7} className="px-2.5 py-1.5">
-                      {groupHead(role)}
-                    </td>
-                  </tr>,
-                  ...groupRows.map((row) => (
-                    <tr key={row.key} data-testid="fm-seg-row" className="border-b border-[var(--border)]/60 align-top last:border-b-0">
-                      <td className="whitespace-nowrap px-2.5 py-2">{segCell(row)}</td>
-                      <td className={`${CORE_CELL} border-l-2 border-l-[var(--border)] px-2.5 py-2`}>{sidePill(row)}</td>
-                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>{row.duration ?? '—'}</td>
-                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>{traumaCell(row)}</td>
-                      <td className="border-l-2 border-l-[var(--border)] px-2.5 py-2">{vrsInput(row)}</td>
-                      <td className="px-2.5 py-2">{painfulCell(row)}</td>
-                      <td className="px-1 py-2">{removeBtn(row)}</td>
-                    </tr>
-                  )),
-                  ...(groupRows.length === 0 && role !== 'Int'
-                    ? [
-                        <tr key={`e-${role}`}>
-                          <td colSpan={7} className="px-2.5 py-2 text-xs text-[var(--muted)]">
-                            {emptyText(role)}
-                          </td>
-                        </tr>,
-                      ]
-                    : []),
-                ];
-              })}
+              {rows.map((row) => (
+                <tr
+                  key={row.key}
+                  data-testid="fm-seg-row"
+                  className="border-b border-[var(--border)]/60 align-top last:border-b-0"
+                >
+                  <td className="whitespace-nowrap px-2.5 py-2">{segCell(row)}</td>
+                  <td className="px-2.5 py-2">{sidePill(row)}</td>
+                  <td className="px-2.5 py-2">{vrsInput(row)}</td>
+                  <td className="px-2.5 py-2">{painfulCell(row)}</td>
+                  <td className="px-1 py-2">{removeBtn(row)}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       )}
+
+      {addButtons}
 
       {note && (
         <p role="status" data-testid="fm-seg-note" className="text-xs text-[var(--muted)]">
@@ -371,15 +382,35 @@ export function FmSegmentsCard({
       )}
 
       {adding && !readOnly && (
-        <div data-testid="fm-seg-picker" className="space-y-2 rounded-lg border border-dashed border-[var(--teal)] bg-[var(--teal-light)]/40 p-2.5">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${GROUP_LABEL} picker`}>
-            <span className="text-xs font-semibold text-[var(--ink)]">Add to {adding === 'SiPa' ? 'primary' : 'concurrent'}:</span>
+        <div
+          data-testid="fm-seg-picker"
+          className="space-y-2 rounded-lg border border-dashed border-[var(--teal)] bg-[var(--teal-light)]/40 p-2.5"
+        >
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label={`${GROUP_LABEL} picker`}
+          >
+            <span className="text-xs font-semibold text-[var(--ink)]">
+              Add to {adding === 'SiPa' ? 'primary' : 'concurrent'}:
+            </span>
             {COMPLAINT_AREA_GROUPS.map((g) => (
-              <ChipButton key={g.key} selected={group === g.key} onClick={() => { setGroup(g.key); setChosenSegment(null); }}>
+              <ChipButton
+                key={g.key}
+                selected={group === g.key}
+                onClick={() => {
+                  setGroup(g.key);
+                  setChosenSegment(null);
+                }}
+              >
                 {g.label}
               </ChipButton>
             ))}
-            <Button type="button" onClick={closePicker} className="ml-auto px-2 text-xs text-[var(--muted)] hover:text-[var(--ink)]">
+            <Button
+              type="button"
+              onClick={closePicker}
+              className="ml-auto px-2 text-xs text-[var(--muted)] hover:text-[var(--ink)]"
+            >
               Cancel
             </Button>
           </div>
@@ -391,7 +422,11 @@ export function FmSegmentsCard({
             ))}
           </div>
           {chosenSegment && (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Which area">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Which area"
+            >
               <span className="text-xs">
                 <b className="font-num">{chosenSegment}</b> covers several areas — which one?
               </span>
@@ -403,7 +438,11 @@ export function FmSegmentsCard({
             </div>
           )}
           {blocked && (
-            <div role="alert" data-testid="fm-seg-blocked" className="space-y-1.5 rounded-md border border-[var(--amber)]/50 bg-[var(--amber-light)] px-2.5 py-2 text-xs">
+            <div
+              role="alert"
+              data-testid="fm-seg-blocked"
+              className="space-y-1.5 rounded-md border border-[var(--amber)]/50 bg-[var(--amber-light)] px-2.5 py-2 text-xs"
+            >
               <p>
                 {blocked.why === 'chain'
                   ? `${COMPLAINT_AREAS[blocked.area].label} is not next to the primary complaint's areas. One complaint covers neighbouring areas only.`
@@ -414,7 +453,11 @@ export function FmSegmentsCard({
                   type="button"
                   onClick={() => {
                     const area = blocked.area;
-                    changeComplaint((cc) => addConcurrentArea(cc, area, crypto.randomUUID()), `${COMPLAINT_AREAS[area].label} to the concurrent complaints`, 'Added');
+                    changeComplaint(
+                      (cc) => addConcurrentArea(cc, area, crypto.randomUUID()),
+                      `${COMPLAINT_AREAS[area].label} to the concurrent complaints`,
+                      'Added'
+                    );
                     closePicker();
                   }}
                   className="rounded-full border border-[var(--teal)] bg-[var(--surface)] px-2.5 py-0.5 font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
@@ -425,14 +468,22 @@ export function FmSegmentsCard({
                   type="button"
                   onClick={() => {
                     const area = blocked.area;
-                    changeComplaint((cc) => promoteAreaToPrimary(cc, area, crypto.randomUUID()), 'the previous primary complaint to secondary', 'Moved');
+                    changeComplaint(
+                      (cc) => promoteAreaToPrimary(cc, area, crypto.randomUUID()),
+                      'the previous primary complaint to secondary',
+                      'Moved'
+                    );
                     closePicker();
                   }}
                   className="rounded-full border border-[var(--teal)] bg-[var(--surface)] px-2.5 py-0.5 font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
                 >
                   Make it the primary
                 </Button>
-                <Button type="button" onClick={() => setBlocked(null)} className="px-1 text-[var(--muted)] hover:text-[var(--ink)]">
+                <Button
+                  type="button"
+                  onClick={() => setBlocked(null)}
+                  className="px-1 text-[var(--muted)] hover:text-[var(--ink)]"
+                >
                   Cancel
                 </Button>
               </div>

@@ -52,22 +52,42 @@ export function FmTabs({
 
   const tabCls = (on: boolean) =>
     `inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-semibold transition-colors ${
-      on ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--surface)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+      on
+        ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--surface)]'
+        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
     }`;
 
   return (
     <div data-testid="fm-tabs" className="mb-2.5 flex flex-wrap items-center gap-1.5">
       {shown ? (
         <div role="tablist" aria-label="Note parts" className="flex flex-wrap items-center gap-1.5">
-          <Button type="button" role="tab" aria-selected={view === 'core'} onClick={() => onView('core')} className={tabCls(view === 'core')}>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={view === 'core'}
+            onClick={() => onView('core')}
+            className={tabCls(view === 'core')}
+          >
             Core
           </Button>
-          <Button type="button" role="tab" aria-selected={view === 'fm'} onClick={() => onView('fm')} className={tabCls(view === 'fm')}>
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={view === 'fm'}
+            onClick={() => onView('fm')}
+            className={tabCls(view === 'fm')}
+          >
             FM
             {badge > 0 && (
-              <span className="font-num rounded-full bg-[var(--teal-light)] px-1.5 text-[11px] tabular-nums text-[var(--teal-strong)]">{badge}</span>
+              <span className="font-num rounded-full bg-[var(--teal-light)] px-1.5 text-[11px] tabular-nums text-[var(--teal-strong)]">
+                {badge}
+              </span>
             )}
           </Button>
+        </div>
+      ) : null}
+      {shown && (
+        <>
           {!readOnly && !confirming && (
             <Button
               type="button"
@@ -79,8 +99,13 @@ export function FmTabs({
             </Button>
           )}
           {confirming && (
-            <span role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1 text-xs text-[var(--amber-strong)]">
-              Remove FM and its {badge} graded point{badge === 1 ? '' : 's'}?
+            <span
+              role="alert"
+              className="flex flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1 text-xs text-[var(--amber-strong)]"
+            >
+              {badge > 0
+                ? `Remove FM and its ${badge} graded point${badge === 1 ? '' : 's'}?`
+                : 'Remove FM and what you entered in it?'}
               <Button type="button" onClick={remove} className="font-semibold underline">
                 Remove
               </Button>
@@ -89,8 +114,9 @@ export function FmTabs({
               </Button>
             </span>
           )}
-        </div>
-      ) : (
+        </>
+      )}
+      {!shown && (
         <Button
           type="button"
           onClick={() => {

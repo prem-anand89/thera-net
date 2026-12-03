@@ -79,10 +79,11 @@ describe('FM Card 1 — segments', () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('TA');
     expect(rows[0].textContent).toContain('over 6 months');
-    expect(rows[0].textContent).toContain('Yes');
+    expect(rows[0].textContent).toContain('trauma');
+    expect(rows[0].textContent).toContain('Primary · from Chief complaint');
     expect((within(rows[0]).getByLabelText('TA VRS') as HTMLInputElement).value).toBe('6');
     expect(rows[2].textContent).toContain('LU');
-    expect(screen.getByTestId('fm-group-PaConc')).toBeTruthy();
+    expect(rows[2].textContent).toContain('Concurrent · from Chief complaint');
     expect(within(rows[0]).getByRole('button', { name: '+ Stairs ↓' })).toBeTruthy();
   });
 
@@ -100,7 +101,7 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaint.complaintAreas = ['ankle'];
     open(p);
-    fireEvent.click(within(screen.getByTestId('fm-group-SiPa')).getByRole('button', { name: '+ Add segment' }));
+    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Primary segment' }));
     fireEvent.click(within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ }));
     expect(read().chiefComplaint.complaintAreas).toEqual(['ankle', 'knee']);
     expect(screen.getAllByTestId('fm-seg-row')).toHaveLength(3);
@@ -112,7 +113,7 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaint.complaintAreas = ['ankle', 'knee'];
     open(p);
-    fireEvent.click(within(screen.getByTestId('fm-group-SiPa')).getByRole('button', { name: '+ Add segment' }));
+    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Primary segment' }));
     fireEvent.click(within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /CX Hip/ }));
     const which = screen.getByRole('group', { name: 'Which area' });
     expect(which.textContent).toContain('covers several areas');
@@ -122,7 +123,7 @@ describe('FM Card 1 — segments', () => {
 
   it('an off-chain segment asks: Add as secondary complaint', () => {
     open(ankle());
-    fireEvent.click(within(screen.getByTestId('fm-group-SiPa')).getByRole('button', { name: '+ Add segment' }));
+    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Primary segment' }));
     const picker = screen.getByTestId('fm-seg-picker');
     fireEvent.click(within(picker).getByRole('button', { name: 'Upper limb' }));
     fireEvent.click(within(picker).getByRole('button', { name: /CA Wrist/ }));
@@ -134,7 +135,7 @@ describe('FM Card 1 — segments', () => {
 
   it('adding under Concurrent creates a secondary complaint', () => {
     open(ankle());
-    fireEvent.click(within(screen.getByTestId('fm-group-PaConc')).getByRole('button', { name: '+ Add segment' }));
+    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Concurrent segment' }));
     const picker = screen.getByTestId('fm-seg-picker');
     fireEvent.click(within(picker).getByRole('button', { name: 'Upper limb' }));
     fireEvent.click(within(picker).getByRole('button', { name: /DI Hand/ }));
@@ -157,7 +158,7 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaintCarried = { from: '2026-11-01', confirmed: true };
     open(p);
-    fireEvent.click(within(screen.getByTestId('fm-group-PaConc')).getByRole('button', { name: '+ Add segment' }));
+    fireEvent.click(within(screen.getByTestId('fm-seg-add')).getByRole('button', { name: '+ Concurrent segment' }));
     fireEvent.click(within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ }));
     expect(read().chiefComplaintCarried?.confirmed).toBe(false);
   });
@@ -189,7 +190,7 @@ describe('FM Card 1 — header and phone layout', () => {
     expect(screen.queryByRole('table')).toBeNull();
     const rows = screen.getAllByTestId('fm-seg-row');
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText('Duration')).toBeTruthy();
+    expect(within(rows[0]).getByText('VRS')).toBeTruthy();
     fireEvent.change(within(rows[1]).getByLabelText('GE VRS'), { target: { value: '3' } });
     expect(readFm(read())?.segments).toEqual([{ segment: 'GE', side: 'Right', vrs: 3 }]);
   });

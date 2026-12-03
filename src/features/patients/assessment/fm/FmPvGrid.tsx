@@ -414,16 +414,16 @@ export function FmPvGrid({
                 </td>
               </tr>
             )}
-            {shownVisits.map((v) => {
+            {shownVisits.map((v, vi) => {
               const vCells = new Map((v.fm.cells ?? []).filter((c) => c.grade).map((c) => [cellKey(c), c]));
               const segs = [...new Set([...vCells.values()].map((c) => c.segment))].sort(bySegmentOrder);
               return [
-                <tr key={`b-${v.date}-${v.kind}`}>
+                <tr key={`b-${vi}-${v.date}-${v.kind}`}>
                   <td colSpan={colCount} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                     Earlier visit · {dm(v.date)} {v.kind === 'session' ? 'session note' : 'assessment'}
                   </td>
                 </tr>,
-                ...segs.map((seg) => renderRow(seg, { date: v.date, cells: vCells }, true, `p-${v.date}-${v.kind}-${seg}`)),
+                ...segs.map((seg) => renderRow(seg, { date: v.date, cells: vCells }, true, `p-${vi}-${v.date}-${v.kind}-${seg}`)),
               ];
             })}
             {showDate && (
