@@ -818,14 +818,13 @@ describe('print — Fascial Manipulation block', () => {
     expect(text('Reasoning')).toBe('Density chain · Ascending lateral line.');
   });
 
-  it('prints Card 1\'s painful movements with the VRS as Pre (even untyped) and the visit\'s response', async () => {
+  it('prints the complaint\'s painful movements with its pain now as Pre (even untyped) and the visit\'s response', async () => {
     const { emptyPayloadV14 } = await import('./catalogs');
     const p = emptyPayloadV14();
-    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right', painProfile: { nrs: { current: 6 }, aggravating: ['Squat'], easing: [] } };
     p.modules = {
       fm: {
         version: '1.0',
-        segments: [{ segment: 'GE', side: 'Right', vrs: 6, painful: ['Squat'] }],
         cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true }],
         moVe: [{ segment: 'GE', side: 'Right', movement: 'Squat', post: 3 }],
         notes: 'Avoid deep squats for 24 h.',

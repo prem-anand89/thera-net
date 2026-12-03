@@ -23,11 +23,10 @@ const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) a
 
 function ankle(): AssessmentPayloadV14 {
   const p = emptyPayloadV14();
-  p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['ankle'], anatomicalRegion: 'Ankle / Foot', side: 'Right', primaryComplaint: ['Pain'], painProfile: { nrs: { current: 6 }, aggravating: [], easing: [] } };
+  p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['ankle'], anatomicalRegion: 'Ankle / Foot', side: 'Right', primaryComplaint: ['Pain'], painProfile: { nrs: { current: 6 }, aggravating: ['Single-leg hop', 'Inversion'], easing: [] } };
   p.modules = {
     fm: {
       version: '1.0',
-      segments: [{ segment: 'TA', side: 'Right', painful: ['Single-leg hop', 'Inversion'] }],
       cells: [{ segment: 'TA', side: 'Right', plane: 'La', grade: '3+', treated: true }, { segment: 'GE', side: 'Right', plane: 'La', grade: '2' }],
     },
   };
@@ -35,7 +34,7 @@ function ankle(): AssessmentPayloadV14 {
 }
 
 describe('FM Card 5 — Mo/Ve & re-check', () => {
-  it('Mo/Ve rows follow Card 1\'s painful movements with Pre = the VRS; typing Post shows the change', () => {
+  it('Mo/Ve rows follow the complaint\'s painful movements with Pre = its pain now; typing Post shows the change', () => {
     render(<Harness initial={ankle()} />);
     const rows = screen.getAllByTestId('fm-move-row');
     expect(rows).toHaveLength(2);

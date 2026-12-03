@@ -1,6 +1,8 @@
 /**
- * FM Card 1 — Segments (FM plan rev 3.1, §4.1). The rows are READ from the Chief complaint (never copied); adding or
- * removing one changes the complaint through the area-picker rules, with Undo. VRS and painful movements are FM-only.
+ * FM Card 1 — Segments (FM plan rev 3.1, §4.1; redesigned 2026-12-03). One row per complaint: its segment codes on one
+ * line, then its facts once — side, since, trauma, Rec/Con, pain and painful movements — all READ from the Chief
+ * complaint (or the concurrent complaint) and written back to it. Adding or removing a segment changes the complaint
+ * through the area-picker rules, with Undo. Only Int rows are FM's own.
  */
 import { useState } from 'react';
 import { Button } from '@/components/Button';
@@ -20,20 +22,23 @@ import type {
 import {
   addConcurrentArea,
   addPrimaryArea,
-  fmSegmentRows,
+  fmComplaintGroups,
   painfulSuggestionGroups,
-  patchSegmentExtra,
+  setGroupPain,
+  setGroupPainful,
+  setGroupSeverity,
   removeSegmentFromComplaint,
   segmentAreaOptions,
-  isMidlineSegment,
   segmentsOfGroup,
   setHeadSegment,
   setRowDuration,
   setRowOnset,
   setRowSide,
   unconfirmCarried,
+  type FmComplaintGroup,
   type FmRole,
   type FmSegmentRow,
+  type FmSeverity,
 } from '@/domain/fm/fmBridge';
 import {
   readFm,
@@ -52,11 +57,6 @@ const GROUP_LABEL = 'Segment';
 const segmentName = (s: FmSegment): string =>
   SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
 
-/** Card 1 column bands (owner, 2026-12-03): grey = read from the Chief complaint, teal = FM's own entries. */
-const CORE_COL = 'bg-[#f8f8f7]';
-const CORE_CELL = 'bg-[#f8f8f7] text-[#4b5257]';
-const FM_COL = 'bg-[var(--teal-mist)] text-[var(--teal-strong)]';
-
 /** Onset as Core stores it; the Yes / No in front is what the Trauma column has always meant. */
 const ONSET_CHOICES: readonly { key: NonNullable<ChiefComplaintV14['onset']>; label: string }[] = [
   { key: 'Insidious', label: 'No · gradual' },
@@ -66,11 +66,18 @@ const ONSET_CHOICES: readonly { key: NonNullable<ChiefComplaintV14['onset']>; la
 ];
 const DURATION_UNITS: readonly SinceUnit[] = ['days', 'weeks', 'months', 'years'];
 
-const ROLE_HEAD: Readonly<Record<FmRole, { title: string; note: string }>> = {
-  SiPa: { title: 'Primary · SiPa', note: 'neighbouring segments only' },
-  PaConc: { title: 'Concurrent · PaConc', note: 'creates a secondary complaint' },
-  Int: { title: 'Internal · Int', note: 'FM only' },
+const ROLE_HEAD: Readonly<Record<FmRole, { title: string; code: string; stripe: string }>> = {
+  SiPa: { title: 'Primary complaint', code: 'SiPa', stripe: 'border-l-[var(--teal)]' },
+  PaConc: { title: 'Concurrent complaint', code: 'PaConc', stripe: 'border-l-[var(--amber)]' },
+  Int: { title: 'Internal', code: 'Int', stripe: 'border-l-[#8a949b]' },
 };
+const SEVERITIES: readonly FmSeverity[] = ['Mild', 'Moderate', 'Severe'];
+/** A quiet choice in a table cell: reads as text with a caret; the border shows on hover and focus. */
+const GHOST =
+  'h-8 max-w-full rounded-md border bg-transparent px-1.5 text-[13px] hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
+const ghost = (set: boolean) =>
+  `${GHOST} ${set ? 'border-transparent text-[var(--ink)]' : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)]'}`;
+const HEADS = ['Segments', 'Side', 'Since', 'Trauma', 'Rec/Con', 'Pain', 'Painful movements'] as const;
 
 export function FmSegmentsCard({
   payload,
@@ -85,7 +92,7 @@ export function FmSegmentsCard({
   isPhone?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
-  const rows = fmSegmentRows(payload);
+  const groups = fmComplaintGroups(payload);
   const fm = readFm(payload);
   const [adding, setAdding] = useState<'SiPa' | 'PaConc' | null>(null);
   const [group, setGroup] = useState<ComplaintAreaGroup>('ll');
@@ -178,105 +185,108 @@ export function FmSegmentsCard({
     changeComplaint(() => result.chiefComplaint, `${row.segment} from the complaint`, 'Removed');
   }
 
-  const groupHead = (role: FmRole) => (
-    <>
-      <span className="mr-2 text-xs font-semibold text-[var(--teal-strong)]">
-        {ROLE_HEAD[role].title}
-      </span>
-      {!readOnly && role !== 'Int' && (
-        <Button
-          type="button"
-          onClick={() => {
-            setAdding(role);
-            setChosenSegment(null);
-            setBlocked(null);
-          }}
-          className="mr-2 rounded-full border border-dashed border-[var(--teal)] px-2 text-[11px] font-semibold leading-5 text-[var(--teal)] hover:bg-[var(--teal-light)]"
-        >
-          + Add segment
-        </Button>
-      )}
-      <span className="text-[11px] text-[var(--muted)]">{ROLE_HEAD[role].note}</span>
-    </>
-  );
-  const emptyText = (role: FmRole) =>
-    role === 'SiPa'
-      ? 'No primary segment yet — add one, or record the Chief complaint. Optional: you can go straight to the grid.'
-      : 'None.';
-  const segCell = (row: FmSegmentRow) => (
-    <>
-      <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}
-      {row.fromCore && (
-        <span className="block text-[11px] text-[var(--muted)]">
-          ↳ Chief complaint{row.radiates ? ' · radiates' : ''}
+  const openPicker = (role: 'SiPa' | 'PaConc') => {
+    setAdding(role);
+    setChosenSegment(null);
+    setBlocked(null);
+  };
+  const isHead = (s: FmSegment) => s === 'CP' || s === 'CP1' || s === 'CP2' || s === 'CP3';
+  /** The complaint's segment codes on one line; each can be removed. A radiated-to segment is marked ↗. */
+  const codesCell = (g: FmComplaintGroup) => (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        {g.rows.map((row) => (
+          <span
+            key={row.key}
+            data-testid="fm-seg-row"
+            title={`${segmentName(row.segment)}${row.radiates ? ' · pain radiates here' : ''}`}
+            className="inline-flex items-center gap-0.5"
+          >
+            <span className="font-num text-sm font-semibold tracking-wide">{row.segment}</span>
+            {row.radiates && (
+              <span className="text-xs text-[var(--muted)]" aria-label="radiates">
+                ↗{row.side && row.side !== g.sideRow?.side ? ` ${row.side[0]}` : ''}
+              </span>
+            )}
+            {!readOnly && (
+              <Button
+                type="button"
+                aria-label={`Remove ${row.segment}`}
+                onClick={() => removeRow(row)}
+                className="inline-flex h-6 w-5 items-center justify-center rounded text-[11px] text-[#8a949b] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+              >
+                ✕
+              </Button>
+            )}
+          </span>
+        ))}
+        {!readOnly && g.role !== 'Int' && (
+          <Button
+            type="button"
+            onClick={() => openPicker(g.role as 'SiPa' | 'PaConc')}
+            className="text-xs font-semibold text-[var(--teal)] hover:underline"
+          >
+            + Segment
+          </Button>
+        )}
+      </div>
+      {g.rows.some((r) => isHead(r.segment)) && !readOnly && (
+        <span className="flex gap-1" role="group" aria-label="Head segment">
+          {(['CP', 'CP1', 'CP2', 'CP3'] as const).map((c) => (
+            <ChipButton
+              key={c}
+              selected={g.rows.some((r) => r.segment === c)}
+              onClick={() => updateFm((cur) => setHeadSegment(cur, c))}
+            >
+              {c}
+            </ChipButton>
+          ))}
         </span>
       )}
-      {(row.segment === 'CP' ||
-        row.segment === 'CP1' ||
-        row.segment === 'CP2' ||
-        row.segment === 'CP3') &&
-        !readOnly && (
-          <span className="mt-1 flex gap-1" role="group" aria-label="Head segment">
-            {(['CP', 'CP1', 'CP2', 'CP3'] as const).map((c) => (
-              <ChipButton
-                key={c}
-                selected={row.segment === c}
-                onClick={() => updateFm((cur) => setHeadSegment(cur, c))}
-              >
-                {c}
-              </ChipButton>
-            ))}
-          </span>
-        )}
-    </>
+    </div>
   );
-  const vrsInput = (row: FmSegmentRow) => (
-    <ScoreInput
-      label={`${row.segment} VRS`}
-      title={row.vrsSuggested ? 'Suggested from the pain score — type to change' : undefined}
-      disabled={readOnly}
-      value={row.vrs}
-      muted={row.vrsSuggested}
-      onValue={(v) => updateFm((cur) => patchSegmentExtra(cur, row, { vrs: v }))}
-    />
-  );
-  const painfulCell = (row: FmSegmentRow) => (
-    <PainfulMovementsCell
-      segment={row.segment}
-      selected={row.painful}
-      groups={painfulSuggestionGroups(payload, row)}
-      readOnly={readOnly}
-      onChange={(next) => updateFm((cur) => patchSegmentExtra(cur, row, { painful: next }))}
-    />
-  );
-  const removeBtn = (row: FmSegmentRow) =>
-    !readOnly && (
-      <Button
-        type="button"
-        aria-label={`Remove ${row.segment}`}
-        onClick={() => removeRow(row)}
-        className="min-h-8 min-w-8 rounded-md px-2 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+  /** Side, written back to where Core keeps it; a complaint whose segments are all midline has none. */
+  const sideCell = (g: FmComplaintGroup) => {
+    const row = g.sideRow;
+    if (!row) return <span className="text-[var(--muted)]">—</span>;
+    return (
+      <select
+        aria-label={`${g.main.segment} side`}
+        disabled={readOnly}
+        value={row.side ?? ''}
+        onChange={(e) =>
+          e.target.value &&
+          onChange((prev) => unconfirmCarried(setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')))
+        }
+        className={ghost(Boolean(row.side))}
       >
-        ✕
-      </Button>
+        {!row.side && <option value="">Not set</option>}
+        <option value="Left">Left</option>
+        <option value="Right">Right</option>
+        <option value="Bilateral">Both</option>
+      </select>
     );
-  /** Trauma and its onset in one quiet dropdown; it writes the complaint's onset (Core's Gradual / Flare-up / Sudden / Post-surgical). */
-  const onsetCell = (row: FmSegmentRow) =>
-    readOnly || !row.fromCore ? (
-      traumaCell(row)
-    ) : (
+  };
+  /** Trauma and its onset in one quiet dropdown; it writes the complaint's onset (Gradual / Flare-up / Sudden / Post-surgical). */
+  const onsetCell = (g: FmComplaintGroup) => {
+    const row = g.main;
+    if (readOnly || !row.fromCore)
+      return row.trauma === 'Yes' ? (
+        <span className="font-semibold text-[var(--amber-strong)]">{ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? 'Yes'}</span>
+      ) : (
+        <span className={row.onset ? '' : 'text-[var(--muted)]'}>{ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? row.trauma ?? '—'}</span>
+      );
+    return (
       <select
         aria-label={`${row.segment} trauma and onset`}
         value={row.onset ?? ''}
         onChange={(e) =>
           e.target.value &&
-          onChange((prev) =>
-            setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>)
-          )
+          onChange((prev) => setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>))
         }
-        className={`h-8 rounded-md border bg-[var(--surface)] px-1.5 text-xs font-semibold focus:border-[var(--teal)] focus:outline-none ${row.trauma === 'Yes' ? 'border-[var(--amber)] text-[var(--amber-strong)]' : row.onset ? 'border-[var(--border)]' : 'border-dashed border-[var(--border)] text-[var(--muted)]'}`}
+        className={`${ghost(Boolean(row.onset))} ${row.trauma === 'Yes' ? 'font-semibold text-[var(--amber-strong)]' : ''}`}
       >
-        {!row.onset && <option value="">Onset…</option>}
+        {!row.onset && <option value="">Not set</option>}
         {ONSET_CHOICES.map((o) => (
           <option key={o.key} value={o.key}>
             {o.label}
@@ -284,47 +294,46 @@ export function FmSegmentsCard({
         ))}
       </select>
     );
-  /** Duration: the complaint's exact number and unit, typed here; one worked out from a date stays read-only. */
-  const durationCell = (row: FmSegmentRow) => {
+  };
+  /** Since: the complaint's exact number and unit, typed here; one worked out from a date stays read-only. */
+  const durationCell = (g: FmComplaintGroup) => {
+    const row = g.main;
     if (readOnly || !row.fromCore || row.durationDerived) {
       return (
         <>
           {row.duration ?? '—'}
           {row.durationDerived && !readOnly && (
-            <span className="block text-[11px] text-[var(--muted)]">
-              from the injury / surgery date
-            </span>
+            <span className="block text-xs text-[var(--muted)]">from the injury / surgery date</span>
           )}
         </>
       );
     }
-    const unit = row.durationExact?.unit ?? unitDraft[row.key] ?? 'weeks';
+    const unit = row.durationExact?.unit ?? unitDraft[g.key] ?? 'weeks';
     return (
       <span className="inline-flex flex-col items-start gap-0.5">
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-center gap-0.5">
           <input
             type="text"
             inputMode="numeric"
             aria-label={`${row.segment} duration`}
-            placeholder="e.g. 6"
+            placeholder="–"
             value={row.durationExact?.n ?? ''}
             onChange={(e) => {
               const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
               const n = digits ? parseInt(digits, 10) : 0;
               onChange((prev) => setRowDuration(prev, row, n > 0 ? { n, unit } : null));
             }}
-            className="font-num h-8 w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none"
+            className={`font-num h-8 w-10 rounded-md border bg-transparent text-center text-[13px] tabular-nums placeholder:text-[var(--muted)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none ${row.durationExact || row.duration ? 'border-transparent' : 'border-dashed border-[var(--amber)]'}`}
           />
           <select
             aria-label={`${row.segment} duration unit`}
             value={unit}
             onChange={(e) => {
               const u = e.target.value as SinceUnit;
-              setUnitDraft((d) => ({ ...d, [row.key]: u }));
-              if (row.durationExact)
-                onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
+              setUnitDraft((d) => ({ ...d, [g.key]: u }));
+              if (row.durationExact) onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
             }}
-            className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs focus:border-[var(--teal)] focus:outline-none"
+            className={`${GHOST} border-transparent px-1`}
           >
             {DURATION_UNITS.map((u) => (
               <option key={u} value={u}>
@@ -335,54 +344,80 @@ export function FmSegmentsCard({
         </span>
         {/* A band without an exact number (older notes) stays visible instead of being squeezed into the field. */}
         {!row.durationExact && row.duration && (
-          <span data-testid="fm-duration-band" className="text-[11px] text-[var(--muted)]">
+          <span data-testid="fm-duration-band" className="text-xs text-[var(--muted)]">
             recorded: {row.duration}
           </span>
         )}
       </span>
     );
   };
-  const traumaText = (row: FmSegmentRow) =>
-    row.trauma ? (row.trauma === 'Yes' ? 'Yes' : 'No') : '—';
-  const traumaCell = (row: FmSegmentRow) =>
-    row.trauma === 'Yes' ? (
-      <span className="rounded-full bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]">
-        Yes
-      </span>
-    ) : (
-      <span className="text-[var(--muted)]">{traumaText(row)}</span>
-    );
-  /**
-   * Side comes from the Chief complaint (or the concurrent complaint) and is shown as a quiet dropdown: change it here
-   * and it is written back to where Core keeps it. Midline segments have none. A missing side reads "Side…".
-   */
-  const sidePill = (row: FmSegmentRow) =>
-    isMidlineSegment(row.segment) ? (
-      <span className="text-[var(--muted)]">—</span>
-    ) : (
+  /** Pain now: the Chief complaint's NRS (or an Int row's own); a concurrent complaint has a severity instead. */
+  const painCell = (g: FmComplaintGroup) =>
+    g.role === 'PaConc' ? (
       <select
-        aria-label={`${row.segment} side`}
+        aria-label={`${g.main.segment} severity`}
         disabled={readOnly}
-        value={row.side ?? ''}
+        value={g.severity ?? ''}
         onChange={(e) =>
-          e.target.value &&
           onChange((prev) =>
-            unconfirmCarried(
-              setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')
-            )
+            unconfirmCarried(setGroupSeverity(prev, g, (e.target.value || null) as FmSeverity | null))
           )
         }
-        className={`h-8 rounded-md border bg-[var(--surface)] px-1.5 text-xs font-semibold focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${row.side ? 'border-[var(--border)]' : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)]'}`}
+        className={ghost(Boolean(g.severity))}
       >
-        {!row.side && <option value="">Side…</option>}
-        <option value="Left">Left</option>
-        <option value="Right">Right</option>
-        <option value="Bilateral">Both</option>
+        <option value="">Not set</option>
+        {SEVERITIES.map((v) => (
+          <option key={v} value={v}>
+            {v}
+          </option>
+        ))}
       </select>
+    ) : (
+      <ScoreInput
+        label={`${g.main.segment} pain`}
+        disabled={readOnly}
+        value={g.pain}
+        onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPain(prev, g, v)))}
+      />
     );
-
-  const groups: FmRole[] = ['SiPa', 'PaConc', 'Int'];
-  const visibleGroups = groups.filter((r) => r !== 'Int' || rows.some((x) => x.role === 'Int'));
+  const painfulCell = (g: FmComplaintGroup) => (
+    <PainfulMovementsCell
+      segment={g.main.segment}
+      selected={g.painful}
+      groups={painfulSuggestionGroups(payload, g)}
+      readOnly={readOnly}
+      onChange={(next) => onChange((prev) => unconfirmCarried(setGroupPainful(prev, g, next)))}
+    />
+  );
+  const recConCell = (g: FmComplaintGroup) => (
+    <span className={g.main.recCon ? '' : 'text-[var(--muted)]'}>{g.main.recCon ?? '—'}</span>
+  );
+  const cells = (g: FmComplaintGroup) => [
+    codesCell(g),
+    sideCell(g),
+    durationCell(g),
+    onsetCell(g),
+    recConCell(g),
+    painCell(g),
+    painfulCell(g),
+  ];
+  const groupHead = (g: FmComplaintGroup | null, role: FmRole) => (
+    <div className="flex flex-wrap items-center gap-2 px-3 pb-1 pt-2.5">
+      <span className="text-sm font-semibold text-[var(--ink)]">{ROLE_HEAD[role].title}</span>
+      <span className="font-mono rounded bg-[var(--paper)] px-1.5 text-xs text-[var(--muted)]">{ROLE_HEAD[role].code}</span>
+      {!g && role === 'SiPa' && !readOnly && (
+        <Button type="button" onClick={() => openPicker('SiPa')} className="text-xs font-semibold text-[var(--teal)] hover:underline">
+          + Segment
+        </Button>
+      )}
+    </div>
+  );
+  const boxCls = (role: FmRole) =>
+    `overflow-hidden rounded-xl border border-l-4 border-[var(--border)] bg-[var(--surface)] ${ROLE_HEAD[role].stripe}`;
+  const primaryGroups = groups.filter((g) => g.role === 'SiPa');
+  const ordered = [...primaryGroups, ...groups.filter((g) => g.role === 'PaConc'), ...groups.filter((g) => g.role === 'Int')];
+  const emptyPrimary =
+    'No primary segment yet — add one, or record the Chief complaint. Optional: you can go straight to the grid.';
 
   return (
     <section
@@ -393,159 +428,86 @@ export function FmSegmentsCard({
       <FmCardHeader
         number={1}
         title="Segments"
-        hint="Rows marked ↳ are read from the Chief complaint; adding or removing one changes the complaint"
+        hint="One row per complaint. Side, since, trauma, pain and movements are the complaint's own — a change here changes the Chief complaint"
       />
 
-      {isPhone ? (
-        // Phone: one block per segment (owner, 2026-12-03: keep the content, improve the layout for phones).
-        <div className="space-y-2">
-          {visibleGroups.map((role) => {
-            const groupRows = rows.filter((r) => r.role === role);
-            return (
-              <div key={role} className="space-y-1.5">
-                <div
-                  data-testid={`fm-group-${role}`}
-                  className="rounded-md bg-[var(--paper)] px-2.5 py-0.5"
-                >
-                  {groupHead(role)}
-                </div>
-                {groupRows.map((row) => (
-                  <div
-                    key={row.key}
-                    data-testid="fm-seg-row"
-                    className="space-y-2 rounded-lg border border-[var(--border)] p-2.5 text-[13px]"
-                  >
-                    <div className="flex items-start gap-2">
-                      <div className="min-w-0 flex-1">{segCell(row)}</div>
-                      {sidePill(row)}
-                      {removeBtn(row)}
-                    </div>
-                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                          Duration
-                        </dt>
-                        <dd className="m-0">{durationCell(row)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                          Trauma
-                        </dt>
-                        <dd className="m-0">{onsetCell(row)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                          Rec/Con
-                        </dt>
-                        <dd className="m-0">{row.recCon ?? '—'}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                          VRS
-                        </dt>
-                        <dd className="m-0">{vrsInput(row)}</dd>
-                      </div>
-                    </dl>
-                    <div>
-                      <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                        Painful movements
-                      </div>
-                      {painfulCell(row)}
-                    </div>
+      {primaryGroups.length === 0 && (
+        <section data-testid="fm-group-SiPa" aria-label="Primary complaint" className={boxCls('SiPa')}>
+          {groupHead(null, 'SiPa')}
+          <p className="px-3 pb-3 text-[13px] text-[var(--muted)]">{emptyPrimary}</p>
+        </section>
+      )}
+
+      {ordered.map((g, i) => (
+        <section
+          key={g.key}
+          data-testid={`fm-group-${g.role}`}
+          aria-label={ROLE_HEAD[g.role].title}
+          className={boxCls(g.role)}
+        >
+          {groupHead(g, g.role)}
+          {isPhone ? (
+            // Phone: the same facts stacked, two to a line (owner, 2026-12-03).
+            <div className="space-y-3 px-3 pb-3">
+              {codesCell(g)}
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+                {HEADS.slice(1, 6).map((h, k) => (
+                  <div key={h} className="min-w-0">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">{h}</dt>
+                    <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
                   </div>
                 ))}
-                {groupRows.length === 0 && role !== 'Int' && (
-                  <p className="px-2.5 text-xs text-[var(--muted)]">{emptyText(role)}</p>
-                )}
+              </dl>
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">Painful movements</div>
+                {painfulCell(g)}
               </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[640px] border-collapse text-[13px]">
-            <thead>
-              {/* Column tints (owner, 2026-12-03): the complaint's facts grey, FM's own entries teal; no band-title row. */}
-              <tr className="text-left text-[11px] uppercase tracking-wide">
-                <th className="whitespace-nowrap border-b border-[var(--border)] bg-[var(--paper)] px-2.5 py-1 font-semibold text-[var(--muted)]">
-                  Segment
-                </th>
-                {(['Side', 'Duration', 'Trauma', 'Rec/Con'] as const).map((h, i) => (
-                  <th
-                    key={h}
-                    className={`${CORE_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold text-[var(--muted)] ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}
-                  >
-                    {h}
-                  </th>
-                ))}
-                {(['VRS', 'Painful movements'] as const).map((h, i) => (
-                  <th
-                    key={h}
-                    className={`${FM_COL} whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1 font-semibold ${i === 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}
-                  >
-                    {h}
-                  </th>
-                ))}
-                <th
-                  className="border-b border-[var(--border)] bg-[var(--paper)]"
-                  aria-hidden="true"
-                />
-              </tr>
-            </thead>
-            <tbody>
-              {visibleGroups.map((role) => {
-                const groupRows = rows.filter((r) => r.role === role);
-                return [
-                  <tr
-                    key={`h-${role}`}
-                    data-testid={`fm-group-${role}`}
-                    className="bg-[var(--paper)]"
-                  >
-                    <td colSpan={8} className="px-2.5 py-0.5">
-                      {groupHead(role)}
-                    </td>
-                  </tr>,
-                  ...groupRows.map((row) => (
-                    <tr
-                      key={row.key}
-                      data-testid="fm-seg-row"
-                      className="border-b border-[var(--border)]/60 align-top last:border-b-0"
-                    >
-                      <td className="whitespace-nowrap px-2.5 py-2">{segCell(row)}</td>
-                      <td
-                        className={`${CORE_CELL} border-l-2 border-l-[var(--border)] px-2.5 py-2`}
-                      >
-                        {sidePill(row)}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] table-fixed border-collapse text-[13px]">
+                <colgroup>
+                  <col className="w-[150px]" />
+                  <col className="w-[92px]" />
+                  <col className="w-[128px]" />
+                  <col className="w-[160px]" />
+                  <col className="w-[72px]" />
+                  <col className="w-[104px]" />
+                  <col />
+                </colgroup>
+                <thead className={i === 0 ? '' : 'sr-only'}>
+                  <tr className="text-left text-[11px] uppercase tracking-wide">
+                    {HEADS.map((h) => (
+                      <th key={h} scope="col" className="border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)]">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="align-top">
+                    {cells(g).map((c, k) => (
+                      <td key={HEADS[k]} className="px-3 py-2">
+                        {c}
                       </td>
-                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
-                        {durationCell(row)}
-                      </td>
-                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
-                        {onsetCell(row)}
-                      </td>
-                      <td className={`${CORE_CELL} whitespace-nowrap px-2.5 py-2`}>
-                        {row.recCon ?? '—'}
-                      </td>
-                      <td className="border-l-2 border-l-[var(--border)] px-2.5 py-2">
-                        {vrsInput(row)}
-                      </td>
-                      <td className="px-2.5 py-2">{painfulCell(row)}</td>
-                      <td className="px-1 py-2">{removeBtn(row)}</td>
-                    </tr>
-                  )),
-                  ...(groupRows.length === 0 && role !== 'Int'
-                    ? [
-                        <tr key={`e-${role}`}>
-                          <td colSpan={8} className="px-2.5 py-2 text-xs text-[var(--muted)]">
-                            {emptyText(role)}
-                          </td>
-                        </tr>,
-                      ]
-                    : []),
-                ];
-              })}
-            </tbody>
-          </table>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ))}
+
+      {!readOnly && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={() => openPicker('PaConc')}
+            className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+          >
+            + Add concurrent
+          </Button>
         </div>
       )}
 

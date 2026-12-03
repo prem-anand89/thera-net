@@ -1,9 +1,9 @@
 /**
  * Card 5 — Movement verification (Mo/Ve) rules (FM plan rev 3.1, §4.5). The rows follow Card 1: every painful movement
- * recorded on a segment row is a Mo/Ve row (Pre defaults to that row's VRS); the therapist can add a movement of their
- * own. Only the numbers the therapist types (and their own rows) are stored in `moVe`. Pure.
+ * of a complaint is a Mo/Ve row, filed under the complaint's main segment (Pre defaults to the complaint's pain now);
+ * the therapist can add a movement of their own. Only the numbers the therapist types (and their own rows) are stored in `moVe`. Pure.
  */
-import { fmSegmentRows } from './fmBridge';
+import { fmComplaintGroups } from './fmBridge';
 import { FM_MOVE_PAIRS, readFm, type FmModuleV1, type FmMoVe, type FmMovePair, type FmRowSide, type FmSegment } from './fmPayload';
 import type { AssessmentPayloadV14 } from '../assessment/payload';
 
@@ -13,7 +13,7 @@ export interface MoVeRow {
   side?: FmRowSide;
   movement: string;
   pair?: FmMovePair;
-  /** Pre-treatment 0–10 (the segment's VRS until typed). */
+  /** Pre-treatment 0–10 (the complaint's pain now until typed). */
   pre?: number;
   post?: number;
   /** True when the movement comes from Card 1 (it cannot be removed here). */
@@ -29,8 +29,9 @@ export function moVeRows(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modul
   const stored = new Map((readFm(p)?.moVe ?? []).map((m) => [moVeKey(m), m]));
   const rows: MoVeRow[] = [];
   const seen = new Set<string>();
-  for (const r of fmSegmentRows(p)) {
-    for (const movement of r.painful) {
+  for (const g of fmComplaintGroups(p)) {
+    const r = { segment: g.main.segment, side: g.main.side, vrs: g.pain };
+    for (const movement of g.painful) {
       const key = moVeKey({ segment: r.segment, side: r.side, movement });
       if (seen.has(key)) continue;
       seen.add(key);

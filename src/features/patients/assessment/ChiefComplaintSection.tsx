@@ -113,6 +113,12 @@ const SECONDARY_RELATION = [
 const SYS_DURATION_OPTIONS = ['Days', 'Weeks', 'Months', 'Years'] as const;
 const SYS_FREQ_OPTIONS = ['Constant', 'Intermittent', 'Occasional'] as const;
 
+/** A chip list plus any chosen values it does not offer (picked in FM Card 1), so every choice can be seen and undone. */
+const withChosen = (offered: readonly string[], chosen: readonly string[] | undefined): string[] => [
+  ...offered,
+  ...(chosen ?? []).filter((m) => !offered.includes(m)),
+];
+
 export function ChiefComplaintSection({
   payload,
   onChange,
@@ -1490,7 +1496,8 @@ export function ChiefComplaintSection({
               <FieldRow label="Aggravating movements">
                 {cc.anatomicalRegion ? (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {AGGRAVATING_BY_REGION[cc.anatomicalRegion].map((mov) => (
+                    {/* The region's movements, then any chosen elsewhere (FM Card 1: from the exam or typed) so they can be taken off here. */}
+                    {withChosen(AGGRAVATING_BY_REGION[cc.anatomicalRegion], pain?.aggravating).map((mov) => (
                       <ChipButton
                         key={mov}
                         tone="concern"
@@ -1792,10 +1799,12 @@ export function ChiefComplaintSection({
                       });
                     });
                   };
-                  const secAgg =
+                  const secAgg = withChosen(
                     row.region && row.region in AGGRAVATING_BY_REGION
                       ? AGGRAVATING_BY_REGION[row.region as RegionKey]
-                      : [];
+                      : [],
+                    row.aggravating
+                  );
 
                   return (
                     <div

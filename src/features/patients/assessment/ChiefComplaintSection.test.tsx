@@ -509,6 +509,23 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     expect(read().chiefComplaint.painProfile?.aggravating).toEqual([]);
   });
 
+  it('a movement picked in FM that the region does not list shows as a chosen chip and can be taken off', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint = {
+      ...initial.chiefComplaint,
+      complaintAreas: ['knee'],
+      anatomicalRegion: 'Knee',
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+      painProfile: { nrs: {}, aggravating: ['Quadriceps'], easing: [] },
+    };
+    render(<Harness initial={initial} />);
+    const chip = screen.getByRole('button', { name: 'Quadriceps' });
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip);
+    expect(read().chiefComplaint.painProfile?.aggravating).toEqual([]);
+  });
+
   it('an old note without areas shows its recorded region', () => {
     const initial = emptyPayloadV14();
     initial.chiefComplaint = { ...initial.chiefComplaint, anatomicalRegion: 'Knee', side: 'Right' };

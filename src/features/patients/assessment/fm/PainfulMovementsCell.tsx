@@ -1,6 +1,6 @@
 /**
- * Card 1's painful-movements cell (owner, 2026-12-03): the chosen movements stay as small chips and everything else
- * lives behind one "Movements ▾" menu, so a row stays one or two lines and the segment table keeps its shape. The menu
+ * Card 1's painful-movements cell (owner, 2026-12-03): one line — the first chosen movements and "+N" — that opens a
+ * menu, so a complaint stays one row and the table keeps its shape. The menu
  * is a checklist in groups (from the complaint, from the exam, common for the region) with "+ other" at the bottom.
  * The menu is drawn in a portal with fixed placement, because the segment table scrolls sideways and would clip it.
  */
@@ -8,7 +8,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import type { PainfulGroup } from '@/domain/fm/fmBridge';
-import { ChipButton } from '../AssessmentControls';
 
 export function PainfulMovementsCell({
   segment,
@@ -82,22 +81,30 @@ export function PainfulMovementsCell({
   const rows: PainfulGroup[] = [chosenGroup, ...groups].filter((g) => g.items.length > 0);
 
   return (
-    <span ref={box} className="flex flex-wrap items-center gap-1">
-      {selected.map((m) => (
-        <ChipButton key={m} selected disabled={readOnly} onClick={() => toggle(m)}>
-          {m}
-        </ChipButton>
-      ))}
-      {!readOnly && (
+    <span ref={box} className="flex min-w-0 items-center">
+      {readOnly ? (
+        <span className="text-[13px]">{selected.length ? selected.join(', ') : '—'}</span>
+      ) : (
         <Button
           data-movements-btn=""
           type="button"
           aria-expanded={open}
           aria-label={`${segment} movements`}
+          title={selected.join(', ') || undefined}
           onClick={() => setOpen((v) => !v)}
-          className="min-h-7 rounded-full border border-dashed border-[var(--teal)] px-2.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+          className={`-mx-2 inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-md border border-transparent px-2 text-[13px] hover:border-[var(--border)] focus-visible:border-[var(--teal)] ${
+            selected.length ? 'text-[var(--ink)]' : 'font-semibold text-[var(--teal)]'
+          }`}
         >
-          {selected.length ? 'Movements' : 'Add movements'} {open ? '▴' : '▾'}
+          <span className="truncate">{selected.length ? selected.slice(0, 2).join(', ') : 'Add movements'}</span>
+          {selected.length > 2 && (
+            <span className="shrink-0 rounded-full bg-[var(--paper)] px-1.5 text-xs text-[var(--muted)]">
+              +{selected.length - 2}
+            </span>
+          )}
+          <span aria-hidden="true" className="shrink-0 text-[10px] text-[var(--muted)]">
+            {open ? '▲' : '▼'}
+          </span>
         </Button>
       )}
       {open && !readOnly && pos && createPortal(

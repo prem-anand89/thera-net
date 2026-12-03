@@ -1,7 +1,8 @@
 /**
  * Core ↔ FM (FM plan rev 3.1, §3). Core is the one home for complaint and history facts; FM Card 1 only READS them
  * (rows are derived every time, never copied in) and writes changes back through the same rules as the area picker.
- * FM stores only what is FM-only: VRS, painful movements, Int rows, notes.
+ * FM stores only what is FM-only: Int rows, the head refinement (CP1–3), notes. A complaint's pain and painful
+ * movements are the complaint's own (owner, 2026-12-03): one value per complaint, shared with Core in both directions.
  */
 import { AGGRAVATING_BY_REGION, bandFromExact } from '../assessment/catalogs';
 import {
@@ -39,6 +40,8 @@ export interface FmSegmentRow {
   radiates?: boolean;
   /** Read from the Chief complaint (false for an Int row, which is FM-only). */
   fromCore: boolean;
+  /** The concurrent complaint a PaConc row belongs to (its secondary complaint id). */
+  complaintId?: string;
   duration?: string;
   /** The exact duration the complaint holds (number + unit), when there is one. */
   durationExact?: { n: number; unit: SinceUnit };
@@ -49,9 +52,9 @@ export interface FmSegmentRow {
   trauma?: 'Yes' | 'No';
   /** The chart's Rec / Con: Intermittent pain reads Rec, Constant reads Con (the Chief complaint's pain pattern; concurrent complaints have none). */
   recCon?: 'Rec' | 'Con';
+  /** An Int row's own VRS (FM-only). Complaint rows share their complaint's pain: see `fmComplaintGroups`. */
   vrs?: number;
-  /** True when the VRS is the suggested pain score (main SiPa row) and not typed in FM. */
-  vrsSuggested?: boolean;
+  /** An Int row's own painful movements (FM-only); empty on complaint rows. */
   painful: string[];
 }
 
@@ -91,9 +94,6 @@ export function fmSegmentRows(
         : undefined;
     const segment: FmSegment = refined ? refined.segment : stecToFm(seed.segment);
     const side = rowSide(seed.side);
-    const extra = extras.find(
-      (e) => e.segment === segment && (e.side ?? undefined) === side && e.role !== 'Int'
-    );
     const secondary =
       seed.role === 'PaConc'
         ? (cc.secondaryComplaints ?? []).find((s) =>
@@ -101,8 +101,6 @@ export function fmSegmentRows(
           )
         : undefined;
     const source = secondary ?? cc;
-    const vrsSuggested =
-      extra?.vrs === undefined && seed.main && cc.painProfile?.nrs.current !== undefined;
     rows.push({
       key: `${segment}|${side ?? ''}|${seed.role}`,
       segment,
@@ -111,15 +109,14 @@ export function fmSegmentRows(
       ...(seed.main ? { main: true } : {}),
       ...(seed.radiates ? { radiates: true } : {}),
       fromCore: true,
+      ...(secondary ? { complaintId: secondary.id } : {}),
       duration: durationOf(source),
       ...(source.sinceExact ? { durationExact: source.sinceExact } : {}),
       ...(!secondary && cc.sinceDerivedFrom ? { durationDerived: true } : {}),
       ...(source.onset ? { onset: source.onset } : {}),
       trauma: traumaOf(source.onset),
       ...(!secondary && cc.painProfile?.pattern ? { recCon: cc.painProfile.pattern === 'Constant' ? ('Con' as const) : ('Rec' as const) } : {}),
-      vrs: extra?.vrs ?? (vrsSuggested ? cc.painProfile?.nrs.current : undefined),
-      ...(vrsSuggested ? { vrsSuggested: true } : {}),
-      painful: extra?.painful ?? [],
+      painful: [],
     });
   }
   for (const e of extras.filter((x) => x.role === 'Int')) {
@@ -136,68 +133,167 @@ export function fmSegmentRows(
   return rows;
 }
 
+export type FmSeverity = NonNullable<SecondaryComplaintV14['severity']>;
+
+/**
+ * One complaint in Card 1 (owner, 2026-12-03): its segments on one line and its facts once — side, duration, onset,
+ * Rec/Con, pain and painful movements. Primary = the Chief complaint (pain = NRS now, movements = aggravating);
+ * Concurrent = one secondary complaint (pain = its severity, movements = its aggravating); Int = one FM-only row.
+ */
+export interface FmComplaintGroup {
+  key: string;
+  role: FmRole;
+  complaintId?: string;
+  rows: FmSegmentRow[];
+  /** The row the complaint's facts are read from and written through (the main, non-radiating row). */
+  main: FmSegmentRow;
+  /** The row whose side stands for the complaint's side (none when every segment is midline). */
+  sideRow?: FmSegmentRow;
+  pain?: number;
+  severity?: FmSeverity;
+  painful: string[];
+}
+
+const secondaryOf = (cc: ChiefComplaintV14, id: string | undefined) =>
+  id ? (cc.secondaryComplaints ?? []).find((s) => s.id === id) : undefined;
+
+export function fmComplaintGroups(
+  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modules'>
+): FmComplaintGroup[] {
+  const cc = p.chiefComplaint;
+  const rows = fmSegmentRows(p);
+  const groups: FmComplaintGroup[] = [];
+  const make = (key: string, role: FmRole, rs: FmSegmentRow[], extra: Partial<FmComplaintGroup>): FmComplaintGroup => {
+    const main = rs.find((r) => r.main) ?? rs.find((r) => !r.radiates) ?? rs[0];
+    const sideRow = rs.find((r) => !r.radiates && !isMidlineSegment(r.segment));
+    return { key, role, rows: rs, main, ...(sideRow ? { sideRow } : {}), painful: [], ...extra };
+  };
+  const primary = rows.filter((r) => r.role === 'SiPa');
+  if (primary.length) {
+    const nrs = cc.painProfile?.nrs.current;
+    groups.push(
+      make('SiPa', 'SiPa', primary, {
+        ...(nrs !== undefined ? { pain: nrs } : {}),
+        painful: [...(cc.painProfile?.aggravating ?? [])],
+      })
+    );
+  }
+  const byComplaint = new Map<string, FmSegmentRow[]>();
+  for (const r of rows.filter((x) => x.role === 'PaConc')) {
+    const id = r.complaintId ?? r.key;
+    byComplaint.set(id, [...(byComplaint.get(id) ?? []), r]);
+  }
+  for (const [id, rs] of byComplaint) {
+    const sec = secondaryOf(cc, rs[0].complaintId);
+    groups.push(
+      make(`PaConc|${id}`, 'PaConc', rs, {
+        ...(sec ? { complaintId: sec.id } : {}),
+        ...(sec?.severity ? { severity: sec.severity } : {}),
+        painful: [...(sec?.aggravating ?? [])],
+      })
+    );
+  }
+  for (const r of rows.filter((x) => x.role === 'Int')) {
+    groups.push(make(`Int|${r.key}`, 'Int', [r], { ...(r.vrs !== undefined ? { pain: r.vrs } : {}), painful: r.painful }));
+  }
+  return groups;
+}
+
+const emptyPain = (): NonNullable<ChiefComplaintV14['painProfile']> => ({ nrs: {}, aggravating: [], easing: [] });
+
+function patchSecondary(
+  p: AssessmentPayloadV14,
+  id: string | undefined,
+  fn: (s: SecondaryComplaintV14) => SecondaryComplaintV14
+): AssessmentPayloadV14 {
+  if (!id) return p;
+  const list = (p.chiefComplaint.secondaryComplaints ?? []).map((s) => (s.id === id ? fn(s) : s));
+  return { ...p, chiefComplaint: { ...p.chiefComplaint, secondaryComplaints: list } };
+}
+
+/** The complaint's pain now (0–10; `null` clears): the Chief complaint's NRS, or an Int row's own VRS. */
+export function setGroupPain(p: AssessmentPayloadV14, g: FmComplaintGroup, v: number | null): AssessmentPayloadV14 {
+  const n = v === null ? undefined : Math.max(0, Math.min(10, Math.round(v)));
+  if (g.role === 'Int') return withFm(p, patchSegmentExtra(readFm(p), g.main, { vrs: n ?? null }));
+  if (g.role !== 'SiPa') return p;
+  const pp = p.chiefComplaint.painProfile ?? emptyPain();
+  const { current: _c, ...nrs } = pp.nrs;
+  void _c;
+  return { ...p, chiefComplaint: { ...p.chiefComplaint, painProfile: { ...pp, nrs: n === undefined ? nrs : { ...nrs, current: n } } } };
+}
+
+/** A concurrent complaint's severity (`null` clears) — the secondary complaint's own field. */
+export function setGroupSeverity(p: AssessmentPayloadV14, g: FmComplaintGroup, sev: FmSeverity | null): AssessmentPayloadV14 {
+  if (g.role !== 'PaConc') return p;
+  return patchSecondary(p, g.complaintId, (s) => {
+    const { severity: _s, ...rest } = s;
+    void _s;
+    return sev ? { ...rest, severity: sev } : rest;
+  });
+}
+
+/** The complaint's painful movements: the Chief complaint's or the secondary complaint's aggravating list, or an Int row's own. */
+export function setGroupPainful(p: AssessmentPayloadV14, g: FmComplaintGroup, list: string[]): AssessmentPayloadV14 {
+  if (g.role === 'Int') return withFm(p, patchSegmentExtra(readFm(p), g.main, { painful: list }));
+  if (g.role === 'SiPa') {
+    const pp = p.chiefComplaint.painProfile ?? emptyPain();
+    return { ...p, chiefComplaint: { ...p.chiefComplaint, painProfile: { ...pp, aggravating: list } } };
+  }
+  return patchSecondary(p, g.complaintId, (s) => {
+    const { aggravating: _a, ...rest } = s;
+    void _a;
+    return list.length ? { ...rest, aggravating: list } : rest;
+  });
+}
+
 export interface PainfulGroup {
-  /** "From the complaint", "From the exam" or "Common for the region". */
+  /** "Common for <region>" or "From the exam". */
   label: string;
   items: string[];
 }
 
+const stecOfSeg = (s: FmSegment): StecSegment => (s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : (s as StecSegment));
+
 /**
- * Painful-movement suggestions for a row, in three groups: the complaint's own aggravating movements, Objective rows
- * marked painful in the segment's region, and — only when the complaint records nothing for the segment (added from FM
- * directly, or no aggravating movements noted) — the region's common movements. Movements already on the row are left out.
+ * Painful-movement suggestions for a complaint: the movements Core offers for its region (the same chips as the Chief
+ * complaint's Aggravating movements), then Objective rows marked painful in any of its segments. Chosen ones are left out.
  */
 export function painfulSuggestionGroups(
   p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective'>,
-  row: FmSegmentRow
+  g: Pick<FmComplaintGroup, 'role' | 'rows' | 'main' | 'painful' | 'complaintId'>
 ): PainfulGroup[] {
-  const seen = new Set<string>(row.painful);
+  const seen = new Set<string>(g.painful);
   const group = (label: string): { g: PainfulGroup; add: (s: string | undefined) => void } => {
-    const g: PainfulGroup = { label, items: [] };
+    const out: PainfulGroup = { label, items: [] };
     return {
-      g,
+      g: out,
       add: (s) => {
         const t = (s ?? '').trim();
         if (t && !seen.has(t)) {
           seen.add(t);
-          g.items.push(t);
+          out.items.push(t);
         }
       },
     };
   };
   const cc = p.chiefComplaint;
-  const fromComplaint = group('From the complaint');
-  let recorded = 0;
-  if (row.role === 'SiPa' && row.main) {
-    recorded += cc.painProfile?.aggravating?.length ?? 0;
-    (cc.painProfile?.aggravating ?? []).forEach(fromComplaint.add);
-  }
-  if (row.role === 'PaConc') {
-    const sec = (cc.secondaryComplaints ?? []).find((s) =>
-      cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment)
-    );
-    recorded += sec?.aggravating?.length ?? 0;
-    (sec?.aggravating ?? []).forEach(fromComplaint.add);
-  }
-  const stecSegment = row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment;
-  const inSegment = (region: string | undefined) =>
-    region !== undefined && (REGION_TO_SEGMENTS[region as RegionKey] ?? []).includes(stecSegment);
+  const sec = g.role === 'PaConc' ? secondaryOf(cc, g.complaintId) : undefined;
+  const region: RegionKey | undefined =
+    g.role === 'SiPa' && cc.anatomicalRegion
+      ? cc.anatomicalRegion
+      : sec?.region && sec.region in AGGRAVATING_BY_REGION
+        ? (sec.region as RegionKey)
+        : SEGMENT_TO_REGION[stecOfSeg(g.main.segment)];
+  const fromRegion = group(region ? `Common for ${region.toLowerCase()}` : 'Common movements');
+  if (region) (AGGRAVATING_BY_REGION[region] ?? []).forEach(fromRegion.add);
+  const segs = new Set(g.rows.map((r) => stecOfSeg(r.segment)));
+  const inGroup = (r: string | undefined) =>
+    r !== undefined && (REGION_TO_SEGMENTS[r as RegionKey] ?? []).some((s) => segs.has(s as StecSegment));
   const fromExam = group('From the exam');
-  for (const r of p.objective.rom ?? [])
-    if (r.painful && inSegment(r.region)) fromExam.add(splitRegionPrefix(r.movement).display);
-  for (const r of p.objective.strength ?? [])
-    if (r.painful && inSegment(r.region)) fromExam.add(splitRegionPrefix(r.muscle).display);
-  const regionKey = SEGMENT_TO_REGION[stecSegment];
-  const fromRegion = group(regionKey ? `Common for ${regionKey.toLowerCase()}` : 'Common movements');
-  if (recorded === 0 && regionKey) (AGGRAVATING_BY_REGION[regionKey] ?? []).forEach(fromRegion.add);
-  return [fromComplaint.g, fromExam.g, fromRegion.g].filter((g) => g.items.length > 0);
+  for (const r of p.objective.rom ?? []) if (r.painful && inGroup(r.region)) fromExam.add(splitRegionPrefix(r.movement).display);
+  for (const r of p.objective.strength ?? []) if (r.painful && inGroup(r.region)) fromExam.add(splitRegionPrefix(r.muscle).display);
+  return [fromRegion.g, fromExam.g].filter((x) => x.items.length > 0);
 }
-
-/** The same suggestions as one list (complaint first, then the exam, then the region). */
-export const painfulSuggestions = (
-  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective'>,
-  row: FmSegmentRow
-): string[] => painfulSuggestionGroups(p, row).flatMap((g) => g.items);
 
 /** The movements a region offers, for typed suggestions (kept for the "+ other" input). */
 export const aggravatingFor = (region: RegionKey): readonly string[] =>

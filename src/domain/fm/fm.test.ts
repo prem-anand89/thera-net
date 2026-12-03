@@ -4,9 +4,13 @@ import type { AssessmentPayloadV14 } from '../assessment/payload';
 import {
   addConcurrentArea,
   addPrimaryArea,
+  fmComplaintGroups,
   fmSegmentRows,
-  painfulSuggestions,
+  painfulSuggestionGroups,
   segmentAreaOptions,
+  setGroupPain,
+  setGroupPainful,
+  setGroupSeverity,
   setRowDuration,
   setRowOnset,
   unconfirmCarried,
@@ -120,7 +124,7 @@ function withComplaint(patch: Partial<AssessmentPayloadV14['chiefComplaint']>): 
 }
 
 describe('Card 1 rows are read from the Chief complaint', () => {
-  it('Primary rows first (main first), Concurrent after; duration and trauma from the complaint; VRS suggested on the main row only', () => {
+  it('Primary rows first (main first), Concurrent after; duration and trauma from the complaint', () => {
     const p = withComplaint({
       complaintAreas: ['ankle', 'knee'],
       anatomicalRegion: 'Ankle / Foot',
@@ -128,26 +132,51 @@ describe('Card 1 rows are read from the Chief complaint', () => {
       since: '6+ months',
       onset: 'Sudden',
       painProfile: { nrs: { current: 6 }, aggravating: ['Single-leg hop'], easing: [] },
-      secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'], side: 'Central', since: '1-3 months', onset: 'Insidious', aggravating: ['Flexion'] }],
+      secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'], side: 'Central', since: '1-3 months', onset: 'Insidious', aggravating: ['Flexion'], severity: 'Mild' }],
     });
     const rows = fmSegmentRows(p);
     expect(rows.map((r) => `${r.role}:${r.segment}:${r.side ?? ''}`)).toEqual(['SiPa:TA:Right', 'SiPa:GE:Right', 'PaConc:LU:']);
-    expect(rows[0]).toMatchObject({ main: true, duration: 'over 6 months', trauma: 'Yes', vrs: 6, vrsSuggested: true, fromCore: true });
-    expect(rows[1].vrs).toBeUndefined();
-    expect(rows[2]).toMatchObject({ duration: '1–3 months', trauma: 'No' });
-    expect(painfulSuggestions(p, rows[0])).toEqual(['Single-leg hop']);
-    expect(painfulSuggestions(p, rows[2])).toEqual(['Flexion']);
+    expect(rows[0]).toMatchObject({ main: true, duration: 'over 6 months', trauma: 'Yes', fromCore: true });
+    expect(rows[2]).toMatchObject({ duration: '1–3 months', trauma: 'No', complaintId: 's1' });
   });
-  it('FM-only extras (typed VRS, painful movements, Int rows) are kept; a typed VRS replaces the suggestion', () => {
-    let p = withComplaint({ complaintAreas: ['knee'], side: 'Left', painProfile: { nrs: { current: 5 }, aggravating: [], easing: [] } });
-    p = withFm(p, {
-      version: '1.0',
-      segments: [{ segment: 'GE', side: 'Left', vrs: 3, painful: ['Squat'] }, { segment: 'TH', role: 'Int' }],
+  it('one group per complaint: the segments share the complaint\'s pain and movements (owner, 2026-12-03)', () => {
+    const p = withComplaint({
+      complaintAreas: ['ankle', 'knee'],
+      anatomicalRegion: 'Ankle / Foot',
+      side: 'Right',
+      painProfile: { nrs: { current: 6 }, aggravating: ['Single-leg hop'], easing: [] },
+      secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'], side: 'Central', aggravating: ['Flexion'], severity: 'Mild' }],
     });
-    const rows = fmSegmentRows(p);
-    expect(rows[0]).toMatchObject({ segment: 'GE', vrs: 3, painful: ['Squat'] });
-    expect(rows[0].vrsSuggested).toBeUndefined();
-    expect(rows[1]).toMatchObject({ segment: 'TH', role: 'Int', fromCore: false });
+    const groups = fmComplaintGroups(withFm(p, { version: '1.0', segments: [{ segment: 'TH', role: 'Int', vrs: 2 }] }));
+    expect(groups.map((g) => `${g.role}:${g.rows.map((r) => r.segment).join('+')}`)).toEqual(['SiPa:TA+GE', 'PaConc:LU', 'Int:TH']);
+    expect(groups[0]).toMatchObject({ pain: 6, painful: ['Single-leg hop'] });
+    expect(groups[0].main.segment).toBe('TA');
+    expect(groups[0].sideRow?.side).toBe('Right');
+    expect(groups[1]).toMatchObject({ complaintId: 's1', severity: 'Mild', painful: ['Flexion'] });
+    expect(groups[1].sideRow).toBeUndefined(); // the low back is midline
+    expect(groups[2]).toMatchObject({ pain: 2 });
+  });
+  it('pain, severity and movements written in FM are the complaint\'s own fields', () => {
+    let p = withComplaint({ complaintAreas: ['knee'], side: 'Left', secondaryComplaints: [{ id: 's1', complaintAreas: ['lowBack'] }] });
+    const [pri, con] = fmComplaintGroups(p);
+    p = setGroupPain(p, pri, 7);
+    expect(p.chiefComplaint.painProfile).toEqual({ nrs: { current: 7 }, aggravating: [], easing: [] });
+    p = setGroupPainful(p, pri, ['Squat', 'Flexion']);
+    expect(p.chiefComplaint.painProfile?.aggravating).toEqual(['Squat', 'Flexion']);
+    p = setGroupPain(p, fmComplaintGroups(p)[0], null);
+    expect(p.chiefComplaint.painProfile?.nrs).toEqual({});
+    p = setGroupSeverity(p, con, 'Severe');
+    p = setGroupPainful(p, con, ['Lifting']);
+    expect(p.chiefComplaint.secondaryComplaints?.[0]).toMatchObject({ severity: 'Severe', aggravating: ['Lifting'] });
+    p = setGroupPainful(setGroupSeverity(p, con, null), con, []);
+    expect(p.chiefComplaint.secondaryComplaints?.[0]).toEqual({ id: 's1', complaintAreas: ['lowBack'] });
+  });
+  it('old per-segment extras on complaint rows are ignored; Int rows and the head refinement are kept', () => {
+    let p = withComplaint({ complaintAreas: ['knee'], side: 'Left', painProfile: { nrs: { current: 5 }, aggravating: [], easing: [] } });
+    p = withFm(p, { version: '1.0', segments: [{ segment: 'GE', side: 'Left', vrs: 3, painful: ['Squat'] }, { segment: 'TH', role: 'Int' }] });
+    const groups = fmComplaintGroups(p);
+    expect(groups[0]).toMatchObject({ pain: 5, painful: [] });
+    expect(groups[1].main).toMatchObject({ segment: 'TH', role: 'Int', fromCore: false });
   });
   it('a head complaint seeds CP; one tap (CP2 stored) refines it', () => {
     let p = withComplaint({ complaintAreas: ['head'], side: 'Bilateral' });
@@ -156,19 +185,16 @@ describe('Card 1 rows are read from the Chief complaint', () => {
     p = withFm(p, { version: '1.0', segments: [{ segment: 'CP2' }] });
     expect(fmSegmentRows(p)[0].segment).toBe('CP2');
   });
-  it('painful Objective rows offer chips for the segment their region covers', () => {
-    const p = withComplaint({ complaintAreas: ['knee'], side: 'Right' });
+  it('movement suggestions: the region\'s list (as Core offers it), then painful Objective rows in any of the complaint\'s segments', () => {
+    const p = withComplaint({ complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' });
     p.objective.rom = [{ movement: 'Flexion', region: 'Knee', side: 'R', painful: true, unit: 'deg' }];
     p.objective.strength = [{ muscle: 'Quadriceps', region: 'Knee', painful: true }, { muscle: 'Biceps', region: 'Elbow', painful: true }];
-    const chips = painfulSuggestions(p, fmSegmentRows(p)[0]);
-    expect(chips.slice(0, 2)).toEqual(['Flexion', 'Quadriceps']); // the objective findings come first
-    expect(chips).not.toContain('Biceps');
-  });
-  it('a segment the complaint says nothing about falls back to its region\'s common movements; recorded ones win', () => {
-    const p = withComplaint({ complaintAreas: ['knee'], side: 'Right' });
-    expect(painfulSuggestions(p, fmSegmentRows(p)[0])).toEqual([...AGGRAVATING_BY_REGION.Knee]);
-    p.chiefComplaint.painProfile = { nrs: {}, aggravating: ['Stairs ↓'], easing: [] };
-    expect(painfulSuggestions(p, fmSegmentRows(p)[0])).toEqual(['Stairs ↓']);
+    const groups = painfulSuggestionGroups(p, fmComplaintGroups(p)[0]);
+    expect(groups.map((g) => g.label)).toEqual(['Common for knee', 'From the exam']);
+    expect(groups[0].items).toEqual([...AGGRAVATING_BY_REGION.Knee]);
+    expect(groups[1].items).toEqual(['Flexion', 'Quadriceps'].filter((m) => !AGGRAVATING_BY_REGION.Knee.includes(m))); // never listed twice
+    p.chiefComplaint.painProfile = { nrs: {}, aggravating: [AGGRAVATING_BY_REGION.Knee[0]], easing: [] };
+    expect(painfulSuggestionGroups(p, fmComplaintGroups(p)[0])[0].items).not.toContain(AGGRAVATING_BY_REGION.Knee[0]); // chosen ones are left out
   });
   it('onset and duration are written back to the complaint the row came from', () => {
     const p = withComplaint({ complaintAreas: ['knee'], side: 'Right', onset: 'Insidious', since: '1-3 months', sinceExact: { n: 2, unit: 'months' } });
@@ -321,9 +347,10 @@ describe('Card 4 sequence edits', () => {
 
 describe('Card 5 Mo/Ve rules', () => {
   const base = () => withComplaint({ complaintAreas: ['knee'], side: 'Left', painProfile: { nrs: { current: 5 }, aggravating: ['Squat'], easing: [] } });
-  it('rows follow Card 1\'s painful movements; Pre defaults to the VRS; typed numbers are stored; change = post − pre', async () => {
+  it('rows follow the complaint\'s painful movements; Pre defaults to its pain now; typed numbers are stored; change = post − pre', async () => {
     const { moVeRows, moVeChange, setMoVe } = await import('./fmMoVe');
-    let p = withFm(base(), { version: '1.0', segments: [{ segment: 'GE', side: 'Left', painful: ['Squat', 'Stairs ↓'] }] });
+    let p = base();
+    p.chiefComplaint.painProfile!.aggravating = ['Squat', 'Stairs ↓'];
     let rows = moVeRows(p);
     expect(rows.map((r) => `${r.segment}:${r.movement}:${r.pre}`)).toEqual(['GE:Squat:5', 'GE:Stairs ↓:5']);
     expect(rows[0].preSuggested).toBe(true);
