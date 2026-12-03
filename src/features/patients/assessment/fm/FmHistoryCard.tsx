@@ -10,7 +10,6 @@ import { Button } from '@/components/Button';
 import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS } from '@/domain/assessment/complaintAreas';
 import {
   COMPLAINT_AREA_KEYS,
-  RESIDUAL_TAGS,
   type AssessmentPayloadV14,
   type ComplaintAreaKey,
 } from '@/domain/assessment/payload';
@@ -20,12 +19,11 @@ import {
   addHistoryEvent,
   areaPatch,
   patchHistoryRow,
-  recoveryPatch,
   removeHistoryRow,
   type NewHistoryEvent,
 } from '@/domain/fm/fmHistoryEdit';
 import { sideLetter } from '@/domain/fm/fmPatterns';
-import { ChipButton } from '../AssessmentControls';
+import { HISTORY_BADGE_CLS, HistoryOutcomeLine, HistorySidePills } from '../historyRowControls';
 import { useUndoRemove } from '../AssessmentRefinements';
 import { FmCardHeader } from './FmCardHeader';
 
@@ -40,17 +38,38 @@ const TONE: Readonly<Record<FmHistoryRow['tone'], { stripe: string; pill: string
   },
   quiet: { stripe: '', pill: 'bg-[var(--paper)] text-[var(--muted)]' },
 };
-const PILLS = [
-  { value: 'Full' as const, label: 'Recovered', tone: 'clear' as const },
-  { value: 'Partial' as const, label: 'Residual issues', tone: 'caution' as const },
-  { value: 'Ongoing' as const, label: 'Still symptomatic', tone: 'concern' as const },
-];
-const PAIN_STATUS = ['Resolved', 'Ongoing intermittent', 'Ongoing constant'] as const;
-
 const dmy = (d?: string) => formatDate(d) || '—';
 const sideOf = (s?: string) =>
   s === 'Left' || s === 'Right' || s === 'Bilateral' ? sideLetter(s) : '';
 const selCls = 'rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs';
+
+const PARTIAL_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
+
+/** A year, year-month or full date, edited in place: saved when it is valid (or emptied), put back otherwise. */
+function DateField({ label, value, onCommit }: { label: string; value?: string; onCommit: (d: string | undefined) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? value ?? '';
+  const commit = () => {
+    if (draft === null) return;
+    const t = draft.trim();
+    if (t === '') onCommit(undefined);
+    else if (PARTIAL_DATE.test(t)) onCommit(t);
+    setDraft(null);
+  };
+  return (
+    <input
+      aria-label={label}
+      placeholder="YYYY-MM"
+      inputMode="numeric"
+      maxLength={10}
+      value={shown}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      className={`${selCls} font-num w-24 tabular-nums`}
+    />
+  );
+}
 
 function AreaSelect({
   label,
@@ -143,7 +162,7 @@ export function FmHistoryCard({
       : r.region && r.region !== 'Other'
         ? regionLabel(r.region)
         : (r.region ?? '');
-    return [area, sideOf(r.side)].filter(Boolean).join(' · ') || '—';
+    return area || '—';
   };
   const whereCell = (r: FmHistoryRow) =>
     editable ? (
@@ -157,99 +176,56 @@ export function FmHistoryCard({
       where(r)
     );
 
-  const statusCell = (r: FmHistoryRow) => {
-    if (!editable) {
-      return (
+  const label = (r: FmHistoryRow) => `${r.kind} ${r.ref.index + 1}`;
+  const typeBadge = (r: FmHistoryRow) => (
+    <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${HISTORY_BADGE_CLS[r.kind]}`}>{r.kind}</span>
+  );
+  const sideCell = (r: FmHistoryRow) =>
+    editable ? (
+      <HistorySidePills label={label(r)} value={r.side} onPick={(side) => patch(r, { side })} />
+    ) : (
+      sideOf(r.side) || '—'
+    );
+  const dateCell = (r: FmHistoryRow) =>
+    editable ? <DateField label={`${label(r)} date`} value={r.date} onCommit={(d) => patch(r, { date: d })} /> : dmy(r.date);
+  const detailInput = (r: FmHistoryRow) => (
+    <input
+      aria-label={`${label(r)} detail`}
+      placeholder="Detail (optional)"
+      value={r.detail ?? ''}
+      onChange={(e) => patch(r, { detail: e.target.value || undefined })}
+      className={`${selCls} w-full min-w-0`}
+    />
+  );
+  /** Detail and, under it, the outcome line: recovery / status pills, + Scar, residual tags. */
+  const detailCell = (r: FmHistoryRow) =>
+    editable ? (
+      <div className="space-y-1.5">
+        {detailInput(r)}
+        <HistoryOutcomeLine
+          kind={r.kind}
+          label={label(r)}
+          recovery={r.recovery}
+          status={r.status}
+          scar={r.scar}
+          residual={r.residual}
+          onPatch={(patchValue) => patch(r, patchValue)}
+        />
+      </div>
+    ) : (
+      <div className="space-y-1">
+        <div>{r.detail || '—'}</div>
         <span className="flex flex-wrap items-center gap-1">
-          {r.status && (
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[r.tone].pill}`}
-            >
-              {r.status}
-            </span>
-          )}
+          {r.status && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[r.tone].pill}`}>{r.status}</span>}
           {r.residual.map((t) => (
-            <span
-              key={t}
-              className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11.5px]"
-            >
-              {t}
-            </span>
+            <span key={t} className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11.5px]">{t}</span>
           ))}
           {r.scar && (
-            <span className="rounded-full border border-[var(--rust)] px-2 py-0.5 text-[11.5px] text-[var(--rust)]">
-              Adherent scar
-            </span>
+            <span className="rounded-full border border-[var(--rust)] px-2 py-0.5 text-[11.5px] text-[var(--rust)]">Adherent scar</span>
           )}
         </span>
-      );
-    }
-    if (r.kind === 'Past pain') {
-      return (
-        <select
-          aria-label={`${r.kind} ${r.ref.index + 1} status`}
-          value={r.status ?? ''}
-          onChange={(e) => patch(r, { status: e.target.value || undefined })}
-          className={selCls}
-        >
-          <option value="">Status…</option>
-          {PAIN_STATUS.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
-      );
-    }
-    const rec = r.recovery;
-    return (
-      <div className="space-y-1">
-        <div
-          role="group"
-          aria-label={`${r.kind} ${r.ref.index + 1} recovery`}
-          className="flex flex-wrap gap-1"
-        >
-          {PILLS.map((p) => (
-            <ChipButton
-              key={p.value}
-              tone={p.tone}
-              selected={rec === p.value}
-              onClick={() => patch(r, recoveryPatch(p.value, rec))}
-            >
-              {p.label}
-            </ChipButton>
-          ))}
-        </div>
-        <div
-          role="group"
-          aria-label={`${r.kind} ${r.ref.index + 1} residual`}
-          className="flex flex-wrap gap-1"
-        >
-          <ChipButton
-            selected={r.scar}
-            onClick={() => patch(r, { adherentScar: r.scar ? undefined : true })}
-          >
-            Adherent scar
-          </ChipButton>
-          {(rec === 'Partial' || rec === 'Ongoing') &&
-            RESIDUAL_TAGS.map((t) => (
-              <ChipButton
-                key={t}
-                selected={r.residual.includes(t)}
-                onClick={() => {
-                  const next = r.residual.includes(t)
-                    ? r.residual.filter((x) => x !== t)
-                    : [...r.residual, t];
-                  patch(r, { residual: next.length ? next : undefined });
-                }}
-              >
-                {t}
-              </ChipButton>
-            ))}
-        </div>
       </div>
     );
-  };
   const removeBtn = (r: FmHistoryRow) =>
     editable && (
       <Button
@@ -286,22 +262,22 @@ export function FmHistoryCard({
               className={`space-y-1.5 rounded-lg border border-[var(--border)] p-2.5 text-[13px] ${TONE[r.tone].stripe}`}
             >
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <b>{r.kind}</b>
+                {typeBadge(r)}
                 <span className="text-[var(--muted)]">{whereCell(r)}</span>
-                <span className="font-num ml-auto text-xs text-[var(--muted)]">{dmy(r.date)}</span>
+                {sideCell(r)}
+                <span className="font-num ml-auto text-xs text-[var(--muted)]">{dateCell(r)}</span>
                 {removeBtn(r)}
               </div>
-              {r.detail && <div>{r.detail}</div>}
-              {statusCell(r)}
+              {detailCell(r)}
             </div>
           ))}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[680px] border-collapse text-[13px]">
+          <table className="w-full min-w-[720px] border-collapse text-[13px]">
             <thead>
               <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
-                {['Type', 'Where', 'Segment', 'Date', 'Diagnosis', 'Status', ''].map((h, i) => (
+                {['Type', 'Area', 'Side', 'Segment', 'Date', 'Detail', ''].map((h, i) => (
                   <th
                     key={i}
                     className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold"
@@ -318,16 +294,12 @@ export function FmHistoryCard({
                   data-testid="fm-history-row"
                   className={`border-b border-[var(--border)]/60 align-top last:border-b-0 ${TONE[r.tone].stripe}`}
                 >
-                  <td className="whitespace-nowrap px-2.5 py-2">{r.kind}</td>
+                  <td className="whitespace-nowrap px-2.5 py-2">{typeBadge(r)}</td>
                   <td className="whitespace-nowrap px-2.5 py-2">{whereCell(r)}</td>
-                  <td className="font-num whitespace-nowrap px-2.5 py-2 font-semibold">
-                    {r.segments.join(' / ') || '—'}
-                  </td>
-                  <td className="font-num whitespace-nowrap px-2.5 py-2 tabular-nums">
-                    {dmy(r.date)}
-                  </td>
-                  <td className="px-2.5 py-2">{r.detail || '—'}</td>
-                  <td className="px-2.5 py-2">{statusCell(r)}</td>
+                  <td className="whitespace-nowrap px-2.5 py-2">{sideCell(r)}</td>
+                  <td className="font-num whitespace-nowrap px-2.5 py-2 font-semibold">{r.segments.join(' / ') || '—'}</td>
+                  <td className="font-num whitespace-nowrap px-2.5 py-2 tabular-nums">{dateCell(r)}</td>
+                  <td className="px-2.5 py-2">{detailCell(r)}</td>
                   <td className="px-1 py-2">{removeBtn(r)}</td>
                 </tr>
               ))}
@@ -342,7 +314,7 @@ export function FmHistoryCard({
             type="button"
             aria-expanded={adding}
             onClick={() => setAdding((v) => !v)}
-            className="min-h-8 rounded-lg border border-dashed border-[var(--border)] px-3 text-xs font-semibold text-[var(--teal)]"
+            className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
           >
             + Add event
           </Button>
@@ -371,17 +343,11 @@ export function FmHistoryCard({
                 value={draft.area}
                 onPick={(a) => setDraft({ ...draft, area: a })}
               />
-              <select
-                aria-label="Event side"
-                value={draft.side}
-                onChange={(e) => setDraft({ ...draft, side: e.target.value })}
-                className={selCls}
-              >
-                <option value="">Side…</option>
-                <option value="Left">L</option>
-                <option value="Right">R</option>
-                <option value="Bilateral">Both</option>
-              </select>
+              <HistorySidePills
+                label="Event"
+                value={draft.side || undefined}
+                onPick={(side) => setDraft({ ...draft, side: side ?? '' })}
+              />
               <input
                 aria-label="Event year"
                 placeholder="Year"

@@ -17,7 +17,6 @@ import {
 import { secondaryFromPainRow } from '@/domain/assessment/complaintSiteEdit';
 import {
   COMPLAINT_AREA_KEYS,
-  RESIDUAL_TAGS,
   type ComplaintAreaKey,
   type AssessmentPayloadV14,
   type HistoryV14,
@@ -41,25 +40,11 @@ import {
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { HistoryOutcomeLine, HistorySidePills } from './historyRowControls';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
-type RecoveryValue = 'Full' | 'Partial' | 'Ongoing' | 'Unknown';
-type PainStatusValue = 'Resolved' | 'Ongoing intermittent' | 'Ongoing constant';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-const SIDE_CHOICES = ['Left', 'Right', 'Bilateral', 'N/A'] as const;
-/** Recovery as three pills (stored values unchanged); 'Unknown' is only shown on an old row that already has it. */
-const RECOVERY_PILLS: readonly { value: Exclude<RecoveryValue, 'Unknown'>; label: string; tone: 'clear' | 'caution' | 'concern' }[] = [
-  { value: 'Full', label: 'Recovered', tone: 'clear' },
-  { value: 'Partial', label: 'Residual issues', tone: 'caution' },
-  { value: 'Ongoing', label: 'Still symptomatic', tone: 'concern' },
-];
-const PAIN_STATUS_CHOICES: readonly PainStatusValue[] = [
-  'Resolved',
-  'Ongoing intermittent',
-  'Ongoing constant',
-];
 
 const CONDITION_GROUPS: readonly { label: string; items: readonly string[] }[] = [
   { label: 'Cardiopulmonary', items: ['Cardiac', 'Hypertension', 'Respiratory'] },
@@ -377,7 +362,7 @@ function PartialDateLine({
               value={yearsAgoDraft}
               onChange={(e) => handleYearsAgoChange(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="0"
+              placeholder="—"
               className="font-num min-h-8 w-12 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
             />
             <span>yrs ago</span>
@@ -891,7 +876,7 @@ export function HistorySection({
                     data-highlighted={isHighlighted(`history-timeline-row-${key}`) ? 'true' : undefined}
                     className={`${REVEAL_SCROLL_MT} py-2 transition-colors duration-700 first:pt-1 last:pb-0.5 motion-reduce:transition-none ${isHighlighted(`history-timeline-row-${key}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
                   >
-                    <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem] tab:items-center">
+                    <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem] tab:items-center">
                       <span
                         className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-bold uppercase tracking-wide tab:col-start-1 tab:row-start-1 ${meta.badgeCls}`}
                       >
@@ -971,24 +956,14 @@ export function HistorySection({
                         <option value="Other">Other</option>
                       </select>
 
-                      <select
-                        aria-label={`${meta.label} ${row.index + 1} side`}
-                        disabled={readOnly}
-                        value={row.side ?? ''}
-                        onChange={(e) =>
-                          patchTimelineRow(row.kind, row.index, {
-                            side: e.target.value || undefined,
-                          })
-                        }
-                        className={`${assessmentSelectCls} order-6 text-xs tab:order-4 tab:col-start-4 tab:row-start-1 tab:w-full`}
-                      >
-                        <option value="">Side…</option>
-                        {SIDE_CHOICES.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
+                      <span className="order-6 tab:order-4 tab:col-start-4 tab:row-start-1">
+                        <HistorySidePills
+                          label={`${meta.label} ${row.index + 1}`}
+                          value={row.side}
+                          disabled={readOnly}
+                          onPick={(side) => patchTimelineRow(row.kind, row.index, { side })}
+                        />
+                      </span>
 
                       <input
                         type="text"
@@ -1004,103 +979,19 @@ export function HistorySection({
                         className={`${assessmentInputCls} order-7 w-full basis-full min-w-0 text-xs tab:order-5 tab:col-start-5 tab:row-start-1 tab:w-full`}
                       />
 
-                      {row.kind === 'pain' ? (
-                        <select
-                          aria-label={`${meta.label} ${row.index + 1} status`}
+                      {/* Line 2, under the detail: recovery / status pills, then + Scar and residual tags. */}
+                      <div className="order-8 basis-full tab:order-6 tab:col-start-5 tab:col-span-2 tab:row-start-2">
+                        <HistoryOutcomeLine
+                          kind={row.kind === 'surgery' ? 'Surgery' : row.kind === 'trauma' ? 'Injury' : 'Past pain'}
+                          label={`${meta.label} ${row.index + 1}`}
+                          recovery={row.recovery}
+                          status={row.status}
+                          scar={Boolean(row.adherentScar)}
+                          residual={row.residual ?? []}
                           disabled={readOnly}
-                          value={row.status ?? ''}
-                          onChange={(e) =>
-                            patchTimelineRow(row.kind, row.index, {
-                              status: e.target.value || undefined,
-                            })
-                          }
-                          className={`${assessmentSelectCls} order-8 text-xs tab:order-6 tab:col-start-6 tab:row-start-1 tab:w-full`}
-                        >
-                          <option value="">Status…</option>
-                          {PAIN_STATUS_CHOICES.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <div
-                          role="group"
-                          aria-label={`${meta.label} ${row.index + 1} recovery`}
-                          className="order-8 flex flex-wrap gap-1 tab:order-6 tab:col-start-6 tab:row-start-1"
-                        >
-                          {RECOVERY_PILLS.map((pill) => (
-                            <ChipButton
-                              key={pill.value}
-                              tone={pill.tone}
-                              selected={row.recovery === pill.value}
-                              disabled={readOnly}
-                              onClick={() => {
-                                const next = row.recovery === pill.value ? undefined : pill.value;
-                                patchTimelineRow(row.kind, row.index, {
-                                  recovery: next,
-                                  // Residual tags only make sense while something is left.
-                                  ...(next === 'Partial' || next === 'Ongoing'
-                                    ? {}
-                                    : { residual: undefined }),
-                                });
-                              }}
-                            >
-                              {pill.label}
-                            </ChipButton>
-                          ))}
-                          {row.recovery === 'Unknown' && (
-                            <ChipButton
-                              selected
-                              disabled={readOnly}
-                              onClick={() =>
-                                patchTimelineRow(row.kind, row.index, { recovery: undefined })
-                              }
-                            >
-                              Unknown
-                            </ChipButton>
-                          )}
-                        </div>
-                      )}
-
-                      {row.kind !== 'pain' && (
-                        <div
-                          role="group"
-                          aria-label={`${meta.label} ${row.index + 1} residual`}
-                          className="order-9 flex flex-wrap items-center gap-1 tab:order-9 tab:col-start-5 tab:col-span-2 tab:row-start-2 tab:pl-1"
-                        >
-                          <ChipButton
-                            selected={Boolean(row.adherentScar)}
-                            disabled={readOnly}
-                            onClick={() =>
-                              patchTimelineRow(row.kind, row.index, {
-                                adherentScar: row.adherentScar ? undefined : true,
-                              })
-                            }
-                          >
-                            Adherent scar
-                          </ChipButton>
-                          {(row.recovery === 'Partial' || row.recovery === 'Ongoing') &&
-                            RESIDUAL_TAGS.map((tag) => (
-                              <ChipButton
-                                key={tag}
-                                selected={Boolean(row.residual?.includes(tag))}
-                                disabled={readOnly}
-                                onClick={() => {
-                                  const cur = row.residual ?? [];
-                                  const next = cur.includes(tag)
-                                    ? cur.filter((t) => t !== tag)
-                                    : [...cur, tag];
-                                  patchTimelineRow(row.kind, row.index, {
-                                    residual: next.length ? next : undefined,
-                                  });
-                                }}
-                              >
-                                {tag}
-                              </ChipButton>
-                            ))}
-                        </div>
-                      )}
+                          onPatch={(patch) => patchTimelineRow(row.kind, row.index, patch)}
+                        />
+                      </div>
 
                       {row.kind === 'pain' &&
                         !readOnly &&
@@ -1109,7 +1000,7 @@ export function HistorySection({
                           <div
                             role="status"
                             data-testid="still-present-prompt"
-                            className="order-9 flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] tab:col-span-6 tab:row-start-2"
+                            className="order-9 flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] tab:col-span-6 tab:row-start-3"
                           >
                             <span>Still present — add as a secondary complaint?</span>
                             <Button
@@ -1149,7 +1040,7 @@ export function HistorySection({
                           type="button"
                           aria-label={`Remove ${meta.label.toLowerCase()} ${row.index + 1}`}
                           onClick={() => removeTimelineRow(row.kind, row.index)}
-                          className="order-3 ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:order-8 tab:col-start-7 tab:row-start-1 tab:ml-0"
+                          className="order-3 ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:order-8 tab:col-start-6 tab:row-start-1 tab:ml-0"
                         >
                           ✕
                         </Button>

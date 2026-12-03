@@ -21,7 +21,7 @@ describe('FM Card 2 — History (read-only)', () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('Hip pain after running');
     expect(rows[0].textContent).toContain('CX / PV'); // region only (older row): both segments
-    expect(rows[1].textContent).toContain('Ankle · R');
+    expect(rows[1].textContent).toMatch(/Ankle\s*R/);
     expect(rows[1].textContent).toContain('TA'); // an area names exactly one segment
     expect(rows[1].textContent).not.toContain('TA / PE');
     expect(within(rows[1]).getByText('Residual issues')).toBeTruthy();
@@ -92,7 +92,7 @@ describe('FM Card 2 — editing in place', () => {
     expect(add.hasAttribute('disabled')).toBe(true); // needs an area
     fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'Surgery' } });
     fireEvent.change(screen.getByLabelText('Event area'), { target: { value: 'knee' } });
-    fireEvent.change(screen.getByLabelText('Event side'), { target: { value: 'Left' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Event side' })).getByRole('button', { name: 'Left' }));
     fireEvent.change(screen.getByLabelText('Event year'), { target: { value: '2019' } });
     fireEvent.change(screen.getByLabelText('Event detail'), { target: { value: 'Meniscectomy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));

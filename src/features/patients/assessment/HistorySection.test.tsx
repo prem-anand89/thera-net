@@ -54,7 +54,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Surgery 1 date month'), { target: { value: '05' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     fireEvent.change(screen.getByLabelText('Surgery 1 region'), { target: { value: 'knee' } });
-    fireEvent.change(screen.getByLabelText('Surgery 1 side'), { target: { value: 'Right' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 side' })).getByRole('button', { name: 'Right' }));
     fireEvent.change(screen.getByLabelText('Surgery 1 detail'), {
       target: { value: 'Meniscectomy' },
     });
@@ -67,7 +67,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Injury 1 date year'), { target: { value: '2018' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     fireEvent.change(screen.getByLabelText('Injury 1 region'), { target: { value: 'ankle' } });
-    fireEvent.change(screen.getByLabelText('Injury 1 side'), { target: { value: 'Left' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 side' })).getByRole('button', { name: 'Left' }));
     fireEvent.change(screen.getByLabelText('Injury 1 detail'), {
       target: { value: 'Ankle sprain' },
     });
@@ -80,10 +80,8 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.change(screen.getByLabelText('Pain 1 date month'), { target: { value: '09' } });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     fireEvent.change(screen.getByLabelText('Pain 1 region'), { target: { value: 'shoulder' } });
-    fireEvent.change(screen.getByLabelText('Pain 1 side'), { target: { value: 'Left' } });
-    fireEvent.change(screen.getByLabelText('Pain 1 status'), {
-      target: { value: 'Ongoing intermittent' },
-    });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Pain 1 side' })).getByRole('button', { name: 'Left' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Pain 1 status' })).getByRole('button', { name: 'Ongoing intermittent' }));
 
     // 4. Medical conditions: Hypertension
     fireEvent.click(screen.getByRole('button', { name: '+ Conditions' }));
@@ -397,7 +395,7 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     }
   });
 
-  it('aligns surgery and injury Recovery/Status in the same fixed grid column and places Adherent scar on a sub-line under Detail (P1.3)', () => {
+  it('lays each row out in two lines: side pills on line 1, recovery pills and scar under the Detail (P1.3)', () => {
     render(<Harness today="2026-11-27" />);
 
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
@@ -407,22 +405,24 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     const surgeryRow = screen.getByTestId('history-timeline-row-surgery-0');
     const injuryRow = screen.getByTestId('history-timeline-row-trauma-0');
 
-    const surgeryGrid = surgeryRow.firstElementChild!;
-    const injuryGrid = injuryRow.firstElementChild!;
-    expect(surgeryGrid.className).toContain('tab:grid');
-    expect(surgeryGrid.className).toContain('tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem]');
-    expect(injuryGrid.className).toContain('tab:grid');
-    expect(injuryGrid.className).toContain('tab:grid-cols-[4rem_6rem_8.5rem_5.25rem_minmax(0,1fr)_7.5rem_2rem]');
+    for (const row of [surgeryRow, injuryRow]) {
+      const grid = row.firstElementChild!;
+      expect(grid.className).toContain('tab:grid');
+      expect(grid.className).toContain('tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem]');
+    }
 
+    // The recovery pills sit on line 2, starting under the Detail column
     const surgeryRecovery = screen.getByRole('group', { name: 'Surgery 1 recovery' });
-    const injuryRecovery = screen.getByRole('group', { name: 'Injury 1 recovery' });
-    expect(surgeryRecovery.className).toContain('tab:col-start-6');
-    expect(injuryRecovery.className).toContain('tab:col-start-6');
+    const line2 = surgeryRecovery.parentElement!.parentElement!;
+    expect(line2.className).toContain('tab:col-start-5');
+    expect(line2.className).toContain('tab:row-start-2');
 
+    // Adherent scar is offered on a Surgery; an Injury shows a quiet "+ Scar" until chosen or something is left
     const scarBtn = within(surgeryRow).getByRole('button', { name: 'Adherent scar' });
+    expect(within(injuryRow).queryByRole('button', { name: 'Adherent scar' })).toBeNull();
+    expect(within(injuryRow).getByRole('button', { name: '+ Scar' })).toBeTruthy();
+    fireEvent.click(within(injuryRow).getByRole('button', { name: 'Residual issues' }));
     expect(within(injuryRow).getByRole('button', { name: 'Adherent scar' })).toBeTruthy();
-    expect(scarBtn.parentElement?.className).toContain('tab:col-start-5');
-    expect(scarBtn.parentElement?.className).toContain('tab:row-start-2');
 
     fireEvent.click(scarBtn);
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
@@ -547,7 +547,7 @@ describe('History — area picker', { timeout: 60_000 }, () => {
     expect(labels).toEqual(expect.arrayContaining(['Ankle', 'Foot', 'Heel', 'Lower leg', 'Scapula', 'Low back', 'Other']));
     expect(labels).not.toContain('Ankle / Foot');
     fireEvent.change(sel, { target: { value: 'heel' } });
-    fireEvent.change(screen.getByLabelText('Injury 1 side'), { target: { value: 'Left' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 side' })).getByRole('button', { name: 'Left' }));
     const row = read().history.traumas?.[0];
     expect(row).toMatchObject({ area: 'heel', region: 'Ankle / Foot', side: 'Left' });
     expect(screen.getByTestId('hx-fold').textContent).toContain('left heel');
