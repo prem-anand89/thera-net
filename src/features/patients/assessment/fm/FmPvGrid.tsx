@@ -10,6 +10,7 @@
  * codes; a phone in portrait shows one side as a table that scrolls with the segment column pinned. Full screen on
  * phone and tablet widths.
  */
+import { dmy } from '@/domain/assessment/sentences/secondary';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { SEGMENT_NAMES } from '@/domain/assessment/bodyChartSegments';
@@ -57,7 +58,8 @@ type Point = { segment: FmSegment; side: FmSide; plane: FmPlane };
 const CF_BAND = 'bg-[#f7f3f9]';
 const CF_BAND_HEAD = 'bg-[#efe8f3] text-[#6a4c7d]';
 const isCf = (p: FmPlane) => FM_CF_PLANES.includes(p);
-const segName = (s: FmSegment) => SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
+const segName = (s: FmSegment) =>
+  SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const sideWord = (s: FmSide) => (s === 'Right' ? 'right' : 'left');
 
@@ -95,14 +97,26 @@ function PvCell({
   } ${picked ? 'ring-2 ring-[var(--teal)]' : ''} ${earlierVisit && cur !== undefined ? 'opacity-50' : ''}`;
   const inner = (
     <>
-      {cell?.post !== undefined && <span className="absolute left-1 top-0.5 text-[9px] leading-none opacity-75">{cell.grade}</span>}
+      {cell?.post !== undefined && (
+        <span className="absolute left-1 top-0.5 text-[9px] leading-none opacity-75">
+          {cell.grade}
+        </span>
+      )}
       {cur}
-      {cell?.treated && <span className="absolute right-1 top-0.5 text-[10px] font-extrabold leading-none text-[var(--teal-strong)]">✓</span>}
+      {cell?.treated && (
+        <span className="absolute right-1 top-0.5 text-[10px] font-extrabold leading-none text-[var(--teal-strong)]">
+          ✓
+        </span>
+      )}
     </>
   );
   if (locked) {
     return (
-      <span role="img" aria-label={`${cellLabel(point, cell)}${earlierVisit ? ' (earlier visit)' : ''}`} className={cls}>
+      <span
+        role="img"
+        aria-label={`${cellLabel(point, cell)}${earlierVisit ? ' (earlier visit)' : ''}`}
+        className={cls}
+      >
         {inner}
       </span>
     );
@@ -128,6 +142,8 @@ export function FmPvGrid({
   readOnly,
   earlier = [],
   density = 'desktop',
+  visitDate,
+  visitKind,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -135,6 +151,9 @@ export function FmPvGrid({
   /** Earlier visits of the episode (read from earlier notes, never copied). */
   earlier?: readonly EarlierVisit[];
   density?: PvDensity;
+  /** This note's clinical date and kind: today's rows always sit under "Today · 3 Dec · assessment", from the first visit. */
+  visitDate?: string;
+  visitKind?: 'assessment' | 'session';
 }) {
   const notifyRemove = useUndoRemove();
   const fm = readFm(payload);
@@ -183,7 +202,8 @@ export function FmPvGrid({
   const slotH = isPhone ? 'h-10' : density === 'tablet' ? 'h-[34px]' : 'h-[38px]';
   const minW = isPhone ? 'min-w-[380px]' : density === 'tablet' ? 'min-w-[720px]' : 'min-w-[760px]';
 
-  const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) => onChange((prev) => withFm(prev, fn(readFm(prev))));
+  const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
+    onChange((prev) => withFm(prev, fn(readFm(prev))));
 
   const close = useCallback((refocus = true) => {
     setPicked((cur) => {
@@ -213,7 +233,9 @@ export function FmPvGrid({
     const old = byKey.get(cellKey(point));
     update((cur) => clearCell(cur, point));
     close();
-    notifyRemove(`${point.segment} ${sideWord(point.side)} ${point.plane}`, () => onChange((prev) => withFm(prev, restoreCells(readFm(prev), old ? [old] : []))));
+    notifyRemove(`${point.segment} ${sideWord(point.side)} ${point.plane}`, () =>
+      onChange((prev) => withFm(prev, restoreCells(readFm(prev), old ? [old] : [])))
+    );
   }
 
   const pickedCell = picked ? byKey.get(cellKey(picked.point)) : undefined;
@@ -233,11 +255,22 @@ export function FmPvGrid({
   };
   const stickySeg = showDate ? (isPhone ? 'left-10' : 'left-[52px]') : 'left-0';
 
-  const renderRow = (seg: FmSegment, source: { date?: string; cells: Map<string, FmCell> }, prior: boolean, key: string) => (
-    <tr key={key} data-testid={prior ? 'pv-prior-row' : 'pv-row'} className={prior ? 'bg-[#fbfbfa]' : ''}>
+  const renderRow = (
+    seg: FmSegment,
+    source: { date?: string; cells: Map<string, FmCell> },
+    prior: boolean,
+    key: string
+  ) => (
+    <tr
+      key={key}
+      data-testid={prior ? 'pv-prior-row' : 'pv-row'}
+      className={prior ? 'bg-[#fbfbfa]' : ''}
+    >
       {showDate && (
-        <td className={`sticky left-0 z-[1] border-b border-[var(--border)]/60 px-2 text-left font-num text-[11px] text-[var(--muted)] ${prior ? 'bg-[#fbfbfa]' : 'bg-[var(--surface)]'}`}>
-          {source.date ? dm(source.date) : 'Today'}
+        <td
+          className={`sticky left-0 z-[1] border-b border-[var(--border)]/60 px-2 text-left font-num text-[11px] text-[var(--muted)] ${prior ? 'bg-[#fbfbfa]' : 'bg-[var(--surface)]'}`}
+        >
+          {source.date ? dm(source.date) : visitDate ? dm(visitDate) : 'Today'}
         </td>
       )}
       <td
@@ -272,7 +305,7 @@ export function FmPvGrid({
               />
             </td>
           );
-        }),
+        })
       )}
       {showRemoveCol && (
         <td className="border-b border-[var(--border)]/60 px-0.5 text-center">
@@ -284,7 +317,10 @@ export function FmPvGrid({
                 const segCells = cells.filter((c) => c.segment === seg);
                 setAdded((a) => a.filter((x) => x !== seg));
                 if (segCells.length) {
-                  update((cur) => ({ ...(cur ?? { version: '1.0' }), cells: (cur?.cells ?? []).filter((c) => c.segment !== seg) }));
+                  update((cur) => ({
+                    ...(cur ?? { version: '1.0' }),
+                    cells: (cur?.cells ?? []).filter((c) => c.segment !== seg),
+                  }));
                   notifyRemove(`${seg} from the grid`, () => {
                     setAdded((a) => (a.includes(seg) ? a : [...a, seg]));
                     onChange((prev) => withFm(prev, restoreCells(readFm(prev), segCells)));
@@ -301,7 +337,8 @@ export function FmPvGrid({
     </tr>
   );
 
-  const headCls = 'bg-[var(--paper)] text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]';
+  const headCls =
+    'bg-[var(--paper)] text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]';
 
   return (
     <section
@@ -314,25 +351,51 @@ export function FmPvGrid({
           : 'scroll-mt-28 space-y-3'
       }
     >
-      <FmCardHeader number={3} title="Palpatory verification" hint="Tap a box, pick its grade · ✓ treated today · ⌫ clears (Undo)" />
+      <FmCardHeader
+        number={3}
+        title="Palpatory verification"
+        hint="Tap a box, pick its grade · ✓ treated today · ⌫ clears (Undo)"
+      />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <span className="flex items-center gap-1.5">
           <span className="font-medium text-[var(--muted)]">Side</span>
-          <span role="group" aria-label="Side" className="inline-flex overflow-hidden rounded-md border border-[var(--border)]">
-            {(isPhone ? (['Right', 'Left'] as const) : (['Right', 'Left', 'Both'] as const)).map((s) => (
-              <button key={s} type="button" aria-pressed={effSide === s} onClick={() => setSideChoice(s)} className={filterBtn(effSide === s)}>
-                {s === 'Both' ? 'Both' : `${s[0]}${counts[s] ? ` · ${counts[s]}` : ''}`}
-              </button>
-            ))}
+          <span
+            role="group"
+            aria-label="Side"
+            className="inline-flex overflow-hidden rounded-md border border-[var(--border)]"
+          >
+            {(isPhone ? (['Right', 'Left'] as const) : (['Right', 'Left', 'Both'] as const)).map(
+              (s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={effSide === s}
+                  onClick={() => setSideChoice(s)}
+                  className={filterBtn(effSide === s)}
+                >
+                  {s === 'Both' ? 'Both' : `${s[0]}${counts[s] ? ` · ${counts[s]}` : ''}`}
+                </button>
+              )
+            )}
           </span>
         </span>
         {visits.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="font-medium text-[var(--muted)]">Visit</span>
-            <span role="group" aria-label="Visit" className="inline-flex overflow-hidden rounded-md border border-[var(--border)]">
+            <span
+              role="group"
+              aria-label="Visit"
+              className="inline-flex overflow-hidden rounded-md border border-[var(--border)]"
+            >
               {(['all', 'today'] as const).map((v) => (
-                <button key={v} type="button" aria-pressed={visit === v} onClick={() => setVisit(v)} className={filterBtn(visit === v)}>
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={visit === v}
+                  onClick={() => setVisit(v)}
+                  className={filterBtn(visit === v)}
+                >
                   {v === 'all' ? 'All' : 'Today'}
                 </button>
               ))}
@@ -341,9 +404,19 @@ export function FmPvGrid({
         )}
         <span className="flex items-center gap-1.5">
           <span className="font-medium text-[var(--muted)]">Layout</span>
-          <span role="group" aria-label="Layout" className="inline-flex overflow-hidden rounded-md border border-[var(--border)]">
+          <span
+            role="group"
+            aria-label="Layout"
+            className="inline-flex overflow-hidden rounded-md border border-[var(--border)]"
+          >
             {(Object.keys(PV_LAYOUT_LABEL) as PvLayout[]).map((l) => (
-              <button key={l} type="button" aria-pressed={layout === l} onClick={() => setLayout(l)} className={filterBtn(layout === l)}>
+              <button
+                key={l}
+                type="button"
+                aria-pressed={layout === l}
+                onClick={() => setLayout(l)}
+                className={filterBtn(layout === l)}
+              >
                 {PV_LAYOUT_LABEL[l]}
               </button>
             ))}
@@ -362,7 +435,10 @@ export function FmPvGrid({
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-        <table className={`w-full table-fixed border-separate border-spacing-0 text-xs ${minW}`} aria-label="Palpatory verification grid">
+        <table
+          className={`w-full table-fixed border-separate border-spacing-0 text-xs ${minW}`}
+          aria-label="Palpatory verification grid"
+        >
           <colgroup>
             {showDate && <col className={isPhone ? 'w-10' : 'w-[52px]'} />}
             <col className={names ? 'w-[190px]' : isPhone ? 'w-10' : 'w-12'} />
@@ -376,7 +452,10 @@ export function FmPvGrid({
                   Date
                 </th>
               )}
-              <th rowSpan={2} className={`sticky z-[2] px-1.5 text-left shadow-[2px_0_0_var(--border)] ${stickySeg} ${headCls}`}>
+              <th
+                rowSpan={2}
+                className={`sticky z-[2] px-1.5 text-left shadow-[2px_0_0_var(--border)] ${stickySeg} ${headCls}`}
+              >
                 {names ? 'Segment' : 'Seg'}
               </th>
               {sides.map((s, si) =>
@@ -389,7 +468,7 @@ export function FmPvGrid({
                     {gi === 0 && <b className="mr-1 text-[var(--ink)]">{s} ·</b>}
                     {g.group.replace(' (Diagonals)', '').replace(' (Coordination)', '')}
                   </th>
-                )),
+                ))
               )}
               {showRemoveCol && <th rowSpan={2} className={headCls} aria-hidden="true" />}
             </tr>
@@ -403,7 +482,7 @@ export function FmPvGrid({
                   >
                     {p}
                   </th>
-                )),
+                ))
               )}
             </tr>
           </thead>
@@ -411,28 +490,52 @@ export function FmPvGrid({
             {olderHidden > 0 && (
               <tr>
                 <td colSpan={colCount} className="px-2 py-1">
-                  <Button type="button" onClick={() => setShowOlder(true)} className="text-xs font-semibold text-[var(--teal)] hover:underline">
+                  <Button
+                    type="button"
+                    onClick={() => setShowOlder(true)}
+                    className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                  >
                     Show {olderHidden} older visit{olderHidden === 1 ? '' : 's'}
                   </Button>
                 </td>
               </tr>
             )}
             {shownVisits.map((v, vi) => {
-              const vCells = new Map((v.fm.cells ?? []).filter((c) => c.grade).map((c) => [cellKey(c), c]));
-              const segs = [...new Set([...vCells.values()].map((c) => c.segment))].sort(bySegmentOrder);
+              const vCells = new Map(
+                (v.fm.cells ?? []).filter((c) => c.grade).map((c) => [cellKey(c), c])
+              );
+              const segs = [...new Set([...vCells.values()].map((c) => c.segment))].sort(
+                bySegmentOrder
+              );
               return [
                 <tr key={`b-${vi}-${v.date}-${v.kind}`}>
-                  <td colSpan={colCount} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                    Earlier visit · {dm(v.date)} {v.kind === 'session' ? 'session note' : 'assessment'}
+                  <td
+                    colSpan={colCount}
+                    className="bg-[var(--paper)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]"
+                  >
+                    Earlier visit · {dm(v.date)}{' '}
+                    {v.kind === 'session' ? 'session note' : 'assessment'}
                   </td>
                 </tr>,
-                ...segs.map((seg) => renderRow(seg, { date: v.date, cells: vCells }, true, `p-${vi}-${v.date}-${v.kind}-${seg}`)),
+                ...segs.map((seg) =>
+                  renderRow(
+                    seg,
+                    { date: v.date, cells: vCells },
+                    true,
+                    `p-${vi}-${v.date}-${v.kind}-${seg}`
+                  )
+                ),
               ];
             })}
-            {showDate && (
+            {(showDate || visitDate) && (
               <tr>
-                <td colSpan={colCount} className="bg-[var(--paper)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Today
+                <td
+                  colSpan={colCount}
+                  data-testid="pv-today-head"
+                  className="bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--teal-strong)]"
+                >
+                  Today{visitDate ? ` · ${dmy(visitDate)}` : ''}
+                  {visitKind ? ` · ${visitKind === 'session' ? 'session note' : 'assessment'}` : ''}
                 </td>
               </tr>
             )}
@@ -440,7 +543,8 @@ export function FmPvGrid({
             {todaySegs.length === 0 && (
               <tr>
                 <td colSpan={colCount} className="px-2 py-3 text-xs text-[var(--muted)]">
-                  No segments yet — add one below, or in Card 1. The grid works on its own; the cards above are optional.
+                  No segments yet — add one below, or in Card 1. The grid works on its own; the
+                  cards above are optional.
                 </td>
               </tr>
             )}
@@ -451,9 +555,16 @@ export function FmPvGrid({
       {!readOnly && (
         // What to palpate next (owner, 2026-12-03): old injuries from History, then the segments next to the rows
         // already in the grid; the full list stays closed under "Other segments".
-        <div data-testid="pv-add" className="space-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs">
+        <div
+          data-testid="pv-add"
+          className="space-y-2 rounded-lg border border-[var(--border)] px-3 py-2.5 text-xs"
+        >
           {suggest.fromHistory.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Add from History">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Add from History"
+            >
               <span className="min-w-[9.5rem] font-semibold text-[var(--ink)]">From History</span>
               {suggest.fromHistory.map((g) => (
                 <button
@@ -469,8 +580,14 @@ export function FmPvGrid({
             </div>
           )}
           {suggest.neighbours.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Add next along the chain">
-              <span className="min-w-[9.5rem] font-semibold text-[var(--ink)]">Next along the chain</span>
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label="Add next along the chain"
+            >
+              <span className="min-w-[9.5rem] font-semibold text-[var(--ink)]">
+                Next along the chain
+              </span>
               {suggest.neighbours.map((g) => (
                 <button
                   key={g.segment}
@@ -498,13 +615,21 @@ export function FmPvGrid({
             </Button>
             {showOthers &&
               COMPLAINT_AREA_GROUPS.map((g) => (
-                <ChipButton key={g.key} selected={addGroup === g.key} onClick={() => setAddGroup(addGroup === g.key ? null : g.key)}>
+                <ChipButton
+                  key={g.key}
+                  selected={addGroup === g.key}
+                  onClick={() => setAddGroup(addGroup === g.key ? null : g.key)}
+                >
                   {g.label}
                 </ChipButton>
               ))}
           </div>
           {showOthers && addGroup && (
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Segments to add to the grid">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Segments to add to the grid"
+            >
               {segmentsOfGroup(addGroup, true)
                 .filter((s) => !todaySegs.includes(s))
                 .map((s) => (
@@ -518,8 +643,12 @@ export function FmPvGrid({
       )}
 
       <div data-testid="pv-summary" className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 font-semibold text-[var(--teal-strong)]">✓ {treated} treated</span>
-        <span className={`rounded-full px-2.5 py-0.5 font-semibold ${untreatedHigh ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'bg-[var(--paper)] text-[var(--muted)]'}`}>
+        <span className="rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 font-semibold text-[var(--teal-strong)]">
+          ✓ {treated} treated
+        </span>
+        <span
+          className={`rounded-full px-2.5 py-0.5 font-semibold ${untreatedHigh ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]' : 'bg-[var(--paper)] text-[var(--muted)]'}`}
+        >
           {untreatedHigh} untreated (2 or higher)
         </span>
         <span className="text-[var(--muted)]">
@@ -527,7 +656,10 @@ export function FmPvGrid({
         </span>
       </div>
       {hiddenCf > 0 && (
-        <p role="status" className="rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs font-semibold text-[var(--amber-strong)]">
+        <p
+          role="status"
+          className="rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs font-semibold text-[var(--amber-strong)]"
+        >
           {hiddenCf} graded CF point{hiddenCf === 1 ? ' is' : 's are'} hidden by “CCs only”.
         </p>
       )}

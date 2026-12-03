@@ -57,6 +57,8 @@ export interface AssessmentEditorState {
   previousDate: string | null;
   /** Earlier FM visits of this episode (assessments and session notes), by clinical date; read, never copied. */
   earlierFmVisits: EarlierVisit[];
+  /** This note's clinical date (YYYY-MM-DD), for the PV grid's "Today" heading. */
+  fmVisitDate: string;
   canCollectPayment: boolean;
   canUseExercises: boolean;
   /** The appointment this note came from, while it has no visit logged; null otherwise. */
@@ -651,18 +653,19 @@ export function useAssessmentEditor({
     [persistDraft]
   );
 
-  const earlierFmVisits = useMemo(() => {
+  const { earlierFmVisits, fmVisitDate } = useMemo(() => {
     const zone = clinicTimezone(clinic ?? {});
     const visitDates = new Map<string, string>();
     for (const v of episodeVisits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
     const date = linkedVisit?.visitDate ?? (existingNote ? clinicalDateFor(existingNote, visitDates, zone) : clinicToday(clinic ?? {}));
-    return episodeFmVisits(episodeNotes ?? [], {
+    const visits = episodeFmVisits(episodeNotes ?? [], {
       enrollmentId,
       exceptId: persistedNoteId,
       before: { date, updatedAt: existingNote?.updatedAt ?? '\uffff', kind: 'assessment' },
       visitDates,
       zone,
     });
+    return { earlierFmVisits: visits, fmVisitDate: date };
   }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, linkedVisit, clinic]);
 
   return {
@@ -680,6 +683,7 @@ export function useAssessmentEditor({
     previous,
     previousDate,
     earlierFmVisits,
+    fmVisitDate,
     canCollectPayment,
     canUseExercises,
     unvisitedAppointment: unvisitedAppointment && !linkedVisitId ? unvisitedAppointment : null,

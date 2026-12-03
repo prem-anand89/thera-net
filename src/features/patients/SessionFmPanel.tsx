@@ -75,6 +75,7 @@ export function SessionFmPanel({
           earlier={earlier}
           readOnly={readOnly}
           density={density}
+          today={today}
           onClose={() => setOpen(false)}
           onChange={(next) => {
             const f = readFm(next);
@@ -91,6 +92,7 @@ function FmPopup({
   earlier,
   readOnly,
   density,
+  today,
   onChange,
   onClose,
 }: {
@@ -98,6 +100,7 @@ function FmPopup({
   earlier: readonly EarlierVisit[];
   readOnly: boolean;
   density: PvDensity;
+  today: string;
   onChange: (next: AssessmentPayloadV14) => void;
   onClose: () => void;
 }) {
@@ -127,7 +130,7 @@ function FmPopup({
           <Button type="button" onClick={onClose} className="ml-auto min-h-9 rounded-lg bg-[var(--teal)] px-4 text-sm font-semibold text-white">Done</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} coreReadOnly />
+          <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly />
         </div>
       </div>
     </div>

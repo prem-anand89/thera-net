@@ -175,6 +175,19 @@ describe('PV grid', () => {
     expect(screen.getAllByRole('columnheader', { name: 'RM' })[0].className).toContain('bg-[#efe8f3]');
   });
 
+  it('today\'s rows sit under a dated heading from the first visit, with no earlier visit yet', () => {
+    const { unmount } = render(
+      <AssessmentUndoProvider>
+        <FmPvGrid payload={knee()} onChange={() => undefined} readOnly={false} visitDate="2026-12-03" visitKind="assessment" />
+      </AssessmentUndoProvider>
+    );
+    expect(screen.getByTestId('pv-today-head').textContent).toMatch(/^Today · 3 Dec.* · assessment$/);
+    expect(screen.queryByRole('columnheader', { name: 'Date' })).toBeNull(); // the Date column still needs an earlier visit
+    unmount();
+    render(<Harness initial={knee()} />);
+    expect(screen.queryByTestId('pv-today-head')).toBeNull(); // no date known: no heading on a first visit
+  });
+
   it('read-only: no popover, no add controls', () => {
     const p = knee();
     p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] } };

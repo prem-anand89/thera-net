@@ -24,6 +24,8 @@ export function FmWorkspace({
   earlier = [],
   density = 'desktop',
   coreReadOnly = false,
+  visitDate,
+  visitKind,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -34,9 +36,15 @@ export function FmWorkspace({
   density?: PvDensity;
   /** Cards 1 and 2 are the Chief complaint and History: on a session note they are read-only (edited in an assessment). */
   coreReadOnly?: boolean;
+  /** This note's clinical date and kind, for the grid's "Today · 3 Dec · assessment" heading. */
+  visitDate?: string;
+  visitKind?: 'assessment' | 'session';
 }) {
   return (
-    <div data-testid="fm-workspace" className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4">
+    <div
+      data-testid="fm-workspace"
+      className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4"
+    >
       <nav aria-label="Jump to FM card" className="flex flex-wrap gap-1.5">
         {CARDS.map((c) => (
           <a
@@ -48,9 +56,27 @@ export function FmWorkspace({
           </a>
         ))}
       </nav>
-      <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly || coreReadOnly} isPhone={density === 'phone'} />
-      <FmHistoryCard payload={payload} onChange={onChange} readOnly={readOnly || coreReadOnly} isPhone={density === 'phone'} />
-      <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
+      <FmSegmentsCard
+        payload={payload}
+        onChange={onChange}
+        readOnly={readOnly || coreReadOnly}
+        isPhone={density === 'phone'}
+      />
+      <FmHistoryCard
+        payload={payload}
+        onChange={onChange}
+        readOnly={readOnly || coreReadOnly}
+        isPhone={density === 'phone'}
+      />
+      <FmPvGrid
+        payload={payload}
+        onChange={onChange}
+        readOnly={readOnly}
+        earlier={earlier}
+        density={density}
+        visitDate={visitDate}
+        visitKind={visitKind}
+      />
       <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} />
       <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} />
     </div>

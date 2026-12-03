@@ -1554,6 +1554,8 @@ function AssessmentEditorInner() {
               readOnly={editor.readOnly}
               density={isPhone ? 'phone' : isTablet ? 'tablet' : 'desktop'}
               earlier={editor.earlierFmVisits}
+              visitDate={editor.fmVisitDate}
+              visitKind="assessment"
             />
           )}
           <div
