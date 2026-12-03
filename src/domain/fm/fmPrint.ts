@@ -36,6 +36,14 @@ export function fmSummaryLine(fm: FmModuleV1 | undefined): string {
   return `FM: ${label ? `${label} — ` : ''}${pts}`;
 }
 
+/** "GE R Squat: 6 → 3" (a missing number reads –). */
+export function moVeLine(m: { segment: string; side?: string; movement: string; pre?: number; post?: number }): string {
+  return (
+    `${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}` +
+    (m.pre !== undefined || m.post !== undefined ? `: ${m.pre ?? '–'} → ${m.post ?? '–'}` : '')
+  );
+}
+
 export interface FmPrintBlock {
   heading: string;
   hypothesis: string | null;
@@ -61,11 +69,7 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined): FmPrintBlock | null {
     hypothesis: hypothesisLabel(fm.sequence),
     sequence: (fm.sequence ?? []).map((p, i) => `${i + 1}. ${p.segment} ${sideLetter(p.side)} ${p.plane}`),
     points: [...groups].map(([segment, points]) => ({ segment, points })),
-    moVe: (fm.moVe ?? []).map(
-      (m) =>
-        `${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}` +
-        (m.pre !== undefined || m.post !== undefined ? `: ${m.pre ?? '–'} → ${m.post ?? '–'}` : ''),
-    ),
+    moVe: (fm.moVe ?? []).map(moVeLine),
     ...(fm.reasoning ? { reasoning: [...(fm.reasoning.tags ?? []), ...(fm.reasoning.text ? [fm.reasoning.text] : [])].join(' · ') } : {}),
     ...(fm.notes ? { notes: fm.notes } : {}),
   };

@@ -123,7 +123,7 @@ function FmPopup({
       >
         <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 desktop:rounded-t-2xl">
           <h2 id={titleId} className="font-display text-base font-semibold text-[var(--teal-strong)]">Fascial Manipulation</h2>
-          <span className="text-xs text-[var(--muted)]">saved into this session note</span>
+          <span className="text-xs text-[var(--muted)]">saved into this session note · Segments and History come from the assessment — edit them there (or start a re-assessment)</span>
           <Button type="button" onClick={onClose} className="ml-auto min-h-9 rounded-lg bg-[var(--teal)] px-4 text-sm font-semibold text-white">Done</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">

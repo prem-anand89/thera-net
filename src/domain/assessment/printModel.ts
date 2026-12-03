@@ -38,7 +38,8 @@ import {
   resolvedPlace,
   treatmentRegionsDiffer,
 } from './treatmentDose';
-import { fmPrintBlock } from '../fm/fmPrint';
+import { fmPrintBlock, moVeLine } from '../fm/fmPrint';
+import { moVeRows } from '../fm/fmMoVe';
 import { readFm } from '../fm/fmPayload';
 import { HHD_LSI_FLAG, peakOf, romDifference, strengthLsi } from './symmetry';
 
@@ -949,7 +950,11 @@ function fmSection(p: AssessmentPayloadV14): PrintSection | null {
     rows.push({ label: 'Sequence', lines: block.sequence.map((s) => [t(s.replace(/^\d+\. /, ''))]), list: 'number' });
   }
   for (const g of block.points) rows.push({ label: g.segment, lines: [[t(g.points.join(' · '))]] });
-  if (block.moVe.length) rows.push({ label: 'Mo/Ve', lines: block.moVe.map((m) => [t(m)]), ...(block.moVe.length > 1 ? { list: 'bullet' as const } : {}) });
+  // Mo/Ve: the typed rows plus Card 1's painful movements whose Pre is the segment's VRS, with any Post.
+  const moVe = moVeRows(p).filter((m) => m.pre !== undefined || m.post !== undefined).map(moVeLine);
+  if (moVe.length) rows.push({ label: 'Mo/Ve', lines: moVe.map((m) => [t(m)]), ...(moVe.length > 1 ? { list: 'bullet' as const } : {}) });
+  const response = p.treatment.session?.response;
+  if (response) rows.push({ label: 'Response', lines: [[t(String(response))]] });
   if (block.reasoning) rows.push({ label: 'Reasoning', lines: [[t(block.reasoning)]] });
   if (block.notes) rows.push({ label: 'Notes', lines: [[t(block.notes)]] });
   return { id: 'fm', title: block.heading, rows };

@@ -61,7 +61,7 @@ vi.mock('./useAssessmentEditor', () => ({
 }));
 
 import { AssessmentEditorPage } from './AssessmentEditorPage';
-import { AssessmentUndoProvider } from './AssessmentRefinements';
+import { AssessmentUndoProvider, getCompleteReminders } from './AssessmentRefinements';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { HistorySection } from './HistorySection';
 import { InterventionSection } from './InterventionSection';
@@ -583,5 +583,17 @@ describe('P3 slice 6 part 5 — Enter moves to the next number field', () => {
 
     fireEvent.keyDown(hold, { key: 'Enter', shiftKey: true });
     expect(document.activeElement).toBe(reps);
+  });
+});
+
+describe('Complete reminder — FM', () => {
+  it('nudges when points are graded but none marked treated; quiet otherwise', () => {
+    const p = emptyPayloadV14();
+    const summaries = { objective: 'x', intervention: 'x' };
+    expect(getCompleteReminders(p, summaries).some((i) => i.key === 'fm-treated')).toBe(false);
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] } };
+    expect(getCompleteReminders(p, summaries).some((i) => i.key === 'fm-treated')).toBe(true);
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true }] } };
+    expect(getCompleteReminders(p, summaries).some((i) => i.key === 'fm-treated')).toBe(false);
   });
 });

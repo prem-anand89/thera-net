@@ -301,6 +301,22 @@ export function FmMoVeCard({
         />
         <span className="text-xs text-[var(--muted)]">same field as in Intervention</span>
       </div>
+
+      <textarea
+        aria-label="FM notes"
+        disabled={readOnly}
+        rows={2}
+        value={readFm(payload)?.notes ?? ''}
+        onChange={(e) =>
+          update((cur) => {
+            const { notes: _n, ...rest } = cur ?? { version: '1.0' as const };
+            void _n;
+            return { ...rest, ...(e.target.value.trim() ? { notes: e.target.value } : {}) };
+          })
+        }
+        placeholder="Optional notes — aftercare advice, reactions, anything to carry to the next visit"
+        className="w-full max-w-[75ch] resize-y rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm disabled:opacity-60"
+      />
     </section>
   );
 }

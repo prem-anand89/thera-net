@@ -2,6 +2,7 @@
  * Core | FM tabs (FM plan rev 3.1, §2). "+ FM" adds the module by hand; a note that already holds FM data always
  * shows the tab. Removing FM that holds data asks first and can be undone.
  */
+import { fmSegmentRows } from '@/domain/fm/fmBridge';
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import { useUndoRemove } from '../AssessmentRefinements';
@@ -35,6 +36,7 @@ export function FmTabs({
   const shown = fmAdded || withData;
   if (!shown && readOnly) return null;
   const badge = fmCounts(readFm(payload)).graded;
+  const complaintSegments = fmSegmentRows(payload).length;
 
   function remove() {
     const before = readFm(payload);
@@ -128,6 +130,9 @@ export function FmTabs({
         >
           + FM
         </Button>
+      )}
+      {!shown && !readOnly && complaintSegments >= 2 && (
+        <span className="text-xs text-[var(--muted)]">suggested — the complaint spans {complaintSegments} segments</span>
       )}
     </div>
   );

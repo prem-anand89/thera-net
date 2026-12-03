@@ -84,4 +84,12 @@ describe('FM Card 5 — Mo/Ve & re-check', () => {
     expect(screen.queryByRole('button', { name: '+ Add movement' })).toBeNull();
     expect((screen.getByLabelText('TA Inversion post-treatment pain') as HTMLInputElement).disabled).toBe(true);
   });
+
+  it('optional FM notes are saved and cleared with the text', () => {
+    render(<Harness initial={ankle()} />);
+    fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: 'Ice if sore' } });
+    expect(readFm(read())?.notes).toBe('Ice if sore');
+    fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: '' } });
+    expect(readFm(read())?.notes).toBeUndefined();
+  });
 });

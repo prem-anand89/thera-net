@@ -1,3 +1,4 @@
+import { readFm } from '@/domain/fm/fmPayload';
 import {
   createContext,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -182,6 +183,17 @@ export function getCompleteReminders(
       key: 'objective',
       label: 'Objective empty',
       section: 'objective',
+      tone: 'neutral',
+    });
+  }
+
+  // FM: graded points but nothing marked treated (a soft nudge, never blocking).
+  const fmCells = readFm(payload)?.cells ?? [];
+  if (fmCells.some((c) => c.grade) && !fmCells.some((c) => c.treated)) {
+    items.push({
+      key: 'fm-treated',
+      label: 'FM: points graded, none marked treated',
+      section: 'intervention',
       tone: 'neutral',
     });
   }
