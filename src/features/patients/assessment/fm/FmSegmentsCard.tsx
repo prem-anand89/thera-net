@@ -283,30 +283,26 @@ export function FmSegmentsCard({
     ) : (
       <span className="text-[var(--muted)]">{traumaText(row)}</span>
     );
-  /** One tap sets L / R / B (writes to the Chief complaint, a concurrent complaint, or an Int row). Midline: no side. */
+  /**
+   * Side comes from the Chief complaint (or the concurrent complaint) and is shown as a quiet dropdown: change it here
+   * and it is written back to where Core keeps it. Midline segments have none. A missing side reads "Side…".
+   */
   const sidePill = (row: FmSegmentRow) =>
     isMidlineSegment(row.segment) ? (
       <span className="text-[var(--muted)]">—</span>
     ) : (
-      <span
-        role="group"
+      <select
         aria-label={`${row.segment} side`}
-        className="inline-flex overflow-hidden rounded-md border border-[var(--border)]"
+        disabled={readOnly}
+        value={row.side ?? ''}
+        onChange={(e) => e.target.value && onChange((prev) => unconfirmCarried(setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')))}
+        className={`h-8 rounded-md border bg-[var(--surface)] px-1.5 text-xs font-semibold focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${row.side ? 'border-[var(--border)]' : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)]'}`}
       >
-        {(['Left', 'Right', 'Bilateral'] as const).map((v) => (
-          <button
-            key={v}
-            type="button"
-            disabled={readOnly}
-            aria-pressed={row.side === v}
-            aria-label={v}
-            onClick={() => onChange((prev) => unconfirmCarried(setRowSide(prev, row, v)))}
-            className={`h-7 min-w-7 px-1.5 text-xs font-bold ${row.side === v ? 'bg-[var(--teal)] text-white' : 'bg-[var(--surface)] text-[var(--muted)] hover:bg-[var(--teal-light)]'} disabled:opacity-60`}
-          >
-            {v === 'Bilateral' ? 'B' : v[0]}
-          </button>
-        ))}
-      </span>
+        {!row.side && <option value="">Side…</option>}
+        <option value="Left">Left</option>
+        <option value="Right">Right</option>
+        <option value="Bilateral">Both</option>
+      </select>
     );
 
   const groups: FmRole[] = ['SiPa', 'PaConc', 'Int'];

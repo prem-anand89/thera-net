@@ -368,10 +368,10 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
       fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
 
       const panel = screen.getByTestId('partial-date-panel');
-      // Date panel wrapper sits directly after Date button & ✕ on phones (order-4 basis-full tab:order-10)
+      // Date panel wrapper sits directly after Date button & ✕ on phones (order-4 basis-full tab:row-start-2)
       expect(panel.parentElement?.className).toContain('order-4');
       expect(panel.parentElement?.className).toContain('basis-full');
-      expect(panel.parentElement?.className).toContain('tab:order-10');
+      expect(panel.parentElement?.className).toContain('tab:row-start-2'); // on tablet and desktop it opens as row 2, right under the row
 
       // Year is a reverse-chronological <select> from currentYear down to currentYear - 90 + Earlier…
       const yearSelect = within(panel).getByLabelText('Injury 1 date year') as HTMLSelectElement;

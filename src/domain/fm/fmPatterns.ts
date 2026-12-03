@@ -60,19 +60,33 @@ export function topFindings(cells: readonly FmCell[]): FmCell[] {
   return cells.filter((c) => gradeRank(c.grade) === best);
 }
 
+/** Antagonist plane pairs: treating both is balancing, not a mixed sequence. */
+const ANTAGONIST_PAIRS: readonly { planes: readonly [FmPlane, FmPlane]; name: string }[] = [
+  { planes: ['An', 'Re'], name: 'Sagittal' },
+  { planes: ['La', 'Me'], name: 'Frontal' },
+  { planes: ['Ir', 'Er'], name: 'Horizontal' },
+  { planes: ['AL', 'RM'], name: 'Diagonal' },
+  { planes: ['AM', 'RL'], name: 'Diagonal' },
+];
+
 /**
  * The label derived from a planned sequence: all points on one plane and side → "La sequence · R" or
- * "AL diagonal · R"; points on one plane across both sides → "La sequence · R + L"; anything else → "Mixed".
+ * "AL diagonal · R"; points on one plane across both sides → "La sequence · R + L"; exactly an antagonist pair
+ * (An + Re, La + Me, Ir + Er, AL + RM, AM + RL) → "Sagittal balance (An + Re) · R"; anything else → "Mixed".
  * `null` when there is no sequence. Never stored.
  */
 export function hypothesisLabel(sequence: readonly FmSeqPoint[] | undefined): string | null {
   if (!sequence?.length) return null;
   const planes = new Set(sequence.map((p) => p.plane));
+  const sides = new Set(sequence.map((p) => p.side));
+  const side = sides.size === 1 ? sideLetter(sequence[0].side) : 'R + L';
+  if (planes.size === 2) {
+    const pair = ANTAGONIST_PAIRS.find((x) => planes.has(x.planes[0]) && planes.has(x.planes[1]));
+    if (pair) return `${pair.name} balance (${pair.planes[0]} + ${pair.planes[1]}) · ${side}`;
+  }
   if (planes.size !== 1) return 'Mixed';
   const plane = sequence[0].plane;
   const kind = isCfPlane(plane) ? 'diagonal' : 'sequence';
-  const sides = new Set(sequence.map((p) => p.side));
-  const side = sides.size === 1 ? sideLetter(sequence[0].side) : 'R + L';
   return `${plane} ${kind} · ${side}`;
 }
 

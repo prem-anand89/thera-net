@@ -182,7 +182,18 @@ export function FmHistoryCard({
   );
   const sideCell = (r: FmHistoryRow) =>
     editable ? (
-      <HistorySidePills label={label(r)} value={r.side} onPick={(side) => patch(r, { side })} />
+      <select
+        aria-label={`${label(r)} side`}
+        value={r.side ?? ''}
+        onChange={(e) => patch(r, { side: e.target.value || undefined })}
+        className={selCls}
+      >
+        <option value="">Side…</option>
+        <option value="Left">Left</option>
+        <option value="Right">Right</option>
+        <option value="Bilateral">Both</option>
+        <option value="N/A">Central</option>
+      </select>
     ) : (
       sideOf(r.side) || '—'
     );

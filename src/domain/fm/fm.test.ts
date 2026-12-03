@@ -358,3 +358,18 @@ describe('FM log', () => {
     expect(rows[0].segments).toEqual(['GE R', 'TA R']);
   });
 });
+
+describe('hypothesis label — antagonist pairs', () => {
+  const pt = (plane: FmCell['plane'], side: 'Left' | 'Right' = 'Right', segment: FmCell['segment'] = 'GE') => ({ segment, side, plane });
+  it('names an exact antagonist pair as balance, keeps Mixed for anything else', async () => {
+    const { hypothesisLabel } = await import('./fmPatterns');
+    expect(hypothesisLabel([pt('An'), pt('Re')])).toBe('Sagittal balance (An + Re) · R');
+    expect(hypothesisLabel([pt('La'), pt('Me')])).toBe('Frontal balance (La + Me) · R');
+    expect(hypothesisLabel([pt('Er'), pt('Ir')])).toBe('Horizontal balance (Ir + Er) · R');
+    expect(hypothesisLabel([pt('AL'), pt('RM')])).toBe('Diagonal balance (AL + RM) · R');
+    expect(hypothesisLabel([pt('AM'), pt('RL', 'Left'), pt('RL', 'Right')])).toBe('Diagonal balance (AM + RL) · R + L');
+    expect(hypothesisLabel([pt('An'), pt('Me')])).toBe('Mixed');
+    expect(hypothesisLabel([pt('An'), pt('Re'), pt('La')])).toBe('Mixed');
+    expect(hypothesisLabel([pt('La'), pt('La', 'Right', 'TA')])).toBe('La sequence · R');
+  });
+});

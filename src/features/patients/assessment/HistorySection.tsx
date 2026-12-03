@@ -906,7 +906,7 @@ export function HistorySection({
                       </Button>
 
                       {dateOpen && (
-                        <div className="order-4 basis-full tab:order-10 tab:col-span-full">
+                        <div className="order-4 basis-full tab:order-7 tab:col-span-full tab:row-start-2">
                           <PartialDateLine
                             value={row.date}
                             today={todayIso}
@@ -980,7 +980,7 @@ export function HistorySection({
                       />
 
                       {/* Line 2, under the detail: recovery / status pills, then + Scar and residual tags. */}
-                      <div className="order-8 basis-full tab:order-6 tab:col-start-5 tab:col-span-2 tab:row-start-2">
+                      <div className={`order-8 basis-full tab:order-8 tab:col-start-5 tab:col-span-2 ${dateOpen ? 'tab:row-start-3' : 'tab:row-start-2'}`}>
                         <HistoryOutcomeLine
                           kind={row.kind === 'surgery' ? 'Surgery' : row.kind === 'trauma' ? 'Injury' : 'Past pain'}
                           label={`${meta.label} ${row.index + 1}`}
@@ -1000,7 +1000,7 @@ export function HistorySection({
                           <div
                             role="status"
                             data-testid="still-present-prompt"
-                            className="order-9 flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] tab:col-span-6 tab:row-start-3"
+                            className="order-9 flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] tab:col-span-6 tab:row-start-4"
                           >
                             <span>Still present — add as a secondary complaint?</span>
                             <Button

@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { fmSegmentRows } from '@/domain/fm/fmBridge';
 import { FM_PLANES, FM_SEGMENTS, cellKey, readFm, withFm, type FmModuleV1, type FmPlane, type FmSegment, type FmSide } from '@/domain/fm/fmPayload';
 import { toggleTreated } from '@/domain/fm/fmGrid';
 import { detectPatterns, hypothesisLabel, sequenceOnOneSegment, sideLetter, topFindings } from '@/domain/fm/fmPatterns';
@@ -14,9 +15,12 @@ import {
   addPattern,
   addToSequence,
   applyTopFindings,
+  clearSequence,
   moveInSequence,
   removeFromSequence,
+  removePattern,
   setReasoning,
+  sortSequenceByGrade,
 } from '@/domain/fm/fmSequence';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
@@ -42,7 +46,14 @@ export function FmSequenceCard({
   const canTop = topFindings(cells).length > 0;
   const treatedN = seq.filter((p) => byKey.get(cellKey(p))?.treated).length;
   const [adding, setAdding] = useState(false);
-  const [pick, setPick] = useState<{ segment: FmSegment; side: FmSide; plane: FmPlane }>({ segment: 'GE', side: 'Right', plane: 'La' });
+  // A new point starts at the patient's first Primary segment and side (a midline or unset side starts at Right).
+  const firstRow = fmSegmentRows(payload).find((r) => r.role === 'SiPa');
+  const [pick, setPick] = useState<{ segment: FmSegment; side: FmSide; plane: FmPlane }>({
+    segment: firstRow?.segment ?? 'GE',
+    side: firstRow?.side === 'Left' ? 'Left' : 'Right',
+    plane: 'La',
+  });
+  const dashedBtn = 'min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)] disabled:opacity-40';
 
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) => onChange((prev) => withFm(prev, fn(readFm(prev))));
 
@@ -76,15 +87,25 @@ export function FmSequenceCard({
             <button
               key={`${p.plane}|${p.side}`}
               type="button"
-              disabled={readOnly || added}
-              onClick={() => update((cur) => addPattern(cur, p))}
+              disabled={readOnly}
+              aria-pressed={added}
+              title={added ? 'In the sequence — tap to take its points out' : 'Add its points to the sequence'}
+              onClick={() => {
+                if (!added) {
+                  update((cur) => addPattern(cur, p));
+                  return;
+                }
+                const before = fm;
+                update((cur) => removePattern(cur, p));
+                notifyRemove(`${p.text} from the sequence`, () => onChange((prev) => withFm(prev, before)));
+              }}
               className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] ${
                 added
                   ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                   : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--teal)]'
               }`}
             >
-              {added ? '✓' : '+'} {p.text} · {p.segments.length} segments
+              {added ? '✓' : '+'} {p.text} · <span className="font-num">{p.segments.join(', ')}</span>
             </button>
           );
         })}
@@ -96,6 +117,29 @@ export function FmSequenceCard({
           <span data-testid="fm-seq-count" className="font-num text-xs text-[var(--muted)] tabular-nums">
             {seq.length} point{seq.length === 1 ? '' : 's'} planned{treatedN ? ` · ${treatedN} treated` : ''}
           </span>
+          {!readOnly && seq.length > 1 && (
+            <Button
+              type="button"
+              title="Densest first (grade before treatment); ungraded last"
+              onClick={() => update((cur) => sortSequenceByGrade(cur))}
+              className="text-xs font-semibold text-[var(--teal)] hover:underline"
+            >
+              Sort by grade
+            </Button>
+          )}
+          {!readOnly && seq.length > 0 && (
+            <Button
+              type="button"
+              onClick={() => {
+                const before = fm;
+                update((cur) => clearSequence(cur));
+                notifyRemove('the planned sequence', () => onChange((prev) => withFm(prev, before)), 'Cleared');
+              }}
+              className="text-xs font-semibold text-[var(--muted)] hover:text-[var(--rust)] hover:underline"
+            >
+              Clear
+            </Button>
+          )}
         </div>
         {oneSeg && (
           <p role="status" className="text-xs text-[var(--muted)]">
@@ -115,6 +159,19 @@ export function FmSequenceCard({
               >
                 <span className={`font-num inline-grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${treated ? 'bg-[var(--teal)] text-white' : 'bg-[var(--paper)]'}`}>{i + 1}</span>
                 <b className="font-num">{p.segment}</b> {sideLetter(p.side)} · {p.plane}
+                {graded ? (
+                  <span title="Grade before treatment" className="font-num rounded bg-[var(--paper)] px-1 text-[11px] font-semibold tabular-nums">
+                    {cell?.grade}
+                  </span>
+                ) : (
+                  <a
+                    href="#fm-card-grid"
+                    title="Not graded yet — go to the grid"
+                    className="rounded border border-dashed border-[var(--amber)] px-1 text-[10.5px] font-semibold text-[var(--amber-strong)]"
+                  >
+                    not graded
+                  </a>
+                )}
                 <button
                   type="button"
                   aria-pressed={treated}
@@ -122,14 +179,14 @@ export function FmSequenceCard({
                   disabled={readOnly || !graded}
                   title={!cell ? 'Not in the grid yet' : !graded ? 'Grade this point in the grid first' : treated ? 'Treated — tap to undo' : 'Mark treated'}
                   onClick={() => update((cur) => toggleTreated(cur, p))}
-                  className={`font-extrabold ${treated ? 'text-[var(--teal-strong)]' : 'text-[var(--border)]'} disabled:opacity-60`}
+                  className={`grid h-7 min-w-7 place-items-center rounded-md border font-extrabold ${treated ? 'border-[var(--teal)] bg-[var(--teal)] text-white' : 'border-[var(--border)] text-[var(--muted)]'} disabled:opacity-40`}
                 >
                   ✓
                 </button>
                 {!readOnly && (
-                  <span className="flex">
-                    <button type="button" aria-label={`Move ${p.segment} ${p.plane} earlier`} disabled={i === 0} onClick={() => update((cur) => moveInSequence(cur, i, -1))} className="px-0.5 text-[var(--muted)] disabled:opacity-30">‹</button>
-                    <button type="button" aria-label={`Move ${p.segment} ${p.plane} later`} disabled={i === seq.length - 1} onClick={() => update((cur) => moveInSequence(cur, i, 1))} className="px-0.5 text-[var(--muted)] disabled:opacity-30">›</button>
+                  <span className="flex items-center">
+                    <button type="button" aria-label={`Move ${p.segment} ${p.plane} earlier`} disabled={i === 0} onClick={() => update((cur) => moveInSequence(cur, i, -1))} className="grid h-7 min-w-7 place-items-center text-[var(--muted)] disabled:opacity-30">‹</button>
+                    <button type="button" aria-label={`Move ${p.segment} ${p.plane} later`} disabled={i === seq.length - 1} onClick={() => update((cur) => moveInSequence(cur, i, 1))} className="grid h-7 min-w-7 place-items-center text-[var(--muted)] disabled:opacity-30">›</button>
                     <button
                       type="button"
                       aria-label={`Remove ${p.segment} ${p.plane} from the sequence`}
@@ -138,7 +195,7 @@ export function FmSequenceCard({
                         update((cur) => removeFromSequence(cur, i));
                         notifyRemove(`${p.segment} ${p.plane} from the sequence`, () => onChange((prev) => withFm(prev, before)));
                       }}
-                      className="px-1 text-[var(--muted)] hover:text-[var(--rust)]"
+                      className="ml-1.5 grid h-7 min-w-7 place-items-center border-l border-[var(--border)] pl-1 text-[var(--muted)] hover:text-[var(--rust)]"
                     >
                       ✕
                     </button>
@@ -155,11 +212,11 @@ export function FmSequenceCard({
               disabled={!canTop}
               title="Add the highest graded findings from the grid (needs a point graded 2 or higher)"
               onClick={() => update((cur) => applyTopFindings(cur))}
-              className="min-h-8 rounded-lg border border-dashed border-[var(--border)] px-3 text-xs font-semibold text-[var(--teal)] disabled:opacity-40"
+              className={dashedBtn}
             >
-              ⚡ Apply top findings
+              Apply top findings
             </Button>
-            <Button type="button" aria-expanded={adding} onClick={() => setAdding((v) => !v)} className="min-h-8 rounded-lg border border-dashed border-[var(--border)] px-3 text-xs font-semibold text-[var(--teal)]">
+            <Button type="button" aria-expanded={adding} onClick={() => setAdding((v) => !v)} className={dashedBtn}>
               + Add point
             </Button>
             {adding && (

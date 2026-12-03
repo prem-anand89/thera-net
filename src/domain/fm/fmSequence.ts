@@ -3,7 +3,7 @@
  * Treated lives on the grid cell only; the sequence only keeps the order of the points. The hypothesis label is
  * derived (fmPatterns.hypothesisLabel), never stored.
  */
-import { cellKey, type FmCell, type FmModuleV1, type FmSeqPoint } from './fmPayload';
+import { cellKey, gradeRank, type FmCell, type FmModuleV1, type FmSeqPoint } from './fmPayload';
 import { topFindings, type FmPattern } from './fmPatterns';
 
 const same = (a: FmSeqPoint, b: FmSeqPoint) => cellKey(a) === cellKey(b);
@@ -40,6 +40,20 @@ export const applyTopFindings = (fm: FmModuleV1 | undefined): FmModuleV1 => addT
 /** Tapping a detected pattern adds its points to the sequence. */
 export const addPattern = (fm: FmModuleV1 | undefined, pattern: FmPattern): FmModuleV1 => addToSequence(fm, pattern.points);
 
+/** Removes a detected pattern's points from the sequence (tapping an added pattern again). */
+export const removePattern = (fm: FmModuleV1 | undefined, pattern: FmPattern): FmModuleV1 =>
+  withSequence(fm, (fm?.sequence ?? []).filter((p) => !pattern.points.some((x) => same(x, p))));
+
+export const clearSequence = (fm: FmModuleV1 | undefined): FmModuleV1 => withSequence(fm, []);
+
+/** Orders the planned points densest first (grade before treatment); ungraded last; equal grades keep their order. */
+export function sortSequenceByGrade(fm: FmModuleV1 | undefined): FmModuleV1 {
+  const rank = new Map((fm?.cells ?? []).map((c) => [cellKey(c), gradeRank(c.grade)]));
+  const seq = (fm?.sequence ?? []).map((p, i) => ({ p, i, r: rank.get(cellKey(p)) ?? 0 }));
+  seq.sort((a, b) => b.r - a.r || a.i - b.i);
+  return withSequence(fm, seq.map((x) => x.p));
+}
+
 /** Reasoning tags and text (empty values remove them). */
 export function setReasoning(fm: FmModuleV1 | undefined, patch: { tags?: string[]; text?: string }): FmModuleV1 {
   const base: FmModuleV1 = fm ?? { version: '1.0' };
@@ -50,4 +64,4 @@ export function setReasoning(fm: FmModuleV1 | undefined, patch: { tags?: string[
   return { ...rest, ...(tags.length || text.trim() ? { reasoning: { ...(tags.length ? { tags } : {}), ...(text.trim() ? { text } : {}) } } : {}) };
 }
 
-export const REASONING_TAGS = ['Density chain', 'Referred pattern', 'Compensatory'] as const;
+export const REASONING_TAGS = ['Density chain', 'Referred pattern', 'Compensatory', 'Old trauma / scar', 'Contralateral'] as const;

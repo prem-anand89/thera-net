@@ -101,22 +101,22 @@ describe('FM Card 1 — segments', () => {
     expect(within(rows[0]).getByRole('button', { name: '+ Stairs ↓' })).toBeTruthy();
   });
 
-  it('side is an L · R · B toggle that writes to the complaint it came from (primary, concurrent), keeping VRS with the row', () => {
+  it('side is a quiet dropdown (default from the complaint) that writes to the complaint it came from (primary, concurrent), keeping VRS with the row', () => {
     open(ankle());
     const rows = screen.getAllByTestId('fm-seg-row');
     // VRS typed on GE (Right) first, then the primary side changes: the row and its VRS move together
     fireEvent.change(within(rows[1]).getByLabelText('GE VRS'), { target: { value: '4' } });
-    fireEvent.click(within(screen.getAllByTestId('fm-seg-row')[0]).getByRole('button', { name: 'Left' }));
+    fireEvent.change(within(screen.getAllByTestId('fm-seg-row')[0]).getByLabelText('TA side'), { target: { value: 'Left' } });
     const p = read();
     expect(p.chiefComplaint.side).toBe('Left');
     expect(readFm(p)?.segments).toEqual([{ segment: 'GE', side: 'Left', vrs: 4 }]);
-    expect(within(screen.getAllByTestId('fm-seg-row')[0]).getByRole('button', { name: 'Left' }).getAttribute('aria-pressed')).toBe('true');
+    expect((within(screen.getAllByTestId('fm-seg-row')[0]).getByLabelText('TA side') as HTMLSelectElement).value).toBe('Left');
   });
 
   it('a midline segment has no side toggle', () => {
     open(ankle());
     const lu = screen.getAllByTestId('fm-seg-row')[2];
-    expect(within(lu).queryByRole('button', { name: 'Left' })).toBeNull();
+    expect(within(lu).queryByLabelText('LU side')).toBeNull();
   });
 
   it('VRS is a plain 0–10 field with a /10 hint: digits only, held to 10', () => {
