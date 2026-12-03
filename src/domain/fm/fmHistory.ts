@@ -8,7 +8,13 @@ import { cleanAreas, COMPLAINT_AREAS } from '../assessment/complaintAreas';
 import type { ComplaintAreaKey, HistoryV14, RegionKey } from '../assessment/payload';
 import type { FmSegment } from './fmPayload';
 
+export type HistoryListKey = 'surgeries' | 'traumas' | 'previousPainHistory';
+
 export interface FmHistoryRow {
+  /** Which Core list the row lives in, and where, so an edit goes back to the same row. */
+  ref: { list: HistoryListKey; index: number };
+  /** The stored recovery value ('Full' | 'Partial' | 'Ongoing' | 'Unknown'), for the status pills. */
+  recovery?: string;
   kind: 'Surgery' | 'Injury' | 'Past pain';
   date?: string;
   region?: string;
@@ -46,25 +52,28 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
   const recTone = (rec: string | undefined, scar: boolean): FmHistoryRow['tone'] =>
     rec === 'Ongoing' ? 'rust' : rec === 'Partial' || scar ? 'amber' : 'quiet';
 
-  for (const s of h.surgeries ?? []) {
+  (h.surgeries ?? []).forEach((s, index) => {
     rows.push({
+      ref: { list: 'surgeries', index }, recovery: s.recovery,
       kind: 'Surgery', date: s.date, region: s.region, area: cleanAreas([s.area])[0], side: s.side, detail: s.detail,
       status: s.recovery ? RECOVERY_LABEL[s.recovery] : undefined,
       tone: recTone(s.recovery, Boolean(s.adherentScar)),
       scar: Boolean(s.adherentScar), residual: s.residual ?? [], segments: segmentsFor(s.region, s.area),
     });
-  }
-  for (const t of h.traumas ?? []) {
+  });
+  (h.traumas ?? []).forEach((t, index) => {
     rows.push({
+      ref: { list: 'traumas', index }, recovery: t.recovery,
       kind: 'Injury', date: t.date, region: t.region, area: cleanAreas([t.area])[0], side: t.side, detail: t.detail,
       status: t.recovery ? RECOVERY_LABEL[t.recovery] : undefined,
       tone: recTone(t.recovery, Boolean(t.adherentScar)),
       scar: Boolean(t.adherentScar), residual: t.residual ?? [], segments: segmentsFor(t.region, t.area),
     });
-  }
-  for (const r of h.previousPainHistory ?? []) {
+  });
+  (h.previousPainHistory ?? []).forEach((r, index) => {
     const status = typeof r.status === 'string' ? r.status : undefined;
     rows.push({
+      ref: { list: 'previousPainHistory', index },
       kind: 'Past pain',
       date: typeof r.date === 'string' ? r.date : undefined,
       region: typeof r.region === 'string' ? r.region : undefined,
@@ -76,7 +85,7 @@ export function fmHistoryRows(h: HistoryV14): FmHistoryRow[] {
       scar: false, residual: [],
       segments: segmentsFor(typeof r.region === 'string' ? r.region : undefined, r.area),
     });
-  }
+  });
   const key = (d?: string) => {
     const m = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec((d ?? '').trim());
     return m ? Number(m[1]) * 10000 + Number(m[2] ?? 0) * 100 + Number(m[3] ?? 0) : 0;

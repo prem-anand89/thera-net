@@ -38,3 +38,65 @@ describe('FM Card 2 — History (read-only)', () => {
     expect(screen.getByTestId('fm-history-empty')).toBeTruthy();
   });
 });
+
+import { useState } from 'react';
+import { fireEvent } from '@testing-library/react';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { AssessmentUndoProvider } from '../AssessmentRefinements';
+
+function EditHarness({ initial }: { initial: AssessmentPayloadV14 }) {
+  const [p, setP] = useState(initial);
+  return (
+    <AssessmentUndoProvider>
+      <FmHistoryCard payload={p} onChange={(u) => setP(u)} readOnly={false} />
+      <pre data-testid="payload-json">{JSON.stringify(p)}</pre>
+    </AssessmentUndoProvider>
+  );
+}
+const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+describe('FM Card 2 — editing in place', () => {
+  it('status pills, residual tags and the scar change the Core row; Recovered clears the tags', () => {
+    render(<EditHarness initial={payload()} />);
+    const rec = screen.getByRole('group', { name: 'Injury 1 recovery' });
+    fireEvent.click(within(rec).getByRole('button', { name: 'Still symptomatic' }));
+    expect(read().history.traumas?.[0]).toMatchObject({ recovery: 'Ongoing', residual: ['Stiffness', 'Instability'] });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 residual' })).getByRole('button', { name: 'Weakness' }));
+    expect(read().history.traumas?.[0].residual).toEqual(['Stiffness', 'Instability', 'Weakness']);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 recovery' })).getByRole('button', { name: 'Recovered' }));
+    expect(read().history.traumas?.[0]).toMatchObject({ recovery: 'Full' });
+    expect(read().history.traumas?.[0].residual).toBeUndefined();
+  });
+
+  it('an older region-only row is tagged by picking an area (the segment follows); remove has Undo', () => {
+    const p = payload();
+    p.history.previousPainHistory = [{ date: '2024', region: 'Hip', detail: 'Hip pain', status: 'Resolved' }];
+    render(<EditHarness initial={p} />);
+    const area = screen.getByLabelText('Past pain 1 area') as HTMLSelectElement;
+    expect([...area.options].some((o) => /Hip \/ Pelvis \(older entry/.test(o.textContent ?? ''))).toBe(true);
+    fireEvent.change(area, { target: { value: 'groin' } });
+    expect(read().history.previousPainHistory?.[0]).toMatchObject({ area: 'groin', region: 'Hip' });
+    expect(screen.getAllByTestId('fm-history-row')[0].textContent).toContain('CX'); // groin is one segment
+    fireEvent.click(screen.getByRole('button', { name: 'Remove past pain 1' }));
+    expect(read().history.previousPainHistory).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(read().history.previousPainHistory).toHaveLength(1);
+  });
+
+  it('+ Add event creates a Core history row and cancels "No relevant history"', () => {
+    const p = emptyPayloadV14();
+    p.statements = { noRelevantHistory: true } as never;
+    render(<EditHarness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Add event' }));
+    const add = screen.getByRole('button', { name: 'Add' });
+    expect(add.hasAttribute('disabled')).toBe(true); // needs an area
+    fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'Surgery' } });
+    fireEvent.change(screen.getByLabelText('Event area'), { target: { value: 'knee' } });
+    fireEvent.change(screen.getByLabelText('Event side'), { target: { value: 'Left' } });
+    fireEvent.change(screen.getByLabelText('Event year'), { target: { value: '2019' } });
+    fireEvent.change(screen.getByLabelText('Event detail'), { target: { value: 'Meniscectomy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(read().history.surgeries).toEqual([{ area: 'knee', region: 'Knee', side: 'Left', date: '2019', detail: 'Meniscectomy' }]);
+    expect(read().statements?.noRelevantHistory).toBeUndefined();
+  });
+});

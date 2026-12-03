@@ -4,6 +4,7 @@
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { FmHistoryCard } from './FmHistoryCard';
+import { FmMoVeCard } from './FmMoVeCard';
 import { FmPvGrid, type PvDensity } from './FmPvGrid';
 import { FmSegmentsCard } from './FmSegmentsCard';
 import { FmSequenceCard } from './FmSequenceCard';
@@ -13,6 +14,7 @@ const CARDS: readonly { id: string; label: string }[] = [
   { id: 'fm-card-history', label: '2 History' },
   { id: 'fm-card-grid', label: '3 Grid' },
   { id: 'fm-card-sequence', label: '4 Sequence' },
+  { id: 'fm-card-move', label: '5 Re-check' },
 ];
 
 export function FmWorkspace({
@@ -44,9 +46,10 @@ export function FmWorkspace({
         ))}
       </nav>
       <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly} isPhone={density === 'phone'} />
-      <FmHistoryCard payload={payload} isPhone={density === 'phone'} />
+      <FmHistoryCard payload={payload} onChange={onChange} readOnly={readOnly} isPhone={density === 'phone'} />
       <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
       <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} />
+      <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} />
     </div>
   );
 }

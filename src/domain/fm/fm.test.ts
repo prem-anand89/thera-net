@@ -291,3 +291,51 @@ describe('Card 4 sequence edits', () => {
     expect('reasoning' in fm).toBe(false);
   });
 });
+
+describe('Card 5 Mo/Ve rules', () => {
+  const base = () => withComplaint({ complaintAreas: ['knee'], side: 'Left', painProfile: { nrs: { current: 5 }, aggravating: ['Squat'], easing: [] } });
+  it('rows follow Card 1\'s painful movements; Pre defaults to the VRS; typed numbers are stored; change = post − pre', async () => {
+    const { moVeRows, moVeChange, setMoVe } = await import('./fmMoVe');
+    let p = withFm(base(), { version: '1.0', segments: [{ segment: 'GE', side: 'Left', painful: ['Squat', 'Stairs ↓'] }] });
+    let rows = moVeRows(p);
+    expect(rows.map((r) => `${r.segment}:${r.movement}:${r.pre}`)).toEqual(['GE:Squat:5', 'GE:Stairs ↓:5']);
+    expect(rows[0].preSuggested).toBe(true);
+    p = withFm(p, setMoVe(readFm(p), rows[0], { post: 2 }));
+    rows = moVeRows(p);
+    expect(moVeChange(rows[0])).toBe(-3);
+    p = withFm(p, setMoVe(readFm(p), rows[0], { pre: 6 }));
+    expect(moVeRows(p)[0]).toMatchObject({ pre: 6, post: 2 });
+    expect(moVeRows(p)[0].preSuggested).toBeUndefined();
+    // clearing both numbers drops the stored entry of a Card 1 movement
+    p = withFm(p, setMoVe(setMoVe(readFm(p), rows[0], { pre: null }), rows[0], { post: null }));
+    expect(readFm(p)?.moVe).toBeUndefined();
+  });
+  it('a movement of the therapist\'s own is kept and removable; numbers are clamped 0–10', async () => {
+    const { addMoVe, moVeRows, removeMoVe, setMoVe } = await import('./fmMoVe');
+    let fm = addMoVe(undefined, { segment: 'LU', movement: ' Flexion ' });
+    expect(addMoVe(fm, { segment: 'LU', movement: 'flexion' }).moVe).toHaveLength(1); // no duplicate
+    const p = withFm(withComplaint({}), fm);
+    const row = moVeRows(p)[0];
+    expect(row).toMatchObject({ segment: 'LU', movement: 'Flexion', fromCard1: false });
+    fm = setMoVe(fm, row, { pre: 14, post: -2 });
+    expect(fm.moVe?.[0]).toMatchObject({ pre: 10, post: 0 });
+    expect(removeMoVe(fm, row.key).moVe).toBeUndefined();
+  });
+});
+
+describe('Card 2 editing in place', () => {
+  it('rows know where they live; status, residual tags and area are patched in place; Recovered clears the tags', async () => {
+    const { patchHistoryRow, recoveryPatch, areaPatch, removeHistoryRow, addHistoryEvent } = await import('./fmHistoryEdit');
+    const h = { traumas: [{ date: '2023-06', region: 'Ankle / Foot', recovery: 'Partial' as const, residual: ['Stiffness' as const] }], surgeries: [{ date: '2019', region: 'Knee' }] };
+    const rows = fmHistoryRows(h);
+    expect(rows.map((r) => r.ref)).toEqual([{ list: 'traumas', index: 0 }, { list: 'surgeries', index: 0 }]);
+    const t = rows[0].ref;
+    expect(patchHistoryRow(h, t, recoveryPatch('Full', 'Partial')).traumas?.[0]).toMatchObject({ recovery: 'Full', residual: undefined });
+    expect(patchHistoryRow(h, t, recoveryPatch('Partial', 'Partial')).traumas?.[0].recovery).toBeUndefined(); // tap again clears
+    expect(patchHistoryRow(h, t, areaPatch('heel')).traumas?.[0]).toMatchObject({ area: 'heel', region: 'Ankle / Foot' });
+    expect('traumas' in removeHistoryRow(h, t)).toBe(false);
+    const added = addHistoryEvent(h, { kind: 'Injury', area: 'foot', side: 'Left', date: ' 2024 ', detail: 'Stress fracture' });
+    expect(added.traumas?.[1]).toEqual({ area: 'foot', region: 'Ankle / Foot', side: 'Left', date: '2024', detail: 'Stress fracture' });
+    expect(addHistoryEvent({}, { kind: 'Past pain', area: 'abdomen' }).previousPainHistory).toEqual([{ area: 'abdomen' }]);
+  });
+});
