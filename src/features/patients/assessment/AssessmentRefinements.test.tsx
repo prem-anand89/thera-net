@@ -168,6 +168,8 @@ describe('P3 slice 6 part 1 — Undo after ✕', { timeout: 60_000 }, () => {
       />,
     );
 
+    // A saved row reads as a summary line; Edit opens it (with ✕).
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surgery 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove surgery 1' }));
     const toast = screen.getByTestId('undo-toast');
     expect(toast.getAttribute('role')).toBe('status');

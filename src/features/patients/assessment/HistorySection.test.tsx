@@ -492,30 +492,35 @@ describe('History — recovery pills, residual tags, still-present prompt', { ti
     expect(read().history.traumas?.[0].recovery).toBe('Full');
     expect(read().history.traumas?.[0].residual).toBeUndefined();
     expect(read().history.traumas?.[0].adherentScar).toBe(true);
-    // Once marked Recovered the pills fold into one summary line; Edit opens them again.
-    const summary = screen.getByTestId('history-outcome-summary');
-    expect(summary.textContent).toContain('Recovered');
-    expect(summary.textContent).toContain('Adherent scar');
+    // The row stays open while it is edited; Done turns it into one summary line, Edit opens it again.
+    expect(screen.getByRole('group', { name: 'Injury 1 recovery' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 done' }));
+    const line = screen.getByTestId('history-summary-line');
+    expect(line.textContent).toBe('full recovery; adherent scar');
     expect(screen.queryByRole('group', { name: 'Injury 1 recovery' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1 outcome' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1' }));
     expect(within(resid()).queryByRole('button', { name: 'Stiffness' })).toBeNull();
   });
 
-  it('Residual issues stays open for the tags until Done, then folds; a row saved with tags starts folded', () => {
-    render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 recovery' })).getByRole('button', { name: 'Residual issues' }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 residual' })).getByRole('button', { name: 'Stiffness' }));
-    expect(screen.queryByTestId('history-outcome-summary')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 outcome done' }));
-    expect(screen.getByTestId('history-outcome-summary').textContent).toContain('Stiffness');
+  it('a saved row reads as one summary line, worded as the note prints it; Edit and Done switch it', () => {
+    const p = emptyPayloadV14();
+    p.history.surgeries = [{ date: '2010-03', area: 'hand', region: 'Wrist / Hand', side: 'Right', detail: 'Distal radius fracture, ORIF', recovery: 'Partial', residual: ['Weakness'], adherentScar: true }];
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('history-summary-line').textContent).toBe('Distal radius fracture, ORIF — healed with residual weakness; adherent scar');
+    expect(screen.queryByRole('group', { name: 'Surgery 1 recovery' })).toBeNull(); // no pills until Edit
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surgery 1' }));
+    fireEvent.change(screen.getByLabelText('Surgery 1 detail'), { target: { value: 'ORIF' } });
+    expect(screen.getByLabelText('Surgery 1 detail')).toBeTruthy(); // typing keeps the row open
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 done' }));
+    expect(screen.getByTestId('history-summary-line').textContent).toContain('ORIF — healed with residual weakness');
   });
 
   it('an old note keeps "Unknown" on its row; new rows never offer it', () => {
     const p = emptyPayloadV14();
     p.history.surgeries = [{ region: 'Knee', recovery: 'Unknown' }];
     render(<Harness initial={p} />);
+    expect(screen.getByTestId('history-summary-line').textContent).toBe('recovery unknown');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surgery 1' }));
     expect(screen.getByRole('button', { name: 'Unknown' })).toBeTruthy();
     cleanup();
     render(<Harness />);
@@ -574,6 +579,7 @@ describe('History — area picker', { timeout: 60_000 }, () => {
     const p = emptyPayloadV14();
     p.history.surgeries = [{ region: 'Ankle / Foot', side: 'Left', detail: 'Repair' }];
     render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surgery 1' }));
     const sel = screen.getByLabelText('Surgery 1 region') as HTMLSelectElement;
     expect([...sel.options].some((o) => /Ankle \/ Foot \(older entry/.test(o.textContent ?? ''))).toBe(true);
     expect(screen.getByTestId('hx-fold').textContent).toContain('left ankle and foot'); // wording unchanged

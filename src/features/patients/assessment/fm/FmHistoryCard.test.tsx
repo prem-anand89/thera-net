@@ -19,15 +19,14 @@ describe('FM Card 2 — History (read-only)', () => {
     render(<FmHistoryCard payload={payload()} />);
     const rows = screen.getAllByTestId('fm-history-row');
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain('Hip pain after running');
+    expect(rows[0].textContent).toContain('Hip pain after running — resolved');
     expect(rows[0].textContent).toContain('CX / PV'); // region only (older row): both segments
-    expect(rows[1].textContent).toMatch(/Ankle · TA\s*R/); // area and segment share one column
-    expect(screen.queryByRole('columnheader', { name: 'Segment' })).toBeNull();
-    expect(rows[1].textContent).not.toContain('TA / PE');
-    expect(within(rows[1]).getByText('Residual issues')).toBeTruthy();
-    expect(within(rows[1]).getByText('Instability')).toBeTruthy();
-    expect(within(rows[2]).getByText('Recovered')).toBeTruthy();
-    expect(within(rows[2]).getByText('Adherent scar')).toBeTruthy();
+    expect(rows[1].textContent).toMatch(/TA\s*Ankle · R/); // segment, area and side in one column
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Type', 'Where', 'When', 'What happened', '']);
+    // One summary line per row, worded as the note prints it — no pills.
+    expect(within(rows[1]).getByTestId('history-summary-line').textContent).toBe('Inversion sprain — healed with residual stiffness and instability');
+    expect(within(rows[2]).getByTestId('history-summary-line').textContent).toBe('Arthroscopy — full recovery; adherent scar');
+    expect(within(rows[1]).queryByRole('button')).toBeNull(); // read-only: no Edit
   });
   it('a phone gets one block per row; an empty history says so', () => {
     const { unmount } = render(<FmHistoryCard payload={payload()} isPhone />);
@@ -58,8 +57,9 @@ const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) a
 describe('FM Card 2 — editing in place', () => {
   it('status pills, residual tags and the scar change the Core row; Recovered clears the tags', () => {
     render(<EditHarness initial={payload()} />);
-    // The injury is saved with its residual tags, so it starts folded; Edit opens the pills.
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1 outcome' }));
+    // A saved row reads as one line; Edit opens it.
+    expect(screen.queryByRole('group', { name: 'Injury 1 recovery' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1' }));
     const rec = screen.getByRole('group', { name: 'Injury 1 recovery' });
     fireEvent.click(within(rec).getByRole('button', { name: 'Still symptomatic' }));
     expect(read().history.traumas?.[0]).toMatchObject({ recovery: 'Ongoing', residual: ['Stiffness', 'Instability'] });
@@ -68,10 +68,11 @@ describe('FM Card 2 — editing in place', () => {
     fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 recovery' })).getByRole('button', { name: 'Recovered' }));
     expect(read().history.traumas?.[0]).toMatchObject({ recovery: 'Full' });
     expect(read().history.traumas?.[0].residual).toBeUndefined();
-    // Recovered folds the pills into a summary line with Edit; the scar chip stays tappable there.
-    expect(screen.getAllByTestId('history-outcome-summary').some((el) => /Recovered/.test(el.textContent ?? ''))).toBe(true);
+    // Done closes the row into its summary line; Edit opens it again.
+    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 done' }));
     expect(screen.queryByRole('group', { name: 'Injury 1 recovery' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1 outcome' }));
+    expect(screen.getAllByTestId('history-summary-line').some((el) => el.textContent === 'Inversion sprain — full recovery')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1' }));
     expect(screen.getByRole('group', { name: 'Injury 1 recovery' })).toBeTruthy();
   });
 
@@ -79,6 +80,7 @@ describe('FM Card 2 — editing in place', () => {
     const p = payload();
     p.history.previousPainHistory = [{ date: '2024', region: 'Hip', detail: 'Hip pain', status: 'Resolved' }];
     render(<EditHarness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Past pain 1' }));
     const area = screen.getByLabelText('Past pain 1 area') as HTMLSelectElement;
     expect([...area.options].some((o) => /Hip \/ Pelvis · CX \/ PV \(older entry/.test(o.textContent ?? ''))).toBe(true);
     fireEvent.change(area, { target: { value: 'groin' } });

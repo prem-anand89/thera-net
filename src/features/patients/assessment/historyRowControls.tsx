@@ -1,9 +1,12 @@
 /**
  * Controls shared by a History row in the Core History section and in FM Card 2, so the two never drift apart
- * (owner, 2026-12-03): one-tap side pills, recovery / past-pain status pills, "+ Scar", residual tags, type badge.
+ * (owner, 2026-12-03): one-tap side pills, recovery / past-pain status pills, "+ Scar", residual tags, type badge,
+ * and the one-line summary a saved row reads as (pills only while the row is being edited).
  */
-import { useState } from 'react';
+import { cleanAreas, COMPLAINT_AREAS } from '@/domain/assessment/complaintAreas';
 import { RESIDUAL_TAGS } from '@/domain/assessment/payload';
+import { regionLabel } from '@/domain/assessment/regions';
+import { historyOutcomePhrase, type HistoryTone } from '@/domain/assessment/sentences/history';
 import { recoveryPatch } from '@/domain/fm/fmHistoryEdit';
 import { ChipButton } from './AssessmentControls';
 
@@ -37,7 +40,11 @@ export function HistorySidePills({
   onPick: (side: string | undefined) => void;
 }) {
   return (
-    <span role="group" aria-label={`${label} side`} className="inline-flex overflow-hidden rounded-md border border-[var(--border)]">
+    <span
+      role="group"
+      aria-label={`${label} side`}
+      className="inline-flex overflow-hidden rounded-md border border-[var(--border)]"
+    >
       {SIDES.map((s) => (
         <button
           key={s.value}
@@ -67,13 +74,11 @@ const PAIN_STATUS = [
 ] as const;
 
 /**
- * The outcome line of a row, under the detail: recovery pills (Surgery / Injury) or status pills (Past pain), then
- * "Adherent scar" / "+ Scar" and, while something is left, the residual tags.
+ * The outcome line of a row being edited, under the detail: recovery pills (Surgery / Injury) or status pills
+ * (Past pain), then "Adherent scar" / "+ Scar" and, while something is left, the residual tags.
  *  - Surgery: Adherent scar is always offered.
  *  - Injury: a quiet dashed "+ Scar", shown as "Adherent scar" once chosen or while Residual issues / Still symptomatic is picked.
- * Once an outcome is marked the pills fold into one summary line (owner, 2026-12-03): the outcome badge, any residual
- * tags, the scar chip (still tappable) and Edit. Residual issues / Still symptomatic stay open for the tags until
- * Done; a row opened with its tags already chosen starts folded.
+ * Once the row is done it reads as one summary line (`HistorySummaryLine`); Edit brings the pills back.
  */
 export function HistoryOutcomeLine({
   kind,
@@ -95,35 +100,20 @@ export function HistoryOutcomeLine({
   onPatch: (patch: Record<string, unknown>) => void;
 }) {
   const left = recovery === 'Partial' || recovery === 'Ongoing';
-  const [editing, setEditing] = useState(false);
-  const [acked, setAcked] = useState(left && residual.length > 0);
-  const marked = kind === 'Past pain' ? Boolean(status) : Boolean(recovery);
-  const folded = marked && !editing && (kind === 'Past pain' || !left || acked);
-
   if (kind === 'Past pain') {
-    if (folded) {
-      const p = PAIN_STATUS.find((x) => x.value === status);
-      return (
-        <div className="flex flex-wrap items-center gap-1" data-testid="history-outcome-summary">
-          <ChipButton tone={p?.tone ?? 'neutral'} selected disabled={disabled} onClick={() => setEditing(true)}>
-            {status}
-          </ChipButton>
-          <EditLink label={label} disabled={disabled} onClick={() => setEditing(true)} />
-        </div>
-      );
-    }
     return (
-      <div role="group" aria-label={`${label} status`} className="flex flex-wrap items-center gap-1">
+      <div
+        role="group"
+        aria-label={`${label} status`}
+        className="flex flex-wrap items-center gap-1"
+      >
         {PAIN_STATUS.map((p) => (
           <ChipButton
             key={p.value}
             tone={p.tone}
             selected={status === p.value}
             disabled={disabled}
-            onClick={() => {
-              onPatch({ status: status === p.value ? undefined : p.value });
-              if (status !== p.value) setEditing(false);
-            }}
+            onClick={() => onPatch({ status: status === p.value ? undefined : p.value })}
           >
             {p.value}
           </ChipButton>
@@ -132,45 +122,20 @@ export function HistoryOutcomeLine({
     );
   }
   const scarFull = kind === 'Surgery' || scar || left;
-  const scarChip = (
-    <ChipButton selected={scar} dashed={!scarFull} disabled={disabled} onClick={() => onPatch({ adherentScar: scar ? undefined : true })}>
-      {scarFull ? 'Adherent scar' : '+ Scar'}
-    </ChipButton>
-  );
-  if (folded) {
-    const r = RECOVERY.find((x) => x.value === recovery);
-    return (
-      <div className="flex flex-wrap items-center gap-1" data-testid="history-outcome-summary">
-        <ChipButton tone={r?.tone ?? 'neutral'} selected disabled={disabled} onClick={() => setEditing(true)}>
-          {r?.label ?? recovery}
-        </ChipButton>
-        {residual.map((t) => (
-          <span key={t} className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11.5px] text-[var(--muted)]">
-            {t}
-          </span>
-        ))}
-        {scarChip}
-        <EditLink label={label} disabled={disabled} onClick={() => setEditing(true)} />
-      </div>
-    );
-  }
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <div role="group" aria-label={`${label} recovery`} className="flex flex-wrap items-center gap-1">
+      <div
+        role="group"
+        aria-label={`${label} recovery`}
+        className="flex flex-wrap items-center gap-1"
+      >
         {RECOVERY.map((p) => (
           <ChipButton
             key={p.value}
             tone={p.tone}
             selected={recovery === p.value}
             disabled={disabled}
-            onClick={() => {
-              onPatch(recoveryPatch(p.value, recovery));
-              if (recovery !== p.value) {
-                setAcked(false);
-                // Recovered folds at once; Residual issues / Still symptomatic stay open for the tags.
-                setEditing(p.value === 'Partial' || p.value === 'Ongoing');
-              }
-            }}
+            onClick={() => onPatch(recoveryPatch(p.value, recovery))}
           >
             {p.label}
           </ChipButton>
@@ -181,8 +146,19 @@ export function HistoryOutcomeLine({
           </ChipButton>
         )}
       </div>
-      <div role="group" aria-label={`${label} residual`} className="flex flex-wrap items-center gap-1">
-        {scarChip}
+      <div
+        role="group"
+        aria-label={`${label} residual`}
+        className="flex flex-wrap items-center gap-1"
+      >
+        <ChipButton
+          selected={scar}
+          dashed={!scarFull}
+          disabled={disabled}
+          onClick={() => onPatch({ adherentScar: scar ? undefined : true })}
+        >
+          {scarFull ? 'Adherent scar' : '+ Scar'}
+        </ChipButton>
         {left &&
           RESIDUAL_TAGS.map((tag) => (
             <ChipButton
@@ -190,7 +166,9 @@ export function HistoryOutcomeLine({
               selected={residual.includes(tag)}
               disabled={disabled}
               onClick={() => {
-                const next = residual.includes(tag) ? residual.filter((t) => t !== tag) : [...residual, tag];
+                const next = residual.includes(tag)
+                  ? residual.filter((t) => t !== tag)
+                  : [...residual, tag];
                 onPatch({ residual: next.length ? next : undefined });
               }}
             >
@@ -198,34 +176,145 @@ export function HistoryOutcomeLine({
             </ChipButton>
           ))}
       </div>
-      {recovery && (
-        <button
-          type="button"
-          disabled={disabled}
-          aria-label={`${label} outcome done`}
-          onClick={() => {
-            setAcked(true);
-            setEditing(false);
-          }}
-          className="min-h-7 rounded-full px-2.5 text-xs font-semibold text-[var(--teal)] hover:underline disabled:opacity-50"
-        >
-          Done ✓
-        </button>
-      )}
     </div>
   );
 }
 
-function EditLink({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
+const PHRASE_TONE: Readonly<Record<HistoryTone, string>> = {
+  clear: 'text-[var(--moss-strong)]',
+  caution: 'font-semibold text-[var(--amber-strong)]',
+  concern: 'font-semibold text-[var(--rust-text)]',
+  neutral: 'text-[var(--muted)]',
+};
+
+/**
+ * A history row read as one line, worded as the note prints it (owner, 2026-12-03): "Distal radius fracture, ORIF —
+ * healed with residual weakness; adherent scar". The colour sits in the words (amber something left, rust still
+ * going on or a scar, green over); pills appear only while the row is being edited.
+ */
+export function HistorySummaryLine({
+  detail,
+  recovery,
+  status,
+  residual,
+  scar,
+}: {
+  detail?: string;
+  recovery?: string;
+  status?: string;
+  residual?: readonly string[];
+  scar?: boolean;
+}) {
+  const outcome = historyOutcomePhrase({ recovery, status, residual });
+  const text = (detail ?? '').trim();
+  return (
+    <span
+      data-testid="history-summary-line"
+      className="min-w-0 text-sm leading-snug text-[var(--ink)]"
+    >
+      {text ? (
+        <span className="font-medium">{text}</span>
+      ) : !outcome && !scar ? (
+        <span className="text-[var(--muted)]">No detail</span>
+      ) : null}
+      {outcome && (
+        <>
+          {text ? ' — ' : ''}
+          <span className={PHRASE_TONE[outcome.tone]}>{outcome.text}</span>
+        </>
+      )}
+      {scar && (
+        <>
+          {text || outcome ? '; ' : ''}
+          <span className="font-semibold text-[var(--rust-text)]">adherent scar</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** "Edit" on a summary row and "Done" on a row being edited (owner, 2026-12-03). */
+export function HistoryRowToggle({
+  label,
+  editing,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  editing: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
   return (
     <button
       type="button"
       disabled={disabled}
-      aria-label={`Edit ${label} outcome`}
-      onClick={onClick}
-      className="min-h-7 rounded-full px-2 text-xs font-semibold text-[var(--teal)] hover:underline disabled:opacity-50"
+      aria-label={editing ? `${label} done` : `Edit ${label}`}
+      onClick={onToggle}
+      className={`min-h-8 shrink-0 rounded-full px-3 text-xs font-semibold disabled:opacity-50 ${
+        editing
+          ? 'bg-[var(--teal)] text-white hover:bg-[var(--teal-strong)]'
+          : 'text-[var(--teal)] hover:bg-[var(--teal-light)]'
+      }`}
     >
-      Edit
+      {editing ? 'Done' : 'Edit'}
     </button>
+  );
+}
+
+/** A row reads as a summary once it holds anything; an empty row (just added) opens for editing. */
+export const historyRowHasContent = (r: {
+  detail?: string;
+  recovery?: string;
+  status?: string;
+  adherentScar?: boolean;
+  scar?: boolean;
+  date?: string;
+  area?: string;
+  region?: string;
+}) =>
+  Boolean(
+    (r.detail ?? '').trim() ||
+    r.recovery ||
+    r.status ||
+    r.adherentScar ||
+    r.scar ||
+    r.date ||
+    r.area ||
+    r.region
+  );
+
+const SIDE_SHORT: Readonly<Record<string, string>> = { Left: 'L', Right: 'R', Bilateral: 'Bil' };
+
+/** Where a history row is, for its summary line: "DI Hand / fingers · R" (an older region-only row: "Wrist / Hand · R"). */
+export function HistoryWhere({
+  area,
+  region,
+  side,
+  segments,
+}: {
+  area?: string;
+  region?: string;
+  side?: string;
+  /** FM Card 2: an older region-only row lists the segments its region covers ("CX / PV"). */
+  segments?: readonly string[];
+}) {
+  const a = cleanAreas([area])[0];
+  const code = a ? COMPLAINT_AREAS[a].segment : segments?.length ? segments.join(' / ') : '';
+  const s = side ? SIDE_SHORT[side] : undefined;
+  const name = a
+    ? COMPLAINT_AREAS[a].label
+    : region && region !== 'Other'
+      ? regionLabel(region)
+      : region;
+  if (!name && !s) return <span className="text-[var(--muted)]">—</span>;
+  return (
+    <span className="min-w-0 text-[13px]">
+      {code && <span className="font-num mr-1 font-semibold">{code}</span>}
+      <span className="text-[var(--muted)]">
+        {name}
+        {s ? ` · ${s}` : ''}
+      </span>
+    </span>
   );
 }

@@ -1,8 +1,9 @@
 /**
  * FM Card 2 — History (FM plan rev 3.1, §3 / §4). These are the Core history rows, never copies: still symptomatic
  * rust, residual issues amber, an adherent scar marked, recovered / resolved quiet — the likely culprits to palpate in
- * Card 3. Editable in place (status, residual tags, scar, area, remove with Undo, "+ Add event" creates a Core
- * history row); read-only on a locked note.
+ * Card 3. Each row reads as one summary line (owner, 2026-12-03); Edit opens it in place (status, residual tags,
+ * scar, area, side, date, detail, remove with Undo) and Done closes it. "+ Add event" creates a Core history row;
+ * read-only on a locked note.
  */
 import { dmy as formatDate } from '@/domain/assessment/sentences/secondary';
 import { useState } from 'react';
@@ -23,7 +24,15 @@ import {
   type NewHistoryEvent,
 } from '@/domain/fm/fmHistoryEdit';
 import { sideLetter } from '@/domain/fm/fmPatterns';
-import { HISTORY_BADGE_CLS, HistoryOutcomeLine, HistorySidePills } from '../historyRowControls';
+import {
+  HISTORY_BADGE_CLS,
+  HistoryOutcomeLine,
+  HistoryRowToggle,
+  HistorySidePills,
+  HistorySummaryLine,
+  HistoryWhere,
+  historyRowHasContent,
+} from '../historyRowControls';
 import { useUndoRemove } from '../AssessmentRefinements';
 import { FmCardHeader } from './FmCardHeader';
 
@@ -46,7 +55,15 @@ const selCls = 'rounded-md border border-[var(--border)] bg-[var(--surface)] px-
 const PARTIAL_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 
 /** A year, year-month or full date, edited in place: saved when it is valid (or emptied), put back otherwise. */
-function DateField({ label, value, onCommit }: { label: string; value?: string; onCommit: (d: string | undefined) => void }) {
+function DateField({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value?: string;
+  onCommit: (d: string | undefined) => void;
+}) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = draft ?? value ?? '';
   const commit = () => {
@@ -136,6 +153,19 @@ export function FmHistoryCard({
     detail: string;
   }>({ kind: 'Injury', side: '', date: '', detail: '' });
 
+  const [openRows, setOpenRows] = useState<Set<string>>(() => new Set());
+  const rowKey = (r: FmHistoryRow) => `${r.ref.list}${r.ref.index}`;
+  const keepOpen = (r: FmHistoryRow) =>
+    setOpenRows((cur) => (cur.has(rowKey(r)) ? cur : new Set(cur).add(rowKey(r))));
+  const close = (r: FmHistoryRow) =>
+    setOpenRows((cur) => {
+      const next = new Set(cur);
+      next.delete(rowKey(r));
+      return next;
+    });
+  const isEditing = (r: FmHistoryRow) =>
+    editable && (openRows.has(rowKey(r)) || !historyRowHasContent(r));
+
   const edit = (fn: (h: AssessmentPayloadV14['history']) => AssessmentPayloadV14['history']) =>
     onChange?.((prev) => {
       const history = fn(prev.history);
@@ -145,11 +175,14 @@ export function FmHistoryCard({
         : prev.statements;
       return { ...prev, history, ...(statements ? { statements } : {}) };
     });
-  const patch = (r: FmHistoryRow, p: Record<string, unknown>) =>
+  const patch = (r: FmHistoryRow, p: Record<string, unknown>) => {
+    keepOpen(r);
     edit((h) => patchHistoryRow(h, r.ref, p));
+  };
 
   function remove(r: FmHistoryRow) {
     const before = payload.history;
+    setOpenRows(new Set()); // the indices after it shift
     edit((h) => removeHistoryRow(h, r.ref));
     notifyRemove(`${r.kind.toLowerCase()}${r.detail ? ` — ${r.detail}` : ''}`, () =>
       onChange?.((prev) => ({ ...prev, history: before }))
@@ -170,7 +203,11 @@ export function FmHistoryCard({
       <AreaSelect
         label={`${r.kind} ${r.ref.index + 1} area`}
         value={r.area}
-        older={!r.area && r.region && r.region !== 'Other' ? `${regionLabel(r.region)} · ${r.segments.join(' / ')}` : undefined}
+        older={
+          !r.area && r.region && r.region !== 'Other'
+            ? `${regionLabel(r.region)} · ${r.segments.join(' / ')}`
+            : undefined
+        }
         onPick={(a) => patch(r, areaPatch(a))}
       />
     ) : (
@@ -179,7 +216,11 @@ export function FmHistoryCard({
 
   const label = (r: FmHistoryRow) => `${r.kind} ${r.ref.index + 1}`;
   const typeBadge = (r: FmHistoryRow) => (
-    <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${HISTORY_BADGE_CLS[r.kind]}`}>{r.kind}</span>
+    <span
+      className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${HISTORY_BADGE_CLS[r.kind]}`}
+    >
+      {r.kind}
+    </span>
   );
   const sideCell = (r: FmHistoryRow) =>
     editable ? (
@@ -199,7 +240,15 @@ export function FmHistoryCard({
       sideOf(r.side) || '—'
     );
   const dateCell = (r: FmHistoryRow) =>
-    editable ? <DateField label={`${label(r)} date`} value={r.date} onCommit={(d) => patch(r, { date: d })} /> : dmy(r.date);
+    editable ? (
+      <DateField
+        label={`${label(r)} date`}
+        value={r.date}
+        onCommit={(d) => patch(r, { date: d })}
+      />
+    ) : (
+      dmy(r.date)
+    );
   const detailInput = (r: FmHistoryRow) => (
     <input
       aria-label={`${label(r)} detail`}
@@ -209,35 +258,54 @@ export function FmHistoryCard({
       className={`${selCls} w-full min-w-0`}
     />
   );
-  /** Detail and, under it, the outcome line: recovery / status pills, + Scar, residual tags. */
-  const detailCell = (r: FmHistoryRow) =>
-    editable ? (
-      <div className="space-y-1.5">
-        {detailInput(r)}
-        <HistoryOutcomeLine
-          kind={r.kind}
-          label={label(r)}
-          recovery={r.recovery}
-          status={r.status}
-          scar={r.scar}
-          residual={r.residual}
-          onPatch={(patchValue) => patch(r, patchValue)}
-        />
-      </div>
-    ) : (
-      <div className="space-y-1">
-        <div>{r.detail || '—'}</div>
-        <span className="flex flex-wrap items-center gap-1">
-          {r.status && <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[r.tone].pill}`}>{r.status}</span>}
-          {r.residual.map((t) => (
-            <span key={t} className="rounded-full border border-[var(--border)] px-2 py-0.5 text-[11.5px]">{t}</span>
-          ))}
-          {r.scar && (
-            <span className="rounded-full border border-[var(--rust)] px-2 py-0.5 text-[11.5px] text-[var(--rust)]">Adherent scar</span>
-          )}
+  /** Detail and, under it, the outcome pills (only while the row is open). */
+  const detailCell = (r: FmHistoryRow) => (
+    <div className="space-y-1.5">
+      {detailInput(r)}
+      <HistoryOutcomeLine
+        kind={r.kind}
+        label={label(r)}
+        recovery={r.recovery}
+        status={r.status}
+        scar={r.scar}
+        residual={r.residual}
+        onPatch={(patchValue) => patch(r, patchValue)}
+      />
+    </div>
+  );
+  const summary = (r: FmHistoryRow) => (
+    <HistorySummaryLine
+      detail={r.detail}
+      recovery={r.recovery}
+      status={r.status}
+      residual={r.residual}
+      scar={r.scar}
+    />
+  );
+  const toggle = (r: FmHistoryRow) =>
+    editable && (
+      <HistoryRowToggle
+        label={label(r)}
+        editing={isEditing(r)}
+        onToggle={() => (isEditing(r) ? close(r) : keepOpen(r))}
+      />
+    );
+  /** The open row: every field in one wrapped line, the detail and its pills below. */
+  const editor = (r: FmHistoryRow) => (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {typeBadge(r)}
+        {whereCell(r)}
+        {sideCell(r)}
+        {dateCell(r)}
+        <span className="ml-auto flex items-center gap-1">
+          {removeBtn(r)}
+          {historyRowHasContent(r) && toggle(r)}
         </span>
       </div>
-    );
+      {detailCell(r)}
+    </div>
+  );
   const removeBtn = (r: FmHistoryRow) =>
     editable && (
       <Button
@@ -269,30 +337,50 @@ export function FmHistoryCard({
         <div className="space-y-1.5">
           {rows.map((r) => (
             <div
-              key={`${r.ref.list}${r.ref.index}`}
+              key={rowKey(r)}
               data-testid="fm-history-row"
               className={`space-y-1.5 rounded-lg border border-[var(--border)] p-2.5 text-[13px] ${TONE[r.tone].stripe}`}
             >
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                {typeBadge(r)}
-                <span className="text-[var(--muted)]">{whereCell(r)}</span>
-                {sideCell(r)}
-                <span className="font-num ml-auto text-xs text-[var(--muted)]">{dateCell(r)}</span>
-                {removeBtn(r)}
-              </div>
-              {detailCell(r)}
+              {isEditing(r) ? (
+                editor(r)
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {typeBadge(r)}
+                    <HistoryWhere
+                      area={r.area}
+                      region={r.region}
+                      side={r.side}
+                      segments={r.segments}
+                    />
+                    <span className="font-num text-xs tabular-nums text-[var(--muted)]">
+                      {r.date ? dmy(r.date) : ''}
+                    </span>
+                    <span className="ml-auto">{toggle(r)}</span>
+                  </div>
+                  {summary(r)}
+                </>
+              )}
             </div>
           ))}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[720px] border-collapse text-[13px]">
+          <table className="w-full min-w-[720px] table-fixed border-collapse text-[13px]">
+            <colgroup>
+              <col className="w-[96px]" />
+              <col className="w-[190px]" />
+              <col className="w-[104px]" />
+              <col />
+              <col className="w-[72px]" />
+            </colgroup>
             <thead>
-              <tr className="bg-[var(--paper)] text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
-                {['Type', 'Area · segment', 'Side', 'Date', 'Detail', ''].map((h, i) => (
+              <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--muted)]">
+                {['Type', 'Where', 'When', 'What happened', ''].map((h, i) => (
                   <th
                     key={i}
-                    className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold"
+                    scope="col"
+                    className="whitespace-nowrap border-b border-[var(--border)] px-3 py-1.5 font-semibold"
                   >
                     {h}
                   </th>
@@ -302,16 +390,32 @@ export function FmHistoryCard({
             <tbody>
               {rows.map((r) => (
                 <tr
-                  key={`${r.ref.list}${r.ref.index}`}
+                  key={rowKey(r)}
                   data-testid="fm-history-row"
-                  className={`border-b border-[var(--border)]/60 align-top last:border-b-0 ${TONE[r.tone].stripe}`}
+                  className={`border-b border-[var(--border)]/60 align-middle last:border-b-0 ${TONE[r.tone].stripe} ${isEditing(r) ? 'bg-[#fbfbfa]' : ''}`}
                 >
-                  <td className="whitespace-nowrap px-2.5 py-2">{typeBadge(r)}</td>
-                  <td className="whitespace-nowrap px-2.5 py-2">{whereCell(r)}</td>
-                  <td className="whitespace-nowrap px-2.5 py-2">{sideCell(r)}</td>
-                  <td className="font-num whitespace-nowrap px-2.5 py-2 tabular-nums">{dateCell(r)}</td>
-                  <td className="px-2.5 py-2">{detailCell(r)}</td>
-                  <td className="px-1 py-2">{removeBtn(r)}</td>
+                  {isEditing(r) ? (
+                    <td colSpan={5} className="px-3 py-2.5">
+                      {editor(r)}
+                    </td>
+                  ) : (
+                    <>
+                      <td className="px-3 py-2">{typeBadge(r)}</td>
+                      <td className="px-3 py-2">
+                        <HistoryWhere
+                          area={r.area}
+                          region={r.region}
+                          side={r.side}
+                          segments={r.segments}
+                        />
+                      </td>
+                      <td className="font-num px-3 py-2 tabular-nums text-[var(--muted)]">
+                        {r.date ? dmy(r.date) : '—'}
+                      </td>
+                      <td className="px-3 py-2">{summary(r)}</td>
+                      <td className="px-2 py-2 text-right">{toggle(r)}</td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>

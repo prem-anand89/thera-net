@@ -15,8 +15,48 @@ const RECOVERY_PHRASE: Readonly<Record<string, string>> = {
 function recoveryWithResidual(rec: string, residual: readonly string[]): string | null {
   const tags = residual.map((t) => t.toLowerCase());
   if (!tags.length || (rec !== 'Partial' && rec !== 'Ongoing')) return null;
-  const list = tags.length > 1 ? `${tags.slice(0, -1).join(', ')} and ${tags[tags.length - 1]}` : tags[0];
+  const list =
+    tags.length > 1 ? `${tags.slice(0, -1).join(', ')} and ${tags[tags.length - 1]}` : tags[0];
   return rec === 'Partial' ? `healed with residual ${list}` : `still symptomatic (${list})`;
+}
+
+/** The tone a history outcome is shown in: green when it is over, amber when something is left, rust when it goes on. */
+export type HistoryTone = 'clear' | 'caution' | 'concern' | 'neutral';
+
+/**
+ * One history row's outcome as the note words it (owner, 2026-12-03: the row reads as one summary line, not pills):
+ * "healed with residual weakness", "still symptomatic (stiffness)", "full recovery", "resolved", "ongoing intermittent".
+ */
+export function historyOutcomePhrase(row: {
+  recovery?: string;
+  status?: string;
+  residual?: readonly string[];
+}): { text: string; tone: HistoryTone } | null {
+  const rec = (row.recovery ?? '').trim();
+  if (rec) {
+    const text =
+      recoveryWithResidual(rec, row.residual ?? []) ?? RECOVERY_PHRASE[rec] ?? rec.toLowerCase();
+    const tone: HistoryTone =
+      rec === 'Full'
+        ? 'clear'
+        : rec === 'Partial'
+          ? 'caution'
+          : rec === 'Ongoing'
+            ? 'concern'
+            : 'neutral';
+    return { text, tone };
+  }
+  const st = (row.status ?? '').trim();
+  if (!st) return null;
+  const tone: HistoryTone =
+    st === 'Resolved'
+      ? 'clear'
+      : st === 'Ongoing intermittent'
+        ? 'caution'
+        : st === 'Ongoing constant'
+          ? 'concern'
+          : 'neutral';
+  return { text: st.toLowerCase(), tone };
 }
 
 interface TimelineEntry {
@@ -45,7 +85,11 @@ interface RawHistRow {
   adherentScar?: boolean;
 }
 
-function formatHistRows(rows: readonly RawHistRow[], label: string, full: boolean): TimelineEntry[] {
+function formatHistRows(
+  rows: readonly RawHistRow[],
+  label: string,
+  full: boolean
+): TimelineEntry[] {
   const out: TimelineEntry[] = [];
   for (const row of rows) {
     const detail = (row.detail ?? row.procedure ?? '').trim();
@@ -57,12 +101,14 @@ function formatHistRows(rows: readonly RawHistRow[], label: string, full: boolea
 
     const area = cleanAreas([row.area])[0];
     const loc = area
-      ? [sideWord(area, side !== 'N/A' ? side : undefined), COMPLAINT_AREAS[area].prose].filter(Boolean).join(' ')
+      ? [sideWord(area, side !== 'N/A' ? side : undefined), COMPLAINT_AREAS[area].prose]
+          .filter(Boolean)
+          .join(' ')
       : region
-      ? regionPhrase(region, side !== 'N/A' ? side : '')
-      : side && side !== 'N/A'
-        ? side.toLowerCase()
-        : '';
+        ? regionPhrase(region, side !== 'N/A' ? side : '')
+        : side && side !== 'N/A'
+          ? side.toLowerCase()
+          : '';
     const when = date ? (full ? dmy(date) : date.slice(0, 4)) : '';
     const main = [detail, loc].filter(Boolean).join(', ');
     const head = main ? main + (when ? ` (${when})` : '') : when;
@@ -82,7 +128,11 @@ function formatHistRows(rows: readonly RawHistRow[], label: string, full: boolea
  *  `historySentence` joins them (the timeline newest first across surgery, injury and pain). */
 export interface HistoryParts {
   /** Surgeries, injuries and pain episodes, newest first; `kind` names the row they print under. */
-  timeline: { kind: 'Past surgery' | 'Past injury' | 'Past pain episode'; text: string; k: number }[];
+  timeline: {
+    kind: 'Past surgery' | 'Past injury' | 'Past pain episode';
+    text: string;
+    k: number;
+  }[];
   conditions: string[];
   conditionsUnremarkable: boolean;
   medications: string;
@@ -95,8 +145,10 @@ export interface HistoryParts {
 export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): HistoryParts {
   const full = mode === 'print';
   const h = p.history;
-  const tag = <K extends HistoryParts['timeline'][number]['kind']>(kind: K, rows: TimelineEntry[]) =>
-    rows.map((e) => ({ kind, text: e.t.slice(kind.length + 2), k: e.k }));
+  const tag = <K extends HistoryParts['timeline'][number]['kind']>(
+    kind: K,
+    rows: TimelineEntry[]
+  ) => rows.map((e) => ({ kind, text: e.t.slice(kind.length + 2), k: e.k }));
   const painRows: RawHistRow[] = (h.previousPainHistory ?? []).map((r) => ({
     date: typeof r.date === 'string' ? r.date : undefined,
     region: typeof r.region === 'string' ? r.region : undefined,
@@ -131,7 +183,10 @@ export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): H
     medications: (h.medications ?? '').trim(),
     allergies: (h.allergies ?? '').trim(),
     family,
-    lifestyle: [smoking ? `smoking: ${smoking.toLowerCase()}` : '', alcohol ? `alcohol: ${alcohol.toLowerCase()}` : '']
+    lifestyle: [
+      smoking ? `smoking: ${smoking.toLowerCase()}` : '',
+      alcohol ? `alcohol: ${alcohol.toLowerCase()}` : '',
+    ]
       .filter(Boolean)
       .join(', '),
     noRelevantHistory: Boolean(p.statements?.noRelevantHistory),

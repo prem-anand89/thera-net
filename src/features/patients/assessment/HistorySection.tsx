@@ -40,11 +40,31 @@ import {
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
-import { HistoryOutcomeLine, HistorySidePills } from './historyRowControls';
+import {
+  HistoryOutcomeLine,
+  HistoryRowToggle,
+  HistorySidePills,
+  HistorySummaryLine,
+  HistoryWhere,
+  historyRowHasContent,
+} from './historyRowControls';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
 const CONDITION_GROUPS: readonly { label: string; items: readonly string[] }[] = [
   { label: 'Cardiopulmonary', items: ['Cardiac', 'Hypertension', 'Respiratory'] },
@@ -134,14 +154,14 @@ function hasAnyHistoryData(h: HistoryV14): boolean {
     h.family?.length ||
     h.smoking ||
     h.alcohol ||
-    (typeof h.activityLevel === 'string' && h.activityLevel),
+    (typeof h.activityLevel === 'string' && h.activityLevel)
   );
 }
 
 /** Splits a comma-joined string into known quick-chips + remaining free text. */
 function splitChipString(
   raw: string | undefined,
-  chipKeys: readonly string[],
+  chipKeys: readonly string[]
 ): { chips: string[]; freeText: string } {
   if (!raw?.trim()) return { chips: [], freeText: '' };
   const parts = raw
@@ -185,7 +205,7 @@ function PartialDateLine({
   const minDropdownYear = currentYear - 90;
   const dropdownYears = useMemo(
     () => Array.from({ length: 91 }, (_, i) => String(currentYear - i)),
-    [currentYear],
+    [currentYear]
   );
   const [yearDraft, setYearDraft] = useState(parsed.year);
   const [customYearMode, setCustomYearMode] = useState(() => {
@@ -431,7 +451,11 @@ function PartialDateLine({
       </div>
 
       {problem && (
-        <p role="alert" data-testid="partial-date-problem" className="text-xs font-medium text-[var(--rust)]">
+        <p
+          role="alert"
+          data-testid="partial-date-problem"
+          className="text-xs font-medium text-[var(--rust)]"
+        >
           {problem}
         </p>
       )}
@@ -494,6 +518,10 @@ export function HistorySection({
   // Re-sort trigger: incremented only when a date picker closes so rows never jump while picking a date.
   const [sortTick, setSortTick] = useState(0);
   const [openDateKey, setOpenDateKey] = useState<string | null>(null);
+  // Rows open for editing; every other row with something in it reads as one summary line (owner, 2026-12-03).
+  const [openRows, setOpenRows] = useState<Set<string>>(() => new Set());
+  const keepOpen = (key: string) =>
+    setOpenRows((cur) => (cur.has(key) ? cur : new Set(cur).add(key)));
   // "Still present" prompts dismissed or accepted in this session (never stored).
   const [stillPresentDone, setStillPresentDone] = useState<Set<string>>(() => new Set());
 
@@ -570,6 +598,45 @@ export function HistorySection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [surgeries, traumas, pains, sortTick]);
 
+  /** "Still present — add as a secondary complaint?" under an ongoing past pain, on a summary or an open row. */
+  const stillPresent = (row: UnifiedRow, place: string) =>
+    row.kind === 'pain' &&
+    !readOnly &&
+    (row.status === 'Ongoing intermittent' || row.status === 'Ongoing constant') &&
+    !stillPresentDone.has(`${row.kind}-${row.index}`) && (
+      <div
+        role="status"
+        data-testid="still-present-prompt"
+        className={`flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] ${place}`}
+      >
+        <span>Still present — add as a secondary complaint?</span>
+        <Button
+          type="button"
+          onClick={() => {
+            const sec = secondaryFromPainRow(crypto.randomUUID(), row, todayIso);
+            onChange((prev) => ({
+              ...prev,
+              chiefComplaint: {
+                ...prev.chiefComplaint,
+                secondaryComplaints: [...(prev.chiefComplaint.secondaryComplaints ?? []), sec],
+              },
+            }));
+            setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`));
+          }}
+          className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2.5 py-0.5 font-semibold hover:bg-[var(--amber-light)]"
+        >
+          Add
+        </Button>
+        <Button
+          type="button"
+          onClick={() => setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`))}
+          className="px-1 font-medium underline"
+        >
+          Not now
+        </Button>
+      </div>
+    );
+
   function addTimelineRow(kind: TimelineKind) {
     const nextIdx =
       kind === 'surgery' ? surgeries.length : kind === 'trauma' ? traumas.length : pains.length;
@@ -582,25 +649,27 @@ export function HistorySection({
       }
       return { ...cur, previousPainHistory: [...(cur.previousPainHistory ?? []), {}] };
     });
+    keepOpen(`${kind}-${nextIdx}`);
     reveal(`history-timeline-row-${kind}-${nextIdx}`, { focusFirst: true });
   }
 
   function patchTimelineRow(kind: TimelineKind, index: number, patch: Record<string, unknown>) {
+    keepOpen(`${kind}-${index}`);
     updateHistory((cur) => {
       if (kind === 'surgery') {
         const next = (cur.surgeries ?? []).map((row, i) =>
-          i === index ? { ...row, ...patch } : row,
+          i === index ? { ...row, ...patch } : row
         );
         return { ...cur, surgeries: next };
       }
       if (kind === 'trauma') {
         const next = (cur.traumas ?? []).map((row, i) =>
-          i === index ? { ...row, ...patch } : row,
+          i === index ? { ...row, ...patch } : row
         );
         return { ...cur, traumas: next };
       }
       const next = (cur.previousPainHistory ?? []).map((row, i) =>
-        i === index ? { ...row, ...patch } : row,
+        i === index ? { ...row, ...patch } : row
       );
       return { ...cur, previousPainHistory: next };
     });
@@ -608,6 +677,7 @@ export function HistorySection({
 
   function removeTimelineRow(kind: TimelineKind, index: number) {
     setOpenDateKey((cur) => (cur === `${kind}-${index}` ? null : cur));
+    setOpenRows(new Set()); // the indices after it shift, so no row stays marked open
     const meta = KIND_META[kind];
     if (kind === 'surgery') {
       const removed = surgeries[index];
@@ -678,11 +748,11 @@ export function HistorySection({
   // Medications & Allergies chip/text helpers
   const medParsed = splitChipString(
     h.medications,
-    MED_CHIPS.map((c) => c.key),
+    MED_CHIPS.map((c) => c.key)
   );
   const allergyParsed = splitChipString(
     h.allergies,
-    ALLERGY_CHIPS.map((c) => c.key),
+    ALLERGY_CHIPS.map((c) => c.key)
   );
 
   function toggleMedChip(key: string) {
@@ -779,7 +849,7 @@ export function HistorySection({
           }
           className={`inline-flex min-h-7 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 ${toneClasses(
             'clear',
-            noRelevantOn,
+            noRelevantOn
           )}`}
         >
           ✓ No relevant history
@@ -869,11 +939,56 @@ export function HistorySection({
                 const key = `${row.kind}-${row.index}`;
                 const dateOpen = openDateKey === key && !readOnly;
                 const dateAriaLabel = `${meta.label} ${row.index + 1} date`;
+                const rowLabel = `${meta.label} ${row.index + 1}`;
+                const editing = !readOnly && (openRows.has(key) || !historyRowHasContent(row));
+                if (!editing) {
+                  return (
+                    <div
+                      key={key}
+                      data-testid={`history-timeline-row-${key}`}
+                      data-highlighted={
+                        isHighlighted(`history-timeline-row-${key}`) ? 'true' : undefined
+                      }
+                      className={`${REVEAL_SCROLL_MT} flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-1 last:pb-0.5 tab:grid tab:grid-cols-[4.5rem_11rem_6rem_minmax(0,1fr)_auto] ${isHighlighted(`history-timeline-row-${key}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
+                    >
+                      <span
+                        className={`w-[4.5rem] shrink-0 rounded-md px-2 py-0.5 text-center text-[11px] font-semibold uppercase tracking-wide ${meta.badgeCls}`}
+                      >
+                        {meta.label}
+                      </span>
+                      <HistoryWhere area={row.area} region={row.region} side={row.side} />
+                      <span className="font-num text-[13px] tabular-nums text-[var(--muted)]">
+                        {row.date ? dmy(row.date) : '—'}
+                      </span>
+                      <span className="basis-full tab:basis-auto">
+                        <HistorySummaryLine
+                          detail={row.detail}
+                          recovery={row.recovery}
+                          status={row.status}
+                          residual={row.residual}
+                          scar={row.adherentScar}
+                        />
+                      </span>
+                      {!readOnly && (
+                        <span className="ml-auto tab:ml-0">
+                          <HistoryRowToggle
+                            label={rowLabel}
+                            editing={false}
+                            onToggle={() => keepOpen(key)}
+                          />
+                        </span>
+                      )}
+                      {stillPresent(row, 'tab:col-span-full')}
+                    </div>
+                  );
+                }
                 return (
                   <div
                     key={key}
                     data-testid={`history-timeline-row-${key}`}
-                    data-highlighted={isHighlighted(`history-timeline-row-${key}`) ? 'true' : undefined}
+                    data-highlighted={
+                      isHighlighted(`history-timeline-row-${key}`) ? 'true' : undefined
+                    }
                     className={`${REVEAL_SCROLL_MT} py-2 transition-colors duration-700 first:pt-1 last:pb-0.5 motion-reduce:transition-none ${isHighlighted(`history-timeline-row-${key}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
                   >
                     <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem] tab:items-center">
@@ -923,7 +1038,10 @@ export function HistorySection({
                       <select
                         aria-label={`${meta.label} ${row.index + 1} region`}
                         disabled={readOnly}
-                        value={row.area ?? (row.region ? (row.region === 'Other' ? 'Other' : '__older') : '')}
+                        value={
+                          row.area ??
+                          (row.region ? (row.region === 'Other' ? 'Other' : '__older') : '')
+                        }
                         onChange={(e) => {
                           const v = e.target.value;
                           if (v === '__older') return;
@@ -933,7 +1051,7 @@ export function HistorySection({
                             row.index,
                             v === '' || v === 'Other'
                               ? { area: undefined, region: v || undefined }
-                              : historyAreaFields(v as ComplaintAreaKey),
+                              : historyAreaFields(v as ComplaintAreaKey)
                           );
                         }}
                         className={`${assessmentSelectCls} order-5 text-xs tab:order-3 tab:col-start-3 tab:row-start-1 tab:w-full`}
@@ -946,7 +1064,9 @@ export function HistorySection({
                         )}
                         {COMPLAINT_AREA_GROUPS.map((g) => (
                           <optgroup key={g.key} label={g.label}>
-                            {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === g.key).map((k) => (
+                            {COMPLAINT_AREA_KEYS.filter(
+                              (k) => COMPLAINT_AREAS[k].group === g.key
+                            ).map((k) => (
                               <option key={k} value={k}>
                                 {COMPLAINT_AREAS[k].label}
                               </option>
@@ -980,9 +1100,17 @@ export function HistorySection({
                       />
 
                       {/* Line 2, under the detail: recovery / status pills, then + Scar and residual tags. */}
-                      <div className={`order-8 basis-full tab:order-8 tab:col-start-5 tab:col-span-2 ${dateOpen ? 'tab:row-start-3' : 'tab:row-start-2'}`}>
+                      <div
+                        className={`order-8 basis-full tab:order-8 tab:col-start-5 tab:col-span-2 ${dateOpen ? 'tab:row-start-3' : 'tab:row-start-2'}`}
+                      >
                         <HistoryOutcomeLine
-                          kind={row.kind === 'surgery' ? 'Surgery' : row.kind === 'trauma' ? 'Injury' : 'Past pain'}
+                          kind={
+                            row.kind === 'surgery'
+                              ? 'Surgery'
+                              : row.kind === 'trauma'
+                                ? 'Injury'
+                                : 'Past pain'
+                          }
                           label={`${meta.label} ${row.index + 1}`}
                           recovery={row.recovery}
                           status={row.status}
@@ -993,47 +1121,25 @@ export function HistorySection({
                         />
                       </div>
 
-                      {row.kind === 'pain' &&
-                        !readOnly &&
-                        (row.status === 'Ongoing intermittent' || row.status === 'Ongoing constant') &&
-                        !stillPresentDone.has(`${row.kind}-${row.index}`) && (
-                          <div
-                            role="status"
-                            data-testid="still-present-prompt"
-                            className="order-9 flex w-full basis-full flex-wrap items-center gap-2 rounded-md bg-[var(--amber-light)] px-2.5 py-1.5 text-xs text-[var(--amber-strong)] tab:col-span-6 tab:row-start-4"
-                          >
-                            <span>Still present — add as a secondary complaint?</span>
-                            <Button
-                              type="button"
-                              onClick={() => {
-                                const sec = secondaryFromPainRow(crypto.randomUUID(), row, todayIso);
-                                onChange((prev) => ({
-                                  ...prev,
-                                  chiefComplaint: {
-                                    ...prev.chiefComplaint,
-                                    secondaryComplaints: [
-                                      ...(prev.chiefComplaint.secondaryComplaints ?? []),
-                                      sec,
-                                    ],
-                                  },
-                                }));
-                                setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`));
-                              }}
-                              className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2.5 py-0.5 font-semibold hover:bg-[var(--amber-light)]"
-                            >
-                              Add
-                            </Button>
-                            <Button
-                              type="button"
-                              onClick={() =>
-                                setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`))
-                              }
-                              className="px-1 font-medium underline"
-                            >
-                              Not now
-                            </Button>
-                          </div>
-                        )}
+                      {stillPresent(row, 'order-9 tab:col-span-6 tab:row-start-4')}
+
+                      {!readOnly && historyRowHasContent(row) && (
+                        <span className="order-10 flex basis-full justify-end tab:col-span-full tab:row-start-5">
+                          <HistoryRowToggle
+                            label={rowLabel}
+                            editing
+                            onToggle={() => {
+                              setOpenRows((cur) => {
+                                const next = new Set(cur);
+                                next.delete(key);
+                                return next;
+                              });
+                              setOpenDateKey(null);
+                              setSortTick((t) => t + 1);
+                            }}
+                          />
+                        </span>
+                      )}
 
                       {!readOnly && (
                         <Button
@@ -1275,7 +1381,7 @@ export function HistorySection({
                   updateHistory((cur) => ({
                     ...cur,
                     family: (cur.family ?? []).map((r, i) =>
-                      i === idx ? { ...r, relation: e.target.value } : r,
+                      i === idx ? { ...r, relation: e.target.value } : r
                     ),
                   }))
                 }
@@ -1297,7 +1403,7 @@ export function HistorySection({
                   updateHistory((cur) => ({
                     ...cur,
                     family: (cur.family ?? []).map((r, i) =>
-                      i === idx ? { ...r, condition: e.target.value } : r,
+                      i === idx ? { ...r, condition: e.target.value } : r
                     ),
                   }))
                 }
