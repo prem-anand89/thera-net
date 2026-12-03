@@ -93,12 +93,18 @@ describe('FM Card 1 — segments', () => {
     const rows = screen.getAllByTestId('fm-seg-row');
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('TA');
-    expect((within(rows[0]).getByLabelText('TA duration') as HTMLInputElement).placeholder).toBe('over 6 months');
+    expect(within(rows[0]).getByTestId('fm-duration-band').textContent).toContain('over 6 months'); // an older band-only duration stays visible
     expect((within(rows[0]).getByLabelText('TA trauma and onset') as HTMLSelectElement).value).toBe('Sudden');
     expect((within(rows[0]).getByLabelText('TA VRS') as HTMLInputElement).value).toBe('6');
     expect(rows[2].textContent).toContain('LU');
     expect(screen.getByTestId('fm-group-PaConc')).toBeTruthy();
-    expect(within(rows[0]).getByRole('button', { name: '+ Stairs ↓' })).toBeTruthy();
+    // Painful movements live behind one menu, so the row stays compact: nothing is listed until it is opened.
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(rows[0]).getByRole('button', { name: 'TA movements' }));
+    // The menu is drawn in a portal (the table scrolls sideways and would clip it), so it is found on the screen.
+    const menu = within(screen.getByRole('group', { name: 'TA painful movements' }));
+    expect(menu.getByRole('checkbox', { name: 'Stairs ↓' })).toBeTruthy();
+    expect(menu.getByText('From the complaint')).toBeTruthy();
   });
 
   it('side is a quiet dropdown (default from the complaint) that writes to the complaint it came from (primary, concurrent), keeping VRS with the row', () => {
@@ -130,8 +136,15 @@ describe('FM Card 1 — segments', () => {
     const p = emptyPayloadV14();
     p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
     open(p);
-    fireEvent.click(within(screen.getAllByTestId('fm-seg-row')[0]).getByRole('button', { name: '+ Flexion' }));
+    const row = screen.getAllByTestId('fm-seg-row')[0];
+    fireEvent.click(within(row).getByRole('button', { name: 'GE movements' }));
+    const menu = () => within(screen.getByRole('group', { name: 'GE painful movements' }));
+    expect(menu().getByText('Common for knee')).toBeTruthy();
+    fireEvent.click(menu().getByRole('checkbox', { name: 'Flexion' }));
     expect(readFm(read())?.segments?.[0].painful).toEqual(['Flexion']);
+    // The chosen one stays as a chip; unticking it in the menu removes it again.
+    fireEvent.click(menu().getByRole('checkbox', { name: 'Flexion' }));
+    expect(readFm(read())?.segments).toBeUndefined();
   });
 
   it('a midline segment has no side toggle', () => {
@@ -156,7 +169,8 @@ describe('FM Card 1 — segments', () => {
     open(ankle());
     const row = screen.getAllByTestId('fm-seg-row')[1];
     fireEvent.change(within(row).getByLabelText('GE VRS'), { target: { value: '4' } });
-    const other = within(row).getByLabelText('GE other painful movement');
+    fireEvent.click(within(row).getByRole('button', { name: 'GE movements' }));
+    const other = screen.getByLabelText('GE other painful movement');
     fireEvent.change(other, { target: { value: 'Kneeling' } });
     fireEvent.keyDown(other, { key: 'Enter' });
     expect(readFm(read())?.segments).toEqual([

@@ -74,6 +74,18 @@ describe('PV grid', () => {
     expect(cells()).toHaveLength(1);
   });
 
+  it('Undo of a clear puts back only that point; grading elsewhere since then is kept', () => {
+    const p = knee();
+    p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'An', grade: '2' }] } };
+    render(<Harness initial={p} />);
+    fireEvent.click(cell('GE right An'));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Clear' }));
+    fireEvent.click(cell('GE right La'));
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: '3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(cells().map((c) => `${c.plane}${c.grade}`).sort()).toEqual(['An2', 'La3']);
+  });
+
   it('side filter: R only hides the left points; the hidden side shows its count', () => {
     const p = knee();
     p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Left', plane: 'Me', grade: '2' }] } };

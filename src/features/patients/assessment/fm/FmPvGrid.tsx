@@ -26,6 +26,7 @@ import {
   orderEarlierVisits,
   PV_LAYOUT_LABEL,
   PV_LAYOUTS,
+  restoreCells,
   sideCounts,
   todayGridSegments,
   type EarlierVisit,
@@ -209,10 +210,10 @@ export function FmPvGrid({
   }
 
   function clear(point: Point) {
-    const before = fm;
+    const old = byKey.get(cellKey(point));
     update((cur) => clearCell(cur, point));
     close();
-    notifyRemove(`${point.segment} ${sideWord(point.side)} ${point.plane}`, () => onChange((prev) => withFm(prev, before)));
+    notifyRemove(`${point.segment} ${sideWord(point.side)} ${point.plane}`, () => onChange((prev) => withFm(prev, restoreCells(readFm(prev), old ? [old] : []))));
   }
 
   const pickedCell = picked ? byKey.get(cellKey(picked.point)) : undefined;
@@ -281,11 +282,13 @@ export function FmPvGrid({
               aria-label={`Remove ${seg} from the grid`}
               onClick={() => {
                 const segCells = cells.filter((c) => c.segment === seg);
-                const before = fm;
                 setAdded((a) => a.filter((x) => x !== seg));
                 if (segCells.length) {
                   update((cur) => ({ ...(cur ?? { version: '1.0' }), cells: (cur?.cells ?? []).filter((c) => c.segment !== seg) }));
-                  notifyRemove(`${seg} from the grid`, () => onChange((prev) => withFm(prev, before)));
+                  notifyRemove(`${seg} from the grid`, () => {
+                    setAdded((a) => (a.includes(seg) ? a : [...a, seg]));
+                    onChange((prev) => withFm(prev, restoreCells(readFm(prev), segCells)));
+                  });
                 }
               }}
               className="min-h-7 min-w-7 rounded text-xs text-[var(--muted)] hover:text-[var(--rust)]"

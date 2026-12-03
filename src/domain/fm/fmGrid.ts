@@ -42,6 +42,12 @@ export function todayGridSegments(
   return [...out].sort(bySegmentOrder);
 }
 
+/** Puts removed cells back (Undo) without touching anything else in the module; a cell already there is replaced. */
+export function restoreCells(fm: FmModuleV1 | undefined, cells: readonly FmCell[]): FmModuleV1 {
+  const keep = (fm?.cells ?? []).filter((c) => !cells.some((x) => cellKey(x) === cellKey(c)));
+  return { ...(fm ?? { version: '1.0' as const }), cells: [...keep, ...cells] };
+}
+
 export interface EarlierVisit {
   /** The note's clinical date (YYYY-MM-DD). */
   date: string;

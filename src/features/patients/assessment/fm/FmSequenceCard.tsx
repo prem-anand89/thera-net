@@ -1,15 +1,15 @@
 /**
  * FM Card 4 — Hypothesis & sequence (FM plan rev 3.1, §4.4). The banner and the detected patterns are derived from
- * the grades BEFORE treatment and never pick between several lines; tapping a pattern adds its points to the
- * sequence. The sequence only keeps the order; ✓ on a step is the grid cell's own tick (disabled until graded).
+ * the grades BEFORE treatment. Sequences and antagonist pairs are offered together; the densest one (grades added up) is
+ * only SUGGESTED, never applied for the therapist. Tapping a pattern adds its points to the sequence. The sequence only keeps the order; ✓ on a step is the grid cell's own tick (disabled until graded).
  */
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
-import { FM_PLANES, FM_SEGMENTS, cellKey, readFm, withFm, type FmModuleV1, type FmPlane, type FmSegment, type FmSide } from '@/domain/fm/fmPayload';
-import { toggleTreated } from '@/domain/fm/fmGrid';
-import { detectPatterns, hypothesisLabel, sequenceOnOneSegment, sideLetter, topFindings } from '@/domain/fm/fmPatterns';
+import { FM_PLANES, FM_SEGMENTS, cellKey, readFm, restoreFmKeys, withFm, type FmModuleV1, type FmPlane, type FmSegment, type FmSide } from '@/domain/fm/fmPayload';
+import { toggleTreated, type EarlierVisit } from '@/domain/fm/fmGrid';
+import { detectPairs, detectPatterns, hypothesisLabel, hypothesisReason, sequenceOnOneSegment, sideLetter, strongestCandidate, topFindings } from '@/domain/fm/fmPatterns';
 import {
   REASONING_TAGS,
   addPattern,
@@ -30,10 +30,13 @@ export function FmSequenceCard({
   payload,
   onChange,
   readOnly,
+  earlier = [],
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  /** Earlier visits of the episode (read from earlier notes); the last hypothesis is shown for continuity. */
+  earlier?: readonly EarlierVisit[];
 }) {
   const notifyRemove = useUndoRemove();
   const fm = readFm(payload);
@@ -41,6 +44,15 @@ export function FmSequenceCard({
   const byKey = new Map(cells.map((c) => [cellKey(c), c]));
   const seq = fm?.sequence ?? [];
   const patterns = detectPatterns(cells);
+  const pairs = detectPairs(cells);
+  // Patterns and antagonist pairs are offered together; the densest one (grades added up) is the suggestion.
+  const candidates = [
+    ...patterns.map((p) => ({ key: `${p.plane}|${p.side}`, text: p.text, segments: p.segments, bothOn: [] as string[], points: p.points, score: p.score })),
+    ...pairs.map((p) => ({ key: `pair|${p.planes.join('')}|${p.side}`, text: p.text, segments: p.segments, bothOn: p.bothOn as string[], points: p.points, score: p.score })),
+  ];
+  const best = strongestCandidate(candidates);
+  const lastVisit = [...earlier].reverse().find((v) => v.fm.sequence?.length);
+  const lastLabel = lastVisit ? [hypothesisLabel(lastVisit.fm.sequence), lastVisit.fm.direction].filter(Boolean).join(' · ') : '';
   const label = hypothesisLabel(seq);
   const oneSeg = sequenceOnOneSegment(seq);
   const canTop = topFindings(cells).length > 0;
@@ -65,13 +77,23 @@ export function FmSequenceCard({
         {label ? (
           <>
             <b className="font-display text-base text-[var(--teal-strong)]">{label}</b>
-            <span className="text-xs text-[var(--muted)]">from the planned sequence and the grades before treatment</span>
+            <span className="text-xs text-[var(--muted)]">
+              from the planned sequence and the grades before treatment · <span className="font-num">{hypothesisReason(seq, cells)}</span>
+            </span>
           </>
-        ) : patterns.length > 1 ? (
-          <span className="text-sm text-[var(--ink)]">{patterns.length} patterns detected — choose which line to treat below</span>
-        ) : patterns.length === 1 ? (
-          <span className="text-sm text-[var(--ink)]">
-            Suggested: <b>{patterns[0].text}</b> — tap it below to add
+        ) : best ? (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--ink)]">
+            Suggested: <b>{best.text}</b> · <span className="font-num">{best.segments.join(', ')}</span>
+            {!readOnly && (
+              <Button
+                type="button"
+                onClick={() => update((cur) => addToSequence(cur, best.points))}
+                className="min-h-8 rounded-full border border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--surface)]"
+              >
+                Use it
+              </Button>
+            )}
+            {candidates.length > 1 && <span className="text-xs text-[var(--muted)]">{candidates.length - 1} more below</span>}
           </span>
         ) : (
           <span className="text-sm text-[var(--muted)]">Grade points in the grid to see a pattern (2 or more segments graded 2 or higher on one plane and side).</span>
@@ -101,12 +123,12 @@ export function FmSequenceCard({
 
       <div role="group" aria-label="Detected patterns" className="flex flex-wrap items-center gap-1.5 text-xs">
         <span className="font-semibold text-[var(--muted)]">Detected patterns:</span>
-        {patterns.length === 0 && <span className="text-[var(--muted)]">none yet</span>}
-        {patterns.map((p) => {
+        {candidates.length === 0 && <span className="text-[var(--muted)]">none yet</span>}
+        {candidates.map((p) => {
           const added = p.points.every((pt) => seq.some((s) => cellKey(s) === cellKey(pt)));
           return (
             <button
-              key={`${p.plane}|${p.side}`}
+              key={p.key}
               type="button"
               disabled={readOnly}
               aria-pressed={added}
@@ -118,7 +140,7 @@ export function FmSequenceCard({
                 }
                 const before = fm;
                 update((cur) => removePattern(cur, p));
-                notifyRemove(`${p.text} from the sequence`, () => onChange((prev) => withFm(prev, before)));
+                notifyRemove(`${p.text} from the sequence`, () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))));
               }}
               className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] ${
                 added
@@ -127,10 +149,17 @@ export function FmSequenceCard({
               }`}
             >
               {added ? '✓' : '+'} {p.text} · <span className="font-num">{p.segments.join(', ')}</span>
+              {p.bothOn.length > 0 && <span className="text-[11.5px] text-[var(--muted)]">· both on {p.bothOn.join(', ')}</span>}
             </button>
           );
         })}
       </div>
+
+      {lastVisit && lastLabel && (
+        <p data-testid="fm-last-hypothesis" className="text-xs text-[var(--muted)]">
+          Last visit ({lastVisit.date}): <b className="text-[var(--ink)]">{lastLabel}</b>
+        </p>
+      )}
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -154,7 +183,7 @@ export function FmSequenceCard({
               onClick={() => {
                 const before = fm;
                 update((cur) => clearSequence(cur));
-                notifyRemove('the planned sequence', () => onChange((prev) => withFm(prev, before)), 'Cleared');
+                notifyRemove('the planned sequence', () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))), 'Cleared');
               }}
               className="text-xs font-semibold text-[var(--muted)] hover:text-[var(--rust)] hover:underline"
             >
@@ -214,7 +243,7 @@ export function FmSequenceCard({
                       onClick={() => {
                         const before = fm;
                         update((cur) => removeFromSequence(cur, i));
-                        notifyRemove(`${p.segment} ${p.plane} from the sequence`, () => onChange((prev) => withFm(prev, before)));
+                        notifyRemove(`${p.segment} ${p.plane} from the sequence`, () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['sequence']))));
                       }}
                       className="ml-1.5 grid h-7 min-w-7 place-items-center border-l border-[var(--border)] pl-1 text-[var(--muted)] hover:text-[var(--rust)]"
                     >

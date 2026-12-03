@@ -51,7 +51,7 @@ export function FmWorkspace({
       <FmSegmentsCard payload={payload} onChange={onChange} readOnly={readOnly || coreReadOnly} isPhone={density === 'phone'} />
       <FmHistoryCard payload={payload} onChange={onChange} readOnly={readOnly || coreReadOnly} isPhone={density === 'phone'} />
       <FmPvGrid payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} density={density} />
-      <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} />
+      <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} />
       <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} />
     </div>
   );

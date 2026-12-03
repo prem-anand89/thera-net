@@ -136,46 +136,68 @@ export function fmSegmentRows(
   return rows;
 }
 
-/** One-tap painful-movement chips: the complaint's aggravating movements plus Objective rows marked painful. */
-export function painfulSuggestions(
+export interface PainfulGroup {
+  /** "From the complaint", "From the exam" or "Common for the region". */
+  label: string;
+  items: string[];
+}
+
+/**
+ * Painful-movement suggestions for a row, in three groups: the complaint's own aggravating movements, Objective rows
+ * marked painful in the segment's region, and — only when the complaint records nothing for the segment (added from FM
+ * directly, or no aggravating movements noted) — the region's common movements. Movements already on the row are left out.
+ */
+export function painfulSuggestionGroups(
   p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective'>,
   row: FmSegmentRow
-): string[] {
-  const out: string[] = [];
-  const add = (s: string | undefined) => {
-    const t = (s ?? '').trim();
-    if (t && !out.includes(t)) out.push(t);
+): PainfulGroup[] {
+  const seen = new Set<string>(row.painful);
+  const group = (label: string): { g: PainfulGroup; add: (s: string | undefined) => void } => {
+    const g: PainfulGroup = { label, items: [] };
+    return {
+      g,
+      add: (s) => {
+        const t = (s ?? '').trim();
+        if (t && !seen.has(t)) {
+          seen.add(t);
+          g.items.push(t);
+        }
+      },
+    };
   };
   const cc = p.chiefComplaint;
+  const fromComplaint = group('From the complaint');
   let recorded = 0;
   if (row.role === 'SiPa' && row.main) {
     recorded += cc.painProfile?.aggravating?.length ?? 0;
-    (cc.painProfile?.aggravating ?? []).forEach(add);
+    (cc.painProfile?.aggravating ?? []).forEach(fromComplaint.add);
   }
   if (row.role === 'PaConc') {
     const sec = (cc.secondaryComplaints ?? []).find((s) =>
       cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment)
     );
     recorded += sec?.aggravating?.length ?? 0;
-    (sec?.aggravating ?? []).forEach(add);
+    (sec?.aggravating ?? []).forEach(fromComplaint.add);
   }
+  const stecSegment = row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment;
   const inSegment = (region: string | undefined) =>
-    region !== undefined &&
-    (REGION_TO_SEGMENTS[region as RegionKey] ?? []).includes(
-      row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment
-    );
+    region !== undefined && (REGION_TO_SEGMENTS[region as RegionKey] ?? []).includes(stecSegment);
+  const fromExam = group('From the exam');
   for (const r of p.objective.rom ?? [])
-    if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.movement).display);
+    if (r.painful && inSegment(r.region)) fromExam.add(splitRegionPrefix(r.movement).display);
   for (const r of p.objective.strength ?? [])
-    if (r.painful && inSegment(r.region)) add(splitRegionPrefix(r.muscle).display);
-  // A segment the complaint says nothing about (added from FM directly, or no aggravating movements recorded) falls back
-  // to the common aggravating movements of its region, so there is always something to tap.
-  if (recorded === 0) {
-    const region = SEGMENT_TO_REGION[row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment];
-    (region ? (AGGRAVATING_BY_REGION[region] ?? []) : []).forEach(add);
-  }
-  return out.filter((m) => !row.painful.includes(m));
+    if (r.painful && inSegment(r.region)) fromExam.add(splitRegionPrefix(r.muscle).display);
+  const regionKey = SEGMENT_TO_REGION[stecSegment];
+  const fromRegion = group(regionKey ? `Common for ${regionKey.toLowerCase()}` : 'Common movements');
+  if (recorded === 0 && regionKey) (AGGRAVATING_BY_REGION[regionKey] ?? []).forEach(fromRegion.add);
+  return [fromComplaint.g, fromExam.g, fromRegion.g].filter((g) => g.items.length > 0);
 }
+
+/** The same suggestions as one list (complaint first, then the exam, then the region). */
+export const painfulSuggestions = (
+  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective'>,
+  row: FmSegmentRow
+): string[] => painfulSuggestionGroups(p, row).flatMap((g) => g.items);
 
 /** The movements a region offers, for typed suggestions (kept for the "+ other" input). */
 export const aggravatingFor = (region: RegionKey): readonly string[] =>

@@ -492,7 +492,24 @@ describe('History — recovery pills, residual tags, still-present prompt', { ti
     expect(read().history.traumas?.[0].recovery).toBe('Full');
     expect(read().history.traumas?.[0].residual).toBeUndefined();
     expect(read().history.traumas?.[0].adherentScar).toBe(true);
+    // Once marked Recovered the pills fold into one summary line; Edit opens them again.
+    const summary = screen.getByTestId('history-outcome-summary');
+    expect(summary.textContent).toContain('Recovered');
+    expect(summary.textContent).toContain('Adherent scar');
+    expect(screen.queryByRole('group', { name: 'Injury 1 recovery' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Injury 1 outcome' }));
     expect(within(resid()).queryByRole('button', { name: 'Stiffness' })).toBeNull();
+  });
+
+  it('Residual issues stays open for the tags until Done, then folds; a row saved with tags starts folded', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery / injury / pain' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Past Injury' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 recovery' })).getByRole('button', { name: 'Residual issues' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Injury 1 residual' })).getByRole('button', { name: 'Stiffness' }));
+    expect(screen.queryByTestId('history-outcome-summary')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Injury 1 outcome done' }));
+    expect(screen.getByTestId('history-outcome-summary').textContent).toContain('Stiffness');
   });
 
   it('an old note keeps "Unknown" on its row; new rows never offer it', () => {

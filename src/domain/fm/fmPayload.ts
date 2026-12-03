@@ -181,6 +181,19 @@ export function cleanFm(raw: unknown): FmModuleV1 | undefined {
   return out;
 }
 
+/**
+ * Puts back only the named parts of an earlier FM value (an Undo for a removal), so edits made elsewhere in the module
+ * since then are not rolled back with it. A part that was empty before is removed again.
+ */
+export function restoreFmKeys(cur: FmModuleV1 | undefined, before: FmModuleV1 | undefined, keys: readonly (keyof FmModuleV1)[]): FmModuleV1 {
+  const out: Record<string, unknown> = { ...(cur ?? { version: '1.0' }) };
+  for (const k of keys) {
+    if (before && before[k] !== undefined) out[k] = before[k];
+    else delete out[k];
+  }
+  return out as unknown as FmModuleV1;
+}
+
 /** The note's FM data (`undefined` when the note has none). */
 export function readFm(p: Pick<AssessmentPayloadV14, 'modules'>): FmModuleV1 | undefined {
   return cleanFm(p.modules?.fm);

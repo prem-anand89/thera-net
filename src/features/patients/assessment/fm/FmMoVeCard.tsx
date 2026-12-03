@@ -22,6 +22,7 @@ import {
   FM_MOVE_PAIRS,
   PV_POST_GRADES,
   readFm,
+  restoreFmKeys,
   withFm,
   type FmModuleV1,
   type FmMovePair,
@@ -200,7 +201,7 @@ export function FmMoVeCard({
                               const before = fm;
                               update((cur) => removeMoVe(cur, r.key));
                               notifyRemove(`${r.segment} ${r.movement}`, () =>
-                                onChange((prev) => withFm(prev, before))
+                                onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['moVe'])))
                               );
                             }}
                             className="min-h-8 min-w-8 text-xs text-[var(--muted)] hover:text-[var(--rust)]"

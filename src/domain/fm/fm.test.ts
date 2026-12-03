@@ -12,8 +12,8 @@ import {
   unconfirmCarried,
 } from './fmBridge';
 import { fmHistoryRows } from './fmHistory';
-import { detectPatterns, hypothesisLabel, sequenceOnOneSegment, topFindings } from './fmPatterns';
-import { cleanFm, hasFmData, readFm, withFm, type FmCell, type FmModuleV1 } from './fmPayload';
+import { detectPairs, detectPatterns, hypothesisLabel, sequenceOnOneSegment, strongestCandidate, topFindings } from './fmPatterns';
+import { cleanFm, hasFmData, readFm, restoreFmKeys, withFm, type FmCell, type FmModuleV1 } from './fmPayload';
 import { cellText, fmPrintBlock, fmSummaryLine } from './fmPrint';
 import { fmCounts, isCleared, remainingPoints } from './fmRemaining';
 
@@ -424,5 +424,23 @@ describe('A / D, Rec / Con and Mo/Ve plane pairs', () => {
     const p = withFm(emptyPayloadV14(), { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' }] });
     expect(fmPrintBlock(readFm(p))?.points).toEqual([{ segment: 'GE', points: ['R La 3 ✓ → 1'] }]);
     expect(fmSummaryLine(readFm(p))).toContain('1 point, 1 treated');
+  });
+
+  it('detectPairs: both antagonist planes graded 2+ on one side; bothOn marks shared segments; the strongest is suggested', () => {
+    const c = (segment: FmCell['segment'], plane: FmCell['plane'], grade: FmCell['grade'], side: FmCell['side'] = 'Right'): FmCell => ({ segment, side, plane, grade });
+    const cells = [c('SC', 'An', '2'), c('HU', 'An', '2'), c('HU', 'Re', '3'), c('CL', 'Re', '1'), c('HU', 'La', '2')];
+    const pairs = detectPairs(cells);
+    expect(pairs).toHaveLength(1); // La has no Me; CL Re 1 is too faint
+    expect(pairs[0]).toMatchObject({ text: 'Sagittal balance (An + Re) (R)', segments: ['SC', 'HU'], bothOn: ['HU'] });
+    expect(detectPairs([c('HU', 'An', '2'), c('HU', 'Re', '2', 'Left')])).toEqual([]); // different sides do not pair
+    expect(strongestCandidate([{ score: 3 }, { score: 7 }, { score: 7 }])).toEqual({ score: 7 });
+    expect(strongestCandidate([])).toBeUndefined();
+  });
+
+  it('restoreFmKeys puts back only the named parts and removes parts that were empty', () => {
+    const before: FmModuleV1 = { version: '1.0', sequence: [{ segment: 'GE', side: 'Right', plane: 'La' }], notes: 'old' };
+    const cur: FmModuleV1 = { version: '1.0', notes: 'new', moVe: [{ segment: 'GE', movement: 'Squat' }] };
+    expect(restoreFmKeys(cur, before, ['sequence'])).toEqual({ version: '1.0', notes: 'new', moVe: [{ segment: 'GE', movement: 'Squat' }], sequence: before.sequence });
+    expect(restoreFmKeys({ ...cur, sequence: before.sequence }, { version: '1.0' }, ['sequence']).sequence).toBeUndefined();
   });
 });

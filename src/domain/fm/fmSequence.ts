@@ -38,10 +38,10 @@ export function moveInSequence(fm: FmModuleV1 | undefined, index: number, by: -1
 export const applyTopFindings = (fm: FmModuleV1 | undefined): FmModuleV1 => addToSequence(fm, topFindings(fm?.cells ?? []).map(point));
 
 /** Tapping a detected pattern adds its points to the sequence. */
-export const addPattern = (fm: FmModuleV1 | undefined, pattern: FmPattern): FmModuleV1 => addToSequence(fm, pattern.points);
+export const addPattern = (fm: FmModuleV1 | undefined, pattern: Pick<FmPattern, 'points'>): FmModuleV1 => addToSequence(fm, pattern.points);
 
 /** Removes a detected pattern's points from the sequence (tapping an added pattern again). */
-export const removePattern = (fm: FmModuleV1 | undefined, pattern: FmPattern): FmModuleV1 =>
+export const removePattern = (fm: FmModuleV1 | undefined, pattern: Pick<FmPattern, 'points'>): FmModuleV1 =>
   withSequence(fm, (fm?.sequence ?? []).filter((p) => !pattern.points.some((x) => same(x, p))));
 
 export const clearSequence = (fm: FmModuleV1 | undefined): FmModuleV1 => withSequence(fm, []);

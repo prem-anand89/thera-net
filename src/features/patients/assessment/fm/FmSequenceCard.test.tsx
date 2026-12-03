@@ -10,11 +10,11 @@ import { FmSequenceCard } from './FmSequenceCard';
 
 afterEach(cleanup);
 
-function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14; readOnly?: boolean }) {
+function Harness({ initial, readOnly = false, earlier }: { initial: AssessmentPayloadV14; readOnly?: boolean; earlier?: Parameters<typeof FmSequenceCard>[0]['earlier'] }) {
   const [payload, setPayload] = useState(initial);
   return (
     <AssessmentUndoProvider>
-      <FmSequenceCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} />
+      <FmSequenceCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} earlier={earlier} />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
@@ -31,9 +31,10 @@ function withCells(): AssessmentPayloadV14 {
 }
 
 describe('FM Card 4 — hypothesis & sequence', () => {
-  it('several patterns: the banner does not pick one; tapping a pattern adds its points; the label then derives from the sequence', () => {
+  it('several patterns: the banner suggests the densest one (tap Use it); tapping a pattern adds its points; the label then derives from the sequence', () => {
     render(<Harness initial={withCells()} />);
-    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('2 patterns detected');
+    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('Suggested: La sequence (R)');
+    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('1 more below');
     const chips = screen.getByRole('group', { name: 'Detected patterns' });
     fireEvent.click(within(chips).getByRole('button', { name: /La sequence \(R\)/ }));
     expect(fmOf()?.sequence?.map((p) => p.segment)).toEqual(['TA', 'GE', 'CX']);
@@ -144,5 +145,29 @@ describe('FM Card 4 — hypothesis & sequence', () => {
     expect(fmOf()?.direction).toBe('Descending');
     fireEvent.click(within(group).getByRole('button', { name: 'Descending' }));
     expect(fmOf()?.direction).toBeUndefined();
+  });
+
+  it('antagonist pairs are detected from the grid, marked where both planes meet, and added with their points', () => {
+    const p = emptyPayloadV14();
+    p.modules = { fm: { version: '1.0', cells: [
+      { segment: 'SC', side: 'Right', plane: 'An', grade: '2' }, { segment: 'HU', side: 'Right', plane: 'An', grade: '2' },
+      { segment: 'HU', side: 'Right', plane: 'Re', grade: '2' }, { segment: 'CL', side: 'Right', plane: 'Re', grade: '2' },
+    ] } };
+    render(<Harness initial={p} />);
+    const chips = screen.getByRole('group', { name: 'Detected patterns' });
+    const pair = within(chips).getByRole('button', { name: /Sagittal balance \(An \+ Re\) \(R\)/ });
+    expect(pair.textContent).toContain('both on HU');
+    fireEvent.click(pair);
+    expect(fmOf()?.sequence?.map((x) => `${x.segment}${x.plane}`).sort()).toEqual(['CLRe', 'HUAn', 'HURe', 'SCAn']);
+    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('Sagittal balance (An + Re) · R');
+  });
+
+  it('shows the grades behind the hypothesis and the last visit\'s hypothesis', () => {
+    const earlier = [{ date: '2026-11-10', kind: 'assessment' as const, fm: { version: '1.0' as const, direction: 'Ascending' as const, cells: [{ segment: 'GE' as const, side: 'Right' as const, plane: 'La' as const, grade: '3' as const }], sequence: [{ segment: 'GE' as const, side: 'Right' as const, plane: 'La' as const }] } }];
+    const p = withCells();
+    p.modules!.fm!.sequence = [{ segment: 'TA', side: 'Right', plane: 'La' }, { segment: 'GE', side: 'Right', plane: 'La' }];
+    render(<Harness initial={p} earlier={earlier} />);
+    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('TA La 3+ · GE La 2+');
+    expect(screen.getByTestId('fm-last-hypothesis').textContent).toContain('La sequence · R · Ascending');
   });
 });

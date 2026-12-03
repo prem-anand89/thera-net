@@ -11,12 +11,17 @@ import {
   type ComplaintAreaGroup,
 } from '@/domain/assessment/complaintAreas';
 import { promoteAreaToPrimary } from '@/domain/assessment/complaintSiteEdit';
-import type { AssessmentPayloadV14, ChiefComplaintV14, ComplaintAreaKey, SinceUnit } from '@/domain/assessment/payload';
+import type {
+  AssessmentPayloadV14,
+  ChiefComplaintV14,
+  ComplaintAreaKey,
+  SinceUnit,
+} from '@/domain/assessment/payload';
 import {
   addConcurrentArea,
   addPrimaryArea,
   fmSegmentRows,
-  painfulSuggestions,
+  painfulSuggestionGroups,
   patchSegmentExtra,
   removeSegmentFromComplaint,
   segmentAreaOptions,
@@ -30,10 +35,17 @@ import {
   type FmRole,
   type FmSegmentRow,
 } from '@/domain/fm/fmBridge';
-import { readFm, withFm, type FmModuleV1, type FmSegment } from '@/domain/fm/fmPayload';
+import {
+  readFm,
+  restoreFmKeys,
+  withFm,
+  type FmModuleV1,
+  type FmSegment,
+} from '@/domain/fm/fmPayload';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
 import { FmCardHeader } from './FmCardHeader';
+import { PainfulMovementsCell } from './PainfulMovementsCell';
 import { ScoreInput } from './ScoreInput';
 
 const GROUP_LABEL = 'Segment';
@@ -82,7 +94,6 @@ export function FmSegmentsCard({
     null
   );
   const [note, setNote] = useState('');
-  const [typed, setTyped] = useState<Record<string, string>>({});
   const [unitDraft, setUnitDraft] = useState<Record<string, SinceUnit>>({});
 
   function updateFm(fn: (cur: FmModuleV1 | undefined) => FmModuleV1) {
@@ -152,7 +163,9 @@ export function FmSegmentsCard({
           (e) => !(e.segment === row.segment && e.role === 'Int')
         ),
       }));
-      notifyRemove(`${row.segment} (internal)`, () => onChange((prev) => withFm(prev, before)));
+      notifyRemove(`${row.segment} (internal)`, () =>
+        onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['segments'])))
+      );
       return;
     }
     const result = removeSegmentFromComplaint(payload.chiefComplaint, row.segment, row.role);
@@ -187,7 +200,9 @@ export function FmSegmentsCard({
     </>
   );
   const emptyText = (role: FmRole) =>
-    role === 'SiPa' ? 'No primary segment yet — add one, or record the Chief complaint. Optional: you can go straight to the grid.' : 'None.';
+    role === 'SiPa'
+      ? 'No primary segment yet — add one, or record the Chief complaint. Optional: you can go straight to the grid.'
+      : 'None.';
   const segCell = (row: FmSegmentRow) => (
     <>
       <span className="font-num font-semibold">{row.segment}</span> {segmentName(row.segment)}
@@ -226,53 +241,13 @@ export function FmSegmentsCard({
     />
   );
   const painfulCell = (row: FmSegmentRow) => (
-    <div className="flex flex-wrap items-center gap-1">
-      {row.painful.map((m) => (
-        <ChipButton
-          key={m}
-          selected
-          disabled={readOnly}
-          onClick={() =>
-            updateFm((cur) =>
-              patchSegmentExtra(cur, row, { painful: row.painful.filter((x) => x !== m) })
-            )
-          }
-        >
-          {m}
-        </ChipButton>
-      ))}
-      {!readOnly &&
-        painfulSuggestions(payload, row).map((m) => (
-          <ChipButton
-            key={m}
-            selected={false}
-            dashed
-            onClick={() =>
-              updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, m] }))
-            }
-          >
-            + {m}
-          </ChipButton>
-        ))}
-      {!readOnly && (
-        <input
-          type="text"
-          aria-label={`${row.segment} other painful movement`}
-          placeholder="+ other"
-          value={typed[row.key] ?? ''}
-          onChange={(e) => setTyped((t) => ({ ...t, [row.key]: e.target.value }))}
-          onKeyDown={(e) => {
-            const v = (typed[row.key] ?? '').trim();
-            if (e.key === 'Enter' && v) {
-              e.preventDefault();
-              updateFm((cur) => patchSegmentExtra(cur, row, { painful: [...row.painful, v] }));
-              setTyped((t) => ({ ...t, [row.key]: '' }));
-            }
-          }}
-          className="w-24 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs"
-        />
-      )}
-    </div>
+    <PainfulMovementsCell
+      segment={row.segment}
+      selected={row.painful}
+      groups={painfulSuggestionGroups(payload, row)}
+      readOnly={readOnly}
+      onChange={(next) => updateFm((cur) => patchSegmentExtra(cur, row, { painful: next }))}
+    />
   );
   const removeBtn = (row: FmSegmentRow) =>
     !readOnly && (
@@ -293,7 +268,12 @@ export function FmSegmentsCard({
       <select
         aria-label={`${row.segment} trauma and onset`}
         value={row.onset ?? ''}
-        onChange={(e) => e.target.value && onChange((prev) => setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>))}
+        onChange={(e) =>
+          e.target.value &&
+          onChange((prev) =>
+            setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>)
+          )
+        }
         className={`h-8 rounded-md border bg-[var(--surface)] px-1.5 text-xs font-semibold focus:border-[var(--teal)] focus:outline-none ${row.trauma === 'Yes' ? 'border-[var(--amber)] text-[var(--amber-strong)]' : row.onset ? 'border-[var(--border)]' : 'border-dashed border-[var(--border)] text-[var(--muted)]'}`}
       >
         {!row.onset && <option value="">Onset…</option>}
@@ -311,43 +291,54 @@ export function FmSegmentsCard({
         <>
           {row.duration ?? '—'}
           {row.durationDerived && !readOnly && (
-            <span className="block text-[11px] text-[var(--muted)]">from the injury / surgery date</span>
+            <span className="block text-[11px] text-[var(--muted)]">
+              from the injury / surgery date
+            </span>
           )}
         </>
       );
     }
     const unit = row.durationExact?.unit ?? unitDraft[row.key] ?? 'weeks';
     return (
-      <span className="inline-flex items-center gap-1">
-        <input
-          type="text"
-          inputMode="numeric"
-          aria-label={`${row.segment} duration`}
-          placeholder={row.duration ?? 'e.g. 6'}
-          value={row.durationExact?.n ?? ''}
-          onChange={(e) => {
-            const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
-            const n = digits ? parseInt(digits, 10) : 0;
-            onChange((prev) => setRowDuration(prev, row, n > 0 ? { n, unit } : null));
-          }}
-          className="font-num h-8 w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none"
-        />
-        <select
-          aria-label={`${row.segment} duration unit`}
-          value={unit}
-          onChange={(e) => {
-            const u = e.target.value as SinceUnit;
-            setUnitDraft((d) => ({ ...d, [row.key]: u }));
-            if (row.durationExact) onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
-          }}
-          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs focus:border-[var(--teal)] focus:outline-none"
-        >
-          {DURATION_UNITS.map((u) => (
-            <option key={u} value={u}>
-              {u}
-            </option>
-          ))}
-        </select>
+      <span className="inline-flex flex-col items-start gap-0.5">
+        <span className="inline-flex items-center gap-1">
+          <input
+            type="text"
+            inputMode="numeric"
+            aria-label={`${row.segment} duration`}
+            placeholder="e.g. 6"
+            value={row.durationExact?.n ?? ''}
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
+              const n = digits ? parseInt(digits, 10) : 0;
+              onChange((prev) => setRowDuration(prev, row, n > 0 ? { n, unit } : null));
+            }}
+            className="font-num h-8 w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none"
+          />
+          <select
+            aria-label={`${row.segment} duration unit`}
+            value={unit}
+            onChange={(e) => {
+              const u = e.target.value as SinceUnit;
+              setUnitDraft((d) => ({ ...d, [row.key]: u }));
+              if (row.durationExact)
+                onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
+            }}
+            className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs focus:border-[var(--teal)] focus:outline-none"
+          >
+            {DURATION_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
+        </span>
+        {/* A band without an exact number (older notes) stays visible instead of being squeezed into the field. */}
+        {!row.durationExact && row.duration && (
+          <span data-testid="fm-duration-band" className="text-[11px] text-[var(--muted)]">
+            recorded: {row.duration}
+          </span>
+        )}
       </span>
     );
   };
@@ -373,7 +364,14 @@ export function FmSegmentsCard({
         aria-label={`${row.segment} side`}
         disabled={readOnly}
         value={row.side ?? ''}
-        onChange={(e) => e.target.value && onChange((prev) => unconfirmCarried(setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')))}
+        onChange={(e) =>
+          e.target.value &&
+          onChange((prev) =>
+            unconfirmCarried(
+              setRowSide(prev, row, e.target.value as 'Left' | 'Right' | 'Bilateral')
+            )
+          )
+        }
         className={`h-8 rounded-md border bg-[var(--surface)] px-1.5 text-xs font-semibold focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${row.side ? 'border-[var(--border)]' : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)]'}`}
       >
         {!row.side && <option value="">Side…</option>}
@@ -422,7 +420,7 @@ export function FmSegmentsCard({
                       {sidePill(row)}
                       {removeBtn(row)}
                     </div>
-                    <dl className="grid grid-cols-4 gap-2">
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
                       <div>
                         <dt className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--muted)]">
                           Duration
