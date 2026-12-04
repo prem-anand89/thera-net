@@ -1219,6 +1219,31 @@ One settings tab with two lists, **Services** and **Treatments** (the same words
   team" is optional on a one-login plan; there, "Link every therapist" needs only the owner's
   own row (`therapistSignals`), so setup can reach 100% with no teammate.
 
+#### Clinic onboarding wizard (new self-service clinics)
+- **Step 1** — Create clinic (`CreateClinicForm`): address optional, progress “1 of 3”, then `/onboarding`. Single bordered card on the page variant (no nested form border); invoice header preview preserves multi-line address rows and displays live derived clinic code format preview (e.g. `Invoices BM/26-27/0001 · Patient IDs BM26-0001`). `Shell` hides phone bottom nav (`shouldShowPhoneBottomNav`) and desktop navigation links (`shouldShowDesktopNav`) across all `/onboarding*` routes.
+- **Step 2** — Team: optional self-link on the service roster (“I treat patients”), therapist invite
+  (same `invite-therapist` edge function as Settings).
+- **Optional** — Google-only sign-in: skippable password step (`/onboarding?step=password`) before catalog.
+- **Step 3** — Services: editable starter templates (`STARTER_CATALOG_TEMPLATE` in
+  `onboardingCatalogTemplates.ts`, preserving template and insertion order via `groupCatalogDrafts`) in the Step 11 single-card look (`ServiceCatalogTemplateEditor`):
+  column header (`Service name` · `Price (₹)`), small uppercase group headings (CONSULTATION, PHYSIOTHERAPY), single-line horizontal rows with checkbox, editable name input (`inputCls`), and `₹`-prefixed `RupeeInput`,
+  no "Single visit" labels on one-visit rows, a compact sub-row on packages only (session stepper `− 5 +` with `5` and `10` presets and "N sessions · ₹700 each" from `perSessionLabel`),
+  live per-row duplicate name checks (`nameCheck` across priced enabled rows) that block finish, a dashed "+ Add a service" row
+  at the end (one visit or package choice), and button "Finish setup" (`w-full sm:w-auto`).
+  **Sign-up preview:** the Create your clinic page shows a white, paper-style bill sized to its content (logo, name, address, contact, bill number and Patient ID from the clinic code, sample line and total); blank fields are left out.
+  **Phone layout (360–390px):** the card uses `p-4`; each row is tightened (`px-2.5`, `gap-1.5`, a 5.25rem `₹` price box) so names like "Exercise Therapy Session" fit; package stepper and 5/10 chips are 40px targets, and the "N sessions · ₹ each" pill wraps onto its own line when narrow. The progress bar (`OnboardingProgress`) shows only the current step's name below `sm:` and gives it the wider slot; all four names show from `sm:`. Step 1 shows a one-line "Invoices … · Patient IDs …" under the form on phones (`tab:hidden`, `invoice-code-preview-mobile`) because the full preview sits below the buttons there. Re-entering Step 3 via "← Edit services" from the Done screen updates existing catalog items by ID without self-collision and deactivates any previously saved starter row that was unchecked.
+- **Step 4** — Done: "Go to Workspace" is the primary action (`btnPrimary`), with "First-week checklist"
+  (`/setup`) as secondary (`btnSecondary`), reflecting that Workspace is where day-to-day clinic operations begin.
+- Completion sets `clinics.onboarding_completed_at`; Shell **blocks all in-app routes** except
+  `/onboarding` (wizard only), `/reset-password`, and public `/f/*` / `/book/*` until then.
+  `create_clinic_with_admin` no longer inserts `service_catalog` rows (other catalog
+  seeds unchanged). Existing clinics are backfilled as already complete.
+- **Catalog draft persistence** — step 3 edits are stored in `localStorage` per clinic until finish
+  (one-time migrate from legacy `sessionStorage` keys); catalog row ids reuse template draft keys so
+  retries are idempotent.
+- **Wizard phase** — `localStorage` tracks `team` → `password` (optional) → `catalog`; deep links
+  cannot skip ahead of the phase reached. `/onboarding` is **admin-only** (non-admins redirect to workspace).
+
 #### Service Catalog (Services tab → "Services and prices")
 Files: `ServicesView.tsx` (list, desktop table, group sheet), `ServiceFormSheet.tsx` (add / edit), `catalogShared.tsx` (name-check note, hidden-items footer, mini switch), `TreatmentsView.tsx`, `ReferralSourcesCard.tsx`; `CatalogSection.tsx` is only the `Services | Treatments` switcher. Display rules live in `domain/catalogDisplay.ts`.
 - **One list, one ordering rule** (`groupServices` / `orderedServices`): a clinic with no named groups sees one flat list with no headings; otherwise named groups come first (alphabetical), then ungrouped services under a quiet **"Other"**. Never "Uncategorized". Groups are optional: `category` may be blank. The **visit picker** (`ServiceRows.tsx`) uses the same order and headings (it used to file ungrouped services under "Services"), and the same line under each service (`serviceSubline`); its package hint reads "₹1,667 each".
@@ -1695,6 +1720,7 @@ still falls through to the existing share sheet, unchanged.
       - **Clinic timezone**: today and current time are evaluated in `Asia/Kolkata` (`clinicNow()`) rather than the local device clock.
       - **Validation & accessibility**: client-side phone validation (+91 requires 10 digits; international requires 6–15 digits; custom code requires leading '+' and 8–15 digits) and RFC-compliant optional email validation. Touch targets meet `min-h-11` on mobile, calendar cells have descriptive `aria-label`s with availability states, and errors link to form fields via `aria-invalid` / `aria-describedby` with autofocus on the first error.
       - **Book another**: confirmation screen provides a complete reset for booking additional appointments while preserving the country code.
+    - **Public form** (`BookingFormPage.tsx`): dates more than 90 days out aren't offered (availability is only fetched that far), and a failed availability fetch no longer blocks the whole form. A start time is hidden when it overlaps the preferred therapist's bookings for their full length; with no preference, only when every therapist is busy (`isPublicSlotTaken`). Past times today are hidden.
     - **History**: `HistorySurface` — search by name/phone, status and therapist filters (therapist filter hidden for therapist logins), 30-day paging; rows open the same details panel.
   - **Workspace "Expected today"** — a new section (not a replacement of
     anything, per the point above), sourced from
@@ -3540,1000 +3566,1005 @@ Team's Invite form locks (with the same informational-only copy) once
 - **Pinned bar** (`SetupProgressBar`, "Step 3 of 8: …"): top of Workspace, top of Settings, and in the account menu, admins only. It shows only while the clinic lacks the basics (no profile address, an empty or unpriced catalog, no therapist, or an unlinked therapist), so established clinics that never ticked the manual steps aren't nudged again. A clinic that dismissed the old checklist (`firstWeekChecklistDismissed:${clinicId}`) stays dismissed; `/setup` stays reachable from the menu. Once a visit has been logged the bar shows a **Hide** button (`SetupState.canHide` / `hide()`), which writes the same `setupDismissedKey` flag.
 - The old wizard's Done screen (legacy clinics) offers primary "Go to Workspace" and secondary "First-week checklist" (to `/setup`); either marks onboarding complete first, since Shell keeps an unfinished clinic on `/onboarding`.
 
-**Header layout budget** below — so it's the fifth now.)
-    The mobile bottom tab bar is a separate hand-built 5-item row
-    (Workspace/Schedule/+New/Ledger/More; Patients is in More), not driven by the same array,
-    so this doesn't add a 6th phone tab; mobile reaches it via **More**
-    instead (also widened to the same admin + front_desk gate), per the
-    handoff doc's own "no sixth phone tab" decision. A front_desk viewer
-    who lands on `?tab=feedback` directly is redirected to `?tab=bookings`
-    rather than shown a disabled tab, per the doc's own resolved note.
-    **Bookings is the first tab and the default landing tab for every
-    role** (including admin) — it's the busier, more actionable surface
-    day to day; the un-parameterized `/schedule` URL defaults to
-    `?tab=bookings` rather than `?tab=feedback`.
-  - **Workspace "new response" banner** — admin + module-on only, counting
-    responses newer than the user's synced **`user_seen_markers`** "feedback"
-    marker (see that table's section; it replaced a per-device `db.meta`
-    "last viewed" timestamp, which made a new phone or browser show every old
-    response as new) that gets stamped the moment `SchedulePage` mounts; the count is exported from a small
-    `scheduleSignals.ts` module rather than `SchedulePage.tsx` itself so
-    that reading it from the eagerly-bundled `WorkspacePage.tsx` doesn't
-    pull the route-code-split Requests page into that eager bundle.
-- **Google review nudge (Phase 3)** — `clinics.google_review_url` (nullable
-  text; unset means the nudge never shows, even for a 4-5★ response). Two
-  surfaces, both gated on rating ≥ 4 **and** the URL being set — 1-3★ never
-  gets a Google button, anywhere, per the spec:
-  - **Patient-facing**: the `/f/$token` thank-you screen shows "Leave a
-    Google review" (a plain external link) when eligible.
-    `submit_feedback_response()` itself decides eligibility and returns
-    the URL (or `null`) as its result — the RPC's return type changed from
-    `void` to `text`, so the migration drops and recreates it (grants
-    don't survive a drop, re-stated explicitly same as the original). No
-    second round trip or extra client-side rating logic needed; the public
-    page just shows the button if the return value is non-null.
-  - **Staff-facing**: an "⭐ Google review" nudge on the visit row, next to
-    the "★ Responded" marker — a pure share action (`shareTextViaWhatsApp`,
-    no DB write, no `message_log` entry), gated the same way.
-    `VisitCardData.feedbackRequest.googleReviewEligible` is a bare boolean
-    (not the rating itself), populated two different ways depending on
-    role: an admin caller derives it from the synced, RLS-filtered
-    `feedback_responses.rating` (`>= 4`), the same bulk fetch the
-    "★ Responded" marker already uses. A front_desk caller has no rating
-    available at all — `feedback_responses_select` is
-    `is_clinic_admin()`-only, so the row never reaches their Dexie, not
-    even filtered client-side — so they instead call
-    `list_google_review_eligible_requests(clinic_id)`, a `security
-    definer` RPC that answers "which request_ids currently qualify"
-    without ever returning a rating or a comment. This closes the gap the
-    Phase 3 slice originally shipped with (spec's send-table lists front
-    desk as eligible to send; the first cut only worked for admins).
-    `useGoogleReviewEligibleRequestIds` (`scheduleSignals.ts`) is the
-    front_desk-only fetch — a one-shot RPC call on mount/clinic-change,
-    re-run on window focus, skipped entirely for admin.
-- **Re-engagement reminders (Phase 4)** — "No new detection" per the
-  handoff doc: both surfaces reuse existing dashboard queries rather than
-  adding a new signal. Pure `shareTextViaWhatsApp` actions, no DB write, no
-  `message_log` entry, no booking link (public booking is a later phase,
-  nothing to link to yet) — same shape as the Google review nudge.
-  - **Stale packages** — a "Send reminder" button on `OpenPackageRow`s where
-    `stale` is already `true`, in Workspace's Packages section at the bottom
-    of the page (mobile card + desktop table; Stale filter). Ledger no longer
-    duplicates a separate follow-up list. Hidden for a patient with `do_not_message`.
-  - **Single-visit patients** — a "Send reminder" button next to the
-    existing `tel:` call link on Reports' single-visit-patients list
-    (`dashboardService.singleVisitPatients`), gated the same way plus
-    `p.phone` present — mirroring the existing call link's own gating,
-    even though the share itself doesn't target that number directly (see
-    below). Backed by `feedbackService.sendReturnReminder` (renamed from
-    `sendSingleVisitReminder` once the Patients list below started reusing
-    it for any stale patient, not just single-visit ones — the message
-    text never claimed "first visit," so nothing else needed to change).
-  - **Same reminder, reused on the Patients list** (`PatientsPage.tsx`) —
-    a "Remind" action (table + phone card) next to Book, shown whenever a
-    patient's own `visitStatsByPatient` entry is stale
-    (`isStale(lastVisitOn)`, the same `STALE_PACKAGE_DAYS` threshold as
-    the package follow-up queue) and they have a phone on file, gated on
-    `do_not_message`. Lets front desk
-    nudge a patient they're already looking at without a detour through
-    Reports; package-specific wording (`sendStalePackageReminder`) stays
-    Ledger/Workspace-only since this view doesn't carry a per-patient
-    service name to plug into that message.
-  - **Deliberately not phone-targeted.** `SingleVisitPatientRow.phone` and
-    the `tel:` link already on that row could in principle build a
-    number-specific `wa.me/<digits>` deep link, but patient phone numbers
-    aren't stored in a guaranteed international format (no confirmed
-    country-code convention) — a malformed number there fails silently.
-    Every WhatsApp share in this module (feedback link, resend, Google
-    review, reminders) instead uses the same generic Web-Share-sheet
-    fallback (`shareTextViaWhatsApp`) and lets staff pick the recipient
-    themselves, consistent behavior across the whole feature rather than
-    a special-cased, riskier path for reminders alone.
-- **Package nearing completion** — `isNearingCompletion()` in
-  `packageTracking.ts` (2 or fewer sessions left, package still open),
-  threaded onto `OpenPackageRow.nearingCompletion` alongside the existing
-  time-based `stale` flag. Purely an in-context "Renew soon" badge
-  wherever package progress already shows (Workspace's package list/table,
-  Patient Profile's care plan, the visit-logging patient overview, New
-  Visit's package summary tile) — no separate Ledger filter yet, and
-  `stale` still takes priority over it in the one place both could apply
-  (Workspace's single status pill) since a package can't need
-  re-engaging and be actively finishing up at the same time in any way
-  staff should act on.
-- **"Remind to pay" (Invoices page)** — a seventh `message_log` kind,
-  `payment_reminder`, alongside a "Remind to pay" action next to "Record
-  payment" on any outstanding invoice
-  same as the reminders above. Unlike those, this is staff-initiated on a
-  specific invoice rather than driven by a staleness signal, so
-  `feedbackService.sendPaymentReminder()` takes the amount due and invoice
-  number as given rather than deriving anything. When the clinic has UPI
-  collection configured (`clinicCanShowUpiQr`), the message includes a
-  `upi://pay?...` deep link pre-filled with the balance due — this opens a
-  UPI app when the *recipient* taps it on their own phone, but there's no
-  payment gateway behind it (no order tracking, no confirmation webhook),
-  so the invoice still needs to be marked paid by hand once money actually
-  arrives.
-- **Public booking, no slots (Phase 5, folding in the doc's own Phase 6)**
-  — a public form collects name/phone/optional-therapist/preferred-
-  day-time-as-text; front desk or admin confirms it by hand into a real
-  scheduled appointment, which becomes Workspace's "Expected today". No
-  slot picker/availability matrix — that's a later, separate phase the
-  doc explicitly says not to start here.
-  - **There was no legacy "Expected Today" to retire.** An earlier
-    session fully dropped `expected_visits`/`clinics.
-    enable_expected_today` (table, column, service, UI — zero
-    consumers). The doc's "retire the legacy path" framing was moot by
-    the time this phase shipped; Workspace's "Expected today" section is
-    new, not a replacement.
-  - **`clinics.booking_slug`** — nullable unique text, the public
-    `/book/$slug` segment. Not a secret (meant to live on Google/the
-    clinic's own website), unlike a feedback token — `get_booking_clinic_info`
-    and `list_booking_therapists` just need the slug to exist and the
-    module to be on, no rate-limited-oracle concern beyond the same
-    generic-error/IP-throttle discipline every public RPC in this module
-    uses.
-  - **`appointment_requests`** — one row per public submission: `name`,
-    `phone`, `email` (raw, unresolved against any patient), `preferred_
-    therapist_id` (nullable), `notes` (free text — reason for visit,
-    symptoms, anything else; deliberately its own column, not folded
-    into the time preference — an earlier version of the form did that
-    and silently dropped it whenever the patient didn't also tick
-    "flexible"), `preferred_date` + `preferred_time_text`
-    (both plain preferences — **no availability checking against either**,
-    per the doc's "do not start here" on slots; front desk still picks
-    the real `scheduled_at` by hand at confirm), `status`
-    (`pending|confirmed|declined`), `appointment_id` (set on confirm).
-    The form itself was redesigned mid-phase after reviewing a fuller
-    reference design (richer than the locked spec's plain "name, phone,
-    optional therapist, preferred day/time as text") — added email as a
-    genuinely useful optional field, and gave the date/time preference a
-    real date input plus a "flexible" quick-toggle, but deliberately did
-    not adopt that reference's "pick a date to see available times"
-    behavior, which implies real per-therapist slot availability the doc
-    reserves for a later, separate phase. A `service_catalog_id` field
-    and its `list_booking_services` RPC were added in that same redesign
-    pass and then removed shortly after (dropped, not hidden — matching
-    this repo's convention of not leaving unused scaffolding behind):
-    the service picker didn't earn its place on a form patients fill out
-    unauthenticated, and front desk already asks reason-for-visit via the
-    `notes` field.
-  - **`appointments`** — one row per confirmed expected attendance, **not**
-    a billed visit. `patient_id` is **null from confirm until arrival** —
-    identity is resolved exactly once, at arrival, reusing the existing
-    New Visit typeahead rather than a confirm-time judgment call on a raw
-    public submission. `patient_name`/`patient_phone` (the request's raw
-    values) are kept on the row throughout, so it always has something to
-    display before/without a resolved identity. `status`:
-    `confirmed|rescheduled|no_show|cancelled|arrived`. `visit_id` is set
-    only once arrival creates the real `visits` row.
-  - **Both tables are synced-but-read-only Dexie tables** — same
-    `ALL_SYNCED_TABLES`-without-`CLIENT_WRITABLE_TABLES` shape as
-    `feedback_responses`/`invoices`, for the same reason: every write is
-    an online-only RPC (public submit; confirm/decline; reschedule/
-    no-show/cancel; mark-arrived/link-visit), never a client Dexie write.
-    Both carry `updated_at` from creation (unlike `feedback_responses`,
-    which needed one added after the fact) so the sync engine's
-    hardcoded delta-pull column works from day one.
-  - **RLS is SELECT-only for staff; every mutation is a `security
-    definer` RPC with its own in-body role check**, not a matching RLS
-    write policy — confirm/decline/reschedule/no-show/cancel need *admin
-    or front_desk* (a new `is_front_desk(p_clinic)` helper, mirroring
-    `is_own_therapist`'s shape), but marking an appointment arrived or
-    linking it to a freshly-created visit needs the same broad membership
-    check `visits_insert` already uses (`is_clinic_member`) — two
-    different rules that don't map to one clean RLS policy, the same
-    reasoning `list_google_review_eligible_requests` (Phase 3's
-    front-desk-parity fix) already established. `appointment_requests`
-    SELECT is admin/front_desk-only (matches who can reach the Bookings
-    tab at all); `appointments` SELECT is clinic-member-wide, since it's
-    the day list every role needs to see.
-  - **Both tables also needed `created_by`/`updated_by`, added in a
-    follow-up migration** (bug found live, not caught in review): the
-    shared `set_updated_at()` trigger was redefined by an earlier,
-    unrelated migration to unconditionally stamp `updated_by`/`created_by`
-    on every row it fires for — it never checks whether the table
-    actually has those columns. Every other synced staff table already
-    carried them; these two were the first to attach the trigger without
-    them, so any UPDATE (confirm, decline, reschedule, ...) failed with
-    `record "new" has no field "updated_by"` until the columns were
-    added, matching `feedback_requests`' own shape.
-  - **Ten RPCs**: three public (`get_booking_clinic_info`,
-    `list_booking_therapists`,
-    `submit_appointment_request` — anon + authenticated grants,
-    rate-limited); seven staff-only
-    (`confirm_appointment_request` returns the new appointment id,
-    `decline_appointment_request`, `reschedule_appointment`,
-    `mark_appointment_no_show`, `cancel_appointment`,
-    `mark_appointment_arrived`, `link_appointment_visit` — authenticated-
-    only, explicit `revoke ... from public, anon` same grant-hygiene
-    discipline as every RPC in this module). `link_appointment_visit` is
-    the one `NewVisitPage.tsx` calls right after a visit saves, when that
-    visit was started via `?appointmentId=...` — sets `patient_id`,
-    `visit_id`, and flips `status` to `arrived` in one call. A visit started
-    via `?appointmentId=...` also starts with **that appointment's therapist
-    and date** (`visitPrefillFromAppointment` in `domain/schedule.ts`),
-    applied once so a manual change sticks; the usual "whoever saw them
-    last" default stands back for it (`appointmentSetsTherapist`) unless the
-    appointment is unassigned or not on the device. **It is
-    queued, not called inline** (`src/sync/pendingLinks.ts`, persisted in
-    `meta`): `appointments.visit_id` is a foreign key to `visits`, and the
-    visit only reaches the server on the next push, so calling the RPC right
-    after the local save failed every time (and could never work offline).
-    The sync engine sends queued links right after `push()` once the visit is
-    no longer in the outbox, drops one only on a permanent error ("already
-    linked", "not found"), keeps it through network failures, and
-    `repos.appointments.listByClinic` overlays pending links (linked,
-    arrived) so Workspace and Schedule already treat the appointment as done
-    — no "in progress" row left to log a second time.
-    **`create_appointment_staff(clinic_id, name, phone, therapist_id,
-    scheduled_at)`** was added later, alongside the manual-booking form on
-    the Bookings tab — same admin-or-front_desk check and
-    `security definer` shape as the other six, but inserts straight into
-    `appointments` with no `appointment_requests` row at all (`request_id`
-    stays null): a staff member entering a booking by hand already knows
-    the confirmed date/time/therapist, so there's no "pending" state to
-    pass through first.
-  - **Schedule MVP permission and duration rules** (`20261001100000_schedule_mvp.sql`): `appointments.duration_minutes` (5–240, backfilled from the clinic slot length) — every overlap check, client (`appointmentsOverlap`) and server (`therapist_has_overlap`), uses **each row's own length**, ignoring cancelled rows. `can_manage_appointment(clinic, therapist_id)` = admin OR front desk OR `is_own_therapist`; `confirm_booking_slot` (now with `p_duration_minutes`), `reschedule_appointment` (now with optional `p_duration_minutes`), `cancel_appointment` and `mark_appointment_no_show` all use it, and only admin / front desk may pass a `p_request_id`. Both RPCs were drop-and-recreated per pattern 3c. **Fixed**: `confirm_booking_slot` / `create_appointment_staff` used to check `p_therapist_id` (a `therapists.id`) against `clinic_members.user_id`, which rejected every booking; they now check `therapists` (same clinic, active). `create_appointment_staff` now delegates to `confirm_booking_slot`.
-  - **`bookingService.ts`'s eight staff-mutation wrappers all call
-    `syncEngine.schedule(0)` right after their RPC succeeds** — found
-    missing in the same post-ship workflow review, not present originally.
-    `appointment_requests`/`appointments` carry no outbox (see
-    `src/lib/db.ts`'s comment on why), so nothing tells the sync engine to
-    pull after one of these RPCs the way a normal Dexie write does;
-    without an explicit kick, confirming/declining/rescheduling/marking
-    no-show or cancelled or arrived/linking a visit/creating a manual
-    booking would all succeed server-side while the Bookings tab's
-    `useLiveQuery`-driven lists (and Workspace's "Expected today") kept
-    showing the pre-mutation state for up to 5 minutes — e.g. a just-
-    confirmed request still listed under "Pending requests" with its own
-    Confirm/Decline buttons, inviting a double-click. `schedule(0)` is the
-    same near-immediate debounced pull the manual "Sync now" button and
-    `CreateClinicForm`'s post-create refresh already use.
-    `feedbackService.ts` didn't need this fix — it already writes the
-    RPC's returned row straight into Dexie via `putLocal()` (see its own
-    file comment) rather than waiting on a pull, but most of the booking
-    RPCs return only void or a bare id, not a full row, so a pull kick was
-    the simpler fix here than adding `putLocal` to both booking repos.
-  - **All five appointment-mutating RPCs (reschedule/no-show/cancel/
-    mark-arrived/link-visit) row-lock and check the appointment's current
-    status before acting**, same discipline as
-    `confirm_appointment_request`/`decline_appointment_request` already
-    had — found missing during a post-ship workflow review, not shipped
-    this way originally. Without it, two staff acting on one appointment
-    at once, a stale browser tab, or a double-click could flip an
-    already-arrived appointment (with a real linked visit) back to
-    `no_show`, resurrect a cancelled one via reschedule, or double-link a
-    second visit onto one appointment row, silently overwriting the first
-    `visit_id`. The UI already only offers each action from the right
-    states; this closes the gap server-side too.
-  - **`NewVisitPage.tsx`'s existing `?prefillName=...` mechanism grew a
-    `?prefillPhone=...` sibling** (both open the Add patient sheet pre-filled) plus a new `?appointmentId=...`
-    — "Create visit" links from an appointment row pass all three, so the
-    same existing search-or-create typeahead this mechanism already
-    drives surfaces likely-existing-patient candidates for free; staff
-    still explicitly pick or create, never auto-selected (no silent
-    find-or-create by phone, per the doc's explicit-scope list).
-  - **Schedule (`/schedule`, `ScheduleBookingsView.tsx` + `features/schedule/`)** — the clinic calendar. Tablet/desktop-first for the front desk (Athena-style therapist columns, Google-Calendar details panel, Calendly-style free times); phones get an agenda list. The nav item stays "Schedule". URL state: `?view=schedule|requests|history`, `?mode=day|week`, `?date=YYYY-MM-DD`, `?therapist=<id>[,<id>…]` (empty = everyone); every change uses `replace`, so Back leaves the page.
-    - **Who sees what**: admin / front desk see every therapist plus Requests and History. A **therapist** sees "My schedule" (their own column by default, always kept) and History scoped to themselves; they can add colleagues from the therapist filter to see when colleagues are booked and which patients they see — **read-only**: those columns are headed "view only", show patient name, time and status only (no flags, reasons or notes), offer no free slots to book, and can't be moved into; opening a colleague's appointment shows name, time, therapist and status but never the patient's phone, call/WhatsApp actions, condition, notes or manage actions (`canManage` gates the details panel); they can book for themselves for any clinic patient or a new patient, and reschedule / cancel / mark no-show their own appointments. Requests stay admin / front desk. An unlinked therapist login gets a "ask your admin to link your login" message. The server enforces all of this (`can_manage_appointment`, below); the UI only mirrors it.
-    - **Layout by width**: from `desktop:` (1000px) a left rail (`ScheduleRail`, each section a white card on the paper page) holds a mini month (up to three teal load dots under each day by bookings — `loadDots`: 1–2 → 1, 3–5 → 2, 6+ → 3; a rust corner dot on future days that are fully booked; closed days with a fine hatch; today ringed; selected solid teal; weekends' letters dimmed; dots and free-time status are computed via pure `monthDayState` in `src/domain/schedule.ts`, decoupled from Day view's off-duty column hiding so selecting a day never flips dot counts on other days of the month), therapist toggles with the day's load ("6 · 4h30"), and upcoming closures. Below `desktop:` the Monday–Sunday `MiniCalendarStrip` replaces the month, and therapist chips replace the toggles. From `tab:` (744px) the Day view is `ResourceDayGrid` — one column per therapist, blocks absolutely positioned and sized by `duration_minutes` (`blockGeometry`, 1.6px/min), free slots tinted and clickable (opens the booking sheet prefilled with date, time and therapist), a current-time line on today, closed days hatched with their label, overlapping blocks side by side (`assignLanes`; only the synthetic Unassigned column can overlap). **Phones (below `tab:`)** have two views, **Day** and **3-Day**, remembered per device in `localStorage` `theranet:schedule-phone-view` (default Day; an old stored `list` means Day). **Day is always the proportional grid** (`MobileDayGrid`), for one therapist (one full-width column with **no axis column**: one continuous rail line inside the column carries the hours as "9 AM", the scale is 80px per hour — a 30-minute block is 40px, `phoneSingleColumnPxPerMinute` — and `WideBlock` lays each card out by its height: under ~28px one line "10:00 Name"; to ~52px two lines, name with the time range then the reason (or the flags when there is no reason); taller, three lines with up to two flag pills; the Now badge sits on the rail so it never covers card text) or several (one column per therapist, columns at least 96px with sideways scroll beyond that, time scale `max(1.6, 44/slotMinutes)` px/min so a free slot is always at least 44px tall, free time visibly tinted, block detail adapting to the measured column width — full ≥150px, medium 110–149px, name-only below — and a Now line with a time badge on the axis). **Free time is literally empty**: a light tint with no text, no "+" and no buttons, tapped to book (a dismissible one-line hint explains it); appointments that ended before now fade to 75% so a morning reads as done and names stay readable; the one-column Day also draws faint dashed half-hour lines, and its hour label steps aside while the Now badge sits on it. On phones, grids of up to three columns (one-therapist Day, 3-Day, up to three therapists) have no scroll box of their own: the page scrolls, the column headers stick under the app header, and the tab row scrolls out of the way; wider grids keep an inner scroll box for sideways scrolling. The grids open on "now" (or the first appointment) once; changing the date or view never moves the page. The column headers stick under the app header at its measured height (`--app-header-h`, published by the shell from `src/lib/appHeaderHeight.ts`), and the "Tap a free time to move" bar is pinned above the bottom nav so its Cancel stays in reach. On phones a therapist's "My hours" is in the ⋮ menu (the tab row keeps just Schedule · History). The Now line is 1px at about 55% strength (the dot and the axis badge stay solid) so it never hides text. There is no separate list view on phones any more; Find a time is the free-slot list: in the ⋮ menu on phones, and a visible button in the tablet / desktop toolbar (`ScheduleToolbar`, same control order as the phone toolbar, day view only) that swaps the grid for `FindTimePanel`. And **3-Day** (`MobileThreeDayGrid`: one therapist, three date columns, header tap opens that day; it shows the therapist picked in the toolbar chip, which in 3-Day is a single-choice sheet with each therapist's booked count for the three days (default: the viewer's own therapist, else the first in the current selection; the pick is local, the URL filter is untouched so Day still shows everyone). Day headers show up to three load dots (`loadDots`), and blocks 45+ minutes tall show their start time even at compact width). Hold-and-drag move, booking and the details panel work as on tablet in both grid views. `PhoneScheduleToolbar` is one row with no date headline: the therapist chip (`TherapistFilter showLabel sheet`: "All therapists" / the name / "2 of 3 therapists"), the Day·3-Day switcher and the ⋮ menu. The chip opens a **bottom sheet** on phones (`Panel`: a row per therapist with a checkbox, colour dot, name and day summary, an "Only" shortcut, Show all and Done) because the popover could run off a narrow screen; desktop and iPad keep the popover. The ⋮ menu (`ScheduleMenu`) is a bottom sheet on phones — rows 52px tall with an icon, label and one-line hint, grouped View (Find a time, Show cancelled), Do (Send reminders, Add to waitlist) and Manage (Set closed days, Assign shift, Working hours; admin and front desk only) — and a compact popover with the same groups on tablet and desktop (plus Keyboard shortcuts on pointer devices). `PhoneStatusLine` sits under the week strip: "Today · 2 booked · 1 to come", "Tue, 20 Oct · No appointments" or "19 – 21 Oct 2026 · 3 booked", with "↩ Today" at its right end only when away from today. The Monday–Sunday week strip (`MiniCalendarStrip`) is always shown on phones and is the date navigation (tap a day, ‹ › or swipe for the week); in 3-Day it highlights the three visible days as one connected range (`rangeDays`). **Book** on phones is a round floating button (`BookFab`) above the bottom nav that slides away while scrolling down and returns on scroll up; the tab-row "+ Book" starts at `tab:`. The URL `mode` stays `day|week` (3-Day is phone-only local state). **Who admin / front desk see by default** (Day, no therapist in the link): the therapists they last chose on this device (`localStorage` `theranet:schedule-therapists:<clinicId>`, written whenever they change the filter; "Show all" clears it), else everyone, minus anyone with no working time and no appointment that day (`defaultTherapistSelection`, `workingTodayIds`). It is display-only (the URL is not rewritten, so no history entry) and the status line says "2 off · Show" (tablet and desktop add "today" when viewing today); tapping it, or choosing "Show all", shows everyone for the session without touching the saved choice. Week and therapist logins keep today's behaviour (therapists default to themselves). The pure helpers are in `src/features/schedule/schedulePhoneHelpers.ts` (`densityFor`, `phonePxPerMinute`, therapist selection, 3-day dates). Below `tab:` the List view is `AgendaList` (time-ordered rows, now divider, free gaps inline when one therapist is in view) and "Find a time" shows `FindTimePanel` (free start times as buttons per therapist). In Week view the desktop left panel is hidden so the day columns get its ~240px (`showRail` is false when `mode=week`); the toolbar headline opens the month calendar (`MiniMonth`, also available in Day), the therapist chip shows at every width, and the booking-requests strip replaces the rail's requests card. Week view (from `tab:`) is `WeekTimeGrid`: 7 day columns with one shared time axis, drag across days. With one therapist in view it is that therapist's week. With several (no cap) the same grid shows everyone's appointments at their real times: each block carries a therapist pill (short name; the therapist's colour is the left edge), simultaneous appointments sit side by side, at most 3 lanes per cluster (`capLanes` in `src/domain/laneCap.ts`) with a "+N" chip that opens a list (therapist, patient, time; tap to open details), and lanes narrow the content in steps: 72px and up show therapist pill, patient and start time; 40–72px show the patient's first name with the therapist's short name under it; under 40px only the patient's initials (every block keeps a full accessible name). Free time is tinted where at least one therapist the viewer can book for is free and working; time nobody works stays blank. Tapping it opens the booking sheet with the date and time set and the therapist list limited to those free then (`onlyTherapistIds`). Dragging keeps the appointment's therapist (it can only clash with that therapist's own appointments); moving to another therapist stays a Day-view action. The Day/Week toggle and the `w` shortcut are always available from `tab:`; phones never show Week (they have Day and 3-Day, above). The old 7-card week board was removed.
-    - **Colours** (existing tokens only, never colour alone): block left bar = therapist (`therapistColor`, the `chartColors.ts` palette by roster order); fill = status (`APPOINTMENT_BLOCK_STYLE`: confirmed teal-light, rescheduled teal-light + ↻, arrived moss-light + ✓, no-show rust-light + ✕, cancelled slate-light struck through and hidden unless "Show cancelled"); free time moss-light; closed = slate hatch + label; now line rust.
-    - **Telling same-name patients apart**: the Patient ID (`mrno`) shows beside the name in the appointment panel, Today's appointments and History (`usePatientDirectory.mrnoFor`), and every patient picker (Book, Start note, New visit) lists name · ID · age sex · condition · phone. Creating a patient in New visit, Book or Start note runs `findSimilarPatients` (same phone by last 10 digits, or a name at least 85% similar, up to three, hidden patients skipped) and shows `SimilarPatients`: each match with ID, age and sex, condition and last visit, plus **Use this patient** and **Different person**. Saving is blocked until one is chosen; New visit and Start note then also require age and sex for a different person (Book has no such fields, so it only records the choice). **Clinic region and server times**: Settings → General → **Region** sets `clinics.timezone` (default Asia/Kolkata) and `clinics.default_country_code` (default +91). The **Time zone** field (`timezoneGroups` in `domain/clinicRegion.ts`) is a native select with about 55 common zones grouped by region and named by place ("India (UTC+5:30)", India first), plus **Not listed? Show all time zones** for the rest of the browser's list; every zone appears once under its current name (`canonicalTimezone`: Chrome's "Asia/Calcutta" reads and saves as "Asia/Kolkata", "Asia/Katmandu" as "Asia/Kathmandu"), a saved zone outside the list is kept, and an old-name-for-the-same-zone is not a change, so it does not ask to confirm. The Region fields open with **Change** and the same button reads **Cancel** while they are open (it drops any edit and closes the panel, whether or not anything was changed); a successful save closes them too. Every server-side "today", "8 pm" or clock time is computed in the clinic's zone through `supabase/functions/_shared/zoned.ts` (edge functions run in UTC, which once made a 9 AM booking read "3:30 am" in an email); the public booking page gets the zone from `get_booking_clinic_info` and `clinicNow(date, timeZone)`; `restore_cancelled_appointment` checks closed days on the clinic's local date. Staff screens still use the device's clock. **Push notifications** (`send-push`) name what happened and when ("New appointment · Ananya Rao · Tomorrow, 10:00 am"), one notification per change except that bookings for one therapist inside five minutes share a tag and read "3 new appointments"; tapping opens `/schedule?…&date=…&appointment=<id>` (the schedule opens that appointment's panel once, `?appointment=` in the route's search); nothing is pushed from 11 pm to 6 am clinic time except changes to today's appointments, so booking requests that arrive overnight are summed up in one "N new booking requests came in overnight" push to admin and front desk in the first quarter hour after 6 am (`send-agenda`'s 15-minute run calls `send-push` with `overnight_requests`, which counts pending `appointment_requests` since 11 pm); a subscription that answers 403 is deleted when other sends in the same batch worked (`subscriptionsToRemove`); people with `hide_patient_names` get the time without the name. **Daily agenda** (the clinic's choice: Settings → General → Region and daily email, `clinics.agenda_enabled`, default on, and the send hour `clinics.agenda_hour`, default 8 pm, chosen from 4 pm–10 pm; therapists only choose their own per-appointment email in Notifications): pg_cron calls `send-agenda` every 15 minutes; for a clinic whose local hour equals `agenda_hour` it emails each therapist with a login one list of tomorrow's appointments plus one `.ics` (event UIDs match the per-appointment invite), once per therapist per day (`agenda_log`). **Therapist colors**: a therapist's schedule color (`therapists.color`, default = a palette color picked from the ID by `therapistColor`) is chosen with `TherapistColorPicker`: the eight validated swatches from `chartColors.ts` (each marked with the therapist already using it), a "Custom…" color that must have a contrast of at least 1.8 against white (`isReadableColor`), and a live preview. It appears in Settings → Team → edit, and in a `TherapistColorSheet` opened by tapping a therapist's color dot in the schedule's column header (admins for anyone, a therapist for their own column; the server's therapists update policy enforces the same). New roster-only and onboarding therapists get `nextUnusedColor` so two therapists don't share a color; Settings → Team shows a notice (`colorClashes`) when active therapists do, with "Give X a new color". With more than eight therapists colors repeat. **Phone entry**: every staff-side phone field (Book, Start note, New visit including the alternate phone, the waitlist sheet, Edit patient and its alternate phone, the clinic phone in Settings and Create clinic, and therapist phones in Settings, My account and onboarding) uses `PhoneField` (a compact "+91 ▾" country picker plus the number). The value stays one string in the stored form `"+91 9876543210"` (`joinPhone`/`splitPhone` and the code list live in `src/domain/countryCodes.ts`, shared with the public booking form); numbers saved without a code read as the default country's, and phone comparisons use the last 10 digits. The default code is +91 until a per-clinic setting exists. **`AppointmentDetailsPanel`**: tapping a block/row opens a right-side panel (tab+) or bottom sheet (phone) holding every action. Facts first, in reading order: the patient (condition and the patient's request note in a soft card; the phone number is not printed, Call dials it and shows it as a tooltip), then the therapist (dot + name, with a small **Message** button on the same line when they have a phone), then the booking ("Thu, 1 Oct · 10:00–11:00 AM · 60m", `lengthLabel`) and "Moved from" only when a reschedule actually changed the time. Then **one main action by state** — "Mark arrived" (moss) before arrival; once arrived, "Complete visit" (teal) — with **Add note**, **Create visit** and, on an arrived appointment for clinical roles, the same note pill as Today (**Continue draft** / **+ Assessment** / **+ Session note**) side by side as the secondary row (Create visit becomes the teal Complete visit after arrival). Below a rule, a row of four icon quick actions: Call, Remind (WhatsApp), Reschedule and No-show (manage rights only). The footer holds Copy details and, for managers, a rust "Cancel appointment" text link (via `ConfirmDialog`); a one-line hint asks managers to add the therapist's phone when it's missing. Close is an ✕ icon. Blocks and rows themselves only show name, time, length and status.
-    - **Grid file layout** (`src/components/schedule/`): `TimeGrid.tsx` holds the grid frames (`ResourceDayGrid`, `WeekTimeGrid`, `TimeAxis`); one column is `DayColumn.tsx`; touch/mouse drag and resize is `useGridDrag.tsx`; their shared types and constants (`GridColumn`, `DragGhost`, `PX_PER_MINUTE`, …) are in `gridShared.tsx`. `TimeGrid.tsx` still re-exports the old names, so imports from it keep working.
-    - **Grid behaviour**: free time carries a light tint on every device (moss green, slate outside working hours), with "+ time" on hover and a faint "+" on touch screens; the grid opens at the top and only auto-scrolls when "now" (today, within booking hours) or the first appointment would be off-screen (`initialScrollTop`), and only once per date — never while the user is scrolling. Free-time offers (agenda gaps, Find a time) start on the clinic slot grid (`freeGaps(…, { alignToSlots: true })`), not at "now" or right after a 45-minute booking. Below `desktop:` the header drops Today/‹/› (the week strip has them) and Show cancelled / Set closed days move into a ⋮ menu. Declining a request uses `ConfirmDialog`.
-    - **Patients list "Book"** opens the same `BookSlotSheet` with the patient pre-selected (`prefilledPatientId`) and their last therapist pre-picked; the old `BookAppointmentDialog` (free datetime field, "No preference" therapist the server now rejects) was removed, along with the unused `bookingService.createAppointmentStaff` wrapper — the RPC remains for older clients.
-    - **Keyboard (tab+)**: `t` today, `d` / `w` day/week, ←/→ previous/next, `?` shortcuts help, Esc closes panels and sheets.
-    - **Notifications (in-app, no calendar feed)**: WhatsApp via wa.me, one tap per recipient. Wording lives in `src/domain/bookingMessages.ts` (tested); therapist messages use the patient's first name + surname initial only. The booking/reschedule toast offers "WhatsApp patient" and "Notify therapist" (needs `therapists.phone`); the details panel has "Remind", "Message therapist", and after a cancel "Message patient" / "Message therapist". `ReminderSheet` (header "Reminders" on desktop, ⋮ → Send reminders elsewhere; admin/front desk) lists a day's live appointments with a Send per patient and a "Send list" day summary per therapist, ticking to Sent for the session.
-    - **Install nudge**: `useInstallPrompt` + `InstallAppBanner` on Schedule and Workspace — phones only, not already installed (standalone), from the second visit, "Not now" snoozes 14 days (localStorage, per device). Android/Chrome uses the captured `beforeinstallprompt`; iPhone shows Share → Add to Home Screen.
-    - **No-show history**: `patientAttendance` (last 6 months, by patient id, else last 10 phone digits; past appointments only) feeds `AttendanceNote` in the details panel and booking sheet ("2 no-shows, 1 cancelled… consider calling to confirm"); History rows badge patients with ≥2 no-shows. The booking sheet also warns when the patient already has an upcoming appointment (`nextAppointmentFor`).
-    - **Requests inbox**: `RequestsInbox` — a collapsible "N booking requests · oldest 2h" strip above the calendar below `desktop:`, and a Requests section in the rail on desktop; Confirm opens the booking sheet on the requested date (if not past) with the preferred therapist; Decline uses `ConfirmDialog`. **Chrome: two rows.** (1) `ScheduleTabs` (`src/features/schedule/ScheduleTabs.tsx`): Schedule ("My schedule" for therapists) · History · Feedback (admins) on the left, page actions on the right (My hours for therapists, Reminders from `tab:` for admin/front desk, + Book). The page title is screen-reader only. URLs are unchanged (`?tab=bookings&view=schedule|history`, `?tab=feedback`). (2) The day toolbar, in the grid column so the desktop rail lines up with it: ‹ › (from `tab:`), the date as a display-font headline ("Thu, 1 Oct" on phones) with a "Today" marker, a plain summary line ("10 booked · 5 to come · 3 arrived · 1 no-show"), a Today button when away from today, then `TherapistFilter` (below `desktop:`, a popover of checkboxes replacing the old name-chip row), Day/Week, and ⋮ (show cancelled, send reminders on phones, closed days, working hours per therapist, keyboard shortcuts). Below `desktop:` the week strip (`MiniCalendarStrip`) is one row: ‹ days ›, with appointment counts as up to three dots (exact count in the label). **Therapist load**: each grid column header and rail row shows `LoadLine` (`src/components/schedule/LoadLine.tsx`), a capacity bar (booked ÷ working minutes) with a caption from `dayLoad()` in `src/domain/schedule.ts` that says the next useful thing. Today: "4 free now", "3 free from 2:30 PM", "Break till 2:00 PM" (between two working intervals), "1 free from …" (the amber bar says nearly full), "Fully booked"; once the day's working hours are over, a quiet recap "Finished · 6 seen" (no-shows not counted) or "Finished today". Other days: "6 free", "1 free", "Fully booked". Any day: "Off today" / "Day off" (no working hours), "Closed". `tone` colours the bar and caption: the therapist's colour, amber from 70% booked or one slot left, rust when full, grey (`done`) once today's hours are over, no bar when off or closed.
-    - **Patient flags and condition** (`src/domain/patientFlags.ts`, loaded once per screen by `usePatientFlagContext` in `src/components/schedule/`): `patientFlags()` → "New patient" (unlinked, or no visits on record), "Package 3/6" (the session this appointment is), "Balance due" (the patient has a visit with money still owed, by the same per-visit rule as the Workspace Dues tile and the Ledger's Not collected filter: `dashboardService.patientIdsWithDues`, not just invoices marked outstanding), "N no-shows" (2+; a rust dot in lists). `PatientFlagPills` shows up to 2 in Today rows and the phone agenda, 1 in History, all in the details panel. `appointmentReason()` gives the condition on file (primary condition, else the latest visit's), else the booking request's note as "Patient says: …"; it's the second line of Today, agenda and History rows, line 3 of grid blocks an hour or longer (and their tooltip), and "Condition" / "Patient says" in the details panel. Grid blocks show the time range only (no "· 1h"). **Calendar block dots** (`BlockFlagBadges`): the corner dots (teal new, plum package, amber balance, rust may-not-show) appear only while the appointment is still to be seen (`showsFlagDots`: no logged visit, not cancelled, not a no-show), the two shown are the most urgent first (may-not-show, balance, new, package), every flag is in the hover title and screen-reader text, and a "What do the dots on appointments mean?" disclosure (`FlagLegend`) sits under the Schedule grid.
-    - **History** (`HistoryView`, `src/components/schedule/HistoryView.tsx`): two control rows. (1) A Past / Upcoming pill switch (teal when selected, as the Ledger's) beside the search field. (2) One row — scrolling sideways on phones — of pill selects (Last / Next 7, 30 or 90 days or a chosen date, whose date input then sits inline; status; therapist for admin / front desk) and, after a thin divider, the past's tappable outcome counters (attended / no-shows / cancelled; a zero counter is hidden unless it's the active filter). Then rows grouped by day ("Yesterday", "Tue, 29 Sept") in one bordered list with the Schedule colour code, flags and condition, and "Show more" every 50.
-    - **Phones**: the tabs row shows Schedule · History · Feedback and + Book (Reminders from `tab:`, in ⋮ on phones); "Find a time" lives in ⋮ and in the empty-day card; on a closed day with nothing booked the empty card is the closed notice ("Closed every Thursday. Public booking is off. You can still book here.") instead of a banner plus a card. **Blocks show status by fill** (`appointmentFill`, shared with Workspace's Today rows): upcoming = white card with the therapist's edge; arrived without a visit = tinted in the therapist's colour; visit logged = grey; no-show = rust; cancelled = struck through. `.chip-row` sits in `@layer components` in `index.css` so Tailwind display utilities can hide it (unlayered, it beat `desktop:hidden`). There is no Requests tab: "See all" / "All" (and `?view=requests`, e.g. Workspace's Review link) opens the full list in a `Panel`.
-    - **History**: Past / Upcoming toggle, a since/until date, day headings, outcome counts (attended / no-show / cancelled), search, status and therapist filters.
-    - **Booking sheet extras**: "First available →" (`firstAvailableSlot`, next 21 days, respects closures, working hours and length); the submit button carries the summary ("Confirm booking · Thu, 1 Oct, 10:30 AM · 30m"); sticky footer on phones.
-    - **Working hours and booking outside hours** (`therapists.working_hours`, see schema): the grid shades non-working time (paper) and offers free slots inside it as normal, while off-hours empty cells remain clickable with a dimmer look and explicit aria-label. Staff can visibly book outside hours in both `BookSlotSheet` and the schedule grid. In `BookSlotSheet`, slot generation covers an extended day window based on `bookableWindow`: clinic hours ± `staffBookingBufferHours` (default 3, clamped 0–12; 0 disables booking outside clinic hours) plus the therapist's own hours (if their shift extends further), and the hard `runsPastClose` disable is removed (past times and occupied slots stay disabled). Outside-hours slots are grouped into a single toggle button "Outside hours (N)" that expands into Morning, Afternoon, and Evening groups (auto-expanded if the therapist has no working hours that day or if an outside slot is selected). Booking or rescheduling to an off-hours slot shows a `ConfirmDialog` ("Outside Dr X's hours... Book anyway?" or "Outside clinic hours. Book anyway?"); cancel keeps the sheet open. Dragging or moving an appointment to an off-hours slot in the grid asks the same confirm via `pendingMove`. The schedule grid dynamically extends its vertical hours (`displayHours`, computed via pure `displayHoursFor`) by the staff booking buffer (`staffBookingBufferHours`; Settings label "Staff can book outside opening hours", a dropdown from "No, opening hours only" to "Up to 6 hours before opening and after closing") on both sides of clinic hours — so a block can be dragged or stretched past closing/before opening (drag and resize clamp to the grid range) — and further to cover the working hours of the therapists in view (a shift running past clinic hours still gets rows) and any early or late bookings beyond that so they are not clipped, strictly filtering to the current week in week mode. Closed days and past times remain blocked; double-booking is still prevented by occupancy checks. Single bookings may go outside therapist or clinic hours after a confirm; repeat (series) bookings cannot. Public booking remains strictly restricted to working hours. Admin/front desk configure the staff booking buffer in Settings → Hours & closures, and assign shifts or custom hours directly from Settings → Team or the schedule kebab.
-    - **Repeat bookings**: booking sheet "Repeat this booking" — weekday chips + session count (defaults to sessions left in the patient's open package via `dashboardService.openPackages`), a per-date preview (`seriesDates`, `seriesProblem`) marking clashes / outside hours / past with "Find a time" or "Skip" per date; submits via `confirm_booking_series` (all-or-nothing). The details panel shows "Session k of n" and offers "Cancel this and all following sessions" (`cancel_appointment_series`). Single bookings may go outside therapist or clinic hours after a confirm; repeat (series) bookings cannot.
-    - **Start times vs. length** (always 15 minutes, `START_STEP_MINUTES` / `startStepMinutes()` in `schedule.ts`; there is no setting, and the old `clinics.start_step_minutes` column is no longer read): `slot_duration_minutes` is the default appointment length (and the length of legacy rows with none); the start step is how often *staff* can start one, so 30, 45 and 60 minute sessions all fit. The schedule grids (`stepMinutes` prop on `ResourceDayGrid` / `WeekTimeGrid` / phone grids → free-time tint and tap-to-book), Find a time (`FindTimePanel`), the phone free-gap list (`freeGaps` `alignStep`) and the `BookSlotSheet` time list use the step; free time must still hold the default length where a booking is made. The booking sheet's length chips are 15 / 30 / 45 / 60 / 90 (plus the clinic default and a rescheduled appointment's own length). **Public online booking is unchanged and keeps `slot_duration_minutes`.** When an appointment is being moved in the all-therapists Week view, tap targets count only the moving appointment's own therapist (its own time is free, the whole length must fit), not "any therapist is free". `firstAvailableSlot` takes the same step (`stepMinutes`) and an optional `timeOfDay`. **Booking sheet extras**: an optional *Visit type* picker (services that have a session length; sets the length only, nothing is stored on the appointment) and a `prefilledLengthMinutes` the multi-therapist week grid passes when nobody is free for the whole slot (`onBookFree` carries `lengthMinutes`, the longest stretch anyone is free for, so the sheet opens on a length that fits). **Confirming a request with no usable day or time** (flexible, or its day has passed) opens the sheet on the earliest free slot in the patient's morning / afternoon / evening wish (looking only within the day if one was named), not on whatever day is on screen.
-    - **Drag (tab+)**: mouse/pen drag a block to move it (15-minute snaps, across therapist columns in Day view, across days in the single-therapist Week view) or drag its bottom edge to resize; a dashed ghost shows the target and turns red when it isn't free / is closed / past (`dropAllowed`, which allows off-hours slots). Touch (phones and iPad): a swipe scrolls as usual; press and hold a block for 300 ms (a short buzz) to lift it, then drag it with the finger in the same 15-minute steps, across columns too (`useGridDrag` in `TimeGrid.tsx`; a non-passive `touchmove` listener on the grid stops page scrolling only while a block is lifted). Lifting and letting go without moving enters "Tap a free time to move …" mode instead: its targets come every 30 minutes (`PLACE_STEP_MINUTES`, so each is a full finger-height whatever the clinic slot) and only where the appointment's whole length fits, before closing, ignoring its own current time. While dragging (mouse or touch) the grid auto-scrolls near the top/bottom 60px of the visible area (`edgeScrollSpeed`; page scroll on phones, the grid's box elsewhere), faster closer to the edge, and the scrolled distance counts toward the drop time; a lifted block held still never auto-scrolls. The clinic's `slot_duration_minutes` still sets booking targets and default length, not drag steps. Same-therapist in-hours drops save at once with a 10 s Undo toast; dropping on another therapist, another date, or an outside-hours slot asks to confirm via `pendingMove`. Only confirmed/rescheduled appointments the viewer can manage are draggable; therapists can't reassign (server-enforced).
-    - **Department-scoped Schedule & Booking (`useDepartment()`)**:
-      - The Schedule tab and calendar grid display appointments strictly for the active department (`inDepartment(department, a)`).
-      - Operating hours, slot durations, and start steps resolve per department via `departmentHours(clinic, department)`: OP defaults to clinic base settings (`slot_duration_minutes`, `start_step_minutes` defaulting to 15m), Home care defaults to 60m slots and 30m steps (or overrides in `clinics.home_booking_slots`), and IP (ward) defaults to 30m slots and 15m steps (or overrides in `clinics.ward_booking_slots`).
-      - Clinic closed dates can restrict scope to specific departments via `clinic_closed_dates.departments` (`closedDateAppliesTo(closedDate, department)`).
-      - Therapist columns and selector chips scope to clinicians assigned to the department (`therapistsInDepartment(department, therapists)`).
-      - In `BookSlotSheet`, the legacy Place radiogroup is removed; booking location matches the active department (`'clinic'` for OP, `'home'` for Home care). For home care, the patient's home address note is surfaced.
-      - In IP (`department === 'ward'`), "+ Book", `BookFab`, and empty grid slots open an admitted patient picker (`PickAdmittedPatientDialog`) to select an active stay and book ward rounds via `bookingService.bookWardRounds` with `appointments.admission_id`. (Migration `20261109100000_department_booking_slots.sql`).
-    - **`BookSlotSheet` keeps the time you picked**: a time opened from a calendar click stays selected when a patient is chosen (the follow-up auto-fill of the patient's last length and therapist only applies while no time is picked yet), and changing the therapist, length or day above the time keeps it as long as it still works there (`timeStillWorks`: not a closed day, not in the past, no clash for that therapist and length, and inside what that therapist can be booked for); it clears only when it no longer does. Before, choosing a returning patient or touching any of those controls wiped the time.
-    - **`BookSlotSheet` layout (phone-first)**: a fixed header (title, close ×) and footer (what will be booked, "Fri, 2 Oct, 11:00 AM · 30m · Dr Aishwarya", then a full-width action), with the body scrolling between them; 94dvh bottom sheet on phones, centred dialog from `sm:`. Sections: Patient (Existing / New toggle), Therapist and length (therapist chips with their Schedule colours, length chips), Day (7 day cards, closed days greyed, "Other date" for the calendar), Time (Morning / Afternoon / Evening groups, 4 columns on phones; taken or past times faded; "First available"), then a "Repeat this booking" switch. A request being confirmed shows what the patient asked for at the top.
-    - **`BookSlotSheet`**: one sheet for "+ Book", grid/agenda/free-time clicks, request confirmation, and **reschedule** (`rescheduleAppointment` prop: patient and therapist fixed, the moved appointment is ignored when checking occupied time, submits `reschedule_appointment`). A length picker (30/45/60/90 minutes, plus the clinic slot if different — always labelled in minutes via `lengthLabel()`, never "1h"/"1h30") drives the occupied check; times that already passed or overlap the therapist's bookings for the chosen length are disabled. Therapist defaults to the logged-in therapist or the only therapist, and is locked for therapist logins. Closed weekdays and holidays show a warning but can still be booked. A patient with no phone must have one entered. State resets on every open; the reschedule snapshot is taken at open time so a sync mid-edit can't reset the form. `onBooked` returns `{ kind: 'booked' | 'rescheduled', appointmentId, scheduledAt, durationMinutes, … }`; the toast offers WhatsApp and auto-dismisses after 15s.
-    - **Clinic closures**: weekly closed days stay in Settings, shown as an "Open days" strip (`OpenDaysStrip`: seven connected cells, Mon first, filled = open, with "Closed on Sun" in words under it) at the top of Hours & closures (`clinics.closed_weekdays` still stores the closed ones); one-off dates and ranges (holidays) are set from the calendar (`ClosedDaysSheet`, admin / front desk) and shown in the rail, strip, grid, booking sheet and the public `/book/$slug` form. Existing appointments on a newly closed day are kept. `isClosedDay` (holiday wins over weekday) and `groupClosedRanges` live in `src/domain/schedule.ts`.
-    - **Public form layout**: time first, then details — header (clinic initial/logo, visit length, hours), step 1 "Choose a time" (clinician chips "Anyone available" / each therapist, a scrollable 14-day strip with uniform day cards and "Closed" days, "More dates" inline month, time grid), step 2 "Your details" (name, phone with compact country picker, optional email and reason), and a summary + "Request appointment" bar pinned to the bottom on phones (safe-area padded). The clinic clock is fixed to `Asia/Kolkata` and refreshed every minute via `useClinicNow`. Day status evaluates past, far, closed, holiday, therapist off, and finally end-of-day cutoff. Phone input normalises leading zeros, spaces/dashes, and pasted `+91` or `91` (when 12 digits), storing standardized `+<code> <digits>`.
-    - **Workspace header**: one compact card (about 150–180px tall on a phone) — the greeting (therapist's first name when linked) with the short date ("Thu, 1 Oct") beside it on the same line, "+ Book" (opens `BookSlotSheet`; therapist-locked for therapists) and "+ New visit", the stat strip (see Today-First Workspace), then a "needs you" line **only when something needs attention that the page doesn't already list**: the therapist's **N notes pending** (their open drafts, any age, plus their own visits from the last 7 days still without a note, `pendingNotesFor` in `domain/pendingNotes.ts`; clinical roles with clinical docs on only, hidden at 0 and for front desk; it opens `PendingNotesSheet` — **Drafts to finish** with Continue, **Visits needing a note** with a `pillSmAccent` button named by `noteTargetFor` for that patient (**+ Assessment** / **+ Session note**, both carrying `visitId` and `from=/workspace`), **Add the missing notes (N)** to the batch page when one patient has 2+ session-note visits, and a footer **+N older → Ledger (Not documented)** only when older pending visits exist, landing on `/ledger?tab=visits&filter=not_documented`, which applies the Not documented filter like the Dues landing does: every date, remembered filters untouched), new feedback, and visits not synced yet (amber). Visits in progress and booking requests aren't repeated there — the Today card right below lists both (with Complete / Confirm). With nothing to show, the line is hidden rather than saying "All caught up"; the header's sync dot covers the synced state. Book / New visit carry icons. While setup is incomplete, an admin sees the guided-setup bar (`SetupProgressBar`) above this card.
-    - **Workspace Today card**: one card with tabs "Appointments (n) | Visits (n)" (tab remembered per device) instead of separate "Expected today" and "Today's visits" cards. Appointments (`TodayAppointments`) use flat divided rows at the same density as the Visits list, coloured like the Schedule grid (`appointmentFill` in `scheduleColors.ts`: therapist-colour left edge; white = upcoming, therapist tint = arrived, grey = visit logged, rust = no-show) (time, name, therapist and length from `sm:`, a small status pill; "Next" pill on the next appointment): in-progress visits first (arrived, no visit yet, today's plus any left open in the last 7 days) with a compact "Complete visit" button (and, for clinical roles with clinical docs on and a patient file, a `pillSmAccent` note button beside it: **Continue draft** when the viewer has an open assessment draft, else **+ Assessment** / **+ Session note** by `noteTargetFor`, straight to the editor with `{ appointmentId, from: '/workspace' }`; the notes come from Workspace's one `consultationNotes` query via the `arrivedNote` prop, `arrivedNoteAction` in `domain/pendingNotes.ts`), then the next 5 upcoming with "Show all", finished ones (visit logged / no-show) folded under "Done (n)". For admin / front desk, **Requests to confirm (n)** comes first: the oldest three pending public booking requests (`RequestsInbox variant="list"`, "See all" → `/schedule?view=requests`) with Confirm (Workspace's `BookSlotSheet` on the requested date if not past, with the preferred therapist, name/phone, notes and time wish — same as Schedule) and Decline (`ConfirmDialog` → `declineAppointmentRequest`); the Appointments tab count includes them. Each request row (`RequestsInbox` `rows` layout) wraps instead of truncating (day, time and therapist stay readable), shows the patient's reason (`notes`) and a tap-to-call phone. After any booking from Workspace (new booking, confirmed request, reschedule) the shared `BookedStrip` (`components/schedule/BookedStrip.tsx`, also used by the Schedule page) offers the one-tap "Message patient" / "Message therapist" WhatsApp via `bookingService.messagePatient` / `messageTherapist` (booking never messages anyone by itself); it dismisses after 15 s.
-    - **Booking requests on the calendar and in the confirm flow**: a pending request whose time can be read (`clockTextMinutes` reads the public form's slot label, "10:30 AM") is drawn on the Day / Week grid as a quiet dashed amber marker (`RequestGhostBlock`, via `GridColumn.ghosts`) in the requested therapist's column (or the clinic's only active therapist); it takes no time, blocks nothing, can't be dragged, shrinks to a small "Req" tab when an appointment is already at that time, and opens Confirm / Decline on tap. Requests with no readable time, day or column appear only in the sidebar. A bar above the Day grid (`PendingRequestsBar`, desktop with the side panel; elsewhere the collapsible strip) stays up on every day while any request waits, showing the most urgent one (soonest requested date, then longest waiting) with Confirm / Decline / Show on calendar and "+N more" (it replaced the old "N on the waitlist could fit today" bar, which only appeared on the requested day). On Workspace each request is two lines: name, how long ago and phone; then day, time, therapist and the reason.
-    - **Awaiting (Workspace → Appointments)** (`AwaitingList.tsx`, `domain/awaiting.ts`, `AddToWaitlistSheet.tsx`, `AwaitingOpenedStrip.tsx`): one list for everyone who asked for an appointment and has no time yet — public booking requests and staff entries together (one `appointment_requests` table), shown to admin and front desk only (the database already enforces this) and for every clinic, with or without the online booking page. The word is **Awaiting** on Workspace; database names stay. Rows show name, how long ago, phone, the day and part of the day ("Fri, 6 Nov, morning"), the therapist if chosen and the note, oldest first; an entry whose day has passed sinks to the bottom marked "Was for 3 Nov", is still bookable and only **Dismiss** (behind a confirm) removes it. Actions: **Book** (the existing booking sheet with the person's details), **WhatsApp** ("Hi Suresh, this is {clinic}. We've noted your request for an appointment and will call you as soon as a time is free." — never promises a slot; the "confirmed" message stays with the booking strip) and **Dismiss**. **+ Awaiting** in the card header opens "Add to awaiting" (`SheetDialog`): the name box doubles as a patient search that fills the phone; a phone is required (the RPC needs it, so a walk-in with no number cannot be added and the sheet says so); online only (`add_waitlist_entry`), the offline message shows and the sheet stays open. When an appointment is cancelled (from the appointment panel, `onCancelled`) or moved to another time or therapist (the reschedule sheet, or a drag on Schedule), `matchingWaitlistEntries` finds Awaiting entries for that day, therapist and part of the day and a strip says "Suresh is awaiting this time" / "2 people are awaiting this time" with **Book** for the oldest. Schedule uses the same list and wording (the sidebar, the strip, the "Awaiting (N)" panel, the calendar marker and the top bar: **Book / WhatsApp / Dismiss**). A row whose phone has an upcoming appointment says "Already booked for Fri, 6 Nov, 9:30 am" (`bookedNoteFor`), so a booking seen on the calendar isn't mistaken for the entry. **Show on calendar** on a request without a day, a readable time and a therapist column marks nothing on the grid and says so. The booking sheet opened from an Awaiting entry shows a read-only **Asked for** line ("Fri, 6 Nov, morning" or "Was for 3 Nov"), so the person's own wish stays in view when the sheet opens on a different time. WhatsApp (the row button and the "Message patient" after Dismiss) is hidden on Workspace and Schedule for a number that belongs to a `do_not_message` patient. Rows from the public booking page carry an **Online** tag (`appointment_requests.source`, 'online' by default; `add_waitlist_entry` writes 'staff'; migration `20261105120000`). Adding someone whose number is already awaiting or has an upcoming appointment shows a quiet note (`awaitingDuplicateNotes`) and still allows it. **Book** from the "a time opened" strip opens the sheet on the freed day, time and therapist. An entry with no preferred day fits any opening; a time already past frees nothing. **Book** opens on the existing patient when exactly one has the same phone and a near-identical name (`certainPatientMatch`), with no duplicate warning; otherwise staff choose. WhatsApp is hidden when the number belongs to a patient with `do_not_message`.
-    - **Clinic hours with a midday closure** (`clinics.operating_hours`, `domain/operatingHours.ts`, `ClinicHoursInput` / `clinicIntervals` / `clinicGaps` in `domain/schedule.ts`): Settings → Schedule & Booking → Hours & closures (`OperatingHoursEditor`) sets one or two sessions a day (a Continuous | Split switch, the same as the shift editor: Split cuts the day in two for you to adjust, Session 1 and Session 2, with a day bar showing the closed stretch), the same on every open day or different each day ("Usual hours" (the set most open days share) plus a "Different hours" card for each other set; while every open day matches there is just one plain card (headed "Opening hours"). A Different hours card shows its days as small square letter tiles that really toggle: tap a day to give it these hours, tap it again to send it back to the usual hours, and "Remove" sends all its days back. "+ Add different hours for some days" starts a card copied from the usual hours; its day tiles stay disabled until its times differ ("Change the times above, then pick the days"), and it exists until a day is picked; `groupDays` / `daysLabel` in `operatingHours.ts`), with a day timeline with no text on it (`DayBar`): every card shares one range, the week's opening to closing widened by the staff-only hours (`barRange`), with sessions in teal, a closure hatched in amber and the staff-only stretch at each end in light teal; an hour ruler from start to end sits under it (`rulerTicks`) and a legend (Open / Closed / Staff can book) appears once under the cards and a "8h open · Closed 1:00 PM – 2:00 PM (1h)" line, which turns into the problem in red on the card itself when the times do not work. Reopening a weekday copies the first open day's stored hours to it (`withOpenDays`), so a day is never saved open with no hours (which would hide it from online booking). The Continuous | Split switch is the shared `Segmented` control (`components/ui.tsx`), also used by the shift editor and the closed stretch spelled out ("Closed 1:00 PM – 4:00 PM") and Save refusing a second session that starts before the first ends. A plain whole-hour block stays the old two-hour setting with no stored hours. The grid's outer envelope is derived from the sessions (editor and trigger). **Effects:** a therapist with no hours of their own works the clinic's sessions (`workingIntervals`), and "Set working hours" starts a therapist on the same sessions (`defaultWorkingHours`); the Day / Week grids shade the closure in every column, even over a therapist whose own hours run through it (`closuresFor` → `GridColumn.closures` → "Clinic closed"); `slotHoursStatus` (with `clinicWorking`) calls a time that runs into the closure outside clinic hours, so staff booking, a move or a drag asks first ("The clinic is closed 1:00 PM – 4:00 PM. Book anyway?") and the sheet lists those times under "Outside hours"; `firstAvailableSlot` never offers one; **the public booking page offers no time that runs into the closure** (`isPublicSlotTaken` with `operating`) and shows the sessions ("9 AM–1 PM · 4 PM–8 PM") instead of one long range. Nothing refuses a booking request or a staff booking on the server (a closure only hides times from the public page); a therapist who saved their own hours keeps them and stops following later clinic changes. The sidebar card (`RequestsInbox` rail) shows the full day, time, therapist, reason and phone with Confirm / Decline in a row underneath; tapping the name/time jumps to the requested day, adds the therapist's column if the grid was filtered, scrolls to and rings the marker (`showRequestOnCalendar`). Confirm opens `BookSlotSheet` with the requested time already selected when that therapist is free then (`requestedSlotTime`), else the sheet notes "now booked, pick another time". After confirming, `BookedStrip` offers the one-tap WhatsApp; after declining, `RequestDeclinedStrip` offers a polite message (`requestDeclinedMessage`) — nothing is sent automatically. The Workspace Appointments card counts only today's appointments ("Appointments · 1 left" / "all done" / "none today"); pending requests show as an amber "N requests to confirm" pill.
-    - **Visit in progress (notes before the service)**: a "draft visit" is an **arrived appointment with no `visit_id`**, never a row in `visits` (whose service/price/split snapshots feed invoices, payouts and reports). `StartVisitSheet` (appointment panel "Add note", New Visit's "Start a note first") finds or creates the patient, then either **Start note** — for a booked appointment it marks it arrived; for a walk-in it calls `start_walk_in` (arrived appointment now, `source = 'walk_in'`, no overlap check, accepts a not-yet-synced patient by name/phone) — and opens the Core Assessment with `?appointmentId=`, or **Log visit now** (normal New Visit). The note stores `appointment_id`; when New Visit later saves with that `appointmentId`, `consultationNoteService.linkAppointmentNotesToVisit` sets the notes' `visit_id` (and marks the visit documented if a note is completed). "Mark arrived" stays optional — logging a visit marks arrival anyway. Workspace loads appointments even with patient comms off, so a walk-in in progress shows under Today → Appointments (the tab appears only while one is open). A "New patient" created by a Start note attempt that then fails (e.g. offline) is reused on retry, not duplicated.
-    - **Patient form**: Name, Phone, Age, Sex, Primary condition, Referring source, then a collapsed "More details (optional)" with Email, Alternate phone and Patient ID (blank = auto-generated; fill only to keep an old record's number) — in the **Add patient sheet** (`features/patients/AddPatientSheet.tsx`) and the Edit patient modal. **Add patient is its own sheet, never part of the visit form:** New Visit's search shows "+ New patient" (and opens it by itself with the name and phone when an appointment for someone not on file sends `prefillName`/`prefillPhone`); saving closes the sheet and selects the patient in place, exactly like picking an existing one, so a half-filled patient form can never sit beside a visit form (that used to end in "Choose a patient first" at Save). The Patients page has **+ Add patient**, which saves and stays on the list with the new patient searched for (each row already offers Log visit and Book; "Save and start visit" was removed on purpose, a better way is to be worked out). Look-alikes must be answered ("Use this patient" / "Different person") before saving, and closing after typing asks "Discard this new patient?". Search matches the alternate phone too.
-    - **App header & Layout container**: `Shell` wraps the header and main content in `max-w-7xl` (`1280px`, widened from `max-w-6xl` to provide horizontal breathing room for multi-column tables on desktop without awkward horizontal scrolling, while keeping edge-to-edge compact density on iPad Mini landscape); Thera.Net mark on the left (`BrandMark`, icon on mobile, wordmark from `desktop:`, links to Workspace) — the product; nav in the middle (`Workspace`, `Schedule`, `Ledger`, `Reports`, labels from `tab:`/`desktop:`, leaving room for upcoming HEP/Assessment/Attendance/HR views); on the right cluster: first the **clinic badge** (`ClinicSwitcher`: clinic's uploaded logo or 2-letter `initialsFor` badge on mobile & iPad portrait `< desktop:`, adding the clinic's first word on desktop & iPad landscape `desktop:`; static badge when only one clinic is available, interactive switcher dropdown with caret at all widths when multiple clinics are available — `Add another clinic` remains in `AccountMenu`), then the **universal Place switcher** (`DepartmentSwitch`: one place that is OP shows nothing, one place that is not OP (e.g. a home-only clinic) shows a plain non-interactive badge, and a switch appears only with 2+ places; 2 places on wide desktop uses the 1-click segmented toggle while mobile uses a compact dropdown; when 3 places are enabled — OP, Home, IP — it shifts to the compact `OP ▾` / `Home ▾` / `IP ▾` dropdown on all viewports listing `Outpatient (OP)` / `Home care` / `Inpatient (IP)` to conserve header room for upcoming modules and separate clinic identity from the user avatar), then `NotificationBell` + `SyncBadge` (quiet green dot when synced, expanding on offline/syncing/pending/failed; on phones the bell and badge share one fixed-width slot, so while the badge shows a message it overlays the bell, which goes invisible but keeps its space, and no other header item moves; the Thera.Net logo shows on every phone of 340px or more), and the **account menu trigger** (`AccountMenu`: user avatar + role pill `Admin` / `Front desk` / `Therapist` on phone/tablet, `Name` over `Role` from `desktop:`, housing `Clinic settings`, clinic switcher fallback, `My account`, `My working hours`, `Notifications`, `Help & feedback`, `Sign out`). No date in the header (Workspace shows it). Per-row care location pills are context-aware: omitted in department-filtered lists (`WorkspacePage`, `LedgerPage`) where the active department badge already frames the view, and shown only in mixed lifetime timelines (`PatientProfilePage`).
-    - **Thera.Net branding**: `src/components/BrandMark.tsx` — `BrandMark` (header, account menu footer "Thera.Net · v{version}" from `__APP_VERSION__`, defined in `vite.config.ts` from package.json), `AppLoading` (full-screen loading / "Preparing…" in `Shell`), `PoweredBy` ("Powered by Thera.Net" under the public booking and feedback forms). Sign-in/reset use `AuthBrandHeader`, which renders `BrandMark`. The clinic's own logo appears only in the clinic pill, on the public forms' header and on printed documents.
-    - **Public form** (`BookingFormPage.tsx`): dates more than 90 days out aren't offered (availability is only fetched that far), and a failed availability fetch no longer blocks the whole form. A start time is hidden when it overlaps the preferred therapist's bookings for their full length; with no preference, only when every therapist is busy (`isPublicSlotTaken`). Past times today are hidden.
-    - **History**: `HistorySurface` — search by name/phone, status and therapist filters (therapist filter hidden for therapist logins), 30-day paging; rows open the same details panel.
-  - **Workspace "Expected today"** — a new section (not a replacement of
-    anything, per the point above), sourced from
-    `dashboardService.todayAppointments`, scoped the same way "Seen
-    today" already is (clinic-wide for admin/front_desk, own-therapist
-    otherwise). Row actions: "Mark arrived" (any clinic member, matching
-    the RPC's own membership check), "No-show"/"Cancel"
-    (admin/front_desk only), "Create visit" (once `visit_id` is still
-    unset). Reschedule is deliberately Schedule-only, not offered inline
-    on Workspace — a more deliberate action than a single click, better
-    suited to the dedicated management surface. The Schedule's History table carries the same "Create visit" condition (found
-    missing in review — an appointment manually marked arrived without a
-    visit yet had no way back to New Visit once it wasn't "today" anymore
-    and had dropped off Workspace's list; History's table has no
-    date-scoping, so it's the recovery path for that case). A second banner
-    surfaces the pending-booking-request count for admin/front_desk, linking to
-    `/schedule?view=requests`.
-  - **Settings** gained a booking-link field in the same Patient
-    communications section (client-validated lowercase-alphanumeric-plus-
-    hyphens pattern; the DB only enforces uniqueness) with a "Copy link"
-    button, alongside the existing module toggle and Google review URL.
-  - **`message_log` gets its first writer via the Phase 9 wiring below** —
-    every send action, `shareTherapistNotify` included as of the
-    `therapists.phone` addition below, now goes through the Business API
-    path first (when a recipient phone number is known), and a successful
-    send there writes a `message_log` row server-side. Until a clinic
-    actually configures the Business API and has an approved template,
-    every send still falls through to the share sheet — which still
-    doesn't log anything, same gap as before.
-  - **A "Book" action on each Patients-list row** (`BookAppointmentDialog.tsx`)
-    — same `create_appointment_staff` RPC as the Bookings tab's own "New
-    booking" card, reachable straight from a patient's row instead of a
-    detour through Requests. Pre-fills name/phone from the patient record
-    (phone stays editable — some patients predate having one on file) and
-    defaults Therapist to whoever ran their last visit, since "book with
-    the same therapist" is the common case. Gated on
-    admin-or-front_desk (`canBook` in
-    `PatientsPage.tsx`) — the RPC itself rejects any other role, so the
-    role check isn't optional the way the comms-flag check is; a plain
-    therapist never sees the button at all, same as Requests → Bookings'
-    own gate.
-  - **Optional `patient_id` linking at booking/confirm time** — both
-    `create_appointment_staff` and `confirm_appointment_request` grew a
-    trailing `p_patient_id uuid default null` parameter (drop+create, not
-    `create or replace` — see §3c), used at exactly the two entry points
-    where identity is already unambiguous, without relaxing the documented
-    "`appointments.patient_id` stays null until arrival" rule for every
-    other path (a public form submission or a hand-typed name still
-    carries real duplicate-name risk, so it still waits for New Visit's
-    own search-or-create typeahead):
-    - The Patients-list "Book" action above always passes it —
-      `BookAppointmentDialog` opens from an already-clicked patient row,
-      so there's no name to match and no ambiguity to defer.
-    - The Bookings tab's Confirm mini-form (`SchedulePage.tsx`) grew a
-      third, optional field alongside Scheduled-for/Therapist: a
-      `SearchableSelect` "Link to existing patient · optional" picker
-      (options built from `repos.patients.list`, broadened from
-      admin-only to admin-or-front_desk for this). Left blank — the
-      default — it's exactly today's behavior, identity resolves later.
-      Staff only fill it in when they explicitly recognize the requester
-      (by the name/phone already shown on the request card) as someone
-      already on file; nothing else on the form depends on it.
-    Both RPCs check the passed id belongs to the same clinic before
-    trusting it. `bookingService.confirmAppointmentRequest` and
-    `.createAppointmentStaff` both take the new id as a trailing optional
-    parameter, defaulting to `null`, so every existing call site is
-    unaffected.
-  - **Every "Create visit" link now passes `patientId` through when the
-    appointment already has one** (Workspace's "Expected today", both
-    mobile card and desktop table, plus Requests → Bookings' Appointments
-    table) — found in review right after the two entry points above
-    shipped: `NewVisitPage.tsx`'s `?patientId=…` search param already
-    pre-selects that exact patient (`repos.patients.get`, skipping the
-    typeahead entirely — the same fast path Patient Profile's own "New
-    visit" button and the repeat-visit flow use), but every "Create
-    visit" `Link` still only passed `prefillName`/`prefillPhone`, on a
-    now-stale assumption (a comment on the desktop-table one said so
-    outright) that `patientId` is only ever set alongside `visitId`. Once
-    the Book/Confirm-picker linking above could set it earlier, that
-    assumption broke: a patient already linked at booking time would hit
-    "Create visit" and land in the create-new-patient form instead of
-    being recognized, risking a duplicate patient record for someone
-    already correctly identified.
-  - **`NewVisitPage.tsx`'s Condition/Treatments fields collapse behind a
-    "+ Add condition / treatments (optional)" disclosure for front_desk
-    only** — reception usually doesn't know either at log time (that's
-    the therapist's own read of the patient after seeing them, not
-    something a booking or walk-in carries), so their path is Patient →
-    Therapist → Service → Payment, the four things they always have,
-    without two clinical fields sitting in the middle of it. Still one
-    click away, and admin/therapist never see it collapsed — this is a
-    front_desk-only default, not a permission: the fields were never
-    access-gated, only de-prioritized in the one role that usually can't
-    fill them in yet. **Auto-expands the moment either field gets a
-    non-empty value from anywhere else** — "Repeat last visit" and the
-    `?patientId=` prefill (a patient's own `primaryCondition`) both set
-    `condition` programmatically, and without this a value could sit
-    filled in behind the still-collapsed button and get submitted without
-    front desk ever seeing it (found in review, not the shipped behavior).
-- **WhatsApp Business Cloud API — wired, pending real templates (Phase 9)**
-  — built ahead of the clinic actually having Meta credentials, so that
-  turning real sending on is a config step, not a code change.
-  - **`clinic_whatsapp_config`** — `phone_number_id`, `access_token`
-    (a real Meta secret), `enabled`. Carries **no SELECT policy for any
-    client role at all** (RLS enabled, zero policies) — only
-    `service_role`, used exclusively inside the Edge Function below,
-    can ever read it. Two RPCs give the client everything it legitimately
-    needs without exposing the token: `set_whatsapp_config(...)`
-    (admin-only write; a `null` access token argument leaves the stored
-    one untouched, so re-saving the phone number ID or flipping `enabled`
-    doesn't force re-entering the secret) and
-    `get_whatsapp_config_status(...)` (admin-only read of `enabled` /
-    `phone_number_id` / `has_token: boolean` — never the token itself).
-  - **`supabase/functions/send-whatsapp-template/index.ts`** — the one
-    place in the app that would ever call Meta's Graph API
-    (`https://graph.facebook.com/v20.0/{phone_number_id}/messages`),
-    structurally mirroring `invite-therapist/index.ts` (JWT-verified
-    caller, a `clinic_members` membership check, a service-role client
-    for the privileged read). Template-shaped from the start — the
-    caller supplies `templateName`/`languageCode`/`bodyParams`, never
-    freeform text — because Meta requires an approved template for any
-    business-initiated message outside a 24h customer-service window;
-    this function has no opinion on what a given clinic's approved
-    template actually says. Returns `{ configured: false }` (not an
-    error) when the clinic has no config row or hasn't enabled it. On a
-    successful send, writes a `message_log` row (`channel:
-    'wa_business_api'`) — see the note above.
-  - **Settings** gained a collapsed-by-default "WhatsApp Business API
-    (advanced)" sub-block in the Patient communications section
-    (`WhatsAppBusinessSubsection` in `SettingsPage.tsx`) — enable toggle,
-    phone number ID, and a password-type access-token field that's never
-    re-populated with the real value, only a "Connected ✓" / "Not
-    connected" status line. Its own small save/status state, not part of
-    the section's shared `useClinicSectionForm` dirty-tracking — this is
-    a separate table with write-only semantics, not a few more `Clinic`
-    columns.
-  - **`src/lib/whatsappSend.ts`'s `sendWhatsAppMessage()`** is now the one
-    place any send action decides *how* to send: try
-    `whatsappBusinessService.sendViaBusinessApi()` first when a recipient
-    phone number is known, and fall back to the existing
-    `shareTextViaWhatsApp` share sheet whenever the clinic hasn't
-    configured it, there's no phone number, Meta rejects the send (e.g. an
-    unrecognized template name), or the request fails outright — so
-    turning this on for real is purely a Settings config change plus a
-    template-name/param swap in `WHATSAPP_TEMPLATES`, not a code change.
-    All seven patient/staff-facing send actions (`askForFeedback`,
-    `resend`, `askForGoogleReview`, `sendStalePackageReminder`,
-    `sendReturnReminder`, `shareBookingConfirmation`,
-    `shareTherapistNotify`) go through it, reading the recipient's phone
-    off `Patient.phone` (added to `VisitCardData` as `patientPhone`,
-    `OpenPackageRow` as `phone`, and threaded through `NewVisitPage`'s
-    post-save state and `SchedulePage`'s `justConfirmed` state to reach the
-    call sites) or, for `shareTherapistNotify`, off the new
-    `therapists.phone` column (nullable text; `RosterCard`'s edit form in
-    Settings, next to Registration no. — absent still means share-sheet-
-    only for that therapist, exactly like every other action falls back
-    when its recipient's phone is unknown).
-  - **Template names are hardcoded placeholders** (`WHATSAPP_TEMPLATES` in
-    `whatsappSend.ts`, e.g. `'feedback_request_v1'`) — Meta assigns the
-    real name when a clinic's own template is approved, and it has no
-    relationship to this string; an unrecognized name is exactly what
-    makes Meta return `{ configured: true, success: false }`, which this
-    wrapper treats the same as "not configured" and falls back to the
-    share sheet. Swap these for the clinic's actual approved template
-    names (and adjust `bodyParams` ordering to match that template's own
-    `{{1}}`, `{{2}}`, ... variables) once real ones exist — there's no way
-    to know a template's variable shape in advance, so `bodyParams` here
-    is a best-effort guess at "the same information the share-sheet text
-    already sends," in the same order.
-  - **Phone numbers are normalized, not validated** —
-    `normalizePhoneForWhatsApp()` in `whatsappSend.ts` strips non-digits
-    and prepends `91` to a bare 10-digit number (this app's phone fields
-    are free text with no format enforced, and a 10-digit local number is
-    what staff overwhelmingly type); anything else passes through as-is
-    and Meta's own validation is the real backstop.
-- **Trends review print** (`/insights/trends-print?period=&year=&month=`, linked from
-  Reports → Trends as "Print / PDF review") — **internal team review** handout,
-  **not** the official **Monthly statement** (`/insights/print`, per-therapist
-  Bill/BM/TDS/split for hospitals/partners/therapists). Carries the same
-  `period` window as the on-screen trend bar, a focus-month KPI snapshot,
-  `RevenueTrendPanel`, therapist dual-bar + `TherapistComparisonTable` when
-  enabled, and live retention lists. **No** `MonthlyReportTable`, **no**
-  conditions (deferred — free-text condition field would not produce a useful
-  pie). `/insights/performance-print` redirects here. Same admin/front_desk gate
-  as Reports.
-  - **Clinic totals** — `reportService.monthly` for the focus month (revenue +
-    visits vs prior month).
-  - **Per-therapist breakdown** — dual-bar + comparison table for the focus
-    month only (retention % + packages via `repeatVisits` / `monthlyNewCounts`).
-  - **Retention follow-ups** — live `singleVisitPatients` and stale
-    `openPackages`, labeled as-of today, not historical to the focus month.
-- **Trends dashboard's "at a glance" KPI strip gained a Visits card** —
-  `ReportsOverviewPage.tsx`'s `KpiCard` strip already had month-over-month
-  trend badges on Revenue, Repeat visits, New patients, and Packages
-  (`pctChange` against the `revenueTrend` array's last two entries, no
-  extra query); raw visit count — "are we busier or quieter," not a
-  rate/quality metric like everything else in the strip — was the one gap.
-  `visitsThisMonth`/`visitsLastMonth` reuse the same already-fetched
-  `trend` array the Revenue card reads from. Grid went from 5 to 6 cards,
-  and its breakpoint moved from `lg:grid-cols-6` (1024px) to
-  `xl:grid-cols-6` (1280px) — six cards at the narrower width squeezed the
-  Revenue card's longest value ("₹1,84,500 ▲ 12%") into wrapping past its
-  own card edge; `sm:grid-cols-3` already covers every width from 640px up
-  with two comfortable rows of three in the gap between.
+---
+
+### `push_subscriptions`
+
+One row per subscribed browser (`endpoint` unique), keyed to `auth.users(id)`. Users can insert, update, and delete only their own rows; reads for sending use the service role. Written by the browser on enable, deleted on disable and sign-out, and pruned by `send-push` on 404/410.
+
+Triggers `appointments_push`, `appointment_requests_push`, and `feedback_responses_push` call `notify_push()`, which posts `{kind, clinic_id, row_id}` to `send-push`.
 
 ---
 
-### 9b. Account menu (personal settings, every role)
+## Platform Administration & Subscriptions (Studio)
 
-Everything about the signed-in person lives in the header avatar menu, separate from the clinic-wide, admin-only Settings page. A bottom sheet on phones, a dropdown from `sm:` up.
-- **My account** (sheet): *Profile* (display name for everyone; for a linked therapist also name on invoices, registration no., phone, photo; email read-only) and *Security* (change/set password, sign out of other devices via `auth.signOut({ scope: 'others' })`).
-- **My working hours**: a linked therapist's `ShiftRequestSheet` with a live "Your current schedule" summary block at top (headline, last change date and author, Mon–Sun weekly hours list with break intervals, pending requests, and declined requests with admin decision notes). The account menu row displays a one-line subtitle (`useMySchedule`: effective hours summary or "Request pending") and an "Updated" dot until opened (tracked via device `localStorage` `myHoursSeen:<therapistId>`). Pick a shift template + weekdays (submits a pending request for admin approval) or fall through to `WorkingHoursSheet` for custom hours that don't match any template (also a request). A therapist can no longer write `working_hours` directly; see **Shift-based scheduling**. A separate `BreakPlacementControl`, shown alongside it, lets a therapist move their break within an already-approved shift immediately, no approval needed.
-- **Notifications**: this device's push switch, a **"Which alerts do you want?"** list of switches for the alerts that apply to the person (booking requests for admin / front desk, changes to my appointments for anyone linked to a therapist profile, low-rated feedback for admin; on by default, per clinic, all devices; stored in `user_push_preferences`) and, for a linked therapist, "Email me appointment updates".
-- **Settings**: admins only. Install app and Help & feedback for everyone.
-- The avatar shows the linked therapist's photo, otherwise initials.
+Founder operations and subscription tracking run entirely through Supabase Studio against a dedicated `platform_admin` schema.
 
-### 10. Push Notifications
+### Schema Isolation & Security
+- `platform_admin` is strictly isolated: privileges are revoked from `public`, `anon`, `authenticated`, and `service_role`. Only `postgres` (used in Supabase Studio SQL editor / Table editor) has access.
+- It is never added to the API's exposed schemas. Authenticated requests with `Accept-Profile: platform_admin` are refused outright (HTTP 406 `PGRST106`).
 
-Web Push alerts reach staff and therapists when the app is closed. Opt-in per device from the account menu → Notifications, available to every role (not the admin-only Settings page).
+### Tables
+1. **`platform_admin.subscription_payments`** — Payment ledger.
+   - Holds: `id`, `clinic_id`, `clinic_name`, `plan_tier` (`lite`, `solo`, `clinic`, `clinic_plus`), `amount_paise`, `payment_method` (`upi`, `card`, `bank_transfer`, `cash`, `waived`), `payment_reference`, `paid_on`, `valid_until`, `duration_days`, `notes`, `voided_at`, `void_reason`, `created_at`, `created_by`.
+   - Payment history outlives the clinic: no foreign key constraint to `public.clinics`, snapshots clinic name at time of payment.
+   - Index on `(clinic_id, valid_until desc) where voided_at is null`.
+   - Invariant: wrong payments are voided, never deleted or edited (`check ((voided_at is null) = (void_reason is null))`).
 
-- **Therapist:** confirmed, rescheduled, or cancelled appointment on their own schedule.
-- **Admin and front desk:** every new public booking request for the clinic.
-- **Admin only:** 1–2 star feedback responses.
-- **Content rule:** therapist and feedback payloads carry no patient data (time only, or fixed text). Booking-request payloads carry the patient's name, preferred date, and the chosen slot time (`H:MM AM/PM`), since the staff member chose to see these on the lock screen. The slot is validated server-side and dropped if it isn't a slot label; the name is capped at 60 characters with control characters removed.
-- **Shared devices:** signing out removes this browser's subscription, so the next login doesn't receive the previous user's alerts. A single browser subscription can only ever belong to one user, so `register_push_subscription` intentionally reassigns it to whoever enables push most recently on that device — correct for a kiosk, but it used to leave the *previous* user's Settings screen claiming "On for this device" even though their alerts had silently stopped. `pushState()` (`src/features/notifications/pushSubscription.ts`) now also checks that the server-side `push_subscriptions` row for this device's endpoint still belongs to the signed-in user (RLS scopes the check to their own rows) before reporting "on", so a bumped-off user correctly sees the enable prompt again instead of a stale "on" status.
-- **iOS:** push works only after the app is added to the Home Screen; Settings shows an install prompt instead of the enable button until then.
-- **Delivery:** triggers on `appointments`, `appointment_requests`, and `feedback_responses` call the `send-push` edge function asynchronously via `pg_net`. Recipients are resolved at send time from clinic membership. Subscriptions returning 404 or 410 are removed.
+2. **`platform_admin.clinic_plans_audit`** — Audit log of every `clinic_plans` change.
+   - Trigger `clinic_plans_audit_log` (`AFTER INSERT OR UPDATE OR DELETE ON public.clinic_plans`) fires `platform_admin.log_clinic_plan_change()`.
+   - Records: `clinic_id`, `operation` (INSERT/UPDATE/DELETE), `old_tier`, `new_tier`, `old_status`, `new_status`, `old_limits` (jsonb), `new_limits` (jsonb), `changed_at`, `changed_by_user` (`auth.uid()`, null from Studio), `changed_by_role` (`session_user`).
 
-## Application Architecture
+### Views
+1. **`platform_admin.clinics_overview`** — Full picture of every clinic, usage, and renewal status.
+   - Includes: `clinic_id`, `clinic_name`, `clinic_phone`, `clinic_email`, `onboarding_completed_at`, `admin_email`, `plan_tier`, `plan_status`, `visits_this_month`, `visit_cap_per_month`, `near_visit_cap` (>=80%), `team_seats_used`, `max_team_seats`, `roster_therapists_used`, `max_roster_therapists`, `last_paid_on`, `valid_until`, `days_remaining`, `renewal_status`, `latest_visit_date`, `latest_visit_change`.
+   - Calculated relative to each clinic's own timezone (`clinics.timezone`).
+   - Renewal statuses:
+     - `exempt_unpaid`: Clinic with no payments recorded. Never counts as overdue; exempt until first payment.
+     - `active`: More than 7 days remaining (`valid_until - today > 7`).
+     - `renewal_due_soon`: Within 7 days of expiry (`0 <= valid_until - today <= 7`).
+     - `in_grace_period`: Up to 7 days past expiry (`-7 <= valid_until - today < 0`).
+     - `overdue`: More than 7 days past expiry (`valid_until - today < -7`).
 
-### Directory Structure
+2. **`platform_admin.renewals_due`** — Filtered view of paying clinics needing attention (`renewal_status in ('renewal_due_soon', 'in_grace_period', 'overdue')`), ordered by `days_remaining`.
 
+### Operating Functions
+- **`platform_admin.clinic_today(p_clinic_id uuid) returns date`**: Current date in the clinic's local timezone.
+- **`platform_admin.set_clinic_tier(p_clinic_id, p_tier, p_status default null, p_preserve_custom_limits default true)`**: Updates `clinic_plans`. Custom limits (differing from tier defaults) are preserved unless `p_preserve_custom_limits` is false; standard limits adjust to the new tier defaults. If `p_status` is null, the existing status is preserved.
+- **`platform_admin.record_subscription_payment(p_clinic_id, p_tier, p_amount_paise, p_payment_method, p_payment_reference, p_duration_days default 30, p_notes default null)`**: Inserts ledger entry, extends from existing unexpired validity if currently active, and atomically sets plan to `active` via `set_clinic_tier`.
+- **`platform_admin.void_subscription_payment(p_payment_id, p_reason)`**: Voids an erroneous payment with required reason; validity falls back to previous valid payment.
+- **`platform_admin.lock_overdue_clinics(p_dry_run default true)`**: Previews or locks overdue clinics past the 7-day grace period to `read_only`. Deliberate manual action only — no automated cron jobs lock clinics.
+
+### Realtime Path & Client Synchronization
+- Plan changes reach open browsers without a page reload through the sync engine's single existing realtime channel (`src/sync/engine.ts`).
+- `engine.ts` listens for `postgres_changes` on `public.clinic_plans` and invokes `applyPlanChange` (`src/sync/planCache.ts`), which writes the updated plan directly to Dexie's `db.meta` table (`plan:${clinicId}`).
+- `useEntitlements` reads `db.meta` via `useLiveQuery` and uses whichever of the cached and the freshly fetched plan has the later `updatedAt` (`newestPlan`; a tie goes to the fetched plan), so a stale cache can't hide a newer fetch and a failed cache write can't freeze an old plan.
+- **Rule:** Never open a Realtime channel inside `useEntitlements` (it has 11 call sites). The sync engine's single channel manages all subscriptions, and offline fallback is guaranteed by the Dexie cache.
+
+### Founder Procedures (Studio SQL Editor)
+```sql
+-- 1. Review all clinics and recent activity
+select * from platform_admin.clinics_overview order by latest_visit_change desc nulls last;
+
+-- 2. Check paying clinics due for renewal or overdue
+select * from platform_admin.renewals_due;
+
+-- 3. Upgrade or change a clinic's tier manually
+select platform_admin.set_clinic_tier('<clinic id>', 'solo');
+
+-- 4. Record a subscription payment (automatically activates and extends plan)
+select platform_admin.record_subscription_payment('<clinic id>', 'solo', 79900, 'upi', 'UTR123', 30, 'Paid via GPay');
+
+-- 5. Void an erroneous payment entry
+select platform_admin.void_subscription_payment('<payment id>', 'Entered twice');
+
+-- 6. Lock overdue clinics (preview first, then apply)
+select * from platform_admin.lock_overdue_clinics();       -- preview (dry run)
+select * from platform_admin.lock_overdue_clinics(false);  -- apply (locks to read_only)
 ```
-src/domain/              Pure business logic (no framework imports)
-                         Money, splits, fiscal year, clinical assessments
-                         Unit-tested, fully offline-capable
-
-src/repositories/        Data-access interfaces + Dexie implementations
-                         UI reads/writes local only; sync handles remote
-
-src/sync/                Outbox push / delta pull engine
-                         Against Supabase realtime & storage
-
-src/services/            Orchestration layer (no React imports)
-                         Visit, invoice, report, patient, dashboard,
-                         consultation-note, therapist, advance services
-
-src/features/            UI pages and components (React + TanStack Router)
-  ├── workspace/         WorkspacePage (Today, Recent, Open Packages, Pending)
-  ├── visits/            LedgerPage at /ledger (Visits/Invoices/Daybook sub-tabs); DaybookPage; NewVisitPage
-  ├── patients/          PatientsPage, PatientProfilePage, NoteEditorDispatch
-  ├── reports/           ReportsPage at /insights (Trends + monthly statement +
-                         performance report), MonthlyLedgerPrintPage,
-                         MonthlyPerformancePickerPage, MonthlyPerformanceReportPage
-  ├── settings/          SettingsPage at /settings; CreateClinicForm
-  ├── invoices/          InvoicePrintPage
-  ├── import/            Historical Excel visit import (preview + commit)
-  ├── auth/              Login, reset-password
-  ├── schedule/          SchedulePage at /schedule (Feedback tab, admin;
-                         Bookings tab, admin + front_desk); scheduleSignals.ts
-                         (the "new response" count + the front-desk Google-
-                         review-eligibility hook, kept out of SchedulePage
-                         itself so Workspace's eager bundle can read them
-                         without pulling in the route-code-split page)
-  ├── publicFeedback/    FeedbackFormPage at /f/$token (anonymous, no Shell)
-  ├── publicBooking/     BookingFormPage at /book/$clinicSlug (anonymous, no Shell)
-  └── more/              Mobile-only overflow nav page
-
-src/components/          Shared UI components — VisitCard (shared card/table
-                         list), BodyChart, ScaleWidget, IssueInvoiceDialog,
-                         TakePaymentDialog, RevenueShareEditor, UpiQrModal, SyncBadge,
-                         BarChart/PieChart/IndexedTrendChart, MonthlyReportTable,
-                         TherapistComparisonCard, SearchableSelect, ui.tsx
-                         (shared primitives: Pill, buttons, table cells)
-
-src/lib/                 Utilities (Supabase client, errors, image resize, db)
-
-src/app/                 Shell, router, hooks (useClinicRole, usePermissions,
-                         useVisitColumnPrefs, useWorkspaceScope)
-
-supabase/                SQL migrations, RLS policies, RPCs, realtime
-                         publications, seed data
-```
-
-### App Routes
-
-| Route | Purpose | Access |
-|-------|---------|--------|
-| `/workspace` (default) | Today's work, recent history, open packages, pending items | All roles |
-| `/visits/new` | New visit entry | All roles (billing fields gated by `canBill`) |
-| `/ledger` | Historical visit records, patients list, invoices & daybook, URL-addressable sub-tabs (`?tab=visits\|patients\|invoices\|daybook`) | All roles (Invoices/Daybook tabs require billing access) |
-| `/patients` | Redirects to `/ledger?tab=patients` | All roles |
-| `/patients/$patientId` | Individual patient profile, visit history, payments summary, clinical notes, and (where the viewer may see bills) an Invoices tab, `?view=invoices` (Back returns to `/ledger?tab=patients`) | All roles |
-| `/patients/$patientId/notes/new`, `/patients/$patientId/notes/$noteId` | Core Assessment note editor (Initial/Follow-up) | Therapists & admins (`canViewClinicalNotes`) |
-| `/patients/$patientId/notes/$noteId/print` | Printable consultation note | Therapists & admins |
-| `/insights` | Dashboard + monthly per-therapist statement (`?tab=monthly`) + monthly performance report picker (`?tab=performance`) | Admins & front_desk (monthly statement and performance report sub-views further gated admin-only, same `canViewPayouts` check) |
-| `/insights/print` | Printable monthly ledger (portrait A4) | Admins & front_desk |
-| `/insights/performance-print` | Printable monthly performance report — clinic totals, per-therapist chart + table, referral/condition mix, retention follow-ups (portrait A4) | Admins & front_desk |
-| `/invoices/$invoiceId/print` | Printable Bill/Bill Cum Receipt (A4/A5) | Anyone who can reach the invoice |
-| `/settings` | Clinic configuration, MRNO settings, billing mode, rate setup, feature toggles (in main header nav for admins) | Admins only |
-| `/settings/import-visits` | Historical Excel visit import | Admins only |
-| `/more` | Mobile-only overflow nav: Reports (admin/front desk), Settings (admin) — icon rows. Booking requests aren't listed; the Schedule tab carries their badge and inbox | All roles |
-| `/schedule` (`?tab=feedback\|bookings`, `?view=schedule\|requests\|history`, `?mode=day\|week`, `?date=`, `?therapist=`) | Clinic calendar (see Patient Communications → Schedule), booking requests, appointment history; Feedback tab | Calendar + History: all roles (therapists scoped to their own appointments). Requests: admins + front_desk. Feedback: admins only |
-| `/reset-password` | Password reset | Unauthenticated |
-| `/f/$token` | Public patient feedback form (Patient Communications, Phase 0) | Unauthenticated — token-scoped, no clinic membership |
-| `/book/$clinicSlug` | Public booking request form (Patient Communications, Phase 5) | Unauthenticated — slug-scoped, no clinic membership |
-| `/archive`, `/setup`, `/setup/import-visits`, `/invoices`, `/reports`, `/reports/print` | Legacy redirects for old bookmarks | All roles |
+*Note on unlocking:* Recording a payment via `record_subscription_payment` automatically sets the clinic's plan status back to `active`.
 
 ---
 
-## Database Schema
+## Key Design Patterns
 
-*Verified against the live schema (`information_schema.columns`), not
-hand-maintained from memory — if this section and the actual database ever
-disagree again, trust the database and fix this doc, not the other way
-around.*
+### 0. Deploys and open tabs (`src/sw.ts`, `src/app/registerServiceWorker.ts`, `src/app/updateStore.ts`, `src/app/appUpdate.ts`)
+Every route except Workspace is `React.lazy()`, and `cleanupOutdatedCaches()`
+deletes the previous precache once a new worker is *active*. A new worker used
+to take over open tabs at once (`skipWaiting` + `clients.claim`), so the page
+on screen kept old chunk hashes and its next lazy route failed to load.
+**The new worker now waits.** `sw.js` only calls `skipWaiting()` when the page
+posts `{type:'SKIP_WAITING'}` (and `clients.claim()` runs on `activate`, which
+only matters for the very first install). The app registers `/sw.js` itself
+(`registerServiceWorker()`, called from `main.tsx`; `vite.config.ts` has
+`registerType: 'prompt'`, `injectRegister: false`), so an open tab keeps
+running the version it loaded, from the old precache, until it is switched:
+- **Banner** (`components/UpdateBanner.tsx`, mounted in `Shell`): "A new version
+  is available", the running `v{version} · {build}`, **Refresh** and **Later**.
+  Refresh first syncs pending outbox changes (8 s cap, skipped offline), then
+  activates the waiting worker; the page reloads on `controllerchange`. Later
+  snoozes 4 h; after 8 h of waiting the banner is sticky (no Later). Timings and
+  rules are pure functions in `updateStore.ts` (`SNOOZE_MS`, `STICKY_AFTER_MS`,
+  `bannerVisible`, `isSticky`).
+- **Safe-moment apply:** a tab hidden for 2 min that has nothing unsynced and no
+  open dialog or typed-in field (`isBusyDocument` heuristic) switches itself.
+  A tab opened while an update is already waiting switches immediately (once per
+  minute at most).
+- **Update checks:** `registration.update()` every 30 min while the tab is
+  visible and online, and when it regains focus; never closer than 15 min. It
+  only re-fetches `sw.js` (about 20 KB, conditional) from the static host — no
+  Supabase traffic. `vercel.json` serves `/sw.js` with `no-cache`.
+- **Account menu:** footer shows `Thera.Net v{package version} · {short commit}`
+  (`__APP_VERSION__`, `__APP_BUILD__` from `vite.config.ts`: `VERCEL_GIT_COMMIT_SHA`,
+  else `git rev-parse`, else `dev`). "Refresh app" runs
+  `checkForUpdateAndReload()` (check, wait for install, sync, switch).
+**Bridge:** a worker that finds no `thera-sw-protocol-2` cache marker calls `skipWaiting()` on install (and writes the marker on activate), so pages from before the waiting protocol, which cannot promote a waiting worker, are not stuck on the old version; every later deploy waits for the banner. **Only one tab switches unprompted:** cold-start and background auto-apply first ask other tabs over a `BroadcastChannel` (`tabPresence.ts`) and show the banner instead when another tab answers, since the switch takes over every tab. `activateWaiting` is idempotent, there is one `controllerchange` listener per page (our own switch reloads; a switch made by another tab clears this tab's banner), and a worker that never takes over resets the state (and reloads, on the stale-chunk recovery path).
+`installAppUpdateHandling(router)` remains as the safety net: `vite:preloadError`
+triggers a silent reload, and if another tab switched versions and this one lost
+its chunks, the *next in-app navigation* becomes a full load of its target
+(immediate if hidden). `reloadForNewVersion()` is the single reload entry point
+(60-second cooldown) and first activates a waiting worker, since a plain reload
+would otherwise still serve the old version. Not built: a "minimum supported
+version" lock for breaking releases. Not browser-tested at the time of writing;
+the flow to verify on a real deploy is open app, push, wait for the banner,
+Refresh.
 
-### Core Tables
+### 0a. Dialogs, notices and confirms (`components/dialogBehavior.ts`, `lib/notify.ts`, `components/NoticeHost.tsx`)
+Native `alert()` / `confirm()` / `prompt()` are not used for user-facing messages (they look wrong in a
+phone PWA and iOS standalone can suppress them). `notify.error()` / `notify.info()` show a dismissable
+notice (`role="alert"` / `status`, auto-dismiss) and `askConfirm({ title, message, confirmLabel,
+destructive, typeToConfirm })` returns a `Promise<boolean>` for a styled confirm (type-to-confirm replaces
+`prompt()`); both work from non-React code, and `NoticeHost` (mounted once in `main.tsx`) renders them: the same message raised again shows a count (×N) instead of a stack of copies, at most 3 notices are on screen (oldest dropped), errors stay 30 s and info 5 s, and hovering or focusing a notice pauses its timer. Segmented controls expose their state to assistive tech (`aria-pressed` on the date presets and Patients chips, `role=tablist`/`tab` + `aria-selected` on the Ledger tabs).
+`ConfirmDialog` takes `open`/`onConfirm`/`onCancel` for places that own the state. **The main dialogs and sheets use
+`useDialogBehavior(open, onClose, canClose?)`** on their `role="dialog"` panel (a dialog that stays mounted while closed must pass its real `open`, and one that can be mid-save passes `canClose` so Escape can't interrupt it); every modal component uses it (payment/invoice/advance dialogs, booking and schedule sheets, account dialogs, `StartVisitSheet`, `AssignShift*`, `UpiQrModal`, the letterhead preview); only the two inline dialogs inside `SettingsPage` and `ScheduleBookingsView` still hand-roll theirs: Escape closes only the topmost
+open dialog, Tab/Shift+Tab stay inside it, focus moves in on open and back to the opener on close.
+`ErrorNote` is `role="alert"`. The only native dialogs left are the three unsaved-changes route guards
+(Settings, session note editor, note editor): the router blocker must answer synchronously.
 
-#### `clinics`
-```sql
-id                          uuid PRIMARY KEY
-name                        text NOT NULL
-address, phone, email, gst_no, logo_path  text (NULLABLE)
-tagline                   text (NULLABLE, max 60) — optional line under the clinic's name on its letterhead
-partner_hospital_name, partner_hospital_logo_path  text (NULLABLE)
-invoice_prefix              text NOT NULL (e.g., "BM") — the Clinic code (invoice half); made from the clinic name at sign-up
-ip_invoice_prefix           text (NULLABLE) — custom prefix for IP invoices (e.g. "BMIP"); defaults to {invoicePrefix}IP
-bm_split_pct                numeric NOT NULL (default 75)
-tax_pct                     numeric NOT NULL (default 10)
-tds_basis                   text NOT NULL CHECK (IN 'gross_bill', 'bm_share')
-fy_start_month              int NOT NULL (default 4 = April) — edited in Settings → General → Region and daily email
-clinic_type                 text (NULLABLE) — 'individual' | 'multiple'. LEGACY: no longer read or edited anywhere (the Settings "Therapist Setup" select was removed); kept for old rows
-has_partner                 boolean NOT NULL
-billing_mode                text NOT NULL — legacy, maps to clinic_type+has_partner
-enable_therapist_split      boolean (NULLABLE)
-own_share_label, partner_share_label  text (NULLABLE) — default "BM"/"HV"
-last_split_change_at        timestamptz (NULLABLE) — stamped whenever an
-                             admin changes hasPartner/bmSplitPct/taxPct/
-                             tdsBasis; Workspace shows a 14-day
-                             "your split changed on X" banner off this
-billing_enabled              boolean NOT NULL — legacy: no longer read or editable (billing is always on); server invoice checks still read it (all true)
-partner_collects             boolean NOT NULL DEFAULT false — the partner collects patients' payments (only with has_partner)
-default_payment_method       text NULL — LEGACY: no longer read or edited (the Settings default payment method was removed; screens start from partner-collects, else the device's last-used method, else UPI); kept for old rows
-invoicing_access            text NOT NULL — 'everyone' | 'billing_staff'
-invoice_policy              text NOT NULL DEFAULT 'on_request' — LEGACY: no longer read or edited (the "Bills after a visit" setting was removed); kept for old rows
-clinical_docs_enabled       boolean NOT NULL DEFAULT true — new clinics start on (migration 20261025110000); existing clinics keep their value
-show_therapist_comparison   boolean NOT NULL — legacy, no longer read (the comparison shows by rule)
-walk_in_mrno_prefix         text (NULLABLE, default 'W') — the Clinic code (Patient ID half); set from the clinic name at sign-up through the normal outbox push (the create RPC does not take it)
-visit_column_prefs          jsonb (NULLABLE) — legacy, superseded by per-user
-                             Dexie prefs (useVisitColumnPrefs); no client code
-                             reads/writes this column today
-upi_vpa, upi_payee_name, upi_qr_path  text (NULLABLE)
-upi_qr_enabled               boolean (NULLABLE) — all four UPI fields are set in Settings → General → Payments ("UPI collection": show-QR switch, UPI ID, payee name, QR image), so every plan reaches them, Lite included; Billing & invoicing no longer holds them
-signature_path               text (NULLABLE)
-signatory_name              text (NULLABLE) — the clinic's authorised signatory, printed under the clinic signature image (and under the blank line when none is uploaded) on invoices, advance receipts and session logs. Clinical records (Assessments, notes) are signed by the treating therapist instead (see "Who a document names and who signs it"). Set in Settings → General → Clinic profile (migration `20261112100000_clinic_signatory_name.sql`)
-registration_no             text (NULLABLE) — the clinic's own (establishment) registration number; printed per `registration_print` (migration `20261126100000_document_identity.sql`)
-registration_print          text NOT NULL DEFAULT 'therapist' — CHECK in ('therapist', 'clinic', 'both'): which registration number every document prints — the therapist's own, the clinic's in its place, or the clinic's under the letterhead plus the therapist's in the signature block
-invoice_signatory           text NOT NULL DEFAULT 'clinic' — CHECK in ('clinic', 'partners'): who signs bills and receipts. 'partners' = a bill whose single therapist is a clinic admin with their own signature carries that partner's signature; staff and shared bills keep the clinic signatory. Separate from `invoicing_access` (who may issue a bill)
-slot_duration_minutes        integer NOT NULL (default 30) — 15|30|45|60
-start_step_minutes           smallint NULL — LEGACY, no longer read or shown: staff start times are always every 15 minutes (`START_STEP_MINUTES`). Kept so old rows and migrations stay valid; drop in a later cleanup.
-timezone                     text NOT NULL DEFAULT 'Asia/Kolkata' — IANA zone for every server-sent time (emails, push, the agenda, the public booking page); a trigger rejects names Postgres does not know (migration `20261021100000_clinic_region.sql`)
-default_country_code         text NOT NULL DEFAULT '+91' — `^\+[0-9]{1,4}$`; the code a phone number without one belongs to (`PhoneField`)
-care_locations               text[] NOT NULL DEFAULT '{clinic}' — where the clinic sees patients: any of clinic, home, ward, never empty. Read through `clinicCareLocations` (`domain/careLocations.ts`). One location means no location choice anywhere; home and ward are off until a clinic turns them on (migration `20261106120000_care_locations.sql`)
-currency_code                text NOT NULL DEFAULT 'INR' — INR, USD, GBP, EUR, AED, AUD, CAD or SGD. **Stored only**: no screen reads it yet (`clinicCurrencyCode` falls back to INR). Never change it per clinic by hand: a clinic set to GBP would still see rupees (migration `20261106110000_clinic_currency_tax.sql`)
-tax_regime                  text NOT NULL DEFAULT 'GST_IN' — GST_IN, GENERIC_TAX or NO_TAX. **Stored only**, same rule (`clinicTaxRegime`, `isGstIndia`)
-agenda_enabled               boolean NOT NULL DEFAULT true — the clinic sends the evening agenda email (migration `20261021130000_clinic_agenda_switch.sql`)
-agenda_hour                  smallint NOT NULL DEFAULT 20 — 0-23, the clinic-local hour `send-agenda` mails tomorrow's appointments (migration `20261021120000_daily_agenda.sql`)
-booking_start_hour, booking_end_hour  integer NOT NULL (default 9, 17) — the
-                             Schedule grid and every slot picker (staff + public). The OUTER ENVELOPE:
-                             when operating_hours is set a trigger derives these from it (earliest start
-                             rounded down, latest end rounded up), so the two never drift
-operating_hours              jsonb (NULLABLE) — the real open intervals per weekday for a clinic that closes in
-                             the middle of the day (a lunch break, or morning + evening sessions): same shape as
-                             therapists.working_hours, {"0".."6": [[startMinute, endMinute], ...]}, ≤ 4 per day,
-                             in order, no overlaps (trigger clinics_apply_operating_hours validates it). NULL, or a
-                             weekday with no entry = one block booking_start_hour..booking_end_hour (the old
-                             behaviour). Weekly closed days and holidays are separate. get_booking_clinic_info
-                             returns it as operatingHours. Migration 20261101200000_clinic_operating_hours.sql
-staff_booking_buffer_hours   smallint NOT NULL (default 3, range 0–12) — hours
-                             before opening and after closing staff may book in
-                             BookSlotSheet; 0 disables outside-clinic booking
-closed_weekdays              integer[] NOT NULL (default '{}') — 0 = Sunday;
-                             weekly closed days (Settings → Online Booking)
-wards                        text[] (NULLABLE) — preset wards/units for inpatient admissions (e.g. ICU, HDU, Neuro, Ortho, General); configured in Settings → Places of service (migration 20261110010000_inpatient_wards_and_billing.sql)
-ip_billed_by_partner         boolean (NULLABLE, default false) — when true, partner hospital bills inpatients directly; TheraNet suppresses per-session collection and stay invoices, logging sessions and amounts for split tracking only
-charges_patients             boolean NOT NULL DEFAULT true — "Do your patients pay you?" (onboarding screen 2). false = the hospital bills the patients or the service is free: services are saved at 0 and the setup guide counts prices as done. Existing clinics read true (migration `20261113100000_one_screen_onboarding_rpc.sql`)
-onboarding_completed_at      timestamptz (NULLABLE) — set when admin finishes
-                             the post–create-clinic wizard; NULL ⇒ Shell keeps
-                             redirecting to `/onboarding`
-created_by, updated_by       uuid (FOREIGN KEY → auth.users.id, NULLABLE)
-updated_at                  timestamptz NOT NULL
-```
+### 0b. Phone layout conventions
+Checked at 375px wide (and 375x640 for pop-ups) with the app booted in headless
+Chromium against mocked Supabase responses — a quick way to catch what a code
+read misses (clipped pills, tables wider than their card).
+- **Pop-up panels use `.dialog-panel`** (`index.css`): capped at the visible
+  height (`100dvh`, `100vh` fallback) and scrolling inside. A centered panel
+  without it loses its top and its action buttons off-screen on a short phone or
+  with the keyboard open, with no way to scroll to them. Long forms (the team
+  member edit form) also pin the Save/Cancel footer outside the scrolling body.
+- **Charts/cards nested in a `SectionCard` use `.chart-panel`**: a bordered card
+  from `sm:` up, a flat divided section on phones, so the chart gets the card's
+  full width instead of a box inside a box.
+- **Wide tables on phones.** The month breakdown hides secondary columns below
+  `tab:` (Month, revenue, MoM %, visits on a phone; all seven from tablet width).
+  The therapist comparison stays a real table at every width — sticky Therapist
+  column, tighter cell padding, no caption lines, a "swipe sideways" hint — because
+  a per-therapist card list read worse than a table. The Monthly statement keeps its
+  deliberate sticky-column sideways scroll.
+- **Long lists in Reports collapse** (`ShowMore.tsx`: `useShowMore` + `ShowMoreFooter`):
+  5 rows by default, then "Show more / Show all /
+  Show less". Used by Single-visit patients and the Referral sources patient/partner
+  lists, which grow with the clinic; a
+  list's `resetKey` (filter, selected source) collapses it back to the first page.
+  Footer totals still cover the whole list ("Total (all 43)"). Bounded lists — the
+  6-item modalities chart, a handful of therapists, ≤12 months — don't need it.
+- **Chart headline numbers are `text-xl font-semibold`** (`text-2xl` on the
+  utilisation cards), not bold display size, so they don't dominate the chart under them.
+- **A "vs …" KPI label and its comparison figure read as one phrase** ("vs last
+  month: ₹26,932"), never "vs last month · Last month: ₹26,932".
+- **Don't repeat a heading at several levels** (card title, eyebrow, sub-heading,
+  table heading all saying "therapist comparison"): one title per block.
 
-#### `clinic_members`
-```sql
-clinic_id       uuid NOT NULL (FOREIGN KEY → clinics.id)
-user_id         uuid NOT NULL (FOREIGN KEY → auth.users.id)
-role            text NOT NULL CHECK (IN 'admin', 'therapist', 'front_desk')
-departments     text[] (NULLABLE) — care locations this login sees ('clinic', 'home', 'ward'). NULL = all clinic departments (admins always see all). Migration 20261108140000_departments_access.sql
-title           text (NULLABLE)
-display_name    text (NULLABLE)
-last_active_at  timestamptz (NULLABLE) — set by touch_last_active(p_clinic_id) RPC,
-                called at most once per device per calendar day (Dexie db.meta
-                throttle keyed by BOTH clinic and user id, so a staff member's
-                ping on a shared/kiosk device never suppresses a second staff
-                member's ping that same day). Settings → Team shows a plain
-                "Active today" badge from it — no "N minutes ago" granularity,
-                since a once-daily write can't honestly support that precision.
-created_by, updated_by  uuid (NULLABLE)
-updated_at      timestamptz NOT NULL
-PRIMARY KEY (clinic_id, user_id)
-```
+### 0c. Don't show "empty", "locked" or "unlinked" for data that hasn't arrived
+Local Dexie data (`useLiveQuery`) resolves long before server calls (the team member
+list, `clinic_plans`), and `data ?? []` / a fail-closed default turns "not loaded yet"
+into a confident wrong message that flips a moment later.
+- **Unlinked therapist** has one rule, `isUnlinked()` (`settings/teamLinking.ts`),
+  used by the Team cards, the Unlinked filter and badge, the amber callout, Delete
+  record, the edit form's login field and its invite-on-save. A therapist whose roster
+  row has a `userId` only counts as unlinked once the member list has loaded and found
+  no matching login; a row with no `userId` is unlinked either way.
+- **Role in the Team edit form** follows the member's real role until the admin picks one
+  (`rolePicked`), and the Role box stays hidden while a linked therapist's role is unknown, so a
+  form opened before the member list arrives can't save "Therapist" over an admin or front desk.
+- **Lists** show `LoadingRows` (`ui.tsx`) while `items === undefined` — Workspace's
+  "Today's visits" and Services — and only then "No visits logged today" / "No services yet".
+- **Plan-gated UI** uses `useEntitlements().planPending` (still fetching *and* nothing
+  cached on this device) to hold a placeholder instead of the "Invoicing is not in your
+  plan" lock. A returning device reads its cached plan at once, so `planPending` stays
+  false for it; `can()` itself still fails closed for enforcement.
 
-#### `therapists`
-```sql
-id              uuid PRIMARY KEY
-clinic_id       uuid NOT NULL (FOREIGN KEY → clinics.id)
-name            text NOT NULL
-active          boolean NOT NULL (default true)
-care_locations  text[] (NULLABLE) — care locations this therapist works in ('clinic', 'home', 'ward'). NULL = all clinic departments. Migration 20261108140000_departments_access.sql
-user_id         uuid (FOREIGN KEY → auth.users.id, NULLABLE) — linked login
-photo_path      text (NULLABLE)
-registration_no text (NULLABLE) — the therapist's council registration; printed per `clinics.registration_print`
-qualification   text (NULLABLE) — printed after the name in a signature block ("MPT (Ortho)") (migration `20261126100000_document_identity.sql`)
-designation     text (NULLABLE) — printed before the registration number ("Senior Physiotherapist"); blank prints "Physiotherapist"
-signature_path  text (NULLABLE) — the therapist's own signature image in `clinic-assets`. Only the therapist can set it (the `guard_therapists_self_update` trigger refuses anyone else, admins included; an admin may clear it). Written only by `therapistSignatureService` straight to the server; the sync engine leaves it out of therapist upserts (like `working_hours`) so a stale local copy cannot write an old signature back
-email_appointment_updates boolean NOT NULL DEFAULT true — when false, `notify-therapist` skips the confirmation/reschedule/cancellation email (push and the manual WhatsApp button are unaffected). The linked therapist sets it from account menu → Notifications.
-email_daily_agenda boolean NOT NULL DEFAULT true — no longer read: the agenda is switched per clinic (`clinics.agenda_enabled`, migration `20261021130000_clinic_agenda_switch.sql`). Since `20261021120000_daily_agenda.sql` the DEFAULT of `email_appointment_updates` is false (new therapists get the agenda, not a mail per booking); existing rows keep their value
-phone           text (NULLABLE) — lets `shareTherapistNotify` use the WhatsApp
-                Business API instead of always falling back to the share sheet
-profile_confirmed_at timestamptz (NULLABLE) — set when linked login finishes
-                `/onboarding/profile`; NULL triggers profile onboarding
-working_hours   jsonb (NULLABLE) — weekly hours: {"0"–"6": [[startMin, endMin], …]},
-                gaps are breaks, a missing weekday is a day off, NULL = clinic
-                booking hours. Admin/front desk can still write it directly
-                via `set_therapist_working_hours` (a therapist can no longer
-                write their own — see Shift-based scheduling below). The
-                shift-template paths (`assign_shift`,
-                `approve_shift_assignment` on a shift request,
-                `set_break_placement`, `update_shift_template`'s cascade)
-                derive this same JSON shape via `derive_working_hours()`;
-                the custom-hours paths (`assign_custom_hours`,
-                `approve_shift_assignment` on a custom-hours request) write
-                the submitted `custom_hours` JSON verbatim, or NULL for
-                "Clinic hours". Either way it stays the single source of
-                truth every downstream consumer (TimeGrid, booking form,
-                slot generation) already reads — those never needed to
-                change. Always validated by `working_hours_valid`. CHECK
-                therapists_working_hours_valid (NOT VALID: new writes only)
-                guards the column too, and the sync push drops working_hours
-                from therapist upserts so a stale local row can't revert it
-                (`src/sync/engine.ts`). Client `workingIntervals` reads a
-                malformed day as "not working" instead of throwing
-created_by, updated_by  uuid (NULLABLE)
-updated_at      timestamptz NOT NULL
-```
+### 0d. One way to show money (`domain/money.ts`)
+Amounts go through **`formatAmount(paise)`** and a symbol typed or labelled by hand through **`currencySymbol()`** ("Price (₹)", "₹0 if free"). Both print rupees for now, with no setting behind them, so a clinic's currency can be honoured in one place later (`clinics.currency_code` and `clinics.tax_regime` are stored but nothing reads them yet). `formatINR` stays only for rupee-only surfaces (`UpiQrModal`). An ESLint **error** (`eslint.config.js`: `no-restricted-syntax` on a typed `₹`, `no-restricted-imports` on `formatINR`) stops both coming back; only `domain/money.ts`, UPI files and tests are exempt. Output for India is byte-for-byte what it was before the rule.
 
-#### Shift-based scheduling (`shift_templates`, `therapist_shift_assignments`)
+### 0e. India-only surfaces (the list a future global project starts from)
+The app is built for India and works only there today. This is what is India-only, so a later project to serve another country starts here and nothing is a surprise. None of it matters until a clinic outside India is signed; the rule for new code is in `CLAUDE.md`.
+- **Money:** every amount goes through `formatAmount` and `currencySymbol()` (section 0d), but both still print rupees. The `*_paise` columns and the `Paise` type mean "1/100 of the currency": **never rename them**. Currencies without 100 minor units (Japanese yen, Kuwaiti dinar) are out of scope by design. `clinics.currency_code` and `clinics.tax_regime` exist but nothing reads them.
+- **UPI:** about 30 files (the QR, the payment method, Settings → Payments), `UpiQrModal` and `upiPay.ts`, which are the only places allowed to name rupees directly.
+- **Payment reference hints:** `paymentReferenceField` (`domain/paymentMethods.ts`) says "UTR / transaction ID", "NEFT / IMPS reference" and "004512 · HDFC" on the payment forms.
+- **Tax wording:** GST and TDS appear in about 17 files; the partner split's TDS basis; invoice labels ("Bill cum receipt", GST number); `amountInWords` (rupees, lakh, crore); Indian digit grouping.
+- **Money text the lint rule cannot see:** `toLocaleString('en-IN')` grouping (`BillAdjustmentFields`, `VisitSharedSplit`), the word "rupee" in text and screen-reader labels ("Every rupee that moved", "Price in rupees"), the letterhead preview's "Rupees … Only", two e2e specs that look for `₹`, and `SHARE_BELOW_ZERO` / `SHARE_MISSING` (`domain/visitLines.ts`), which are fixed when the app loads and so would not follow a per-clinic currency.
+- **Changing a clinic's currency later:** `currency_code` is its own setting, not derived from the phone country code (+1 is both the US and Canada, +91 and +971 are one country each, the euro spans many codes, and a clinic's staff may hold foreign numbers). A picker could suggest one from the country. **Visits, invoices and payments carry no currency today**, so a clinic that already has history must not be switched, or its past rupee bills would be relabelled: either stamp each invoice and payment with its currency first, or lock the setting once a clinic has any visit.
+- **Phone numbers:** patients are matched by the last 10 digits (`lastTenDigits`), which fails for shorter numbers abroad. WhatsApp links use the clinic's country code (`clinicRuntime`), default +91.
+- **Time and region:** `Asia/Kolkata` is only the fallback (`clinicTimezone`); financial years start in April unless `fy_start_month` is set.
+- **Hosting:** one Supabase project in Mumbai, and plan prices in rupees. Patient privacy rules (GDPR, HIPAA) and data regions need legal advice and are likely a separate project per region, not a code change. The app reads its project URL from environment settings, which keeps that door open.
+- **Language:** English only. No translation layer.
 
-Replaces a therapist's own direct editing of `working_hours` with an admin-controlled model: admin assigns (immediately) a reusable shift template or custom hours; a therapist can request a change (admin-approved) and self-service move their break's placement within an already-approved shift, no approval needed (moving a fixed-duration break never changes total capacity). Both tables are RPC-gated like `appointment_requests` — reads sync normally, no insert/update/delete RLS policy exists on either, every write goes through a `security definer` RPC. A single `derive_working_hours()` function builds the exact same JSON shape `therapists.working_hours` already held, so every downstream consumer (TimeGrid, the booking form, slot generation) needed zero changes.
+### 1. Offline-First with Outbox Sync
+- **Dexie** for local IndexedDB storage
+- **Outbox table** (in Supabase) for tracking changes made offline
+- **Sync engine** pushes to Supabase when online, pulls deltas to stay in sync
+- **Collision handling** — visit/patient/invoice conflicts resolved server-side
+- **Sign-out clear must gate on `loading`, not just `!session`** —
+  `Shell.tsx` wipes every synced Dexie table plus the outbox on sign-out
+  (privacy: prevents one account's cached data leaking to the next login
+  on a shared device). `useSession()`'s state starts as `{loading: true,
+  session: null}` for one render before the real `getSession()` call
+  resolves — that transient `null` is not a confirmed sign-out. The
+  clearing effect must check `loading === false` before treating `session
+  === null` as "actually signed out"; keying it off `session` alone fires
+  the wipe on every app launch/reload, discarding any outbox entry not
+  yet pushed to the server (e.g. a patient added while offline, then the
+  tab closed before sync ran) with no warning and no way to recover it.
+- **Only a deliberate sign-out wipes the outbox** (`src/app/sessionLoss.ts`).
+  `signOutSafely` (which already syncs first and warns) marks the sign-out
+  voluntary right before `auth.signOut()`. If the session ends any other way
+  (expired/revoked refresh token, sign-out in another tab, password change on
+  another device) and the outbox is not empty, `Shell` **keeps** all local data,
+  stops the engine, and the login screen shows how many changes are still saved
+  on the device (`UnsyncedNotice`). `db.meta.lastUserId` records who owns the
+  local store. On the next sign-in: same user -> resume syncing; a different
+  user with nothing pending -> clear then continue; a different user **with**
+  pending work -> `ForeignPendingScreen` (Discard and continue / Sign out) and
+  syncing stays off, since the rows would otherwise be pushed under the wrong
+  account. `SyncEngine.sync()` also no-ops while stopped. The session effect in `Shell` is keyed by **user id** (not the session object, which Supabase replaces on every token refresh), runs queued one at a time, and re-checks cancellation before every clear; a hot-swap to another account clears only when nothing is waiting to sync, otherwise the owner check above applies. The voluntary-sign-out flag expires after 15 s so a failed sign-out cannot make a later involuntary loss look deliberate. In the 'keep' case (`unsyncedWork.ts`) every synced row **not referenced by the outbox is purged** and the pull cursors are reset (the next sign-in re-pulls), so the readable cache of patient data is not left on the device; the login notice and the foreign-account screen offer **Download unsynced changes** (a JSON file of the data behind each queued change). A device with unsynced work but no recorded owner (`lastUserId` absent, from before owners were recorded) is treated like a different account (`confirm-discard`) instead of being synced blind; an empty, new device is unaffected. After a session
+  starts the app calls `navigator.storage.persist()` (`lib/persistStorage.ts`)
+  so the browser doesn't evict the outbox.
+- **Walk-in IDs are reserved by the server when online** (`20261015120000_reserve_walk_in_mrno.sql`): `reserve_walk_in_mrno(clinic, prefix, yy)` (security definer, member-checked, authenticated-only) returns the next `{prefix}{yy}-NNNN` from a persistent per-clinic counter table (`walk_in_mrno_counters`, RLS on with no policies) that never goes below the highest number already used by a patient, so two reservations made before either patient syncs still differ. `patientService.create` uses it online and falls back to the local mint offline or on any error (a reserved number that is already used locally is ignored).
+- **Colliding walk-in IDs are re-issued, not reverted.** Walk-in IDs
+  (`W26-0001`) are minted from the local list, so two offline devices can mint
+  the same one; the server's unique `(clinic_id, mrno)` rejects the later push
+  (`23505`). `SyncEngine.push` detects that (`isMrnoCollision`), and for an
+  auto-minted ID replaces it with the next free number from local + server rows
+  (`reissueWalkInMrno`, up to 3 tries) and pushes again. A typed hospital ID is
+  left as a visible failure: the patient is kept and the outbox entry is not retried each cycle until the row is edited again. The re-issue re-reads the row in a transaction, escapes the `LIKE` prefix, and tells the user ("ID W26-0001 was taken, so X is now W26-0003"). Previously the permanent-failure path reverted to
+  server truth, which deleted the patient locally and stranded its visits.
+- **Sync status tells the truth.** `lastSuccessAt` (persisted in `db.meta`,
+  display only) feeds the badge: "Last synced 14:32 / 12 min ago", "Sync issue"
+  when the last attempt errored, amber "Not synced recently" past 30 minutes
+  while online. `lastSyncAt` stays in-memory and is still the Shell's "first
+  sync has settled" gate, so a persisted value can never satisfy it. The
+  "Preparing..." screen offers Retry and Sign out after 15 s
+  (`PreparingEscape`).
+- **Unsaved work registry** (`lib/unsavedWork.ts`): screens register a probe with `useUnsavedWorkProbe(() => dirty)` (the booking sheet, both note editors); `hasUnsavedWork()` feeds the update system's background-apply check alongside the DOM heuristic. The booking sheet asks "Discard this booking?" when Escape, the backdrop or the X would throw away typed patient details.
 
-```sql
--- shift_templates: clinic-defined, reusable envelopes (admin CRUD, Settings → Team).
-id                          uuid PRIMARY KEY
-clinic_id                   uuid NOT NULL (FOREIGN KEY → clinics.id)
-name                        text NOT NULL
-start_minute                integer NOT NULL
-end_minute                  integer NOT NULL
-break_duration_minutes      integer NOT NULL (default 0)
-default_break_start_minute  integer (NULLABLE; required whenever break_duration_minutes > 0)
-active                      boolean NOT NULL (default true) — deactivated, not deleted
-created_at, updated_at      timestamptz NOT NULL
+### 1b. Push order for service lines and shares (`visit_items` / `visit_credits`)
+Lines and shares are separate rows from the visit and sync as separate outbox entries, so the order they reach the server matters.
+- **The outbox merges every queued entry for one row at that row's OLDEST queued position.** A later edit never moves a row later in the queue. Anything that relies on "queued after X" must account for this.
+- **A package-line swap queues the slot-freeing row first.** The server allows one live package line per visit (unique index), so the line that stops being the package line (or is removed) is queued before the line that takes the slot (`putWithChildren`; tag-clearing line writes go before the visit row via `itemsFirst`). Known gap: a slot-taking row that already had an older pending entry can invert this, the server answers 23505 and the row reverts.
+- **Do not issue an invoice while a visit's lines or shares are pending or refused.** `issue_invoice` freezes lines the moment `invoice_id` is set, so unsynced lines would be rejected (42501) and the bill would not match. The app refuses with a message instead.
+- **The server freezes lines once `invoice_id` is set, but not shares** (who gets paid is internal and not on the invoice). An upsert of an existing frozen line that changes no content column passes (backup restore, sync retry); a new line or a real change is refused.
+- **A visit can arrive on another device before its lines.** `visits.service_lines_count` records how many live lines the visit was saved with, and the invoice builder refuses a visit with fewer local lines than that. Any new path that rewrites a visit's lines must set it too.
+- Backup restore follows the same rule: visits are put first, then `visit_items`, then `visit_credits`.
 
--- therapist_shift_assignments: one row per "which shift (or custom hours) +
--- which weekdays", request/approval history kept, not deleted.
-id                  uuid PRIMARY KEY
-clinic_id           uuid NOT NULL (FOREIGN KEY → clinics.id)
-therapist_id        uuid NOT NULL (FOREIGN KEY → therapists.id)
-shift_template_id   uuid (FOREIGN KEY → shift_templates.id, NULLABLE) — exactly one
-                    of this or custom_hours is set
-custom_hours        jsonb (NULLABLE) — same shape as therapists.working_hours;
-                    replaces it wholesale on approval (unlike a shift
-                    assignment, which merges by weekday). The JSON-null
-                    literal 'null'::jsonb is a sentinel used only on a
-                    *pending request* for "Clinic hours" (SQL NULL would
-                    violate the exactly-one-of check); the client sees it
-                    as `customHours === null` with `shiftTemplateId === null`
-                    and labels it "Reset to clinic hours"
-weekdays            integer[] (NULLABLE) — required iff shift_template_id is set;
-                    NULL on the custom_hours path (weekdays live inside that JSON)
-break_start_minute  integer (NULLABLE) — shift-template path only; NULL = the
-                    template's own default_break_start_minute
-status              text NOT NULL — 'pending' | 'approved' | 'declined' | 'superseded'
-                    (superseded: another approved assignment claimed some/all
-                    of this row's weekdays, or a custom-hours assignment
-                    replaced it entirely — kept as history, not deleted)
-note                text (NULLABLE)
-decision_note       text (NULLABLE) — admin note recorded when declining a request;
-                    decline RPC writes this without touching the therapist's request note
-requested_by, decided_by  uuid (FOREIGN KEY → auth.users.id, NULLABLE)
-decided_at          timestamptz (NULLABLE)
-created_at, updated_at  timestamptz NOT NULL
-```
+### 2. Revenue Split Snapshot at Billing
+- **Rates stored with each visit** (bm_split_pct, tax_pct, tds_basis)
+- **Computed once at invoice time**: bm_share, post_tax, tds, hv
+- **Immutable invoice** via DB trigger
+- **Rate changes** only affect new visits, not historical records
 
-RPCs (all `security definer`, revoked from `anon`): `create_shift_template`/`update_shift_template` (admin/front_desk; the latter cascades — re-derives `working_hours` for every `approved` assignment bound to the edited template, resetting a break placement to the template's new default if it no longer fits), `assign_shift`/`assign_custom_hours` (admin/front_desk, immediate — the admin is already the approver; `assign_shift` takes an optional `p_replaces`, the approved shift row being edited, which is superseded whole so a day the admin unticked goes off, while a call without it only trims overlaps on the therapist's other rows; migration `20261104100000`), `request_shift_assignment`/`request_custom_hours` (`is_own_therapist` only, pending; a new request supersedes an existing unactioned one), `approve_shift_assignment`/`decline_shift_assignment` (**admin only** since migration `20261025100000` — front desk can still assign shifts directly but cannot review a therapist's request; the Schedule "N shift requests pending · Review" banner and Settings → Team's pending strip are admin-only too; decline writes `decision_note` while leaving the therapist's `note` intact), `set_break_placement` (`is_own_therapist` or admin/front_desk, immediate, only on an `approved` shift-template assignment — bounds re-validated against the template's current `start_minute`/`end_minute`/`break_duration_minutes` at call time, never cached). A newly-approved assignment's weekdays supersede any overlap on the therapist's other approved shift assignments (`supersede_overlapping_weekdays`); approving a custom-hours assignment supersedes every other approved assignment for that therapist (`supersede_all_assignments`), and assigning/approving a shift supersedes an approved custom-hours row (`apply_shift_hours` checks for one first; if found it is superseded and the shift's hours are derived from `'{}'` rather than merged into the old custom hours — safe because an approved custom-hours row can never coexist with an approved shift row) — custom hours and shift templates are mutually exclusive per therapist. **Days with no shift are days off:** otherwise `apply_shift_hours` builds `working_hours` from the therapist's remaining approved shift assignments only (`rebuild_working_hours_from_shifts`) plus the new shift, never from whatever was stored, so hours set before shifts existed can't linger on days an admin left out (migration `20261012100000`, which also rebuilt existing therapists once). The Team weekly-coverage grid mirrors the schedule: a day missing from stored hours reads as Off, and clinic default hours apply only when a therapist has no stored hours at all.
+### 2b. Reporting-Layer Attribution (`reportService.monthly`'s `netPostTaxPaise`)
+The per-visit split above answers "how was this bill divided between the
+clinic and the partner hospital" — a billing fact, never touched after the
+fact. A separate question, answered only at the reporting layer (never
+stored on the visit itself), is "how much did this THERAPIST actually
+generate" — which the raw per-visit numbers get wrong for two real cases:
 
-**"Clinic hours" (NULL working hours).** `WorkingHoursSheet`'s "Clinic hours" option sends `null`. `assign_custom_hours(therapist, null)` inserts no assignment row: it supersedes every approved assignment and sets `therapists.working_hours = NULL` directly, returning NULL (a therapist with zero approved assignments simply uses whatever `working_hours` is). `request_custom_hours(therapist, null)` stores the `'null'::jsonb` sentinel on the pending row; approving it does the same supersede-all + `working_hours = NULL`, never passing the sentinel to `apply_custom_hours`.
+- **Multi-session packages**: a package's full price is billed on one
+  session's visit; every other session is logged separately at ₹0 so it
+  isn't double-billed. Naively summing `postTaxPaise` per therapist credits
+  100% of a 3-session package to whoever logged session 1, even when a
+  colleague ran the other two.
+- **Same-visit revenue shares**: a visit's bill can be shared between the
+  therapists on it — today as `visit_credits` rows (each therapist's ₹ share
+  of the bill, from the service lines or edited by hand); on older visits
+  without credit rows, as the legacy % (`visits.shared_therapist_id`/`shared_pct`,
+  no longer written).
 
-**Internal helpers are not callable by clients.** `derive_working_hours`, `supersede_overlapping_weekdays`, `supersede_all_assignments`, `apply_shift_hours`, `apply_custom_hours`, `rebuild_working_hours_from_shifts` have no authorization check of their own, so `execute` is revoked from `public`/`anon`/`authenticated`; the authorized `security definer` RPCs call them as the function owner. `set_break_placement` rejects a NULL break start (it would otherwise delete the break — a capacity increase with no approval).
+Both are folded into ONE number, `TherapistMonthRow.netPostTaxPaise`
+(`reportService.ts`), rather than kept as parallel concepts: the base is
+each row's summed `postTaxPaise`, adjusted by (1) the manual-split delta
+(a same-visit % moved between two named therapists, always net-zero across
+the month) and (2) an automatic package-attribution delta, computed
+**per package group, as explicit movements the biller gives away** —
+`attributionMovements()` in `src/domain/payBase.ts`:
+1. Find the group's **billing visit**: the visit whose live **package
+   line** (`visit_items.is_package_line`) has `price_paise > 0`. For groups
+   billed before lines existed, today's rule over the visits **without
+   lines** — the largest bill (everything else is logged at ₹0 by
+   convention) — so a continuation with a paid add-on (a bigger bill) can
+   never become the billing visit; mixed groups work. A group where every
+   visit has lines but none has a priced package line has **nothing to
+   attribute** (no max-bill fallback over visits with lines).
+2. The package's **base**: with a package line, that line's part of the
+   billing visit's Post-Tax (and clinic share) when those are split over the
+   visit's live lines by their nets (`lineNets`) with
+   `largestRemainderRupees` — the same rule `line_share` uses, so the
+   biller's held amount and the base agree to within ₹1 (the per-session
+   floor below absorbs the difference) — so a consultation billed in the
+   same visit never leaks into the sessions; without lines, the visit's
+   whole figures.
+   `perSessionShare = floor(base / 100 / packageTotal) × 100` — a fixed
+   whole-rupee amount, computed from the package's **declared** session
+   count so it stays stable as later sessions get logged.
+3. The **biller** is whoever holds the package money, read from the
+   **stored shares, never the live setting**: the package line's deliverer
+   (`assisting_therapist_id ?? visit therapist`) on the billing visit if that
+   therapist's effective credit there (stored rows if valid, else the
+   repaired ones) is ≥ the package line's net; otherwise the billing visit's
+   primary (e.g. the visit was billed with split off, so every rupee sits
+   with the primary). A visit without lines: its therapist. So switching the
+   setting never changes who billed a package. A session's **runner**
+   follows the **current** setting: split on → the deliverer of that
+   session visit's package line; split off → the session visit's primary;
+   a visit without lines → its therapist. Consequence: toggling the
+   therapist-split setting re-attributes package sessions whose package line
+   names an assistant, in every month (closed ones included). For every *other*
+   logged session whose runner is **not** the biller, move one
+   `perSessionShare` from the biller's row to the runner's. A session the
+   biller ran themselves needs no delta.
+4. Whatever isn't explicitly claimed this way stays with the biller —
+   including the share reserved for sessions **not yet logged**. Earlier
+   versions of this algorithm divided evenly across only the *logged*
+   sessions, which silently dropped the un-logged share into neither
+   row (confirmed on live data as ~53% of a month's revenue missing from
+   every therapist's Net); the current version never leaves a rupee
+   unattributed.
 
-**Sync.** Both tables carry a `before update` trigger (`set_shift_scheduling_updated_at()` — updated_at only; the shared `set_updated_at()` also writes `updated_by`/`created_by`, which these tables don't have), and every RPC UPDATE also sets `updated_at = now()`, so the sync engine's `updated_at > cursor` pull sees approve/decline/supersede changes. Client mirror: Dexie `version(22)` adds `shift_templates` (`id, clinicId, active`) and `therapist_shift_assignments` (`id, clinicId, therapistId, status, shiftTemplateId`), read-only sync like `appointment_requests`.
+**Settlement is scoped to the report's own month, not the whole package.**
+Step 3's giving-loop only considers sibling sessions whose own `visitDate`
+falls inside the report's `[from,to]` window — a package spanning several
+months settles **incrementally**, one month's sessions at a time, instead
+of re-applying every session's share retroactively whenever a later
+month's report touches the same group. Two consequences worth knowing:
+- **A past month's report is immutable to later events.** Re-running
+  `monthly()` for a month that has already "closed" always reproduces the
+  same numbers, because no future visit's date can ever fall inside a
+  past window — there is no stored/materialized report to retroactively
+  edit, only a live computation over dated rows.
+- **The biller can get a zero-visit row with a negative Net** in a later
+  period, if a colleague runs that period's session of a package the
+  biller billed earlier. This is the debit actually landing, not a bug —
+  the row is forced into existence via `rowFor` specifically so the debit
+  has somewhere to go; an earlier version of this fix instead skipped
+  creating the row (`rowsById.get` returning nothing), which silently
+  credited the colleague without debiting anyone and broke the invariant
+  below for any package spanning more than one report period.
 
-**UI.** Settings → Team: `ShiftTemplatesSection` (the **Shift types** card: one list, a row per type with its times and "Used by …"/"Not used yet", "+ Add" and a tap on a row open one `SheetDialog`; the name goes through `nameCheck` — an exact match blocks, a hidden match offers "Make it active again", a near match only notes; Make inactive / Make active in the sheet footer (a line says anyone on the type keeps their hours), inactive types in a `HiddenItemsFooter` "Inactive (N)", "Delete this shift type" at the bottom of the sheet and refused while anyone is on it; the chip colours are eight `--shift-n-bg/-ink/-line` tokens in `index.css`, picked by the type's id; the times are edited in `ShiftTimesEditor` as **Continuous** — start, end and an optional lunch, "7h working" — or **Split** — session 1 and session 2, "8h 30m working · 3h 30m gap"; `shiftDraft.ts` maps both to the same four fields, `start_minute` = session 1 start, `end_minute` = session 2 end, `default_break_start_minute` = session 1 end, `break_duration_minutes` = the gap, with no schema change; Split needs a gap of at least 2 hours and a Continuous lunch must be under 2 hours so the card's "SPLIT SHIFT" label (`formatShiftSummary`, break ≥ 120) always matches the mode it was edited in; a clinic with no templates is offered "Add suggested shifts" — Morning 8:00–4:30, Evening 12:30–9:00, Split 8:30–1:00 & 4:30–8:30 — once, except on a one-login plan; the Team card's schedule line names the source: assigned shift, custom hours or clinic default hours, and clinic default lists the clinic's own sessions when it closes at midday) and `ShiftAssignmentsSection` (per-therapist current assignment, a pending-request badge showing the requested shift + weekdays or the actual custom hours / "Reset to clinic hours", the therapist's note, Approve, and Decline with an optional reason). Team member cards display real schedule summaries (`describeSchedule`: template name and days or own intervals; headlines "Own hours" / "Clinic hours") and an "Edit hours" button. **One sheet sets hours** (`ShiftSheet.tsx`, on the shared `SheetDialog`, loads its own data): opened for one person (active or not) from the Team member card or a Weekly shifts row, or with `therapistId` null from "+ Assign shift" (people picker, several allowed). A `Segmented` **Shift type | Own hours | Clinic hours** (Own hours only for one person; Shift type only when active types exist): Shift type lists the types as radio rows with their times, then 7 day chips with Open days · Mon–Fri · Clear and an "Adds Sat · Removes Mon" line, and "Change lunch time" for a type with a lunch under 2 hours (checked to fit the shift); Own hours shows `WorkingHoursEditor` (`components/schedule/WorkingHoursEditor.tsx`, extracted from `WorkingHoursSheet`, which still uses it) inline, no second dialog; Clinic hours says which hours apply. Save is disabled until something changes and runs the outside-hours check first. Editing replaces the rows of the picked type, or, when switching to a type the person isn't on, the rows the sheet opened on (one `assign_shift` call per row, as the RPC takes one id); assigning to several people replaces nothing. Picking a second type the person is already on loads its own days. Someone on a hidden type opens with nothing picked and a note saying so. `AssignShiftDialog` and `SetWorkingHoursFlow` are gone. **One therapist:** a clinic with a single active therapist (10 of 15 live clinics) sees a **Working hours** card instead of the roster tools (`SoloWorkingHours`: their week, Monday to Sunday, "Clinic closed" on closed days, and "Edit hours" opening the same `ShiftSheet`), and no Shift types card until it has a shift type. **Weekly shifts card** (`ShiftCoverageGrid`, a `SectionCard` with "+ Assign shift"): from the tablet width (`tab:`, 744px) a table whose whole row opens the therapist's `ShiftSheet` (full names wrap, "Edit ›" on hover, footer **On shift** "3 people / 21h total" or amber "No one"); below it one card per therapist (full name, "40h / wk", the `describeSchedule` line, a Mon–Sun dot strip: on / off / clinic closed) that opens the same sheet. A clinic open in two sessions gets an amber "Evening gap"/"Morning gap" under the day (table) or a one-line note (phones) when no one on shift covers a session (`uncoveredSessions`). Cells show the span of intervals (e.g. `9–5`) rather than "Custom". A therapist on clinic hours is counted from the clinic's own sessions that weekday (`clinicSessionsOn` in `shiftUtils.ts`, shared with `describeSchedule`), so a clinic open 9–1 and 4–8 counts 8 hours, not 11, and the cell reads `9–1 & 4–8`. **Assigning warns first:** before `assign_shift`, own hours or a reset to clinic hours, `ShiftSheet` works out the therapist's hours after the save on the device (`hoursAfterShiftAssign`, mirroring `apply_shift_hours`) and, when upcoming appointments fall outside them (`appointmentsOutsideHours`), asks "N upcoming appointments fall outside these hours" with Save anyway / Cancel; it never blocks, and the appointments stay booked. Schedule view: admin/front desk see a "N pending shift request(s). Review" banner linking to Settings → Team whenever any request is pending. Therapist side: `ShiftRequestSheet` (account menu → My working hours), which displays a "Your current schedule" block (headline, change notice, Mon–Sun hours with breaks, pending request, declined request with note), break control, and the request form with `WorkingHoursSheet` fallback.
+Deltas always sum to zero **within a single `monthly()` call**, so
+`total.netPostTaxPaise` is untouched, and `sum(rows.netPostTaxPaise)`
+always equals `total.netPostTaxPaise` for every report period — with no
+exception, unlike an earlier version of this doc that carved one out for
+cross-month packages (that carve-out described the bug, not a real
+limit).
 
-#### `user_seen_markers`
+This is the one number used everywhere a therapist's own "how much revenue
+did I generate" is shown — Trends KPI/chart, Therapist Comparison (both the
+trend and the live table — which also gained a `Post Tax {own}` column and a
+Total row alongside Net, so the reconciliation is visible there too, not
+just on the Monthly Statement), and the Monthly Statement's "Net" column
+(shown unconditionally, unlike "Shared" which stays behind the
+`enableTherapistSplit` opt-in). There is no separate "gross attributed
+revenue, ignoring splits" concept anymore — that used to be a parallel
+`attributedRevenuePaise` field/column, folded into `netPostTaxPaise` instead
+so there's one lens, not two.
 
-Per-user "I have seen X up to <time>" markers behind the notification bell's "new" counts, so they follow a person to every device (migration `20261018120000_user_seen_markers.sql`, Dexie `version(24)`). One row per (user, clinic, marker): `id text` (**deterministic** `"<user_id>:<clinic_id>:<marker_key>"`, enforced by a check constraint, so two devices write the same row), `user_id`, `clinic_id`, `marker_key` (`feedback` | `therapist_appointments`), `seen_at`, `created_at`, `updated_at`. RLS: a user selects/inserts/updates only their own rows (`user_id = auth.uid()` and `is_clinic_member`); no delete policy. A `before insert or update` trigger (`user_seen_markers_guard`) makes `seen_at` **only move forward** and never more than 5 minutes past `now()` (a stale device can't undo a newer look; a wrong clock can't silence the bell), and sets `updated_at`. In `ALL_SYNCED_TABLES` and `CLIENT_WRITABLE_TABLES` (outbox), published to realtime. **Client:** `repos.userSeenMarkers.markSeen/get`; `scheduleSignals.ts` hooks (`useNewFeedbackResponseCount`, `useNewLowRatingFeedbackCount`, `useNewTherapistAppointmentCount`) take the user id and count items newer than `effectiveSeenSince(marker, legacy)` (`domain/seenMarker.ts`): the newest of the synced marker and any old per-device `db.meta` value (carried over into the synced marker once, then deleted), or, with neither, only the **last 30 days** so a cold device never shows years of feedback as new. Counts read **0 until this device has synced once** (no flash). `SchedulePage` stamps the marker on open.
+**Pay base — one function for each therapist's money** (`src/domain/payBase.ts`).
+Both mechanisms live in ONE pure module, never re-implemented elsewhere:
+`attributionMovements(input)` returns every therapist-to-therapist
+`Movement` for a `[from,to]` window (`mechanism` `line_share` |
+`manual_split` | `package_attribution`), each carrying the gross,
+clinic-share and post-tax amount moved (and `repaired: true` on a
+`line_share` from repaired shares, below); `payBaseByTherapist(input)` puts
+every in-window visit's billed amounts under its primary therapist and
+applies every movement (equal and opposite, so Σ over therapists always
+equals Σ over visits on all three bases). Input is
+`{ visits, packageGroups, items, credits, splitEnabled, from, to }`
+(`items` / `credits`: `visit_items` / `visit_credits` rows by visit id, for
+the window's visits AND every package group's visits; empty maps = every
+visit is a visit without lines, i.e. the pre-lines behaviour exactly). The
+function is pure, so callers fetch everything themselves —
+`loadPayBaseInput` in `reportService.ts` (package groups via
+`repos.visits.listByPackageGroup`, then ONE `listByVisitIds` call per child
+table, plus the clinic's `enableTherapistSplit`, default on); the audit uses
+the same loader. Rules:
+- **A visit with live credit rows** moves one `line_share` per non-primary
+  therapist, from the primary: gross = that therapist's ₹ share; clinic share
+  and post-tax = the same proportion (share ÷ bill) of the visit's own
+  figures, split over all the visit's shares (primary at index 0) with
+  `largestRemainderRupees` (`src/domain/money.ts` — the ONE proportional
+  money-split rule, also behind `lineNets` and the package base: floor each
+  part's whole rupees, leftover rupees to the largest remainders, ties to
+  the lower index, zero weights last, stray paise to the next in line), so
+  each base sums exactly to the visit's figure. Credit rows replace the
+  legacy split — the two never both apply. Rows are valid only if they
+  include a row for the primary, hold no negative share and sum to the bill;
+  otherwise they are recomputed with `autoCredits(lines, primary, bill,
+  { splitEnabled })` for the report, and every movement from them carries
+  `repaired: true`. A repair that moves nothing (e.g. everything lands on
+  the primary) produces no movement and so **no audit row** — the repair is
+  then invisible in the audit.
+- **A visit without credit rows** keeps the legacy formula, so closed months
+  reproduce to the rupee: `sharedPct` moves `roundToRupeeHalfUp(amount ×
+  sharedPct / 100)` of the bill, clinic share and post-tax each
+  (`manual_split`); no split → nothing moves.
+- A package session moves `perSessionShare` of clinic share and post-tax
+  (above), and **no gross** (so `Shared` is exactly the revenue-share /
+  legacy-split movement).
+- **A share on a paid service.** Any non-package line may carry `session_share_therapist_id` + `session_share_pct`
+  ("Share" pill on a service row). `autoCredits` gives that colleague `roundToRupeeHalfUp(line net × pct / 100)`
+  and the line's deliverer the rest, so the shares still total the bill (₹2,000 done by Prem shared with BM at 30% →
+  Prem ₹1,400, BM ₹600; with a ₹200 discount the % applies to the ₹1,800 net → ₹1,260 / ₹540). It flows through the
+  visit's credit rows and `line_share` movements like any other share; `autoCredits` ignores the share on a PACKAGE
+  line (below) so nothing counts twice, and ignores it when the clinic's split is off. A visit whose shares were
+  edited manually keeps them (Edit split wins). Exact ₹ amounts: Edit split after saving.
+- **A colleague's part of a package session.** A package line may carry the same two columns
+  (New Visit / Edit visit: "Share" pill on a package row, with the clinic's therapist split on). The
+  session's per-session share then splits: the helper gets `roundToRupeeHalfUp(share × pct / 100)` of the clinic
+  share and of post-tax, the runner (the line's deliverer) keeps the rest, both paid by the biller as separate
+  `package_attribution` movements (the helper's carries `packageRole: 'helper'`, both carry `sessionSharePct`);
+  a recipient who is the biller moves nothing. It works on any session including the billing visit's own, is
+  ignored when the split is off, and a line without the columns behaves exactly as before. The audit's Basis reads
+  "Session 2 of 3 · Dr B helped (40%) · from Dr A's ₹3,000 package billed …" / "run by Dr C (keeps 60%)". The next
+  session of the same package starts with the last session's share (`lastPackageShare`, if that colleague is still
+  active), editable and marked "Same as last session".
+`reportService` (Shared / Net / `netClinicSharePaise`) and the attribution
+audit both read from it; future payroll will too. **Never compute
+therapist attribution anywhere else** — add an input to `PayBaseInput`
+instead. `TherapistMonthRow.netClinicSharePaise` is the clinic share after
+the same movements (the payroll base); like Net, its Total equals the
+billed `clinicSharePaise`.
 
-#### `user_push_preferences`
+**Manual Shared and package attribution move money on different bases.**
+The `Shared` column is a % of the **gross** bill; the amount actually
+reflected in `Net` for the same split is the same % applied to
+**post-tax**. Same visit, two different numbers by design — `Shared` is a
+useful gross reconciliation figure against the original bill, `Net` is the
+real take-home. The Monthly Statement's Shared column tooltip states this
+explicitly so it doesn't read as the two disagreeing by mistake.
 
-Per-person switches for push alerts (migration `20261018150000_user_push_preferences.sql`, Dexie `version(25)`). A fourth category, **`hide_patient_names`**, was added by `20261021110000_push_hide_patient_names.sql` and is the one switch that is **off by default** (a row with `enabled = true` means "hide"; `PUSH_CATEGORY_DEFAULT` in `send-push/preferences.ts`). **Everyone is on by default; a row exists only once someone has chosen**, so a new alert type needs no backfill. One row per (user, clinic, alert): `id text` (**deterministic** `"<user_id>:<clinic_id>:<category>"`, enforced by a check constraint), `user_id`, `clinic_id`, `category` (`booking_request` | `appointment_changes` | `low_rating_feedback`), `enabled`, `created_at`, `updated_at`. RLS: a user selects/inserts/updates only their own rows (`user_id = auth.uid()` and `is_clinic_member`); no delete policy (switch back on with `enabled = true`); a `before insert or update` trigger keeps `updated_at` server-authoritative. In `ALL_SYNCED_TABLES` and `CLIENT_WRITABLE_TABLES` (outbox), published to realtime; partial index on the "off" rows for the lookup below. **Server:** `send-push` resolves recipients as before, then `withoutSwitchedOff()` drops anyone with an explicit `enabled = false` row for that kind's category in that clinic (**fails open**: a lookup error sends the alert rather than losing it). **One shared mapping:** `supabase/functions/send-push/preferences.ts` (dependency-free) holds the categories, the `kind -> category` map (all four `appointment_*` kinds are `appointment_changes`), the screen copy and `pushCategoriesFor(role, hasTherapistProfile)`; the edge function and the app (`src/domain/pushPreferences.ts` re-exports it) both import it, and a typecheck guard in `pushPreferences.test.ts` fails if a `PushKind` has no switch. **Client:** `repos.userPushPreferences.listForUser/setEnabled`; `MyNotificationsSheet` shows the switches. Email (`therapists.email_appointment_updates`) is a separate switch.
+**Attribution audit view** (`attributionAuditService.ts`,
+`AttributionAuditPage.tsx`, Reports → "Attribution audit" tab): a
+per-transaction ledger for a month — every rupee any mechanism moved,
+with the visit, patient, from/to therapist, and gross/post-tax amounts —
+so a disputed Shared or Net figure can be traced back to the specific
+visit(s) that produced it, rather than taken on faith. Built from the
+same `loadPayBaseInput` + `attributionMovements()` output `reportService`
+aggregates (same source visits, lines and shares, same in-window scoping for
+package attribution; the movement → entry mapping is an exhaustive `switch`) so the list
+always sums to the same deltas that produced that month's Net figures. A **Basis** column
+shows what the moved amount is a share OF — a bare "₹500" moved between
+two names is unverifiable on its own: for `manual_split`, the full visit
+bill and the % applied; for `line_share` ("Revenue share"), the full visit
+bill (gross is the therapist's ₹ share of it; entries from repaired shares
+show a **Repaired** tag, `AttributionEntry.repaired`); for
+`package_attribution`, the package's price (its package line's net, or the
+billing visit's bill for visits without lines), the package's declared session count, and which session
+number triggered this row (e.g. "Session 2 of 3 · ₹1,500 package"). Gross
+is null for every `package_attribution` row by design — continuation
+sessions are billed at ₹0, so only a Post-Tax share (derived from the
+billing visit) ever moves there; the UI explains this via a tooltip on
+the empty cell rather than leaving it unexplained.
 
-#### `service_catalog`
-```sql
-id               uuid PRIMARY KEY
-clinic_id        uuid NOT NULL (FOREIGN KEY → clinics.id)
-category         text NOT NULL — free text, autocompleted client-side
-name             text NOT NULL
-session_count    int NOT NULL (default 1, package pricing)
-base_price_paise bigint NOT NULL
-active           boolean NOT NULL (default true)
-default_location text NOT NULL DEFAULT 'clinic' — clinic, home or ward: where this service usually happens
-duration_minutes smallint (NULLABLE, 1–480) — optional length of one session
-default_location  text NOT NULL (default 'clinic'; clinic|home|ward) — where the service usually happens: the starting Place on a booking, set in the service form's "Usually done at" (only shown when the clinic has more than one place)
-                 (per session for a package); snapshotted onto visit_items
-validity_days    smallint (NULLABLE, 1–730) — package only: optional "Valid for (days)"; null = no expiry
-departments      text[] (NULLABLE) — department ids (clinic, home, ward) offering this service; null or all = everywhere
-created_by, updated_by  uuid (NULLABLE)
-updated_at       timestamptz NOT NULL
-```
+The audit tab also has a **therapist filter** (rows where they gave or received) and a patient search, a
+**Gave / Received / Net change** summary per therapist, and **Download CSV** of the visible rows (pure helpers in
+`features/reports/attributionAuditView.ts`). A package row's Basis names the runner, the biller, the package
+price and the date the package was billed (`AttributionEntry.billingVisitDate`), e.g. "Session 2 of 3 · run by
+Dr B · from Dr A's ₹3,000 package billed 23/10/26". The Monthly Statement's Shared cell and the negative-Net
+"Why?" link open the audit for that month filtered to that therapist (`/insights?tab=audit&therapist=`).
 
-#### `patients`
-```sql
-id                    uuid PRIMARY KEY
-address               text (NULLABLE) — one optional free-text address, for home visits
-clinic_id             uuid NOT NULL (FOREIGN KEY → clinics.id)
-mrno                  text NOT NULL
-mrno_source           text NOT NULL — 'hospital' | 'auto'
-name                  text NOT NULL
-age                   int (NULLABLE)
-sex                   text (NULLABLE) — 'M' | 'F' | 'Other'
-phone                 text (NULLABLE) — searchable everywhere, but only
-                       *displayed* on Patient Profile, not the Patients list
-email                 text (NULLABLE) — "More details" section
-alt_phone             text (NULLABLE) — alternate phone; also matched by search
-address               text (NULLABLE) — one optional free-text address for home visits; asked and saved only while the clinic has Home visit on (`homeCareOn`)
-primary_condition     text (NULLABLE)
-referring_source      text (NULLABLE) — legacy fixed enum, kept only so
-                       patients tagged before referring_source_catalog
-                       existed keep displaying correctly; no longer written
-referring_source_id   uuid (FOREIGN KEY → referring_source_catalog.id, NULLABLE)
-                       — current source of truth for new/edited patients
-referring_source_detail text (NULLABLE)
-no_return_reason_id   uuid (FOREIGN KEY → no_return_reason_catalog.id, NULLABLE)
-follow_up_on          date (NULLABLE) — a review the patient was asked to come back for: a target date, not a held slot
-follow_up_note        text (NULLABLE, ≤ 200 chars)
-follow_up_therapist_id uuid (FOREIGN KEY → therapists.id ON DELETE SET NULL, NULLABLE) — who should see them
-follow_up_set_on      date (NULLABLE) — the day it was set; a visit or confirmed/rescheduled/arrived appointment strictly after it fulfils the follow-up (derived in `domain/followUp.ts`, never stored). Clearing the four columns dismisses it. Index `patients_follow_up_idx (clinic_id, follow_up_on) WHERE follow_up_on IS NOT NULL`.
-deleted_at            timestamptz (NULLABLE) — soft delete
-created_by, updated_by  uuid (NULLABLE)
-updated_at            timestamptz NOT NULL
-```
+**Credits and debits** (`features/visits/CreditsTab.tsx`, **Ledger → Credits**): see the Ledger tabs above. It reads the same `attributionAuditService.monthly` rows (`myRows`, `colleagueTotals`, `creditsSummary`, `clinicTotals` in `creditsView.ts`; post-tax, the pay base) and never shows a visit's bill or a package's price; the admin's Attribution audit in Reports has those.
 
-#### `visits`
-```sql
-id                    uuid PRIMARY KEY
-clinic_id             uuid NOT NULL (FOREIGN KEY → clinics.id)
-patient_id            uuid NOT NULL (FOREIGN KEY → patients.id)
-therapist_id          uuid NOT NULL (FOREIGN KEY → therapists.id)
-visit_date            date NOT NULL
-condition, treatment_notes  text (NULLABLE)
-treatment_ids         uuid[] NOT NULL (default '{}') — which treatment_catalog
-                       entries were performed this visit. The visit-entry
-                       picker (NewVisitPage, EditVisitModal) ranks a clinic's
-                       treatments by how often each was tagged in the last 90
-                       days (dashboardService.treatmentUsageCounts, via
-                       domain/treatmentUsage.ts's rankTreatmentsByUsage) into
-                       a "Frequently used" group plus an alphabetical "All
-                       treatments" rest — only once there are enough
-                       treatments (8+) and some usage history to rank by;
-                       otherwise it's a single alphabetical list as before.
-service_catalog_id    uuid NOT NULL (FOREIGN KEY → service_catalog.id)
-catalog_price_paise   bigint NOT NULL — snapshot at billing time
-actual_bill_paise     bigint NOT NULL
-adjustment_paise      bigint NOT NULL — actual − catalog
-adjustment_reason     text (NULLABLE)
-session_index, package_total  int (NULLABLE)
-package_group_id      uuid (NULLABLE)
-package_validity_days smallint (NULLABLE, 1–730) — copied onto every session; null = never expires (optional package expiry)
-shared_therapist_id   uuid (FOREIGN KEY → therapists.id, NULLABLE) — internal
-                       revenue-split assist, reporting only
-shared_pct            numeric (NULLABLE)
-bm_split_pct, tax_pct, tds_basis  NOT NULL — rate snapshot at billing
-bm_share_paise, post_tax_paise, tds_paise, hv_paise  bigint NOT NULL — computed
-invoice_id            uuid (FOREIGN KEY → invoices.id, NULLABLE)
-pending_payment_note  text (NULLABLE) — "collect later" reason
-patient_consent_confirmed  boolean NOT NULL
-patient_signature_url text (NULLABLE)
-clinical_status       text NOT NULL — 'pending' | 'documented' | 'reviewed'
-consultation_note_id  uuid (FOREIGN KEY → consultation_notes.id, NULLABLE)
-reauthorization_required  boolean NOT NULL
-location              text (NULLABLE) — 'clinic' | 'home' | 'ward' (check `visits_location_check`); null, on most older visits, reads as clinic (`locationOf`). 'ward' only with an admission (check `visits_admission_ward_check`)
-admission_id          uuid NULL → admissions(id) — the inpatient stay this visit is a round of; set <=> location = 'ward'; must be the same patient's and clinic's (`check_visit_admission`)
-credits_mode          text NOT NULL (default 'auto') — 'auto' | 'manual': whether the
-                       visit_credits rows follow the service lines or were edited by hand
-service_lines_count   smallint (NULLABLE, >= 0) — how many live visit_items the visit was saved
-                       with (set by visitService.create / updateLines); null = older visit, no
-                       check. Read by the invoice builder only (since 20261024100000)
-deleted               boolean NOT NULL (default false)
-created_by, updated_by  uuid (NULLABLE)
-updated_at            timestamptz NOT NULL
-INDEXES: clinic+date, patient, clinic+updated
-```
-RLS (since `20261023100000`): select/insert any clinic member; **update** admin, front desk or the
-visit's own therapist (`visits_update`); delete admin or own therapist (`visits_delete`). The soft
-delete (an update setting `deleted = true`) follows the delete rule: trigger `visits_guard_soft_delete`
-(`guard_visit_soft_delete()`, since `20261024100000`) refuses it with 42501 unless the caller is an
-admin or the visit's own therapist (the therapist before the update), or there is no signed-in user.
+**`hv_paise` (Partner Share) is the bill split between the two
+organizations, pre-tax — not "everything that isn't the clinic's post-tax
+take."** `hvPaise = billPaise - bmSharePaise`, so `bmSharePaise + hvPaise
+=== billPaise` always. An earlier formula (`billPaise - postTaxPaise`)
+silently folded TDS into the partner-share figure, since
+`postTaxPaise = bmSharePaise - tdsPaise` — the partner's column read as
+their share plus the clinic's own withheld tax, overstating it by exactly
+the TDS every time. `TDS Deducted` already has its own column, so this was
+a wrong formula, not a missing one. Fixed going forward in
+`computeVisitSplit` (`src/domain/split.ts`); existing rows were backfilled
+live via a flag-gated bypass of the invoice-freeze trigger (migration
+`20260822034435_backfill_hv_paise.sql` — the same `app.allow_invoice_amendment`
+flag `amend_invoice()` uses for `invoice_id` re-points, extended to also
+cover `hv_paise`, since correcting this one snapshot field is the same
+kind of narrow, flag-gated exception; every other financial field on an
+invoiced visit stays frozen either way). `hv_paise` never drives real
+payout logic — the hospital settlement in `MonthlyStatementPage` reconciles
+against `postTaxPaise` only — so the backfill carries no risk to real
+figures, only to a previously-mislabeled report column.
 
-Triggers:
-- `visits_enforce_package_limit` (`enforce_package_session_limit()`): ensures a package cannot exceed its total session limit. Since `20261028210000`, excludes the row itself (`id != new.id`) so upserts (`INSERT ... ON CONFLICT DO UPDATE`) when editing an existing visit session never falsely count the row being updated.
-- `visits_enforce_plan` (`enforce_clinic_plan_on_visit_insert()`): checks monthly visit quotas per clinic plan; also excludes `id != new.id` so editing existing visits does not count against new-visit quotas.
+### 2c. One function for each therapist's money (`payBase`)
+`src/domain/payBase.ts` is the ONLY place that decides how much of a visit's money belongs to which therapist (revenue shares, legacy splits, package attribution). Monthly reports, the attribution audit and any future payroll all read it. **Never re-derive attribution elsewhere**: add an input to `PayBaseInput` instead. See §2b for the rules.
 
-#### `admissions` (inpatient stays; migration `20261108120000`)
+### 3. Sequential Gap-Free Invoices
+- **Server-issued numbers** via `issue_invoice()` RPC
+- **Per-clinic per-FY counter** in `invoice_counters` table
+- **Prevents concurrent duplicates** with DB locking
+- **Online-only** to maintain gap-free guarantee
 
-```
-id, clinic_id, patient_id (→ patients, on delete cascade),
-ipd_no, ward_bed, admitting_doctor        text, all optional ("Ortho ward, bed 12" is one free-text field)
-admitted_on date NOT NULL, discharged_on date NULL (check: not before admitted_on; null = still admitted)
-notes, deleted, created_by, updated_by, updated_at
-```
+### 3b. Invoice Amendments
+A TPA/insurance payer sometimes asks for a corrected bill-cum-receipt on an
+already-issued invoice (e.g. missing visit dates added). Invoices are
+immutable by design (`invoices_immutable` trigger, corrections raise "issued
+invoices are immutable; corrections require an amendment record") — so a
+correction is a brand-new invoice that **supersedes** the old one, never an
+edit to it. Both stay on record for audit; only the latest is what a payer
+should honor.
 
-One OPEN stay per patient: partial unique index `admissions_one_open_per_patient` (clinic, patient) where `discharged_on is null and not deleted`, so two devices admitting the same patient offline cannot both win; the second push is refused. A bed move edits the row in place (no history). A stay can be soft-deleted only while it has no live visits (`check_admission`). **Plan gate (server):** adding a stay needs a plan with the `inpatient` feature (Clinic and Clinic+; `check_admission` refuses Lite and Solo and a read-only plan; the platform kill switch `tier_enforcement_enabled()` turns it off); editing or discharging an existing stay is never refused, and a re-put of an existing id (sync retry, backup restore) passes. RLS: any clinic member reads, adds and edits (like patients); only an admin hard-deletes. Synced like visits: soft delete, tombstone trigger, audit trail, realtime. Client: `Admission` type, Dexie table `admissions` (v27), `repos.admissions` (`get`, `listByClinic`, `listByPatient`, `listOpen`, `put`), in `ALL_SYNCED_TABLES` and `CLIENT_WRITABLE_TABLES`, in the backup (`admissions`, restored after patients and before visits so the outbox pushes a stay before its visits). **Plan feature `inpatient`** (`PlanFeature`; `minimumTierFor('inpatient')` = clinic) & **Clinic beta gate**: Settings → General → Places you see patients disables the Inpatient switch with a **Coming soon** badge for all clinics except `Physio Clinic` (`inpatientAvailableForClinic`); on `Physio Clinic`, it shows an Inpatient switch only on such a plan (a lower plan sees "Clinic plan and above"); a clinic already holding the setting keeps it and can only turn it off. `offersBookingChoice` (more than one *bookable* place) drives the Place pickers and filters, so Clinic + Inpatient alone is no choice. **Admit and discharge (I2).** `admissionService` (`admit`, `update`, `discharge`, `reopen`, `deleteMistaken`, `visitsOf`) writes through the outbox like a visit; pure rules are in `domain/admissions.ts` (`openAdmissionOf`, `dayOfStay` where the admission day is day 1, `admissionDateProblem`, `isDuplicateOpenAdmission`, `repointVisits`). `admit` refuses a patient who already has an open stay on this device; `discharge` refuses a date before the admission or before the stay's last session and a second discharge; `reopen` undoes a discharge unless the patient was admitted again; `deleteMistaken` soft-deletes only while no live visit is on the stay. The patient profile has a **ward stay bar** (`PatientAdmissionBar`): "Admitted · IPD no · ward/bed · Day N" with Edit stay (`AdmissionSheet`, which also holds the quiet "Delete this stay (entered by mistake)" link, shown only with no sessions) and Discharge (`DischargeSheet`); when not admitted, "Admit to ward" (needs Inpatient on and a plan with `inpatient`; an already open stay can always be edited or discharged) and a "Last stay … Reopen" line. **Offline double-admit:** the server's one-open-stay index refuses the second push (`23505`, `admissions_one_open_per_patient`); `sync/engine.ts` then fetches the patient's open stay from the server and `sync/admissionMerge.ts` moves this device's visits onto it (queued to sync, so the foreign key holds), drops the losing stay and its queued pushes in one transaction, and tells staff. A server refusal for the plan (`42501`) reads as a friendly message (`lib/errors.ts`). **Ward rounds (I3).** Workspace → **Inpatients** (`InpatientsCard`, between Appointments and Today's visits) shows only when Inpatient is on (and, on a plan without the feature, only while someone is still admitted): open stays grouped by ward (`wardOf`: the text before the first comma or a trailing "bed 12", case-insensitive; none reads "No ward set"), each with the patient (linked to the profile), bed, IPD no, "Day N", a "Seen today (N sessions)" badge and **+ Log session** / **+ Log another session**. It lists everyone on the ward, not narrowed by All | Mine or Place; it shows loading rows until its data is in. **+ Admit patient** (plans with `inpatient` only) opens `AdmitPatientPicker` (search; a patient already admitted is listed but not pickable) or the Add patient sheet, then the same `AdmissionSheet` as the profile. **Log session** opens `/visits/new?patientId=&admissionId=&repeatVisitId=` (the repeat is the stay's last session): New Visit loads the stay (`activeAdmission`, only while the chosen patient is the stay's own), shows an "Inpatient · ward/bed" tag instead of the Clinic / Home toggle, starts on "Collect later" (inpatient sessions are billed at discharge), and saves with `visitService.create({ admissionId })`, which makes the visit `location = 'ward'` with that `admission_id`; Inpatient without a stay, or a stay of another patient or clinic, is refused there as it is on the server. **Billing a stay (I4; no migration: the clinical snapshot is free-form jsonb).** The ward stay bar's **Bill this stay** (billing access only; while admitted, and after discharge from the last-stay line) opens `IssueInvoiceDialog` with the stay's live sessions that are not on a bill (`visitIds`; refused with "nothing to bill" when they total ₹0; `alreadyCollected` false, so settlement is chosen when issuing: the normal methods, advances, or "Collected by {partner}" when the clinic has a partner that collects). Discharging then asks "Generate bill now / Bill later" when billing access and billable sessions exist. When every billed visit is on one stay the issued invoice's `clinicalSnapshot.admission` (`InvoiceAdmissionBlock`: IPD no, ward/bed, admitting doctor, admitted and discharged dates; `admissionBlockFor`) is a frozen copy, so editing the stay later never changes an issued bill; Edit details keeps it (`EditInvoiceDetailsDialog`) and amend carries the original snapshot. The printed bill's clinical header shows those rows (`admissionRows`) after Place of service, which now reads **Inpatient** (was "Ward"); a bill mixing places names them ("Clinic and Home and Inpatient"). **Hospital slip** (`/invoices/$invoiceId/slip`, `HospitalSlipPrintPage`, `domain/hospitalSlip.ts`): shown as a "Hospital slip" button on a bill with a stay or Inpatient place (`hasHospitalSlip`); an A5 voucher built only from the issued bill (one row per bill line: dates, service × sessions, therapists, charge; total; stay rows; a signature line per therapist and one for the hospital counter), so it always equals the bill. Admit, discharge and ward rounds are built on this in later steps (I2 to I4).
+- **`invoices.supersedes_invoice_id`** — a one-directional forward pointer
+  (new → old) only. The old invoice can never be updated to point at its
+  replacement without violating immutability, so "X is amended by Y" is
+  always derived by querying `where supersedes_invoice_id = X.id`, never
+  stored on X itself.
+- **`amend_invoice()` RPC** mirrors `issue_invoice()`'s membership/
+  entitlement/access checks and gets its own real, gap-free sequential
+  invoice number from the same counter — but accepts visit IDs already on
+  the invoice being amended (in addition to any newly-added, previously
+  uninvoiced visits) and stamps `supersedes_invoice_id`.
+- **`protect_invoiced_visit()` trigger bypass**: re-pointing `invoice_id`
+  on an already-invoiced visit is normally blocked unconditionally.
+  `amend_invoice()` sets a transaction-local flag
+  (`set_config('app.allow_invoice_amendment', 'true', true)`) that the
+  trigger checks specifically for that one field — every other financial-
+  field freeze on an invoiced visit stays fully enforced even during an
+  amendment, so an amendment can only add/re-point visits, never edit a
+  visit's billed amount. The same flag also gates `hv_paise` (extended in
+  `20260822034435_backfill_hv_paise.sql` to backfill the corrected
+  Partner Share formula, §2b) — the only two fields this bypass ever
+  covers; every other check in the trigger's OR-chain is unconditional.
+- **UI**: `InvoicePrintPage` shows a "Superseded by …" banner on an old
+  invoice and an "Amendment to …" banner on the new one, each linking to
+  the other. "Amend this invoice" opens `AmendInvoiceDialog`
+  (`src/components/AmendInvoiceDialog.tsx`), which carries the original's
+  own visits forward and lets staff pick additional uninvoiced visits for
+  the same patient before issuing.
+- **Reporting impact**: none needed — `reportService`/`dashboardService`
+  query `visits` directly, and each visit's `invoice_id` always points to
+  whichever invoice currently claims it, so reports automatically reflect
+  only the latest state.
 
-**Inpatient billing rules (I5; migration `20261110010000_inpatient_wards_and_billing.sql`).** Inpatient sessions (`v.location === 'ward'` or `v.admissionId`) are never collected or invoiced individually per session:
-- **Zero per-session collection:** in `VisitPaymentDisplay`, `SharedVisitCard`, `NewVisitPage`, and `LedgerPage`, inpatient sessions suppress the `Collect ₹X` button, `Ask billing` chip, `Give bill` kebab option, and WhatsApp payment reminders. In `NewVisitPage`, inpatient rounds force `paymentDue = 0` and `showBill = false`, rendering `✓ Added to IP bill · ₹X` (clinic stay billing) or `✓ Session logged · ₹X` (hospital partner billing).
-- **Hospital-billed vs Clinic stay-billed:** when `clinics.ip_billed_by_partner` is true (or clinic has a partner that collects and `ip_billed_by_partner !== false`), the hospital partner handles all inpatient billing. TheraNet only logs sessions and charges for therapist split and clinical documentation: status renders `Logged`, stay billing actions (`Bill this stay`, discharge bill prompt) are hidden, and the Ledger hides Invoices and Daybook tabs in ward view and omits unpaid invoice cards. When `canBillInpatientStay` is true (clinic/rehab centre bills the stay), sessions accumulate as running charges, status renders `IP Bill`, and the stay is invoiced as a batch at discharge or interim. On the Ledger Visits tab, the Unpaid Invoices card is hidden in ward mode (stay bills are managed under the Invoices tab), and the totals bar de-duplicates IP totals to display `IP Bill ₹X` (or `Logged ₹X`).
-- **Workspace department scoping:** in ward mode (`department === 'ward'`), outpatient follow-up reviews and multi-session package tracking are hidden on the Workspace.
-- **Preset wards:** `clinics.wards` (`text[]`) defines preset wards/units in Settings → Care locations (e.g. ICU, HDU, Neuro, Ortho, General Ward). Admission sheet splits entry into structured Ward / Unit (select preset or type custom) + Bed / Room (input).
+### 3c. Voiding an invoice, and the invoice policy
+An amendment can add visits or re-point them but never change a billed amount,
+so a wrong price, patient or date on an issued invoice had no fix. **Void**
+keeps the invoice and its number in the series, marked VOID, and releases its
+visits so they can be corrected and billed again with a new invoice.
 
-#### `visit_items` / `visit_credits` (multi-service, multi-therapist visits)
+- **`void_invoice(invoice_id, reason)` RPC** (`supabase/migrations/20261005110000_void_invoice.sql`): membership / entitlement / `billing_enabled` gates like `issue_invoice()` and `amend_invoice()`, but **admin / front desk only whatever `invoicing_access` says** (`20261001195227_void_invoice_staff_only.sql` — voiding can release another person's invoiced visits and can't be undone, so a therapist can issue and amend but not void; the print page hides the button for them); a reason is required; refuses an invoice that was already amended ("void the latest version") or is already void. It upserts `invoice_payments` to `status = 'void'` (with `void_reason`, `voided_at`) — **no UPDATE on `invoices`**, which stay immutable — and sets `visits.invoice_id = null` using the same `app.allow_invoice_amendment` transaction flag `amend_invoice()` uses (every other frozen visit field stays frozen). It returns the `invoice_payments` row id so the client mirrors the same row. Payments already recorded stay with the visits (they are `payments` rows, not on the invoice), so a fully paid voided visit becomes `collected_no_receipt` and can be billed again.
+- **Void is final everywhere**: `computeVisitPaymentState` treats a visit still pointing at a void invoice as not invoiced (never as paid), and `backupService.restoreBundle` never pushes a status row for a voided invoice, never overwrites one that is void on the device, and releases visits an older backup still links to one — the server rejects client writes to a void row, so a restore would otherwise leave permanently failing sync rows and put released visits back on a dead invoice.
+- **Client**: `invoiceService.voidInvoice()` (online only) calls the RPC then mirrors locally (`visits.markUninvoiced`, `invoicePayments.putLocal`, no outbox). `VoidInvoiceDialog` (reason required; says received money stays recorded) opens from the print page's "Void invoice"; a void invoice shows a VOID watermark, a VOID stamp, a banner with the reason, and no Edit details / Amend / Void actions. The Invoices tab shows a "Void" pill and excludes void invoices from its totals.
+- **Bills after a visit** (the former `clinics.invoice_policy` setting was removed; every clinic behaves as the old `on_request`): a payment is always recorded; an invoice is a separate, immutable document, offered by a **Give bill** button on the saved-visit screen, with the Needs receipt list and the Invoices-tab badge always shown. The old `always` (bill step opens straight after a paid visit) and `never_nag` (hide the Needs receipt list) behaviours no longer exist; an old row holding either value is ignored. Display-level only — `issue_invoice()` enforces nothing here.
+- **Saved-visit screen**: **Take payment · ₹X** (while anything is still owed; part payments fine) and **Give bill** (replacing "Issue invoice"; primary once nothing is owed). "Record payment" on an invoice is now also **Take payment** — it is the same dialog (`TakePaymentDialog`) and the same `payments` rows.
 
-Migration `20261023100000_visit_items_and_credits.sql`, Dexie `version(26)`. Both hang off a visit
-(`visit_id → visits.id ON DELETE CASCADE`), sync through the outbox like visits (in `ALL_SYNCED_TABLES`
-and `CLIENT_WRITABLE_TABLES`, published to realtime), soft-delete with `deleted`, carry
-`created_by/updated_by/updated_at` set by `set_updated_at()`, and have the sync tombstone and audit
-(`audit_row_change`) triggers. A visit with no `visit_items` rows (all older visits) is read as one
-implicit line built from its own columns; no backfill.
-```sql
--- visit_items: one row per service on a visit
-id, clinic_id, visit_id   uuid NOT NULL
-position                  int NOT NULL — display order; position 0 = the visit's main service
-service_catalog_id        uuid NOT NULL (FOREIGN KEY → service_catalog.id)
-service_name              text NOT NULL — snapshot at entry
-catalog_price_paise       bigint NOT NULL — snapshot at entry
-price_paise               bigint NOT NULL — the line's price before the visit-level adjustment
-assisting_therapist_id    uuid (FOREIGN KEY → therapists.id, NULLABLE) — null = the visit's
-                           primary delivered it; set = assistant tagged on this service
-duration_minutes          smallint (NULLABLE, 1–480) — snapshot of the service's duration
-is_package_line           boolean NOT NULL (default false)
-session_share_therapist_id uuid (FOREIGN KEY → therapists.id, NULLABLE) — "Share": a colleague who helped
-                           with this service (never the one who did it = assisting_therapist_id ?? visit therapist)
-session_share_pct         smallint (NULLABLE, 1–99) — their % of this service; whoever did it keeps the rest. Both
-                           set or both null. On a PACKAGE line the money moves through package attribution (payBase);
-                           on any other line through the visit's revenue shares (autoCredits). Migrations
-                           20261026100000 (package lines), 20261026110000 (any service). Names kept for sync
-deleted                   boolean NOT NULL (default false)
-INDEXES: visit_id; (clinic_id, updat
-... [truncated for diff preview]
+**"Not invoiced" nudge for a trailing package session** — `issue_invoice()`
+sweeps in every session that exists in a package group *at issue time*
+(including ₹0 continuations), stamping `invoice_id` on all of them. A
+session logged **after** that point never gets swept in, so two ₹0 rows
+of the same package can show arbitrarily different lock state (one 🔒,
+one not) with nothing explaining why — this is exactly the case
+Invoice Amendments exists to fix, but nothing pointed a viewer at it.
+`VisitCardData.packageInvoicePending` (`src/components/VisitCard.tsx`)
+closes that gap: true for a ₹0 package-continuation row whose own
+`invoiceId` is null but a sibling in the same `packageGroupId` already
+has one, rendered as an amber "Not invoiced" pill next to the status
+chip. Computed independently at each of the three places that build
+`VisitCardData` (Ledger, Workspace, Patient Profile) since each already
+shapes its own rows from a different source query — Ledger/Workspace
+check the full package group via `repos.visits.listByPackageGroup()`
+(their loaded visit list is date/day-scoped and would miss an
+out-of-window sibling), while Patient Profile scans its already-loaded,
+unbounded per-patient visit history directly.
+
+### 3c. Adding a Parameter to an Existing RPC Function (Postgres identity gotcha)
+
+Postgres identifies a function by **name + argument types**, not name
+alone. `create or replace function` with a **changed argument list does
+not replace the existing function** — it silently creates a second,
+distinct one alongside it. `issue_invoice()`/`amend_invoice()` needed a new
+optional trailing `p_clinical_snapshot jsonb default null` parameter for
+Billing & Notes Rebuild Phase 1's clinical-context feature; the naive
+`create or replace` approach would have left the old N-arg function live
+next to a new N+1-arg one, and the moment both matched a call (any
+unrefreshed client still sending the old arg set), PostgREST/Postgres can
+no longer tell which one to call — **invoice issuance hard-fails clinic-
+wide for the deploy window**, on the one operation in this app that can't
+be retried offline.
+
+**Correct pattern, used by the migration that added this field**: an
+explicit `drop function <exact old signature>` followed by
+`create function <new signature>`, in the same migration transaction, so
+exactly one candidate function ever exists. PostgREST's own
+missing-key-resolves-to-SQL-default behavior then means an old client
+sending only the original argument set still succeeds against the new
+function (the omitted parameter resolves to its `default`), while a
+refreshed client sending the new key succeeds too. Any signature-scoped
+grant/revoke (e.g. `revoke execute … from anon`, see RLS Hardening in
+Phase-0-era migrations) must be **re-issued against the new signature** —
+it does not carry over from the old one, since as far as Postgres is
+concerned this is a different function, not an edit to the old one.
+
+### 3d. Invoice Clinical-Details Editing
+Amendment (§3b) is the right tool for a correction that changes what's
+being billed — added visits, a different total. Most real-world "fix this
+invoice" requests are narrower than that: a diagnosis was mistyped, a
+physician's registration number was missing. Minting a whole new invoice
+number for a metadata typo is disproportionate, so `clinical_snapshot` gets
+its own narrow in-place edit path instead.
+
+- **`reject_invoice_mutation()` trigger, narrowed**: previously rejected
+  every update unconditionally. Now allows an update through IFF (a) it
+  runs inside `update_invoice_clinical_details()`'s transaction-local
+  `set_config('app.allow_invoice_clinical_edit', 'true', true)` bypass —
+  the same pattern §3b's amendment flag uses — AND (b) no column outside
+  `clinical_snapshot` actually changed, checked column-by-column in the
+  trigger itself as a second line of defense against a bug in the RPC.
+  Every other financial field (amount, line items, invoice number, payment
+  mode, `supersedes_invoice_id`, …) stays genuinely immutable.
+- **`update_invoice_clinical_details()` RPC** — same membership +
+  `invoicing_access` permission check as `issue_invoice()`/`amend_invoice()`
+  (any clinic member when `all_staff`, admin/front_desk only when
+  `billing_staff`), `security definer` so it can bypass invoices' select-
+  only RLS policy the same way the other two invoice RPCs do.
+- **`invoices` now carries the generic `audit_log` trigger** (see §M0's
+  `audit_row_change()`), added in the same migration. It was deliberately
+  excluded when `audit_log` first shipped, on the reasoning that a fully
+  immutable table could never produce a meaningful before/after row — that
+  reasoning no longer holds now that one field can change, so every
+  clinical-details edit gets a genuine before/after audit row like any
+  other editable table.
+- **UI**: `EditInvoiceDetailsDialog` (see "Editing clinical details after
+  issuance" in §3) — reachable from `InvoicePrintPage`'s "Edit details"
+  button, hidden once an invoice is superseded (same guard as "Amend this
+  invoice").
+- Migration: `20260827000004_invoice_clinical_edit.sql`.
+
+### 4. Walk-In MRNO Auto-Generation
+- **Sequential per clinic per year**: `PREFIXYY-NNNN` (W26-0001, W26-0002)
+- **Sequence derived by scanning** existing walk-in MRNOs (no running counter)
+- **Naturally resets each January** when YY changes
+- **Auto-widening** past 9999 via padStart no-op behavior
+- **Collision retry loop** for offline generation safety
+
+### 5. Episode of Care via Enrollments
+- **patient_module_enrollments** tracks when a patient enters/exits a clinical episode
+- **Consultation notes** linked to enrollment for follow-up context
+- **Carry-forward** logic in follow-up mode uses this enrollment
+
+### 6. Role-Based Access Control (Server-Side RLS)
+- **Three roles**: admin, therapist, front_desk
+- **Postgres RLS policies** restrict table visibility and write scope
+- **Helper functions**: `is_clinic_member()`, `is_clinic_admin()`
+- **SECURITY DEFINER RPCs** bypass RLS where needed (e.g., `issue_invoice()`)
+
+### 7. Audit Trail & Compliance
+- **audit_log table** logs mutations per row (`table_name`, `row_id`, `action`)
+- **old_data / new_data** capture the full before/after row as jsonb
+- **changed_by** tracks who made the change
+- **created_by / updated_by** on financial tables (visits, invoices, payments)
+
+### 8. Soft Deletes for Safety
+- **Patients**: `deleted_at` — soft delete, still resolves in notes
+- **Visits**: `deleted` boolean — hard delete via RPC only
+- **Therapists**: `active` boolean — deactivation, hard delete only if zero visits
+
+### 9. Date Display: Short On-Screen, Full On Paper
+- **"Today" is the local calendar day — `toLocalDateStr(new Date())` (`src/domain/schedule.ts`), never `new Date().toISOString().slice(0, 10)`.** Visit and payment dates are local `YYYY-MM-DD` strings; the UTC date is a day behind from midnight to 5:30 AM in India, which dated an early-morning visit (and its payment) yesterday and made Today's list, Collected and the Daybook disagree. `dashboardService` (`todayWorklist`, `recentVisits`, the repeat-visit lookback), New visit's default date, the payment dialogs' dates and the note baseline all use the local day.
+- **`formatDateDM`** (`DD/MM`, no year) — the default for interactive
+  on-screen dates: visit rows/cards, invoice dates, note editor/list dates.
+  The year is redundant when the date is always close to "now" in context.
+- **`formatDateDMY`** (`DD/MM/YY`) — reserved for dates that can legitimately
+  be a very different year: first/last visit, package start, arbitrary
+  date-range filter text, historical import rows.
+- **All printed/exported documents keep full-year dates unconditionally**
+  (visits CSV, invoice print, monthly ledger print, note print) — they're
+  standalone records that may be reviewed later without app context.
+- Both functions live in `src/domain/fiscalYear.ts`; the choice between them
+  is a per-usage judgment call, not something to change without checking
+  which bucket a given date falls into.
+
+### 9b. iPhone Safe Areas
+
+`index.html` sets `viewport-fit=cover` (with the `black-translucent` status bar), so content runs edge to edge and `env(safe-area-inset-*)` is non-zero. Anything anchored to a screen edge must pad by it: the Shell header (`pt-[env(safe-area-inset-top)]`), the phone tab bar and `<main>` bottom padding, bottom sheets (`pb-[max(1rem,env(safe-area-inset-bottom))]` — `Panel`, `BookSlotSheet` footer, `ReminderSheet`, `WorkingHoursSheet`, `ClosedDaysSheet`, `AppointmentDetailsPanel`), toasts above the tab bar (`bottom-[calc(5rem+env(safe-area-inset-bottom))]`), and the public booking form's pinned bar. New edge-anchored UI should follow the same pattern.
+
+### 9c. Typography — three families, fixed roles
+
+Defined in `src/index.css`; use the classes, never ad-hoc families (`font-serif`, `font-mono`, inline `fontFamily`):
+- **Inter** (`font-display`, semibold, 500/600 loaded, tracking -0.01em; replaced Fraunces, which is no longer loaded or used anywhere) — page and section titles, card titles, the greeting, the Schedule date headline, the Thera.Net wordmark, and **patient names wherever they appear** (visit cards, package cards and table rows, Today appointment and request rows, Ledger).
+- **IBM Plex Sans** (body default) — everything else: labels, buttons, pills, table text, therapist names, times.
+- **IBM Plex Sans with tabular figures** (`font-num`) — money, stat-tile numbers, patient IDs (MRNO), invoice numbers. Every digit is the same width so columns line up, and the commas stay narrow (the earlier IBM Plex Mono gave each comma a full digit cell, so "₹1,50,000" looked gappy). IBM Plex Mono is now only used where a code should look like code (the booking link, clinic code field).
+- **Table cell typography** (`td`, `tdNum`, `thNum`, `cellSub` in `components/ui.tsx`): the value a column is about is **14px** (`td` for text and dates, `tdNum` for amounts, right-aligned under a `thNum` header, ink colour, regular weight); a second line under it ("3 visits", "₹500 due", an ID under a name) is **12px** (`cellSub`, muted, or a status colour). The Visits table, the Patients list (Last visit and Bill), Invoices, Daybook and the reports all follow it. `components/tableTypography.test.ts` reads the source and fails when a table cell shows a primary date or amount at 12px or smaller.
+- Weights actually loaded: Inter 500/600, Plex Sans 400/500/600, Plex Mono 400/500. Use `font-semibold` at most, never `font-bold` (700 is not loaded, so the browser fakes it); the Settings screens are already swept, other screens still have some `font-bold`.
+
+### 9c2. Buttons, pills and chips (`components/ui.tsx`)
+
+One set of shared styles; nothing hand-rolls a pill or a chip.
+- **Shape says the level.** Rounded rectangles (`btnPrimary`, `btnSecondary`) are the page's own buttons (New visit, Book in the header, Save in a dialog). Pills are one row's actions (a visit, a bill, a request, a follow-up).
+- **One size for row actions:** the compact ladder `pillSmPrimary` (the main action; one filled pill per row), `pillSmAccent` (teal outline), `pillSmNeutral` (quiet), `pillSmAttention` (amber, still to do), `pillSmDanger` (destructive), plus `pillSmDue` / `pillSmOverdue` for Collect. 24px tall, 12px medium text, no shadow. On a touch screen an invisible band (4px above and below, 2px at the sides, `pointer-coarse:`) makes each 32px to tap without growing on screen; the usual 8px gap keeps neighbouring bands apart. The full-size `pillPrimary` / `pillAccent` / `pillNeutral` / `pillAttention` / `pillDanger` (32px) stay only beside a card title ("+ Awaiting", "Schedule →", Hide / Show) and in empty states.
+- **Pill = you can do this; text = where things stand.** Statuses (Draft, ★ Responded, ✓ Feedback sent) are plain text or a tinted `Pill` badge, never an outlined pill that looks pressable. At most three pills per row; a rare action (Mark outstanding on a bill) goes into the row's `KebabMenu`.
+- **Choices**, always with `aria-pressed` (or `role="tab"` + `aria-selected`): `segTrack` + `segOption(active)` to switch a view (All | Mine, Place, Follow up tabs, Past | Upcoming, report periods and Compare); `filterChip(active)` to narrow a list or pick values (only the chosen chip is filled; a multi-pick adds "✓ "); status-coloured chips (Schedule feedback status, History outcomes) keep their own colour and get `ring-1 ring-current` when chosen. A count sits inside the chip via `ChipCount` ("Due 3"), never "(3)". Form choices in sheets (follow-up date, sessions, validity) use the same filter look at a larger, form-sized height.
+- **Amber text uses `--amber-strong`** (#80591a, 5.3:1 on `--amber-light`); `--amber` stays for borders, fills and the decorative stat icon. No raw hex colours in components.
+
+### 9d. Page titles
+
+A top-level page doesn't repeat its name as a big heading when a visible nav item already names it: the `<h1>` is screen-reader only (`sr-only`). That's Schedule and Ledger at every width (bottom bar on phones, top nav from `sm:`), and Patients and Reports from `sm:` (`sm:sr-only`). Patients and Reports are reached through **More** on phones, where nothing else names them, so they keep a compact `text-lg` title there. Workspace's greeting is its title. Settings, More and detail pages keep a visible `text-lg` title. The Ledger's "+ New visit" button shows from `sm:` only — the phone bar's + is New visit.
+
+**Patient profile — care place and bills** (`PatientProfilePage`): (1) *Home address* — `PatientAddressLine` under the Patient ID line, only when the clinic has Home visit on and the patient has an address, with `CopyAddressButton` (the same button the appointment panel uses); no map link. (2) *Place* — `placeLabelFor(clinic, record)` (`domain/careLocations.ts`) gives "Home visit" / "Inpatient" for a visit or appointment away from the clinic and nothing otherwise; it is shown only when the clinic offers more than one place, so a clinic-only clinic's screens are unchanged. It appears on the Next appointment strip (time written in the clinic zone by `formatAppointmentWhen`) and on past visits (`VisitCardData.placeLabel`; a "Place" row on the card, under the service in the table). (3) *Invoices tab* — `PatientViewTabs` (`Visits (n) | Invoices (m)`, a real tablist; `?view=invoices` in the URL so Back from a bill returns to it) shown only when `usePermissions().invoicingOnPlan && invoiceRoleOk`; `invoicesForPatient` (`domain/patientInvoices.ts`) picks the patient's bills by the permanent id in the invoice snapshot **or** through a non-deleted visit billed on it (bills issued before the snapshot kept the id have only the visit link); `m` leaves out superseded bills. `PatientInvoicesList` shows number, date, total, status (`invoiceDisplayStatus`, one place for the Paid / Partially paid / Outstanding / Superseded / Void label and colour, shared with the Ledger's Invoices tab), `X collected · Y due` for a partly paid bill (`invoiceBalance`), **Print** (opens the bill with `from=/patients&patient=<id>`, so its Back goes to the profile's Invoices tab), **Take payment** (outstanding, not superseded, a visit still exists, `canCollectPayment`) and **Send WhatsApp reminder** (`features/invoices/remindToPay.ts`, shared with the Ledger). The side Payments card links "N bills · View".
+
+**New visit's return target**: `/visits/new` takes `from` (`/workspace`, `/schedule`, `/ledger`, `/patients`), set by whatever opened it — the appointment panel (`returnTo`), Today's Complete visit, the Ledger and Patients buttons, the phone bar's + (the page it's tapped on). Done / Cancel / the invoice print's ← Back return there. Without `from`, a visit opened with a `patientId` returns to that patient's profile (the profile's own New visit button) and anything else to Workspace. Previously every appointment-started visit (which carries `patientId`) ended on the patient profile.
+
+**New visit layout & quick-picks (Phase 1)**:
+- **Responsive breakpoint (`desktop:` at 1000px)**: The two-column layout (sidebar + visit form) switches on at `desktop:` (1000px), not `tab:` (744px). On phones and iPad portrait (768px–834px), the layout remains a single full-width column, avoiding cramped multi-column squeezing and preventing on-screen keyboard collisions. iPad landscape (1024px+) and desktop remain two columns with sticky patient sidebar.
+- **Compact confirmed patient banner**: Replaces vertical SummaryTiles with a compact horizontal ribbon (~60px): Line 1 shows Patient Name, Patient ID (`patient.mrno`), Age/Sex/Condition, `Edit` link, and quick action buttons (`[ ✍️ Start note ]` preserving arrival tracking, and `[ Change ]` at top right). Line 2 folds active package status (`📦 Service (X/Y)`, `Renew soon` badge, `+N more` pill) and last visit summary into a single scannable row.
+- **Quick-pick services**: Top 3 services ranked by usage over the last 90 days (`rankServicesByUsage` in `src/domain/serviceUsage.ts`, `dashboardService.serviceUsageCounts`), falling back to catalog order. Rendered as 1-tap chips above `+ Add another service`; automatically hidden if inactive or already added to the visit. Tapping a package service chip adds a package-purchase row with its catalog price.
+- **Multiple open package chips**: When a patient has $\ge 2$ open packages, `ServiceRows` renders package chips (`[ 📦 Name (X of Y) ]`) so staff can tap to continue any package with one tap rather than dropping to a blank row.
+- **New package while one is open** (`openSamePackage` in `ServiceRows.tsx`): a row that buys a package service (more than one session) while the patient still has a session open on that same service gets one quiet amber line under it — "{name} still has session 3 of 3 on this package. This starts a new one." — with two links, **Use remaining session** (swaps the row for the continuation, keeping a colleague's share) and **Keep new package** (hides the line). Not blocking, because renewing early is legitimate. The general "has an open package" line is hidden while this one covers the same package. **Quick add** (was "Suggested") skips free services (₹0) and a package that is already open.
+- **Patient card details** (New Visit): *Last visit* shows date, service, package session info, and therapist name, with an elevated **[ ↻ Repeat visit ]** action button that pre-fills therapist, condition, notes, treatments, location, and service from that visit in one click. A patient with **no open package but one that just finished** shows "Package — Last package finished 25/10/26 · Exercise Therapy 7 Days (7 of 7 used)" with a **[ + Renew {N}d pkg ]** action button that immediately adds that package service to the visit lines (`lastFinishedPackage` in `draftVisit.ts`).
+- **Treatments "+ N more"** is the last chip of the same row (`MultiToggle`'s `trailing`), not a row of its own. **Services**: "+ Add another service" is a dashed chip under the last service, on the same row as the "Quick add:" chips, left-aligned; it is not shown while a row is still empty (that empty row is where the next service goes).
+- **New Visit layout (unified card for patient and visit context, two columns on desktop)**: the container expands to `max-w-5xl` (1024px) utilizing side whitespace without cramping. The left column is permanently a single unified `SectionCard` (sticky `22.5rem` on `desktop:`): before patient selection, it holds patient search/creation and the This visit context; once selected, it smoothly transitions to patient identity, recessed history well (`bg-[var(--paper)]`), and This visit context with no structural or column jumping. The Place of service segmented toggle (`Clinic` | `Home visit`) sits cleanly to the right of the **This visit** section header (`font-display text-base font-semibold text-[var(--ink)]`).
+- **Navigational header & back button**: Single compact row featuring the outlined `BackLink`-style back button (`‹ Workspace`, `‹ Ledger`, `‹ Schedule`, or `‹ Patients`), the `New visit` `<h1>` title immediately beside it, and the live amber `● Unsaved changes` badge to the far right. Patient identity is housed cleanly within the dedicated patient card in the left column without redundant subtitle duplication.
+- **Unsaved changes & discard confirmation**: Intercepts in-app navigation (`Workspace`, `Ledger`, `Schedule`, `Reports`, `Settings`), browser back/forward, and form Cancel/Back actions via TanStack Router's `useBlocker` (`withResolver: true`). If dirty, opens a styled `<ConfirmDialog>` ("Discard this visit? You have unsaved changes...") with "Keep editing" and "Discard & leave"; untouched forms exit immediately without prompting.
+- **Start clinical note integration**: `StartVisitSheet` portals directly to `document.body` (`z-50`), eliminating background bleed-through. When opened from New Visit with a confirmed patient, it displays the patient's identity tile directly, tailors actions to "Start note" and "Cancel", and seamlessly creates the walk-in and transitions to Core Assessment note editor.
+- **Treatments folds once** (`shouldFoldTreatments`, `visibleTreatmentOptions` in `draftVisit.ts`): the chips are one list (most used first, the first six plus anything ticked, "+ N more" for the rest) with "Other treatments / notes" below. When a service is chosen after something was ticked or typed, the card folds to one line ("Exercise Therapy · SMR/MFR · FM An/Re", **Edit ▾**); never while ticking, never again once re-opened, and open again for the next patient. **Done ▴** folds it by hand.
+- **Balance due line** in the patient card: "Balance due ₹2,000 · 1 unpaid visit" (amber) from the patient's own visits by the Ledger's rule (`patientDue` in `domain/patientDue.ts`: `computeVisitPaymentState` + `visitDuePaise`, so it cannot disagree with the Ledger or Workspace).
+- **Patient card** (New Visit): structured hierarchy. *Header*: name (`font-display`) + Edit link (Change button at the right), then "Patient ID <span className="font-num">W26-0002</span> · 45y · M" (condition deduplicated to the interactive condition selector). *Recessed History Well* (`bg-[var(--paper)]`): contains open packages (progress dots, started date, payment badge) or finished package with `[ + Renew {N}d pkg ]`, and last visit with payment badge, session index, who treated, treatments, and `[ ↻ Repeat visit ]`. Elevated white pill action buttons (`bg-[var(--surface)]`) pop out against the well background. Bottom full-width action provides the clinical bridge (`Start a note first`).
+- **Therapist default skips people who have left**: a returning patient's last therapist is the default only while still active (`lastActiveTherapistId`); otherwise the logged-in therapist is used. Before, an inactive therapist was picked but the field (active therapists only) looked empty while the visit would have been credited to them; Save now also refuses a therapist who isn't in the list ("Choose who treated the patient.").
+- **Messages**: "Choose a patient first, or add a new one.", "Choose who treated the patient.", "Check the service marked in red.", "Add a reason for the discount or extra.", "Choose a service." / "Choose a service for each row, or remove the empty one.", "Only one package per visit — remove X or the other one.", "Enter their share (1–99%).", "Package session 3 of 7 · ₹0", "First visit". The same wording is used in Edit visit.
+- **Open package line** (no package on the visit yet): "**Open package:** Advanced Therapy 3 Days — 1 session left (2 of 3 used)." with **Use a session for this visit (₹0)**; with two or more: "**Open packages:** Aravind has 2. Use one for this visit (₹0):" and a chip per package ("Advanced Therapy 3 Days · 1 session left"). Replaces "has an open package (session 3 of 3). It isn't used on this visit. Add package session", which did not say which package or what the link does.
+- **A share's empty % is not an error until it matters**: a share just added shows no "Enter the % to share." (and no red card) until its % box is left empty or Save is pressed (`revealProblems` on `ServiceRows`, set by a failed Save); the box starts empty, not with a "0" placeholder that read as 0%.
+- **Payment layout**: Row 1 keeps `[ Collected now | Take payment later ]` and payment method chips (`[ UPI | Cash | Card | Other ▾ ]`) side-by-side without wrapping when UPI is selected. Row 2 holds `[ 📷 Show UPI QR ]` and "Scan to collect ₹X directly to clinic UPI" cleanly underneath.
+- **Integrated Total & Save within Payment card (Unified Checkout)**: Services card contains pure clinical services without any billing or discount clutter. All billing math and payment options live in the Payment card. Directly beneath the payment method and UPI QR controls, `BillAdjustmentFields` provides the compact adjustment bar with a joined pill `[ ₹ | % | 10 ]` and 1-tap reason quick-pick chips (`[ Loyalty ] [ Package / Bulk ] [ Staff / Family ] [ + Other... ]`). In the flush recessed footer (`-mx-5 -mb-5 mt-4 rounded-b-2xl border-t border-[var(--border)] bg-[var(--paper)] px-5 py-3.5 space-y-1.5`): (1) Single clean summary line directly above total combining service breakdown and discount math (`₹5,400 (Advanced 3 Days) − ₹540 discount (10% · Loyalty)`, or `1 service · Advanced 3 Days · Exercise Therapy` when no discount), (2) Big price before label (`₹4,860 TOTAL` in `font-num text-2xl font-extrabold`) left-aligning numbers cleanly, (3) Clean `Save visit` button without `<kbd>` badge clutter with hover shortcut (`title="Save visit (⌘ + Enter)"`) and responsive proportional layout on mobile.
+- **Service rows and picker**: Every service row is rendered as a clean, unified single card (`rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5`) without nested "box-in-box" borders. When editing/selecting a service, the search input integrates seamlessly with a magnifying glass icon, no redundant "Service" title, and an instant "Cancel" option. Package rows display reassuring per-session clarity and usage badges (`3-session package · ₹1,800/session · Uses 1 of 3 today`). Subtle remove button (`✕`) is consistently available on all rows (clearing the single row to blank search, or removing additional rows). The dropdown list separates name and metadata (left) from price in tabular numerals (right) with sticky category headers and checkmarks for selected items.
+- **Share row layout**: "Shared with" on its own line on phones, then the colleague box, the % box (% sign inside, no spinner) and the remove button on one line, then "Their share of this service ≈ ₹x" (sessions say "session"); from `sm:` the label and controls share one line.
+- **Typography and sizing system**: (1) Section Card titles (`Patient`, `This visit`, `Treatments`, `Services`, `Payment`) and patient names use `font-display` (`Inter` 16px font-semibold); (2) Field labels uniformly use `text-label font-medium text-[var(--muted)]` (13px; hints `text-hint` 11px; captions such as chart rulers and legends `text-caption` 10px on phones and tablets, 11px from the `desktop:` width (1000px) up; the three tiers are defined in `index.css` `@theme` and sit under `text-xs` 12px so secondary text stays clearly below the main information) (`Date`, `Therapist *`, `Condition`, `Service`, `Other treatments / notes`, `Quick add:`); (3) Patient IDs (MRNOs), prices, totals, and rupee values consistently use `font-num` (`IBM Plex Mono` tabular numerals) aligning with Ledger and Invoices; (4) Interactive chips are 32px height with 12px medium text.
+- **Smart compact adjustment drawer (`BillAdjustmentFields`)**: Collapsed by default as `+ Discount / Extra`. When expanded, renders a clean, recessed card (`rounded-xl border border-[var(--border)] bg-[var(--paper)] p-2.5`):
+  1. **Row 1 ("How Much")**: (a) Mode toggle `[ Discount | Extra ]`; (b) Fused compact input + unit toggle `[ 10 | % | ₹ ]` (~84px wide with center-aligned font-num value); (c) Context-aware 1-tap pill presets adapting dynamically to % vs ₹ and Discount vs Extra:
+     - Discount %: `[ 5% ] [ 10% ] [ 15% ] [ 20% ]`
+     - Discount ₹: `[ ₹100 ] [ ₹200 ] [ ₹500 ]` plus smart round-off chip when the subtotal has an odd rupee remainder (e.g. `[ Round to ₹5,000 ]` on ₹5,400);
+     - Extra ₹: `[ +₹150 ] [ +₹300 ] [ +₹500 ]`
+     - Extra %: `[ +5% ] [ +10% ] [ +15% ] [ +20% ]`;
+     (d) Live computed delta badge (e.g. `−₹540` or `+₹200`) right beside presets; (e) Dismiss `✕` on far right.
+  2. **Row 2 ("Why")**: Context-aware reasons with matching `rounded-full` pill geometry:
+     - Discount reasons: `[ ✓ Package / Bulk ] [ Loyalty ] [ Staff / Family ] [ Courtesy ] [ + Other... ]`, auto-linked to `Package / Bulk` when a package is in the cart or `Loyalty` otherwise;
+     - Extra reasons: `[ ✓ Consumables / Tape ] [ Home Visit ] [ Extended Session ] [ Equipment ] [ + Other... ]`, auto-linked to `Consumables / Tape`;
+     - `+ Other...` expands an inline auto-focused input with an instant cancel button.
+  3. Suppresses standalone summary boxes (`hideSummaryBoxes`) when integrated into unified checkout footer.
+- **Therapist label says why** (`therapistReason` in `draftVisit.ts`): beside the Therapist label small grey text reads "Booked" (the appointment's therapist), or "You" (the patient card already names the last visit's therapist, so no label for that default); nothing for a hand-picked therapist. It used to repeat the name already in the field.
+- **Post-save confirmation screen (`VisitLoggedCard`)**: Designed to eliminate mobile "button stack fatigue" (previously 6 stacked full-width outlines) with an aesthetic receipt card and tactile layout:
+  1. **Celebratory Header**: Soft teal checkmark badge `[ ✓ ]` with `Visit logged` in `Inter` (`font-display`) alongside the formatted visit date (`25 Oct 2026`).
+  2. **Recessed Receipt Card**: Includes Patient Name, Patient ID, repositioned top-right `[ ✎ Edit ]` subtle pill button, package progress indicator with filled/open visual dots (`● ● ○ Package session (2 of 3) · ₹0`), and metadata grid (Service, Date, Therapist).
+  3. **Primary Hero Action**: Single full-width solid teal CTA for the immediate priority action (`Take payment · ₹X` if owed, else `▤ Add clinical note`, else `🧾 Give bill`).
+  4. **Compact Secondary Action Tile Grid**: 2- or 3-column tactile icon tiles for remaining patient actions (`[ 🧾 Give bill ]`, `[ ☆ Request review ]`, `[ 👤+ Another visit for Patient ]`) saving ~130px of vertical height.
+  5. **Split Bottom Navigation**: Single split row pairing `[ Done ]` (4 cols) and `[ 👤+ Log visit for next patient ]` (8 cols) side-by-side.
+- **Phone header**: on phones the app header is hidden on `/visits/new` (`shouldShowPhoneAppHeader` in `Shell.tsx`; the bottom tab bar is hidden there too) and the page shows a slim sticky header — back arrow (asks before discarding), "New visit · {patient}" and an amber dot while there are unsaved changes.
+
+**Ledger top, two rows at every width**: (1) the Visits / Patients / Invoices / Daybook / Credits switch (a scroll strip with no scrollbar, `.hide-scrollbar`; the open tab is centred in it on every change because five tabs do not fit 360px; the Invoices tab carries no count badge), the patient-filter chip when set, and "+ New visit" on the right (from `sm:`). (2) The Visits toolbar, directly on the page (no card, no field labels): the **date presets on the left**, then on the right search ("Find patient or ID"), therapist select (from `sm:`), a **Filters** button (count badge of active filters, teal when any are on) that expands the three "only" checkboxes (and therapist on phones) in a row below, and ⋮ (Export CSV, Generate report). On phones the presets are their own horizontally scrolling row above search / Filters / ⋮. Landing with `?filter=not_collected` (Workspace's Dues tile) starts on All time with Not collected on and the filters open. The "Includes N unsynced visits" caption shows only while visits are waiting to sync (the header's sync dot covers "all synced").
+
+### 10. Responsive Breakpoints & the Mobile-Card/Table Split
+- **Two custom breakpoints** (`src/index.css`'s `@theme`), not Tailwind's
+  defaults: `tab:` at 744px (iPad Mini portrait — deliberately below
+  Tailwind's `md:` 768px, so the phone/tablet split doesn't misclassify it)
+  and `desktop:` at 1000px. Every "does this count as a working tablet"
+  decision in the app uses `tab:`, so the answer stays consistent app-wide.
+- **Every table needs a phone-card twin.** A bare `<table>` with no
+  `tab:hidden`/`hidden tab:block` pair renders unusably on a phone —
+  horizontal scroll inside a cramped column, not a bug that shows up in
+  typecheck/lint/tests. The established pattern (Workspace's Packages
+  table, Ledger, Patients, Reports, Invoices, Attribution Audit, and —
+  since this pattern's writeup — Workspace's "Expected today" and
+  Requests' Feedback/Appointments tables) is always the same two blocks:
+  `<div className="tab:hidden space-y-2">` of rounded-2xl pill cards
+  (phone, below 744px) immediately followed by
+  `<div className="hidden tab:block overflow-x-auto"><table>...</table></div>`
+  (tab: and up) — same data, same actions, just laid out differently.
+  When adding a new table-shaped list, build both from the start rather
+  than shipping the table alone and coming back for the card later.
+- **Header width budget** (`Shell.tsx`'s header) — the row carries the
+  brand, five nav items, the sync badge, and the account trigger inside
+  `max-w-6xl`, which doesn't fit with full text everywhere at once. These
+  rules keep it fitting, all the way down to a 744px iPad-portrait width:
+  1. Only the clinic pill's name shrinks (truncates; hidden between
+     `tab:` and `desktop:`) — the Thera.Net mark, nav and the
+     sync/account cluster are `shrink-0`, so a tight row never squeezes
+     the things you click.
+  2. Nav item labels show from `tab:` up; below that they're icon-only
+     with `aria-label`/`title` carrying the accessible name (a
+     `hidden`/`display:none` span is skipped by screen readers).
+  3. `SyncBadge`'s text label collapses to just the status dot only while
+     `quiet` (online, nothing queued, nothing failed — `status.syncing`
+     excluded too, i.e. mid-sync ranks as "has something to say") — and
+     even then only below `tab:` (744px), since measured, there's room for
+     the full pill (dot + "Synced") right alongside the nav labels at
+     every iPad-portrait width. The moment there's something to report
+     (offline, syncing, pending, failed) it expands at every width, phone
+     included — a state a person is actively waiting to resolve shouldn't
+     need a tap on a bare dot to read. `SyncStatusBanners` separately
+     covers offline/failure states with a full-width banner regardless of
+     breakpoint or badge state.
+  4. The account trigger's display name is `desktop:`-only (was `sm:`) —
+     below that it's just the avatar initials. This one's still
+     deliberately conservative rather than measured-and-widened like
+     SyncBadge, since the dropdown it opens already repeats the name.
+- **Visit table row backgrounds use one CSS variable on the `<tr>`, applied
+  on every `<td>`.** `VisitCard.tsx` sets `--visit-row-bg` per row and
+  gives each cell the same `bg-[var(--visit-row-bg)]` +
+  `group-hover:bg-[var(--teal-light)]` classes (including the sticky
+  Status column) so stripes and hover stay even — Safari won't reliably
+  paint alternating `bg-[var(--paper)]` / `bg-[var(--surface)]` classes on
+  sticky cells when the class name swaps row to row. Status pills stay the
+  standard rounded `Pill` components; contrast comes from the pill tones,
+  not full-width cell fills.
+- **Sync-freshness caption** (`syncFreshnessCaption` in `syncCopy.ts`) — a
+  shared one-liner ("As of last sync HH:MM." / "Includes N unsynced
+  visits.") for any screen whose numbers are derived from local Dexie data
+  that might be behind the server or ahead of the last-sync timestamp.
+  Unsynced local changes take priority in the copy — "as of 14:02" would
+  understate what's actually showing if newer edits are still queued.
+  Ledger's totals and Workspace's "Collected today" stat both carry it;
+  any other screen aggregating from `visits` (or another synced table)
+  for a number people check repeatedly through the day should too.
+- **A `<button>` needs `uppercase` re-declared, not inherited.** Every
+  sortable column header goes through `SortHeader` (`sortable.tsx`),
+  which wraps the label in a `<button>` so the whole header is clickable.
+  Browsers reset a `<button>`'s `text-transform` to `none` by default,
+  and that reset doesn't inherit through from the ancestor `<th>` — so
+  every sortable header silently rendered in plain case while every
+  plain, non-sortable `<th className={th}>` in the same table correctly
+  showed the `th`/`thNum` uppercase styling, a mismatch easy to miss
+  since nothing in typecheck/lint/tests catches a CSS property silently
+  not applying. Fixed by adding `uppercase` directly to `SortHeader`'s
+  `<button>` class list. The general lesson: a `<button>` (or `<input>`/
+  `<select>`) wrapping styled text doesn't automatically inherit
+  `text-transform`/`letter-spacing` the way a plain element would —
+  re-declare them on the control itself, don't assume the ancestor's
+  class is enough.
+
+### 5. Revenue-Split Change Visibility (Workspace)
+A `hasPartner`/`bmSplitPct`/`taxPct`/`tdsBasis` edit in Settings
+already recomputes every not-yet-invoiced visit's split
+(`recomputeUninvoicedSplits`) — but that recompute was previously invisible
+to anyone but the admin who made it, so a therapist's Net figure could move
+with no explanation. `clinics.last_split_change_at` is stamped by both
+`saveProfile()`/`savePartner()` (SettingsPage) whenever their own
+`splitAffected` check trips; `WorkspacePage`'s `SplitChangeBanner` shows a
+plain-language notice for 14 days afterward, dismissible per-device (Dexie
+`meta` key `splitChangeAck:{clinicId}`, keyed by the exact timestamp so a
+*later* change re-shows the banner even if an earlier one was dismissed).
+
+### 6. Therapist Self-Serve "My Numbers"
+Reports/Monthly Statement are admin/front_desk-only (§ Locked Decisions),
+which previously meant a therapist asking "how much have I made this month"
+needed an admin to run a report for them. `WorkspacePage`'s
+`MyNumbersThisMonth` (visible to any signed-in user with a linked
+`therapists` row, i.e. `useWorkspaceScope().myTherapistId`) calls the same
+`reportService.monthly()` every report page uses, computed live from local
+Dexie, and reads out only that one therapist's own row (`netPostTaxPaise`,
+`visitCount`) — never another therapist's figures or a clinic-wide total —
+so it doesn't widen the admin/front_desk reports boundary, just answers one
+narrower question in real time.
+
+### 7. Attribution Audit Link on a Negative Net
+A package-attribution debit (§2b) can leave a therapist with a genuine
+zero-visit, negative-Net row — correct, but indistinguishable from a bug to
+someone who hasn't read reportService's own doc comment. `MonthlyReportTable`
+accepts an optional `auditLinkMonth`; when set, any row whose
+`netPostTaxPaise < 0` gets a "Why?" link straight to that month's
+Attribution Audit tab (`/insights?tab=audit`). Only `MonthlyStatementPage`
+passes it — the print surfaces (`MonthlyLedgerPrintPage`,
+`MonthlyPerformanceReportPage`) have no in-app navigation to link to.
+
+---
+
+## Deferred Ideas
+
+Recorded so they aren't re-discovered from scratch, not because they're
+scheduled — pick back up only if the underlying need actually shows up.
+
+- **Per-visit or per-location partner/split, not per-clinic.** Today
+  `hasPartner`/`partnerHospitalName`/`bmSplitPct` all live on the `clinics`
+  row — one clinic can have exactly one partner hospital and one split. A
+  practice whose therapists split time across two or more partner hospitals
+  with different splits has to run each as a separate "clinic" in the app
+  today, which fragments the same patients/therapists across accounts.
+  Fixing this properly means moving partner/split from clinic-level to
+  visit-level or location-level — a materially bigger change (schema,
+  `computeVisitSplit` call sites, every report surface) than the other
+  partnership improvements shipped alongside this note, so it was
+  deliberately deferred rather than bundled in. Revisit if multi-hospital
+  therapists turn out to be a real, recurring setup rather than a
+  hypothetical.
+
+---
+
+## Key Technologies
+
+### Frontend
+- **React 18** with hooks
+- **TanStack Router** for URL-first routing
+- **TypeScript** for type safety
+- **Tailwind CSS** for styling
+- **Dexie** for IndexedDB local-first storage
+- **Supabase Client** for realtime subscriptions and storage
+
+### Backend
+- **Supabase** (Postgres database)
+- **Row-Level Security (RLS)** policies
+- **Postgres Functions** (SECURITY DEFINER RPCs)
+- **DB Triggers** for immutability and audit trails
+
+### Testing & Quality
+- **Vitest** for unit tests
+- **Playwright** for e2e smoke tests
+- **TypeScript strict mode** (`tsc --noEmit`)
+- **ESLint** for code quality
+
+---
+
+## Security & Data Governance
+
+- **Every table carries `clinic_id`** — RLS restricts all access to clinic members
+- **Patient data is health data** — no anonymous read path
+- **Issued invoices and visits frozen** by DB triggers; corrections go through the invoice-amendment feature (§3b) — a new invoice that supersedes the old one, never an edit to it
+- **Rate/tax changes apply to new visits only** — history keeps the rates it was billed under
+- **Completed clinical notes are final on the server**: `consultation_notes_completed_lock` rejects (SQLSTATE 42501, so the app reverts its local copy) any change to a completed note's content, scores, mode, patient, episode or session count; linking it to its visit/appointment, reassigning the therapist and archiving stay allowed
+- **Database-only edge functions** (`send-push`, `send-agenda`, `notify-therapist`) check an `x-hook-secret` header (`_shared/hookAuth.ts`) against the `EDGE_HOOK_SECRET` setting; the database sends it from Vault secret `edge_hook_secret` through `edge_hook_headers()` (migration `20261022120000_edge_hook_secret.sql`). With no setting the functions accept every call, so the secret can be switched on after deploying
+- **Export monthly CSVs** — this app should never be the only copy of financial records
+
+---
+
+## Deployment & Environment
+
+### One-Time Setup
+1. Create Supabase project
+2. Apply migrations in filename order from `supabase/migrations/`
+3. Run `supabase/seed.sql`
+4. Provision a clinic and its first admin via `supabase/provision_clinic.sql`
+   / grant further clinic access via `supabase/setup_members.sql`
+5. Deploy the `invite-therapist` edge function (`supabase/functions/`) —
+   used by Settings → Team to invite a new login without exposing a
+   service-role key to the browser. `supabase/config.toml` pins
+   `[functions.invite-therapist] verify_jwt = false` so browser CORS
+   preflights reach the handler (the function still checks the caller's
+   JWT + admin role inside). Redeploy after changing the function or
+   config: `supabase functions deploy invite-therapist`. Ensure
+   Authentication → URL configuration lists every production/staging
+   origin in **Redirect URLs** (the invite link uses
+   `{origin}/reset-password`) and that **SMTP** or Supabase's built-in
+   mailer is configured under Authentication → Email — without it,
+   `inviteUserByEmail()` creates the user but no message is delivered.
+6. `cp .env.example .env` and fill in project URL + anon key
+7. `npm install && npm run dev`
+
+### Development Commands
+| Command | Purpose |
+|---------|---------|
+| `npm run dev` | Dev server on :5173 |
+| `npm test` | Unit tests (domain + services) |
+| `npm run typecheck` | Strict TypeScript check |
+| `npm run lint` | ESLint |
+| `npm run build` | Production build |
+| `npm run e2e` | Playwright smoke tests |
+
+### Sync & Offline Handling
+- **SyncBadge** component shows connection state and sync status
+- **Outbox pattern** queues changes offline
+- **Delta pull** on reconnection fetches updates
+- **Realtime subscriptions** keep local store fresh
+
+---
+
+## Phase Roadmap
+
+### Phase 1: Ledger & Revenue ✅ LIVE
+- Visit entry and ledger
+- Invoice issuance (gap-free sequential)
+- Revenue split tracking
+- Offline-first sync
+- Historical import
+
+### Phase 2: Core Assessment ✅ LIVE
+- Consultation notes (initial/follow-up)
+- Clinical assessment fields (ROM, MMT, neuro, pain profiling)
+- Episode-of-care tracking
+- Outcome tracking with direction-aware cards
+
+### Phase 3: Role Model & Billing Access ✅ LIVE
+- Server-side role enforcement (admin/therapist/front_desk)
+- Billing access gating
+- Therapist comparison chart
+- Nav restructure
+
+### Phase 3b: Sync Fixes & Patient ID Redesign ✅ LIVE
+- Sequential walk-in MRNO format (PREFIXYY-NNNN)
+- Auto-widening behavior
+- Yearly reset capability
+- Schema drift fixes (missing columns)
+- useClinicRole empty clinicId fix
