@@ -38,6 +38,7 @@ import {
 import {
   cellKey,
   FM_CF_PLANES,
+  gradeRank,
   readFm,
   withFm,
   type FmCell,
@@ -106,8 +107,15 @@ function PvCell({
         </span>
       )}
       {cell?.post !== undefined && (
-        // eslint-disable-next-line no-restricted-syntax -- the after-grade in a grid cell corner
-        <span className="absolute bottom-0.5 right-1 text-[9px] font-bold leading-none text-[var(--moss-strong)]">
+        <span
+          data-pv-post=""
+          // eslint-disable-next-line no-restricted-syntax -- the after-grade in a grid cell corner
+          className={`absolute bottom-0.5 right-1 text-[9px] font-bold leading-none ${
+            grade !== undefined && gradeRank(cell.post) < gradeRank(grade)
+              ? 'text-[var(--moss-strong)]'
+              : 'text-[var(--muted)]'
+          }`}
+        >
           {cell.post}
         </span>
       )}
@@ -202,7 +210,7 @@ export function FmPvGrid({
   const showRemoveCol = todaySegs.some(removable);
   const names = density === 'desktop';
   const colCount = planes.length * sides.length + 1 + (showDate ? 1 : 0) + (showRemoveCol ? 1 : 0);
-  const slotH = isPhone ? 'h-10' : density === 'tablet' ? 'h-[34px]' : 'h-[38px]';
+  const slotH = 'h-10';
   const minW = isPhone ? 'min-w-[380px]' : density === 'tablet' ? 'min-w-[720px]' : 'min-w-[760px]';
 
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>

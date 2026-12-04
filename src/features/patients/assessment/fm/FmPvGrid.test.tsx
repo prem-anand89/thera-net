@@ -59,6 +59,16 @@ describe('PV grid', () => {
     expect(c.getAttribute('aria-label')).toBe('GE right La, grade 3, treated, after treatment 1');
     expect(c.textContent).toBe('3✓1'); // before grade (centre) · ✓ (top-right) · after-grade (bottom-right, no arrow)
     expect(c.textContent).not.toContain('→');
+    expect(c.closest('td')?.className).toContain('h-10'); // at least 40 px high
+    expect(c.querySelector('[data-pv-post]')?.className).toContain('text-[var(--moss-strong)]'); // lower than before → green
+    // Same or higher after-grade is muted, not green.
+    fireEvent.click(c);
+    fireEvent.click(within(screen.getByRole('group', { name: 'After treatment' })).getByRole('button', { name: '3' }));
+    expect(cell('GE right La').querySelector('[data-pv-post]')?.className).toContain('text-[var(--muted)]');
+    expect(cell('GE right La').querySelector('[data-pv-post]')?.className).not.toContain('text-[var(--moss-strong)]');
+    // Restore post=1 before testing Undo.
+    fireEvent.click(cell('GE right La'));
+    fireEvent.click(within(screen.getByRole('group', { name: 'After treatment' })).getByRole('button', { name: '1' }));
     // Unticking ✓ clears post and offers Undo restoring both treated and post.
     fireEvent.click(c);
     fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
