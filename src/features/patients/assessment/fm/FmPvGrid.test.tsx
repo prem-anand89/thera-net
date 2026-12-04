@@ -124,7 +124,7 @@ describe('PV grid', () => {
     const colHeads = screen.getAllByRole('columnheader');
     const heads = colHeads.map((h) => h.textContent);
     expect(heads.slice(0, 5)).toEqual(['Segment', 'Ante ·Right', 'Ante ·Left', 'Retro ·Right', 'Retro ·Left']);
-    expect(colHeads[3].className).toContain('border-l-[3px]'); // heavy divider between Ante and Retro
+    expect(colHeads[3].className).toContain('border-l-[var(--muted)]/30'); // heavy divider between Ante and Retro
     expect(heads.slice(5, 15)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'AL', 'AM', 'An', 'Ir', 'Me']);
     expect(heads.slice(15, 25)).toEqual(['RL', 'RM', 'Re', 'Er', 'La', 'RL', 'RM', 'Re', 'Er', 'La']);
     // Single side selected: that side's Ante then Retro.

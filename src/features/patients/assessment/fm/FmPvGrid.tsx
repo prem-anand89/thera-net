@@ -258,7 +258,7 @@ export function FmPvGrid({
 
   /** Lines: thin between points, thicker between groups, thickest between major halves (Right/Left or Ante/Retro). */
   const dividerCls = (div: PvColumnGroup['leftDivider'], forHead = false) => {
-    if (div === 'heavy') return 'border-l-[3px] border-l-[var(--muted)]/45';
+    if (div === 'heavy') return 'border-l-2 border-l-[var(--muted)]/30';
     if (div === 'group') return 'border-l-2 border-l-[var(--border)]';
     return forHead ? '' : 'border-l border-l-[var(--border)]/60';
   };
