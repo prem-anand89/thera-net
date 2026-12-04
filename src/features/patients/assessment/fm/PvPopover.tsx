@@ -1,7 +1,8 @@
 /**
- * The PV grade popover, shared by the assessment grid and the session-note FM block (owner, 2026-12-03): one row that
- * swaps — the grades (with ✓ and ⌫) before treatment, the after-grades once ✓ is ticked. It opens beside the cell and
- * closes on Escape, a tap outside, scroll or resize.
+ * The PV grade popover, shared by the assessment grid and the session-note FM block (C1, 2026-12-04):
+ * shows the Before grades (with ✓ and ⌫), and once ✓ is ticked shows Before and After together so the
+ * before grade can be corrected without unticking. Opens beside the cell and closes on Escape, outside tap,
+ * scroll or resize.
  */
 import { useEffect, useRef } from 'react';
 import { gradeTone, setGrade, setPost, toggleTreated } from '@/domain/fm/fmGrid';
@@ -22,8 +23,8 @@ export const sideWord = (s: FmSide) => (s === 'Right' ? 'right' : 'left');
 /** Beside the cell (right, else left), centred on it; above / below only when neither side fits. */
 export function popoverPosition(el: HTMLElement, isPhone: boolean): { top: number; left: number } {
   const r = el.getBoundingClientRect();
-  const W = isPhone ? 340 : 300;
-  const H = 104;
+  const W = isPhone ? 340 : 316;
+  const H = 136;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   let left = r.right + 8;
@@ -97,42 +98,25 @@ export function PvPopover({
         {point.segment} · {point.side === 'Right' ? 'R' : 'L'} · {point.plane}
       </div>
       <div className="flex items-center gap-[3px]">
-        {cell?.treated ? (
-          <span role="group" aria-label="After treatment" className="flex items-center gap-[3px]">
-            <span className="mr-0.5 text-hint font-bold text-[var(--muted)]">After</span>
-            {PV_POST_GRADES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={cell.post === g}
-                onClick={() => {
-                  update((cur) => setPost(cur, point, cell.post === g ? undefined : g));
-                  onClose(true);
-                }}
-                className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${isPhone ? 'h-10 w-[34px]' : 'h-[30px] w-[28px]'} ${PV_GRADE_CLS[gradeTone(g)]} ${cell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
-              >
-                {g}
-              </button>
-            ))}
-          </span>
-        ) : (
-          <span role="group" aria-label="Grade" className="flex items-center gap-[3px]">
-            {PV_GRADES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={cell?.grade === g}
-                onClick={() => {
-                  update((cur) => setGrade(cur, point, g));
-                  onClose(true);
-                }}
-                className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${btnSize} ${PV_GRADE_CLS[gradeTone(g)]} ${cell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
-              >
-                {g}
-              </button>
-            ))}
-          </span>
+        {cell?.treated && (
+          <span className="w-10 shrink-0 text-hint font-bold text-[var(--muted)]">Before</span>
         )}
+        <span role="group" aria-label="Grade" className="flex items-center gap-[3px]">
+          {PV_GRADES.map((g) => (
+            <button
+              key={g}
+              type="button"
+              aria-pressed={cell?.grade === g}
+              onClick={() => {
+                update((cur) => setGrade(cur, point, g));
+                onClose(true);
+              }}
+              className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${btnSize} ${PV_GRADE_CLS[gradeTone(g)]} ${cell?.grade === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
+            >
+              {g}
+            </button>
+          ))}
+        </span>
         <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-[var(--border)]" />
         <button
           type="button"
@@ -154,6 +138,27 @@ export function PvPopover({
           ⌫
         </button>
       </div>
+      {cell?.treated && (
+        <div className="flex items-center gap-[3px]">
+          <span className="w-10 shrink-0 text-hint font-bold text-[var(--muted)]">After</span>
+          <span role="group" aria-label="After treatment" className="flex items-center gap-[3px]">
+            {PV_POST_GRADES.map((g) => (
+              <button
+                key={g}
+                type="button"
+                aria-pressed={cell.post === g}
+                onClick={() => {
+                  update((cur) => setPost(cur, point, cell.post === g ? undefined : g));
+                  onClose(true);
+                }}
+                className={`inline-grid place-items-center rounded-md border border-[var(--border)] font-num text-xs font-semibold ${isPhone ? 'h-10 w-[34px]' : 'h-[30px] w-[28px]'} ${PV_GRADE_CLS[gradeTone(g)]} ${cell.post === g ? 'ring-2 ring-[var(--teal)]' : ''}`}
+              >
+                {g}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
