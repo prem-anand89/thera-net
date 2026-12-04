@@ -1061,10 +1061,12 @@ export function ChiefComplaintSection({
                     legacyBand={cc.since}
                     readOnly={readOnly}
                     onChange={(d) =>
-                      updateCC({
-                        sinceExact: d ?? undefined,
-                        ...(d ? { since: bandFromExact(d.n, d.unit), sinceDerivedFrom: undefined } : {}),
-                      })
+                      // Clearing the number clears the band too, or the cleared duration would still print.
+                      updateCC(
+                        d
+                          ? { sinceExact: d, since: bandFromExact(d.n, d.unit), sinceDerivedFrom: undefined }
+                          : { sinceExact: undefined, since: undefined }
+                      )
                     }
                   />
                   {showPrimaryFirstStarted ? (
@@ -1852,10 +1854,11 @@ export function ChiefComplaintSection({
                               legacyBand={row.since}
                               readOnly={readOnly}
                               onChange={(d) =>
-                                patchRow({
-                                  sinceExact: d ?? undefined,
-                                  ...(d ? { since: bandFromExact(d.n, d.unit) } : {}),
-                                })
+                                patchRow(
+                                  d
+                                    ? { sinceExact: d, since: bandFromExact(d.n, d.unit) }
+                                    : { sinceExact: undefined, since: undefined }
+                                )
                               }
                             />
                             {openSecFirstIds.has(row.id) || Boolean(row.firstEpisode) ? (

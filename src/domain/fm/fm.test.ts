@@ -212,6 +212,8 @@ describe('Card 1 rows are read from the Chief complaint', () => {
     expect(six.chiefComplaint.sinceExact).toEqual({ n: 6, unit: 'weeks' });
     expect(six.chiefComplaint.since).toBe('1-3 months');
     expect(setRowDuration(six, fmSegmentRows(six)[0], null).chiefComplaint.sinceExact).toBeUndefined();
+    // Clearing drops the band worked out from it too, so the cleared duration no longer prints.
+    expect(setRowDuration(six, fmSegmentRows(six)[0], null).chiefComplaint.since).toBeUndefined();
     // A duration worked out from a date is not editable here, and a changed onset drops it as in the Chief complaint.
     const derived = withComplaint({ complaintAreas: ['knee'], side: 'Right', onset: 'Sudden', injuryDate: '2026-10-01', since: '1-3 months', sinceExact: { n: 9, unit: 'weeks' }, sinceDerivedFrom: 'injuryDate' });
     expect(setRowDuration(derived, fmSegmentRows(derived)[0], { n: 3, unit: 'days' })).toBe(derived);

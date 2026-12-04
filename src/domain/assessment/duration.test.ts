@@ -63,6 +63,22 @@ describe('firstEpisode in sentences and promoteAreaToPrimary', () => {
     expect(chiefComplaintSentence(p, 'fold')).toContain('first episode 3 years ago');
   });
 
+  it('HPI leaves out a kept first-episode value once the pattern is First', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = {
+      anatomicalRegion: 'Knee',
+      complaintAreas: ['knee'],
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+      onset: 'Insidious',
+      sinceExact: { n: 2, unit: 'weeks' },
+      episodePattern: 'First',
+      firstEpisode: { n: 3, unit: 'years' },
+    };
+    expect(chiefComplaintSentence(p, 'fold')).not.toContain('3 years');
+    expect(chiefComplaintSentence(p, 'print')).not.toContain('3 years');
+  });
+
   it('secondary print sentence includes first episode when present', () => {
     const p = emptyPayloadV14();
     p.chiefComplaint = {

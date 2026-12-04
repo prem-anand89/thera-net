@@ -231,7 +231,8 @@ export function chiefComplaintParts(
       : sinceText(cc.since);
   const agoTxt = ago ? `${ago} ago` : '';
   const firstEpTxt =
-    cc.firstEpisode && cc.firstEpisode.n > 0
+    // A first episode has no earlier start: a value kept from before the pattern changed is not printed.
+    cc.episodePattern !== 'First' && cc.firstEpisode && cc.firstEpisode.n > 0
       ? `first episode ${sinceExactText(cc.firstEpisode.n, cc.firstEpisode.unit || 'days', cc.firstEpisode.to)} ago`
       : '';
   const began =
@@ -405,7 +406,8 @@ export function chiefComplaintParts(
         .join(', ')
     : '';
   const firstEpNew =
-    cc.firstEpisode && cc.firstEpisode.n > 0
+    // A first episode has no earlier start: a value kept from before the pattern changed is not printed.
+    cc.episodePattern !== 'First' && cc.firstEpisode && cc.firstEpisode.n > 0
       ? `first episode ${sinceExactText(cc.firstEpisode.n, cc.firstEpisode.unit || 'days', cc.firstEpisode.to)} ago`
       : '';
   return {

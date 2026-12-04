@@ -100,6 +100,35 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     );
   });
 
+  it('clearing Since removes the duration and its band, so nothing prints (also for a secondary complaint)', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      anatomicalRegion: 'Knee',
+      complaintAreas: ['knee'],
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+      onset: 'Insidious',
+      since: '1-4 weeks',
+      secondaryComplaints: [{ id: 's1', complaintAreas: ['heel'], region: 'Ankle / Foot', side: 'Left', symptoms: ['Pain'], since: '1-3 months' }],
+    };
+    render(<Harness initial={p} />);
+    const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    // An older note holding only a band: type a number, then clear it.
+    fireEvent.change(screen.getByLabelText('Since number'), { target: { value: '3' } });
+    expect(read().chiefComplaint.sinceExact).toEqual({ n: 3, unit: 'weeks' });
+    fireEvent.change(screen.getByLabelText('Since number'), { target: { value: '' } });
+    expect(read().chiefComplaint.sinceExact).toBeUndefined();
+    expect(read().chiefComplaint.since).toBeUndefined();
+    expect(screen.getByTestId('cc-fold').textContent).not.toMatch(/week/);
+
+    const sec = screen.getByLabelText('Secondary complaint 1 since number');
+    fireEvent.change(sec, { target: { value: '2' } });
+    fireEvent.change(sec, { target: { value: '' } });
+    expect(read().chiefComplaint.secondaryComplaints?.[0].since).toBeUndefined();
+    expect(read().chiefComplaint.secondaryComplaints?.[0].sinceExact).toBeUndefined();
+  });
+
   it('applies post-op template on procedure tap, hides Episode, and allows removing the template', () => {
     render(<Harness />);
 
