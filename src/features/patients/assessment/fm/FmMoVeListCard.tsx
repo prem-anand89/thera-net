@@ -367,7 +367,7 @@ export function FmMoVeListCard({
           <table className="w-full min-w-[600px] table-fixed border-collapse text-label">
             <colgroup>
               <col className="w-[136px]" />
-              <col className="w-[244px]" />
+              <col />
               <col className="w-[152px]" />
               <col className="w-[140px]" />
               <col className="w-[48px]" />

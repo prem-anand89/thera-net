@@ -6,7 +6,6 @@ import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { readFm } from '@/domain/fm/fmPayload';
 import { AssessmentUndoProvider } from '../AssessmentRefinements';
-import { FmTabs, type EditorView } from './FmTabs';
 import { FmSegmentsCard } from './FmSegmentsCard';
 import { FmWorkspace } from './FmWorkspace';
 
@@ -14,22 +13,9 @@ afterEach(cleanup);
 
 function Harness({ initial }: { initial?: AssessmentPayloadV14 }) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
-  const [view, setView] = useState<EditorView>('core');
-  const [added, setAdded] = useState(false);
   return (
     <AssessmentUndoProvider>
-      <FmTabs
-        payload={payload}
-        view={view}
-        onView={setView}
-        fmAdded={added}
-        onAdded={setAdded}
-        onChange={(u) => setPayload(u)}
-        readOnly={false}
-      />
-      {view === 'fm' && (
-        <FmWorkspace payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />
-      )}
+      <FmWorkspace payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
@@ -55,37 +41,9 @@ function ankle(): AssessmentPayloadV14 {
   return p;
 }
 
-describe('FM tabs', () => {
-  it('"+ FM" adds the tab and opens it; removing an empty FM needs no confirmation', () => {
-    render(<Harness />);
-    expect(screen.queryByRole('tab', { name: /FM/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '+ FM' }));
-    expect(screen.getByTestId('fm-workspace')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Core' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove FM' }));
-    expect(screen.queryByTestId('fm-workspace')).toBeNull();
-    expect(screen.getByRole('button', { name: '+ FM' })).toBeTruthy();
-  });
-  it('a note that already holds FM data always shows the tab; removing it asks first and can be undone', () => {
-    const p = ankle();
-    p.modules = {
-      fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] },
-    };
-    render(<Harness initial={p} />);
-    expect(screen.getByRole('tab', { name: /FM/ }).textContent).toContain('1');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove FM' }));
-    expect(screen.getByRole('alert').textContent).toContain('Remove FM and its 1 graded point');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(read().modules).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(readFm(read())?.cells).toHaveLength(1);
-  });
-});
-
 describe('FM Card 1 — segments', () => {
   const open = (p: AssessmentPayloadV14) => {
     render(<Harness initial={p} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ FM' }));
   };
 
   const pri = () => within(screen.getByTestId('fm-group-SiPa'));

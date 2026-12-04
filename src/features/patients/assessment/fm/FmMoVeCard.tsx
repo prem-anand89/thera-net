@@ -233,7 +233,7 @@ export function FmMoVeCard({
             <table className="w-full min-w-[540px] table-fixed border-collapse text-label">
               <colgroup>
                 <col className="w-[96px]" />
-                <col className="w-[260px]" />
+                <col />
                 <col className="w-[92px]" />
                 <col className="w-[76px]" />
                 <col className="w-[110px]" />

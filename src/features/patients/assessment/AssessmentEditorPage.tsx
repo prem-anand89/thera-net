@@ -33,10 +33,9 @@ import {
   secondaryFromArea,
   withPrimaryAreas,
 } from '@/domain/assessment/complaintSiteEdit';
-import type { EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
-import { FM_CARDS, fmCardHasData, type FmCardId } from '@/domain/fm/fmCards';
+import { FM_CARDS, fmCardHasData, type EditorView, type FmCardId } from '@/domain/fm/fmCards';
 import { hasFmData, readFm, withFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
 import { HistorySection } from './HistorySection';
@@ -334,6 +333,8 @@ function AssessmentEditorInner() {
   const fmPillRefs = useRef<Map<FmCardId, HTMLSpanElement>>(new Map());
   const initializedOpenRef = useRef(false);
   const pendingScrollKeyRef = useRef<AssessmentSectionKey | null>(null);
+  const viewScrollRef = useRef<{ core: number; fm: number | null }>({ core: 0, fm: null });
+  const pendingViewScrollRef = useRef<EditorView | null>(null);
 
   // Open section(s): defaults to single-section accordion; Expand all / Collapse all lets clinicians open or fold every section at once.
   const [openSections, setOpenSections] = useState<ReadonlySet<AssessmentSectionKey>>(
@@ -415,13 +416,17 @@ function AssessmentEditorInner() {
     };
   }, [alertPopoverOpen]);
 
-  // Close desktop ⋯ menu on Escape or outside tap.
+  // Close desktop ⋯ menu on Escape or outside tap, and manage focus on open / Escape.
   useEffect(() => {
     if (!desktopMenuOpen) return;
+    desktopMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         setDesktopMenuOpen(false);
+        desktopMenuRef.current
+          ?.querySelector<HTMLButtonElement>('[data-testid="desktop-header-menu-btn"]')
+          ?.focus();
       }
     };
     const onMouseDown = (e: MouseEvent) => {
@@ -488,11 +493,18 @@ function AssessmentEditorInner() {
     return () => observer.disconnect();
   }, [editor.ready, editor.patient]);
 
-  // FM scroll-spy: highlight the pill for whichever FM card is currently in view.
+  // FM scroll-spy: highlight the pill for whichever FM card is currently in view, using the measured pinned-bar height.
   useEffect(() => {
     if (!inFm || !editor.ready || !editor.patient || typeof IntersectionObserver === 'undefined') {
       return;
     }
+    const rootStyle = typeof window !== 'undefined' ? getComputedStyle(document.documentElement) : null;
+    const rawAppH = rootStyle?.getPropertyValue('--app-header-h').trim() ?? '';
+    const rootPx = parseFloat(rootStyle?.fontSize ?? '') || 16;
+    const appHeaderH = rawAppH.endsWith('rem')
+      ? parseFloat(rawAppH) * rootPx
+      : parseFloat(rawAppH) || 56;
+    const pinnedTop = Math.round(appHeaderH + (barHeight ?? 80));
     const visible = new Set<FmCardId>();
     const observer = new IntersectionObserver(
       (entries) => {
@@ -506,14 +518,14 @@ function AssessmentEditorInner() {
         const firstVisible = FM_CARDS.find((c) => visible.has(c.id))?.id;
         if (firstVisible) setActiveFmCard(firstVisible);
       },
-      { rootMargin: '-120px 0px -55% 0px', threshold: 0 }
+      { rootMargin: `-${pinnedTop}px 0px -55% 0px`, threshold: 0 }
     );
     for (const c of FM_CARDS) {
       const el = document.getElementById(c.id);
       if (el) observer.observe(el);
     }
     return () => observer.disconnect();
-  }, [inFm, editor.ready, editor.patient]);
+  }, [inFm, editor.ready, editor.patient, barHeight]);
 
   // Edge fades on the section strip whenever pills sit off-screen to the left or right.
   const updateStripFade = useCallback(() => {
@@ -625,6 +637,25 @@ function AssessmentEditorInner() {
     scrollSectionIntoView(target);
   }, [openSections, editorView, scrollSectionIntoView]);
 
+  // Restore each view's own scroll position when switching Core ↔ FM (first FM open starts at the top of the FM cards).
+  useEffect(() => {
+    const targetView = pendingViewScrollRef.current;
+    if (!targetView || targetView !== editorView) return;
+    pendingViewScrollRef.current = null;
+    if (pendingScrollKeyRef.current) return;
+    const saved = viewScrollRef.current[targetView];
+    if (saved !== null) {
+      window.scrollTo?.(0, saved);
+    } else if (targetView === 'fm') {
+      const first = document.getElementById(FM_CARDS[0].id);
+      if (typeof first?.scrollIntoView === 'function') {
+        first.scrollIntoView({ behavior: 'auto', block: 'start' });
+      } else {
+        window.scrollTo?.(0, 0);
+      }
+    }
+  }, [editorView]);
+
   // Header only opens or folds its own section — never opens another section.
   // In single-open mode, opening a folded section folds whichever single section was open.
   function toggleSection(key: AssessmentSectionKey) {
@@ -709,11 +740,22 @@ function AssessmentEditorInner() {
     });
   }
 
+  function switchEditorView(next: EditorView) {
+    if (next === editorView) return;
+    viewScrollRef.current[editorView] = typeof window !== 'undefined' ? window.scrollY : 0;
+    pendingViewScrollRef.current = next;
+    setEditorView(next);
+  }
+
   function jumpTo(key: AssessmentSectionKey) {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
     const switchingFromFm = editorView === 'fm';
-    if (switchingFromFm) setEditorView('core');
+    if (switchingFromFm) {
+      viewScrollRef.current.fm = typeof window !== 'undefined' ? window.scrollY : 0;
+      pendingViewScrollRef.current = null;
+      setEditorView('core');
+    }
     const next = openSections.size > 1 ? new Set([...openSections, key]) : new Set([key]);
     const changed = next.size !== openSections.size || [...next].some((k) => !openSections.has(k));
     if (changed || switchingFromFm) {
@@ -1042,7 +1084,7 @@ function AssessmentEditorInner() {
               type="button"
               role="tab"
               aria-selected={!inFm}
-              onClick={() => setEditorView('core')}
+              onClick={() => switchEditorView('core')}
               className={`inline-flex items-center px-2.5 text-xs font-semibold transition-colors ${isPhone ? 'min-h-9' : 'py-1'} ${
                 !inFm
                   ? 'bg-[var(--ink)] text-[var(--surface)]'
@@ -1055,7 +1097,7 @@ function AssessmentEditorInner() {
               type="button"
               role="tab"
               aria-selected={inFm}
-              onClick={() => setEditorView('fm')}
+              onClick={() => switchEditorView('fm')}
               className={`inline-flex items-center gap-1 border-l border-[var(--border)] px-2.5 text-xs font-semibold transition-colors ${isPhone ? 'min-h-9' : 'py-1'} ${
                 inFm
                   ? 'bg-[var(--ink)] text-[var(--surface)]'
@@ -1831,7 +1873,7 @@ function AssessmentEditorInner() {
                 type="button"
                 onClick={() => {
                   setFmAdded(true);
-                  setEditorView('fm');
+                  switchEditorView('fm');
                 }}
                 title="Fascial Manipulation: segments, palpation grid and sequence"
                 className="inline-flex min-h-8 items-center rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"

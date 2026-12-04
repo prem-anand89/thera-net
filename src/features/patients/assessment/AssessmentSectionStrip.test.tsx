@@ -526,12 +526,19 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
   });
 
   it('N2: Remove FM lives in the ⋯ menu (desktop beside Print and tablet/phone), confirms when holding data, and offers Undo', () => {
-    // 1. Desktop: no ⋯ button until FM is present; removing empty FM needs no confirmation
+    // 1. Desktop: no ⋯ button until FM is present; opening focuses Remove FM, Escape returns focus to ⋯; removing empty FM needs no confirmation
     mockPayload = emptyPayloadV14();
     const { rerender, unmount } = render(<AssessmentEditorPage />);
     expect(screen.queryByTestId('desktop-header-menu-btn')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+ FM' }));
-    fireEvent.click(screen.getByTestId('desktop-header-menu-btn'));
+    const menuBtn = screen.getByTestId('desktop-header-menu-btn');
+    fireEvent.click(menuBtn);
+    const removeItem = within(screen.getByTestId('desktop-header-menu')).getByRole('menuitem', { name: 'Remove FM' });
+    expect(document.activeElement).toBe(removeItem);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('desktop-header-menu')).toBeNull();
+    expect(document.activeElement).toBe(menuBtn);
+    fireEvent.click(menuBtn);
     fireEvent.click(within(screen.getByTestId('desktop-header-menu')).getByRole('menuitem', { name: 'Remove FM' }));
     expect(screen.queryByTestId('confirm-remove-fm')).toBeNull();
     expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
@@ -561,6 +568,34 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
       expect(within(screen.getByTestId('tablet-header-menu')).getByRole('menuitem', { name: 'Remove FM' })).toBeTruthy();
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
+    }
+  });
+
+  it('switching Core ↔ FM restores each view\'s scroll position; first FM open starts at top of FM cards', () => {
+    mockPayload = {
+      ...emptyPayloadV14(),
+      modules: { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] } },
+    };
+    const origScrollTo = window.scrollTo;
+    let curY = 420;
+    const scrollToSpy = vi.fn((_x: number, y: number) => {
+      curY = y;
+    });
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => curY });
+    Object.defineProperty(window, 'scrollTo', { configurable: true, writable: true, value: scrollToSpy });
+    try {
+      render(<AssessmentEditorPage />);
+      // Leave Core at y=420 → open FM for the first time
+      fireEvent.click(screen.getByRole('tab', { name: /FM/ }));
+      // Scroll inside FM to y=180 → switch back to Core → Core restores y=420
+      curY = 180;
+      fireEvent.click(screen.getByRole('tab', { name: 'Core' }));
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 420);
+      // Switch back to FM → FM restores y=180
+      fireEvent.click(screen.getByRole('tab', { name: /FM/ }));
+      expect(scrollToSpy).toHaveBeenLastCalledWith(0, 180);
+    } finally {
+      Object.defineProperty(window, 'scrollTo', { configurable: true, writable: true, value: origScrollTo });
     }
   });
 });

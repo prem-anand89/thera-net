@@ -7,6 +7,8 @@ import { fmSegmentRows } from './fmBridge';
 import { fmHistoryRows } from './fmHistory';
 import { readFm } from './fmPayload';
 
+export type EditorView = 'core' | 'fm';
+
 export type FmCardId =
   | 'fm-card-segments'
   | 'fm-card-history'
