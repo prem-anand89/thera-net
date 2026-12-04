@@ -82,7 +82,9 @@ export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   region?: string;
   side?: Side;
   since?: SinceBand;
-  sinceExact?: { n: number; unit: SinceUnit };
+  sinceExact?: { n: number; unit: SinceUnit; to?: number };
+  firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+  pattern?: 'Constant' | 'Intermittent';
   symptoms?: string[];
   onset?: string;
   severity?: 'Mild' | 'Moderate' | 'Severe';
@@ -109,7 +111,8 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
     surgeryDate?: string;
   };
   since?: SinceBand;
-  sinceExact?: { n: number; unit: SinceUnit };
+  sinceExact?: { n: number; unit: SinceUnit; to?: number };
+  firstEpisode?: { n: number; unit: SinceUnit; to?: number };
   sinceDerivedFrom?: 'surgeryDate' | 'injuryDate';
   episodePattern?: 'First' | 'Recurrent' | 'Chronic';
   trend?: 'Improving' | 'Stable' | 'Worsening';

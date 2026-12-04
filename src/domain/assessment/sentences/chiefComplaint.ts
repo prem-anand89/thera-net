@@ -227,9 +227,13 @@ export function chiefComplaintParts(
   const onsetKey = cc.onset ?? '';
   const ago =
     cc.sinceExact && cc.sinceExact.n > 0
-      ? sinceExactText(cc.sinceExact.n, cc.sinceExact.unit || 'days')
+      ? sinceExactText(cc.sinceExact.n, cc.sinceExact.unit || 'days', cc.sinceExact.to)
       : sinceText(cc.since);
   const agoTxt = ago ? `${ago} ago` : '';
+  const firstEpTxt =
+    cc.firstEpisode && cc.firstEpisode.n > 0
+      ? `first episode ${sinceExactText(cc.firstEpisode.n, cc.firstEpisode.unit || 'days', cc.firstEpisode.to)} ago`
+      : '';
   const began =
     onsetKey === 'Insidious'
       ? ['gradually', agoTxt]
@@ -241,7 +245,8 @@ export function chiefComplaintParts(
             ? [agoTxt, 'as a flare-up']
             : [agoTxt];
   const beganTxt = began.filter(Boolean).join(' ');
-  const hpi = beganTxt ? `${subject || 'The problem'} began ${beganTxt}` : covered ? '' : subject;
+  const hpiBase = beganTxt ? `${subject || 'The problem'} began ${beganTxt}` : covered ? '' : subject;
+  const hpi = [hpiBase, firstEpTxt].filter(Boolean).join('; ');
 
   // Course
   const epi = cc.episodePattern ? (EPISODE_PHRASE[cc.episodePattern] ?? '') : '';
@@ -399,10 +404,14 @@ export function chiefComplaintParts(
         .filter(Boolean)
         .join(', ')
     : '';
+  const firstEpNew =
+    cc.firstEpisode && cc.firstEpisode.n > 0
+      ? `first episode ${sinceExactText(cc.firstEpisode.n, cc.firstEpisode.unit || 'days', cc.firstEpisode.to)} ago`
+      : '';
   return {
     ...base,
     presenting: pp,
-    hpi: [lead, onsetClause(cc.onset, cc.since, cc.sinceExact), courseClause(cc.episodePattern, cc.trend)]
+    hpi: [lead, onsetClause(cc.onset, cc.since, cc.sinceExact), firstEpNew, courseClause(cc.episodePattern, cc.trend)]
       .filter(Boolean)
       .join('; '),
     course: '',

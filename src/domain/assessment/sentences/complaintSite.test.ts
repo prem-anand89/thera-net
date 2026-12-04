@@ -166,4 +166,17 @@ describe('secondary complaint with areas', () => {
       'Secondary complaint: left heel pain, gradual onset, present for 1–3 months; currently stable.',
     );
   });
+
+  it('prints exact range durations with an en-dash', () => {
+    const p = cc({
+      anatomicalRegion: 'Knee',
+      complaintAreas: ['knee'],
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+      onset: 'Insidious',
+      since: 'Years',
+      sinceExact: { n: 15, unit: 'years', to: 20 },
+    });
+    expect(chiefComplaintSentence(p, 'fold')).toContain('present for 15–20 years');
+  });
 });

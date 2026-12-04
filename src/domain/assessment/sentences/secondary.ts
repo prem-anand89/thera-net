@@ -81,9 +81,11 @@ export function sinceText(t?: string): string {
     .replace('-', '–');
 }
 
-export function sinceExactText(n?: number, unit: SinceUnit | string = 'days'): string {
+export function sinceExactText(n?: number, unit: SinceUnit | string = 'days', to?: number): string {
   const num = Number(n);
   if (!(num > 0)) return '';
+  const upper = Number(to);
+  if (upper > num) return `${num}–${upper} ${unit}`;
   return `${num} ${num === 1 ? String(unit).replace(/s$/, '') : unit}`;
 }
 
@@ -152,17 +154,21 @@ export function secondaryItems(
         .concat(other ? [other] : []);
       const began =
         row.sinceExact && row.sinceExact.n > 0
-          ? `began ${sinceExactText(row.sinceExact.n, row.sinceExact.unit || 'days')} ago`
+          ? `began ${sinceExactText(row.sinceExact.n, row.sinceExact.unit || 'days', row.sinceExact.to)} ago`
           : row.since
             ? `began ${sinceText(row.since)} ago`
             : '';
+      const firstEp =
+        row.firstEpisode && row.firstEpisode.n > 0
+          ? `first episode ${sinceExactText(row.firstEpisode.n, row.firstEpisode.unit || 'days', row.firstEpisode.to)} ago`
+          : '';
       const ease = (row.easing ?? []).map((e) => lowerFirst(e.trim())).filter(Boolean);
       const trend = row.trend ? (SECONDARY_TREND[row.trend] ?? '') : '';
 
       const bits = (
         withAreas
-          ? [head, desc, sev, onsetClause(row.onset === 'Insidious' || row.onset === 'Sudden' || row.onset === 'Post-Surgical' || row.onset === 'Flare-up' ? row.onset : undefined, row.since, row.sinceExact), rel]
-          : [head, desc, sev, on, began, rel]
+          ? [head, desc, sev, onsetClause(row.onset === 'Insidious' || row.onset === 'Sudden' || row.onset === 'Post-Surgical' || row.onset === 'Flare-up' ? row.onset : undefined, row.since, row.sinceExact), firstEp, rel]
+          : [head, desc, sev, on, began, firstEp, rel]
       )
         .filter(Boolean)
         .join(', ');
