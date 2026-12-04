@@ -96,6 +96,10 @@ describe('FM Card 1 — segments', () => {
     expect(codes.map((c) => c.textContent?.replace('✕', ''))).toEqual(['TA', 'GE', 'LU']);
     expect(pri().getAllByTestId('fm-seg-row')).toHaveLength(2); // TA and GE share the primary row
     expect(pri().queryByText(/Chief complaint/)).toBeNull(); // no "↳ Chief complaint" under each segment
+    expect(pri().queryByRole('button', { name: '+ Segment' })).toBeNull();
+    expect(screen.getAllByRole('columnheader', { name: 'VRS (n-M)' })).toHaveLength(2);
+    expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-h-7');
+    expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-w-6');
     expect(pri().queryByTestId('fm-duration-band')).toBeNull();
     expect((pri().getByLabelText('TA duration number') as HTMLInputElement).placeholder).toBe('6+');
     expect((pri().getByLabelText('TA duration unit') as HTMLSelectElement).value).toBe('months');
@@ -176,7 +180,7 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaint.complaintAreas = ['ankle'];
     open(p);
-    fireEvent.click(pri().getByRole('button', { name: '+ Segment' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Primary segment' }));
     fireEvent.click(
       within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ })
     );
@@ -190,7 +194,7 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaint.complaintAreas = ['ankle', 'knee'];
     open(p);
-    fireEvent.click(pri().getByRole('button', { name: '+ Segment' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Primary segment' }));
     fireEvent.click(
       within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /CX Hip/ })
     );
@@ -202,7 +206,7 @@ describe('FM Card 1 — segments', () => {
 
   it('an off-chain segment asks: Add as secondary complaint', () => {
     open(ankle());
-    fireEvent.click(pri().getByRole('button', { name: '+ Segment' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Primary segment' }));
     const picker = screen.getByTestId('fm-seg-picker');
     fireEvent.click(within(picker).getByRole('button', { name: 'Upper limb' }));
     fireEvent.click(within(picker).getByRole('button', { name: /CA Wrist/ }));
@@ -217,7 +221,7 @@ describe('FM Card 1 — segments', () => {
 
   it('adding under Concurrent creates a secondary complaint', () => {
     open(ankle());
-    fireEvent.click(screen.getByRole('button', { name: '+ Add concurrent' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Concurrent complaint' }));
     const picker = screen.getByTestId('fm-seg-picker');
     fireEvent.click(within(picker).getByRole('button', { name: 'Upper limb' }));
     fireEvent.click(within(picker).getByRole('button', { name: /DI Hand/ }));
@@ -243,7 +247,7 @@ describe('FM Card 1 — segments', () => {
     const p = ankle();
     p.chiefComplaintCarried = { from: '2026-11-01', confirmed: true };
     open(p);
-    fireEvent.click(screen.getByRole('button', { name: '+ Add concurrent' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Concurrent complaint' }));
     fireEvent.click(
       within(screen.getByTestId('fm-seg-picker')).getByRole('button', { name: /GE Knee/ })
     );

@@ -84,7 +84,7 @@ const HEADS = [
   'Since',
   'Trauma',
   'Rec/Con',
-  'Pain now / max',
+  'VRS (n-M)',
   'Painful movements',
 ] as const;
 
@@ -195,7 +195,7 @@ export function FmSegmentsCard({
   }
 
   const openPicker = (role: 'SiPa' | 'PaConc') => {
-    setAdding(role);
+    setAdding((cur) => (cur === role ? null : role));
     setChosenSegment(null);
     setBlocked(null);
   };
@@ -222,22 +222,13 @@ export function FmSegmentsCard({
                 type="button"
                 aria-label={`Remove ${row.segment}`}
                 onClick={() => removeRow(row)}
-                className="inline-flex h-6 w-5 items-center justify-center rounded text-hint text-[#8a949b] hover:bg-[var(--paper)] hover:text-[var(--rust)]"
+                className="inline-flex min-h-7 min-w-6 items-center justify-center rounded text-hint text-[var(--muted)]/75 hover:bg-[var(--paper)] hover:text-[var(--rust)]"
               >
                 ✕
               </Button>
             )}
           </span>
         ))}
-        {!readOnly && g.role !== 'Int' && (
-          <Button
-            type="button"
-            onClick={() => openPicker(g.role as 'SiPa' | 'PaConc')}
-            className="text-xs font-semibold text-[var(--teal)] hover:underline"
-          >
-            + Segment
-          </Button>
-        )}
       </div>
       {g.rows.some((r) => isHead(r.segment)) && !readOnly && (
         <span className="flex gap-1" role="group" aria-label="Head segment">
@@ -464,21 +455,12 @@ export function FmSegmentsCard({
     painCell(g),
     painfulCell(g),
   ];
-  const groupHead = (g: FmComplaintGroup | null, role: FmRole) => (
+  const groupHead = (role: FmRole) => (
     <div className="flex flex-wrap items-center gap-2 px-3 pb-1 pt-2.5">
       <span className="text-sm font-semibold text-[var(--ink)]">{ROLE_HEAD[role].title}</span>
       <span className="font-mono rounded bg-[var(--paper)] px-1.5 text-xs text-[var(--muted)]">
         {ROLE_HEAD[role].code}
       </span>
-      {!g && role === 'SiPa' && !readOnly && (
-        <Button
-          type="button"
-          onClick={() => openPicker('SiPa')}
-          className="text-xs font-semibold text-[var(--teal)] hover:underline"
-        >
-          + Segment
-        </Button>
-      )}
     </div>
   );
   const boxCls = (role: FmRole) =>
@@ -510,19 +492,19 @@ export function FmSegmentsCard({
           aria-label="Primary complaint"
           className={boxCls('SiPa')}
         >
-          {groupHead(null, 'SiPa')}
+          {groupHead('SiPa')}
           <p className="px-3 pb-3 text-label text-[var(--muted)]">{emptyPrimary}</p>
         </section>
       )}
 
-      {ordered.map((g, i) => (
+      {ordered.map((g) => (
         <section
           key={g.key}
           data-testid={`fm-group-${g.role}`}
           aria-label={ROLE_HEAD[g.role].title}
           className={boxCls(g.role)}
         >
-          {groupHead(g, g.role)}
+          {groupHead(g.role)}
           {isPhone ? (
             // Phone: the same facts stacked, two to a line (owner, 2026-12-03).
             <div className="space-y-3 px-3 pb-3">
@@ -556,7 +538,7 @@ export function FmSegmentsCard({
                   <col className="w-[144px]" />
                   <col />
                 </colgroup>
-                <thead className={i === 0 ? '' : 'sr-only'}>
+                <thead>
                   <tr className="text-left text-hint uppercase tracking-wide">
                     {HEADS.map((h) => (
                       <th
@@ -588,10 +570,27 @@ export function FmSegmentsCard({
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            onClick={() => openPicker('PaConc')}
-            className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+            aria-expanded={adding === 'SiPa'}
+            onClick={() => openPicker('SiPa')}
+            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
+              adding === 'SiPa'
+                ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                : 'border-dashed border-[var(--teal)] text-[var(--teal)] hover:bg-[var(--teal-light)]'
+            }`}
           >
-            + Add concurrent
+            + Primary segment
+          </Button>
+          <Button
+            type="button"
+            aria-expanded={adding === 'PaConc'}
+            onClick={() => openPicker('PaConc')}
+            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
+              adding === 'PaConc'
+                ? 'border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)] hover:bg-[var(--amber-light)]'
+            }`}
+          >
+            + Concurrent complaint
           </Button>
         </div>
       )}
