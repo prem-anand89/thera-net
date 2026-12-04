@@ -204,6 +204,43 @@ export function addMoVes(
 export const removeMoVe = (fm: FmModuleV1 | undefined, key: string): FmModuleV1 =>
   put(fm, (fm?.moVe ?? []).filter((m) => moVeKey(m) !== key));
 
+export interface EditMoVeResult {
+  fm: FmModuleV1;
+  /** 'duplicate' when another row already has that segment + side + movement; 'empty' when movement is blank. */
+  blocked?: 'duplicate' | 'empty';
+}
+
+/**
+ * Edits a stored MoVe row's segment, side, or movement name in place without losing plane, pre, or post.
+ * Refuses blank names and collisions with another existing row.
+ */
+export function editMoVeIdentity(
+  fm: FmModuleV1 | undefined,
+  oldKey: string,
+  patch: { segment?: FmSegment; side?: FmRowSide | null; movement?: string },
+): EditMoVeResult {
+  const cur = fm?.moVe ?? [];
+  const idx = cur.findIndex((m) => moVeKey(m) === oldKey);
+  if (idx < 0) return { fm: fm ?? { version: '1.0' } };
+  const old = cur[idx];
+  const nextMovement = patch.movement !== undefined ? patch.movement.trim() : old.movement;
+  if (!nextMovement) return { fm: fm ?? { version: '1.0' }, blocked: 'empty' };
+  const nextSegment = patch.segment ?? old.segment;
+  const nextSide = 'side' in patch ? (patch.side ?? undefined) : old.side;
+  const nextKey = moVeKey({ segment: nextSegment, side: nextSide, movement: nextMovement });
+  if (cur.some((m, i) => i !== idx && moVeKey(m) === nextKey)) {
+    return { fm: fm ?? { version: '1.0' }, blocked: 'duplicate' };
+  }
+  const updated: FmMoVe = {
+    ...old,
+    segment: nextSegment,
+    movement: nextMovement,
+  };
+  if (nextSide) updated.side = nextSide;
+  else delete updated.side;
+  return { fm: put(fm, cur.map((m, i) => (i === idx ? updated : m))) };
+}
+
 /** Sets or clears overall post-session pain 0–10 (`fm.postVrs`). */
 export function setPostVrs(fm: FmModuleV1 | undefined, v: number | null): FmModuleV1 {
   const { postVrs: _old, ...rest } = fm ?? { version: '1.0' as const };

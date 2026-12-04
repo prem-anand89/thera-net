@@ -48,6 +48,7 @@ describe('FM Card 3 — MoVe list before the grid', () => {
 
     const pre = screen.getByLabelText('GE Knee flexion pre pain') as HTMLInputElement;
     expect(pre.value).toBe(''); // Pre starts empty, never pre-filled from VRS
+    expect(screen.getByRole('columnheader', { name: 'Pain before (0–10)' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Suggest: Re' }));
     expect(fmOf()?.moVe?.[0]).toEqual({
@@ -83,6 +84,44 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(fmOf()?.moVe).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(fmOf()?.moVe).toHaveLength(2);
+  });
+
+  it('editing segment, side, and name preserves plane, pre, and post, and blocks duplicates (C2)', () => {
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        moVe: [
+          { segment: 'GE', side: 'Right', movement: 'Squat', plane: 'Re', pre: 7, post: 3 },
+          { segment: 'CX', side: 'Left', movement: 'Lunge', plane: 'An', pre: 4 },
+        ],
+      },
+    };
+    render(<Harness initial={p} />);
+
+    // Change segment, side, and movement name on the first row
+    fireEvent.change(screen.getByLabelText('GE Squat segment'), { target: { value: 'CX' } });
+    fireEvent.change(screen.getByLabelText('CX Squat side'), { target: { value: 'Left' } });
+    const nameInput = screen.getByLabelText('CX Squat name') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: 'Deep squat' } });
+    fireEvent.blur(nameInput);
+
+    expect(fmOf()?.moVe?.[0]).toEqual({
+      segment: 'CX',
+      side: 'Left',
+      movement: 'Deep squat',
+      plane: 'Re',
+      pre: 7,
+      post: 3,
+    });
+
+    // Attempting to rename to collide with CX Left Lunge is blocked and reverts
+    const renamed = screen.getByLabelText('CX Deep squat name') as HTMLInputElement;
+    fireEvent.change(renamed, { target: { value: 'Lunge' } });
+    fireEvent.blur(renamed);
+    expect(screen.getByRole('status').textContent).toContain('already in the list');
+    expect(fmOf()?.moVe?.[0].movement).toBe('Deep squat');
+    expect(renamed.value).toBe('Deep squat');
   });
 
   it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order and sticks to the top', () => {

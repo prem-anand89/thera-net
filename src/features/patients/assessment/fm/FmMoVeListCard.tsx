@@ -2,7 +2,7 @@
  * FM Card 3 — MoVe (Movement verification before palpation; redesign 2026-12-04, §C).
  * Only rows the therapist adds appear in the table; Card 1, Objective and last-visit items are 1-tap dashed chips.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
@@ -10,6 +10,7 @@ import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import {
   addMoVe,
   addMoVes,
+  editMoVeIdentity,
   moVeRows,
   moVeSuggestions,
   removeMoVe,
@@ -43,6 +44,53 @@ const SOURCE_LABELS: readonly { source: MoVeSuggestion['source']; label: string 
 
 const planeLabel = (p: FmPlane) => PLANE_LABEL[p] ?? p;
 
+const QUIET_SEL =
+  'h-8 rounded-md border border-transparent bg-transparent px-1 text-label hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
+
+/** Inline movement name editor: keeps a local draft while typing and commits on blur or Enter. */
+function MoVeNameInput({
+  value,
+  ariaLabel,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  onCommit: (next: string) => boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+
+  function commit() {
+    const trimmed = draft.trim();
+    if (!trimmed || trimmed === value) {
+      setDraft(value);
+      return;
+    }
+    if (!onCommit(trimmed)) setDraft(value);
+  }
+
+  return (
+    <input
+      type="text"
+      aria-label={ariaLabel}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape') {
+          setDraft(value);
+          e.currentTarget.blur();
+        }
+      }}
+      className="h-8 w-full min-w-[120px] max-w-[260px] rounded-md border border-transparent bg-transparent px-1.5 text-label text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:bg-[var(--surface)] focus:outline-none"
+    />
+  );
+}
+
 export function FmMoVeListCard({
   payload,
   onChange,
@@ -64,6 +112,7 @@ export function FmMoVeListCard({
   const segChoices: readonly FmSegment[] = card1Segs.length ? card1Segs : FM_SEGMENTS;
 
   const [adding, setAdding] = useState(false);
+  const [editError, setEditError] = useState('');
   const [draft, setDraft] = useState<{ segment: FmSegment; side: '' | 'Right' | 'Left'; movement: string }>({
     segment: segChoices[0] ?? 'GE',
     side: card1[0]?.side === 'Left' ? 'Left' : card1[0]?.side === 'Right' ? 'Right' : '',
@@ -72,6 +121,21 @@ export function FmMoVeListCard({
 
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
     onChange((prev) => withFm(prev, fn(readFm(prev))));
+
+  function applyIdentityEdit(
+    oldKey: string,
+    patch: { segment?: FmSegment; side?: FmRowSide | null; movement?: string }
+  ): boolean {
+    const check = editMoVeIdentity(fm, oldKey, patch);
+    if (check.blocked === 'duplicate') {
+      setEditError('That test is already in the list.');
+      return false;
+    }
+    if (check.blocked === 'empty') return false;
+    setEditError('');
+    update((cur) => editMoVeIdentity(cur, oldKey, patch).fm);
+    return true;
+  }
 
   return (
     <section
@@ -131,7 +195,7 @@ export function FmMoVeListCard({
           <table className="w-full min-w-[440px] border-collapse text-label">
             <thead>
               <tr className="bg-[var(--paper)] text-left text-hint uppercase tracking-wide text-[var(--muted)]">
-                {['Segment', 'Movement / test', 'FM plane', 'Pre', ''].map((h, i) => (
+                {['Segment', 'Movement / test', 'FM plane', 'Pain before (0–10)', ''].map((h, i) => (
                   <th
                     key={i}
                     className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold"
@@ -151,9 +215,54 @@ export function FmMoVeListCard({
                     className="border-b border-[var(--border)]/60 last:border-b-0"
                   >
                     <td className="whitespace-nowrap px-2.5 py-2">
-                      <b className="font-num">{r.segment}</b> {sideLetter(r.side)}
+                      {readOnly ? (
+                        <>
+                          <b className="font-num">{r.segment}</b> {sideLetter(r.side)}
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5">
+                          <select
+                            aria-label={`${r.segment} ${r.movement} segment`}
+                            value={r.segment}
+                            onChange={(e) =>
+                              applyIdentityEdit(r.key, { segment: e.target.value as FmSegment })
+                            }
+                            className={`${QUIET_SEL} font-num font-bold text-[var(--ink)]`}
+                          >
+                            {FM_SEGMENTS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={`${r.segment} ${r.movement} side`}
+                            value={r.side ?? ''}
+                            onChange={(e) =>
+                              applyIdentityEdit(r.key, {
+                                side: (e.target.value || null) as FmRowSide | null,
+                              })
+                            }
+                            className={`${QUIET_SEL} text-xs text-[var(--muted)]`}
+                          >
+                            <option value="">—</option>
+                            <option value="Right">R</option>
+                            <option value="Left">L</option>
+                          </select>
+                        </span>
+                      )}
                     </td>
-                    <td className="px-2.5 py-2">{r.movement}</td>
+                    <td className="px-2.5 py-2">
+                      {readOnly ? (
+                        r.movement
+                      ) : (
+                        <MoVeNameInput
+                          value={r.movement}
+                          ariaLabel={`${r.segment} ${r.movement} name`}
+                          onCommit={(movement) => applyIdentityEdit(r.key, { movement })}
+                        />
+                      )}
+                    </td>
                     <td className="px-2.5 py-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <select
@@ -221,6 +330,12 @@ export function FmMoVeListCard({
             </tbody>
           </table>
         </div>
+      )}
+
+      {editError && (
+        <p role="status" className="text-xs font-medium text-[var(--amber-strong)]">
+          {editError}
+        </p>
       )}
 
       {!readOnly && (
