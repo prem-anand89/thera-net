@@ -209,7 +209,7 @@ export function FmSequenceCard({
                   )
                 );
               }}
-              className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-label ${
+              className={`inline-block min-h-8 max-w-full rounded-2xl border px-3 py-1 text-left text-label leading-snug ${
                 added
                   ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                   : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--teal)]'
@@ -218,9 +218,12 @@ export function FmSequenceCard({
               {added ? '✓' : '+'} {p.text} ·{' '}
               <span className="font-num">{p.segments.join(', ')}</span>
               {p.bothOn.length > 0 && (
-                <span className="text-xs text-[var(--muted)]">
-                  · both on {p.bothOn.join(', ')}
-                </span>
+                <>
+                  {' '}
+                  <span className="text-xs text-[var(--muted)]">
+                    · both on {p.bothOn.join(', ')}
+                  </span>
+                </>
               )}
             </button>
           );

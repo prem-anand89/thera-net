@@ -98,9 +98,10 @@ describe('FM Card 1 — segments', () => {
     expect(pri().queryByText(/Chief complaint/)).toBeNull(); // no "↳ Chief complaint" under each segment
     expect(pri().queryByRole('button', { name: '+ Segment' })).toBeNull();
     const vrsHeads = screen.getAllByRole('columnheader', { name: 'VRS (n-M)' });
-    expect(vrsHeads).toHaveLength(2);
+    expect(vrsHeads).toHaveLength(1);
     expect(vrsHeads[0].className).toContain('normal-case');
     expect(vrsHeads[0].className).not.toContain('uppercase');
+    expect(screen.getAllByRole('columnheader', { name: 'Severity' })).toHaveLength(1);
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-h-7');
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-w-6');
     expect(pri().queryByTestId('fm-duration-band')).toBeNull();

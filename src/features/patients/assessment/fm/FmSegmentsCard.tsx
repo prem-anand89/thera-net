@@ -473,16 +473,19 @@ export function FmSegmentsCard({
             <div className="space-y-3 px-3 pb-3">
               {codesCell(g)}
               <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-                {HEADS.slice(1, 6).map((h, k) => (
-                  <div key={h} className="min-w-0">
-                    <dt
-                      className={`text-hint font-semibold tracking-wide text-[var(--muted)] ${h === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
-                    >
-                      {h}
-                    </dt>
-                    <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
-                  </div>
-                ))}
+                {HEADS.slice(1, 6).map((h, k) => {
+                  const label = h === 'VRS (n-M)' && g.role === 'PaConc' ? 'Severity' : h;
+                  return (
+                    <div key={h} className="min-w-0">
+                      <dt
+                        className={`text-hint font-semibold tracking-wide text-[var(--muted)] ${label === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
+                      >
+                        {label}
+                      </dt>
+                      <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
+                    </div>
+                  );
+                })}
               </dl>
               <div>
                 <div className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
@@ -499,21 +502,24 @@ export function FmSegmentsCard({
                   <col className="w-[88px]" />
                   <col className="w-[158px]" />
                   <col className="w-[152px]" />
-                  <col className="w-[84px]" />
+                  <col className="w-[104px]" />
                   <col className="w-[144px]" />
                   <col />
                 </colgroup>
                 <thead>
                   <tr className="text-left text-hint tracking-wide">
-                    {HEADS.map((h) => (
-                      <th
-                        key={h}
-                        scope="col"
-                        className={`border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)] ${h === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
-                      >
-                        {h}
-                      </th>
-                    ))}
+                    {HEADS.map((h) => {
+                      const label = h === 'VRS (n-M)' && g.role === 'PaConc' ? 'Severity' : h;
+                      return (
+                        <th
+                          key={h}
+                          scope="col"
+                          className={`border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)] ${label === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
+                        >
+                          {label}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>

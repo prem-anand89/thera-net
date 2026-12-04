@@ -327,13 +327,10 @@ export function FmMoVeCard({
             onValue={(v) => update((cur) => setPostVrs(cur, v))}
           />
           {painBefore && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
-              <span aria-hidden="true">·</span>
-              <span data-testid="fm-pain-before">
-                {painBefore.date
-                  ? `last recorded ${painBefore.value}/10 on ${dmy(painBefore.date)}`
-                  : `was ${painBefore.value}/10 before treatment today`}
-              </span>
+            <span data-testid="fm-pain-before" className="text-xs text-[var(--muted)]">
+              {painBefore.date
+                ? `last recorded ${painBefore.value}/10 on ${dmy(painBefore.date)}`
+                : `was ${painBefore.value}/10 before treatment today`}
             </span>
           )}
         </div>

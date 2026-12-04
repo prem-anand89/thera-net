@@ -113,7 +113,8 @@ describe('PV grid', () => {
     render(<Harness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: 'R' }));
     expect(screen.queryByRole('button', { name: /GE left/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'L · 1' })).toBeTruthy();
+    const leftBtn = screen.getByRole('button', { name: 'L 1' });
+    expect(leftBtn.querySelector('[data-side-count]')?.textContent).toBe('1');
   });
 
   it('layouts reorder the points; Ante · Retro groups ANTE R/L then RETRO R/L with heavy divider; single side keeps Ante then Retro; "CCs only" warns', () => {
@@ -128,7 +129,7 @@ describe('PV grid', () => {
     expect(heads.slice(5, 15)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'AL', 'AM', 'An', 'Ir', 'Me']);
     expect(heads.slice(15, 25)).toEqual(['RL', 'RM', 'Re', 'Er', 'La', 'RL', 'RM', 'Re', 'Er', 'La']);
     // Single side selected: that side's Ante then Retro.
-    fireEvent.click(screen.getByRole('button', { name: 'R · 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'R 1' }));
     const singleHeads = screen.getAllByRole('columnheader').map((h) => h.textContent);
     expect(singleHeads.slice(0, 3)).toEqual(['Segment', 'Right ·Ante', 'Retro']);
     expect(singleHeads.slice(3, 13)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'RL', 'RM', 'Re', 'Er', 'La']);

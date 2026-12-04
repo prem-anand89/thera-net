@@ -385,7 +385,28 @@ export function FmPvGrid({
                   onClick={() => setSideChoice(s)}
                   className={filterBtn(effSide === s)}
                 >
-                  {s === 'Both' ? 'Both' : `${s[0]}${counts[s] ? ` · ${counts[s]}` : ''}`}
+                  {s === 'Both' ? (
+                    'Both'
+                  ) : (
+                    <span className="inline-flex items-center gap-1">
+                      <span>{s[0]}</span>
+                      {counts[s] > 0 && (
+                        <>
+                          {' '}
+                          <span
+                            data-side-count=""
+                            className={`font-num inline-flex min-w-[18px] items-center justify-center rounded-full px-1 text-hint font-bold leading-4 tabular-nums ${
+                              effSide === s
+                                ? 'bg-white/20 text-white'
+                                : 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                            }`}
+                          >
+                            {counts[s]}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  )}
                 </button>
               )
             )}
@@ -581,9 +602,9 @@ export function FmPvGrid({
                   key={g.segment}
                   type="button"
                   onClick={() => addRow(g.segment)}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-[var(--amber)] bg-[var(--amber-light)] px-3 text-label text-[var(--amber-strong)] hover:brightness-95"
+                  className="inline-block min-h-8 max-w-full rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-3 py-1 text-left text-label leading-snug text-[var(--amber-strong)] hover:brightness-95"
                 >
-                  + <b className="font-num">{g.segment}</b> {segName(g.segment)}
+                  + <b className="font-num">{g.segment}</b> {segName(g.segment)}{' '}
                   <span className="text-xs opacity-80">· {g.why}</span>
                 </button>
               ))}
@@ -603,9 +624,9 @@ export function FmPvGrid({
                   key={g.segment}
                   type="button"
                   onClick={() => addRow(g.segment)}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-dashed border-[var(--teal)] bg-[var(--surface)] px-3 text-label text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
+                  className="inline-block min-h-8 max-w-full rounded-2xl border border-dashed border-[var(--teal)] bg-[var(--surface)] px-3 py-1 text-left text-label leading-snug text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
                 >
-                  + <b className="font-num">{g.segment}</b> {segName(g.segment)}
+                  + <b className="font-num">{g.segment}</b> {segName(g.segment)}{' '}
                   <span className="text-xs text-[var(--muted)]">· {g.why}</span>
                 </button>
               ))}
