@@ -237,10 +237,13 @@ export function FmMoVeCard({
         )}
       </div>
 
-      {/* 3. Response + Overall pain after */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-label font-medium text-[var(--ink)]">Response</span>
+      {/* 3. Response + Overall pain after (aligned footer row) */}
+      <div
+        data-testid="fm-recheck-footer"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2.5 pt-1"
+      >
+        <div className="inline-flex flex-wrap items-center gap-2">
+          <span className="text-label font-semibold text-[var(--ink)]">Response</span>
           <SegmentedChoice
             ariaLabel="Response to treatment"
             disabled={readOnly}
@@ -249,8 +252,12 @@ export function FmMoVeCard({
             onChange={setResponse}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-label font-medium text-[var(--ink)]">Overall pain after</span>
+        <span
+          aria-hidden="true"
+          className="hidden h-[22px] w-px bg-[var(--border)] sm:inline-block"
+        />
+        <div className="inline-flex flex-wrap items-center gap-2">
+          <span className="text-label font-semibold text-[var(--ink)]">Overall pain after</span>
           <ScoreInput
             label="Overall pain after"
             disabled={readOnly}
@@ -258,17 +265,29 @@ export function FmMoVeCard({
             onValue={(v) => update((cur) => setPostVrs(cur, v))}
           />
           {painBefore && (
-            <span data-testid="fm-pain-before" className="text-xs text-[var(--muted)]">
-              {painBefore.date
-                ? `last recorded ${painBefore.value}/10 on ${dmy(painBefore.date)}`
-                : `was ${painBefore.value}/10 before treatment today`}
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted)]">
+              <span aria-hidden="true">·</span>
+              <span data-testid="fm-pain-before">
+                {painBefore.date
+                  ? `last recorded ${painBefore.value}/10 on ${dmy(painBefore.date)}`
+                  : `was ${painBefore.value}/10 before treatment today`}
+              </span>
             </span>
           )}
         </div>
+        {!showNotes && !readOnly && (
+          <Button
+            type="button"
+            onClick={() => setNotesOpen(true)}
+            className="ml-auto text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
+          >
+            + Add aftercare / next-visit note
+          </Button>
+        )}
       </div>
 
-      {/* 4. Quiet notes toggle */}
-      {showNotes ? (
+      {/* 4. Quiet notes panel (opened from the footer button above) */}
+      {showNotes && (
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[var(--muted)]">
@@ -300,16 +319,6 @@ export function FmMoVeCard({
             className="w-full max-w-[75ch] resize-y rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm disabled:opacity-60"
           />
         </div>
-      ) : (
-        !readOnly && (
-          <Button
-            type="button"
-            onClick={() => setNotesOpen(true)}
-            className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
-          >
-            + Add aftercare / next-visit note
-          </Button>
-        )
       )}
     </section>
   );

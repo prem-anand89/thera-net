@@ -90,17 +90,18 @@ describe('FM Card 6 — Re-check', () => {
     // No internal plumbing hint
     expect(screen.queryByText(/same field as in Intervention/i)).toBeNull();
 
-    // Response + Overall pain after
-    fireEvent.click(screen.getByRole('button', { name: 'Better' }));
+    // Response + Overall pain after sit together on the aligned footer row
+    const footer = within(screen.getByTestId('fm-recheck-footer'));
+    fireEvent.click(footer.getByRole('button', { name: 'Better' }));
     expect(payloadOf().treatment.session?.response).toBe('Better');
-    fireEvent.change(screen.getByLabelText('Overall pain after'), { target: { value: '2' } });
+    fireEvent.change(footer.getByLabelText('Overall pain after'), { target: { value: '2' } });
     expect(readFm(payloadOf())?.postVrs).toBe(2);
     // The after score is read against today's pain, named, with no arrow
-    expect(screen.getByTestId('fm-pain-before').textContent).toBe('was 5/10 before treatment today');
+    expect(footer.getByTestId('fm-pain-before').textContent).toBe('was 5/10 before treatment today');
 
-    // Notes behind quiet toggle
+    // Notes behind quiet toggle on the same footer row
     expect(screen.queryByLabelText('FM notes')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '+ Add aftercare / next-visit note' }));
+    fireEvent.click(footer.getByRole('button', { name: '+ Add aftercare / next-visit note' }));
     fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: 'Hydrate well' } });
     expect(readFm(payloadOf())?.notes).toBe('Hydrate well');
   });
