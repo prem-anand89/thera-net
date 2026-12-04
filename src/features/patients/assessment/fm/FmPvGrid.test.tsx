@@ -194,6 +194,7 @@ describe('PV grid', () => {
     expect(screen.queryByRole('button', { name: '⤢ Full screen' })).toBeNull();
     unmount();
     render(<Harness initial={knee()} density="tablet" />);
+    expect(screen.getByRole('table', { name: 'Palpatory verification grid' }).className).toContain('min-w-0');
     expect(screen.getByTestId('pv-row').textContent).not.toContain('Knee');
     fireEvent.click(screen.getByRole('button', { name: '⤢ Full screen' }));
     expect(screen.getByTestId('fm-card-grid').getAttribute('data-full')).toBe('true');

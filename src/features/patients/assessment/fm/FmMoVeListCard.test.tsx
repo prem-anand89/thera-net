@@ -223,6 +223,11 @@ describe('FM Card 3 — MoVe list before the grid', () => {
         <FmWorkspace payload={emptyPayloadV14()} onChange={() => {}} readOnly={false} visitKind="assessment" />
       </AssessmentUndoProvider>,
     );
+    const ws = screen.getByTestId('fm-workspace');
+    expect(ws.className).not.toMatch(/(^|\s)border(\s|$)/);
+    expect(ws.className).toContain('desktop:border');
+    expect(screen.getByText("Test the movements you'll re-test after treatment — before palpation").className).toContain('hidden');
+    expect(screen.getByText("Test the movements you'll re-test after treatment — before palpation").className).toContain('tab:inline');
     const nav = screen.getByRole('navigation', { name: 'Jump to FM card' });
     expect(nav.className).toContain('sticky');
     expect(nav.className).toContain('flex-nowrap');

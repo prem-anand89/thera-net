@@ -56,12 +56,18 @@ export function FmWorkspace({
     <div
       data-testid="fm-workspace"
       style={{ '--fm-anchor-mt': anchorMt } as CSSProperties}
-      className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4"
+      className={
+        inPopup
+          ? 'space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4'
+          : 'space-y-6 desktop:rounded-xl desktop:border desktop:border-[var(--border)] desktop:bg-[var(--surface)] desktop:p-4'
+      }
     >
       <nav
         aria-label="Jump to FM card"
-        className={`sticky z-10 -mx-3.5 -mt-3.5 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-[var(--border)]/80 bg-[var(--surface)]/95 px-3.5 py-2 backdrop-blur-sm tab:-mx-4 tab:-mt-4 tab:px-4 ${
-          inPopup ? 'top-0 rounded-t-xl' : 'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5rem))]'
+        className={`sticky z-10 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-[var(--border)]/80 bg-[var(--surface)]/95 py-2 backdrop-blur-sm ${
+          inPopup
+            ? '-mx-3.5 -mt-3.5 rounded-t-xl px-3.5 top-0 tab:-mx-4 tab:-mt-4 tab:px-4'
+            : 'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5rem))] desktop:-mx-4 desktop:-mt-4 desktop:px-4'
         }`}
       >
         {CARDS.map((c) => (

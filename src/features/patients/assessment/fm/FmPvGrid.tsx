@@ -211,7 +211,7 @@ export function FmPvGrid({
   const names = density === 'desktop';
   const colCount = planes.length * sides.length + 1 + (showDate ? 1 : 0) + (showRemoveCol ? 1 : 0);
   const slotH = 'h-10';
-  const minW = isPhone ? 'min-w-[380px]' : density === 'tablet' ? 'min-w-[720px]' : 'min-w-[760px]';
+  const minW = isPhone ? 'min-w-[380px]' : density === 'tablet' ? 'min-w-0' : 'min-w-[760px]';
 
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
     onChange((prev) => withFm(prev, fn(readFm(prev))));
@@ -473,7 +473,7 @@ export function FmPvGrid({
         >
           <colgroup>
             {showDate && <col className={isPhone ? 'w-10' : 'w-[52px]'} />}
-            <col className={names ? 'w-[190px]' : isPhone ? 'w-10' : 'w-12'} />
+            <col className={names ? 'w-[190px]' : isPhone ? 'w-10' : 'w-11'} />
             {colGroups.flatMap((g) => g.planes.map((p) => <col key={`${g.side}-${p}`} />))}
             {showRemoveCol && <col className="w-8" />}
           </colgroup>
