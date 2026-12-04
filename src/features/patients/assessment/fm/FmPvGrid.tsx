@@ -30,6 +30,7 @@ import {
   restoreCells,
   sideCounts,
   todayGridSegments,
+  toggleTreated,
   type EarlierVisit,
   type PvLayout,
 } from '@/domain/fm/fmGrid';
@@ -91,22 +92,22 @@ function PvCell({
   onOpen?: (el: HTMLButtonElement) => void;
   cellRef?: (el: HTMLButtonElement | null) => void;
 }) {
-  const cur = cell?.post ?? cell?.grade;
+  const grade = cell?.grade;
   const cls = `relative grid h-full w-full place-items-center rounded font-num font-semibold tabular-nums ${big ? 'text-sm' : 'text-label'} ${
-    cur !== undefined ? PV_GRADE_CLS[gradeTone(cur)] : ''
-  } ${picked ? 'ring-2 ring-[var(--teal)]' : ''} ${earlierVisit && cur !== undefined ? 'opacity-50' : ''}`;
+    grade !== undefined ? PV_GRADE_CLS[gradeTone(grade)] : ''
+  } ${picked ? 'ring-2 ring-[var(--teal)]' : ''} ${earlierVisit && grade !== undefined ? 'opacity-50' : ''}`;
   const inner = (
     <>
-      {cell?.post !== undefined && (
-        // eslint-disable-next-line no-restricted-syntax -- the original grade in a grid cell corner
-        <span className="absolute left-1 top-0.5 text-[9px] leading-none opacity-75">
-          {cell.grade}
-        </span>
-      )}
-      {cur}
+      {grade}
       {cell?.treated && (
         <span className="absolute right-1 top-0.5 text-hint font-extrabold leading-none text-[var(--teal-strong)]">
           ✓
+        </span>
+      )}
+      {cell?.post !== undefined && (
+        // eslint-disable-next-line no-restricted-syntax -- the after-grade in a grid cell corner
+        <span className="absolute bottom-0.5 right-1 text-[9px] font-bold leading-none text-[var(--moss-strong)]">
+          {cell.post}
         </span>
       )}
     </>
@@ -130,7 +131,7 @@ function PvCell({
       aria-haspopup="dialog"
       data-pv-cell=""
       onClick={(e) => onOpen?.(e.currentTarget)}
-      className={`${cls} ${cur === undefined ? 'hover:bg-[var(--teal)]/10' : ''} focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--teal)]`}
+      className={`${cls} ${grade === undefined ? 'hover:bg-[var(--teal)]/10' : ''} focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--teal)]`}
     >
       {inner}
     </button>
@@ -673,6 +674,16 @@ export function FmPvGrid({
           left={picked.left}
           isPhone={isPhone}
           update={update}
+          onToggleTreated={() => {
+            const before = pickedCell;
+            update((cur) => toggleTreated(cur, picked.point));
+            if (before?.treated) {
+              notifyRemove(
+                `${picked.point.segment} ${picked.point.plane} treated mark`,
+                () => update((cur) => restoreCells(cur, [before]))
+              );
+            }
+          }}
           onClear={() => clear(picked.point)}
           onClose={(refocus) => close(refocus)}
         />

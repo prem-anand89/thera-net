@@ -57,7 +57,14 @@ describe('PV grid', () => {
     expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' }]);
     const c = cell('GE right La');
     expect(c.getAttribute('aria-label')).toBe('GE right La, grade 3, treated, after treatment 1');
-    expect(c.textContent).toBe('31✓'); // original (corner) · current (centre) · ✓
+    expect(c.textContent).toBe('3✓1'); // before grade (centre) · ✓ (top-right) · after-grade (bottom-right, no arrow)
+    expect(c.textContent).not.toContain('→');
+    // Unticking ✓ clears post and offers Undo restoring both treated and post.
+    fireEvent.click(c);
+    fireEvent.click(within(screen.getByTestId('pv-popover')).getByRole('button', { name: 'Treated today' }));
+    expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(cells()).toEqual([{ segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' }]);
   });
 
   it('⌫ clears with Undo; Escape closes the popover', () => {

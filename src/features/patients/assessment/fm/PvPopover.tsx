@@ -43,6 +43,7 @@ export function PvPopover({
   left,
   isPhone,
   update,
+  onToggleTreated,
   onClear,
   onClose,
 }: {
@@ -52,6 +53,7 @@ export function PvPopover({
   left: number;
   isPhone: boolean;
   update: (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) => void;
+  onToggleTreated?: () => void;
   onClear: () => void;
   /** `refocus` is true when it was closed from the keyboard or by choosing a grade. */
   onClose: (refocus: boolean) => void;
@@ -137,7 +139,7 @@ export function PvPopover({
           aria-label="Treated today"
           aria-pressed={Boolean(cell?.treated)}
           disabled={!cell?.grade}
-          onClick={() => update((cur) => toggleTreated(cur, point))}
+          onClick={() => (onToggleTreated ? onToggleTreated() : update((cur) => toggleTreated(cur, point)))}
           className={`inline-grid place-items-center rounded-md border border-[var(--border)] text-xs font-extrabold disabled:opacity-40 ${btnSize} ${cell?.treated ? 'bg-[var(--teal-light)] text-[var(--teal-strong)] ring-2 ring-[var(--teal)]' : 'text-[var(--teal-strong)]'}`}
         >
           ✓
