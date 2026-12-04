@@ -319,7 +319,7 @@ export function FmHistoryCard({
     );
 
   return (
-    <section id="fm-card-history" data-testid="fm-card-history" className="scroll-mt-28 space-y-3">
+    <section id="fm-card-history" data-testid="fm-card-history" className="scroll-mt-[var(--fm-anchor-mt,11rem)] space-y-3">
       <FmCardHeader
         number={2}
         title="History"

@@ -85,13 +85,15 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(fmOf()?.moVe).toHaveLength(2);
   });
 
-  it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order', () => {
-    render(
+  it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order and sticks to the top', () => {
+    const { unmount } = render(
       <AssessmentUndoProvider>
-        <FmWorkspace payload={emptyPayloadV14()} onChange={() => {}} readOnly={false} />
+        <FmWorkspace payload={emptyPayloadV14()} onChange={() => {}} readOnly={false} visitKind="assessment" />
       </AssessmentUndoProvider>,
     );
     const nav = screen.getByRole('navigation', { name: 'Jump to FM card' });
+    expect(nav.className).toContain('sticky');
+    expect(nav.className).toContain('top-[calc(');
     expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
       '1 Segments',
       '2 History',
@@ -100,5 +102,15 @@ describe('FM Card 3 — MoVe list before the grid', () => {
       '5 Sequence',
       '6 Re-check',
     ]);
+    unmount();
+
+    render(
+      <AssessmentUndoProvider>
+        <FmWorkspace payload={emptyPayloadV14()} onChange={() => {}} readOnly={false} visitKind="session" />
+      </AssessmentUndoProvider>,
+    );
+    const sessionNav = screen.getByRole('navigation', { name: 'Jump to FM card' });
+    expect(sessionNav.className).toContain('sticky');
+    expect(sessionNav.className).toContain('top-0');
   });
 });

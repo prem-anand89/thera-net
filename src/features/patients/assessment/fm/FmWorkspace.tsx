@@ -1,6 +1,7 @@
 /**
  * The FM tab's content (FM plan rev 3.1, §4). Release 1 builds it card by card; the jump bar lists the cards built.
  */
+import type { CSSProperties } from 'react';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { FmHistoryCard } from './FmHistoryCard';
@@ -46,12 +47,23 @@ export function FmWorkspace({
   /** A session note's own response and pain reference for Re-check (never the assessment's). */
   sessionRecheck?: FmSessionRecheck;
 }) {
+  const inPopup = visitKind === 'session';
+  const anchorMt = inPopup
+    ? '3.5rem'
+    : 'calc(var(--app-header-h, 3.5rem) + var(--assess-bar-h, 5rem) + 3.25rem)';
+
   return (
     <div
       data-testid="fm-workspace"
+      style={{ '--fm-anchor-mt': anchorMt } as CSSProperties}
       className="space-y-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 tab:p-4"
     >
-      <nav aria-label="Jump to FM card" className="flex flex-wrap gap-1.5">
+      <nav
+        aria-label="Jump to FM card"
+        className={`sticky z-10 -mx-3.5 -mt-3.5 flex flex-wrap gap-1.5 border-b border-[var(--border)]/80 bg-[var(--surface)]/95 px-3.5 py-2 backdrop-blur-sm tab:-mx-4 tab:-mt-4 tab:px-4 ${
+          inPopup ? 'top-0 rounded-t-xl' : 'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5rem))]'
+        }`}
+      >
         {CARDS.map((c) => (
           <a
             key={c.id}

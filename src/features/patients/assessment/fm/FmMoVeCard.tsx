@@ -93,7 +93,7 @@ export function FmMoVeCard({
   }
 
   return (
-    <section id="fm-card-move" data-testid="fm-card-move" className="scroll-mt-28 space-y-4">
+    <section id="fm-card-move" data-testid="fm-card-move" className="scroll-mt-[var(--fm-anchor-mt,11rem)] space-y-4">
       <FmCardHeader number={6} title="Re-check" hint="Tissue first, then movement" />
 
       {/* 1. Palpatory re-check */}

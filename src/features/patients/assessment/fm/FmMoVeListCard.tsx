@@ -77,7 +77,7 @@ export function FmMoVeListCard({
     <section
       id="fm-card-movelist"
       data-testid="fm-card-movelist"
-      className="scroll-mt-28 space-y-3"
+      className="scroll-mt-[var(--fm-anchor-mt,11rem)] space-y-3"
     >
       <FmCardHeader
         number={3}

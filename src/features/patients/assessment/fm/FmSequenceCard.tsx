@@ -120,7 +120,7 @@ export function FmSequenceCard({
     <section
       id="fm-card-sequence"
       data-testid="fm-card-sequence"
-      className="scroll-mt-28 space-y-3"
+      className="scroll-mt-[var(--fm-anchor-mt,11rem)] space-y-3"
     >
       <FmCardHeader number={5} title="Hypothesis & sequence" hint="Treated in numerical order" />
 

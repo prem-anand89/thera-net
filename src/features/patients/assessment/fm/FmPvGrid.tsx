@@ -350,7 +350,7 @@ export function FmPvGrid({
       className={
         full
           ? 'fixed inset-0 z-40 space-y-3 overflow-auto bg-[var(--surface)] px-[max(12px,env(safe-area-inset-left,0px))] pb-[max(12px,env(safe-area-inset-bottom,0px))] pt-[max(12px,env(safe-area-inset-top,0px))]'
-          : 'scroll-mt-28 space-y-3'
+          : 'scroll-mt-[var(--fm-anchor-mt,11rem)] space-y-3'
       }
     >
       <FmCardHeader

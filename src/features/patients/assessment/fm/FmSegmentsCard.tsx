@@ -496,7 +496,7 @@ export function FmSegmentsCard({
     <section
       data-testid="fm-card-segments"
       id="fm-card-segments"
-      className="space-y-3 scroll-mt-28"
+      className="space-y-3 scroll-mt-[var(--fm-anchor-mt,11rem)]"
     >
       <FmCardHeader
         number={1}
