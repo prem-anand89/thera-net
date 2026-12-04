@@ -97,7 +97,10 @@ describe('FM Card 1 — segments', () => {
     expect(pri().getAllByTestId('fm-seg-row')).toHaveLength(2); // TA and GE share the primary row
     expect(pri().queryByText(/Chief complaint/)).toBeNull(); // no "↳ Chief complaint" under each segment
     expect(pri().queryByRole('button', { name: '+ Segment' })).toBeNull();
-    expect(screen.getAllByRole('columnheader', { name: 'VRS (n-M)' })).toHaveLength(2);
+    const vrsHeads = screen.getAllByRole('columnheader', { name: 'VRS (n-M)' });
+    expect(vrsHeads).toHaveLength(2);
+    expect(vrsHeads[0].className).toContain('normal-case');
+    expect(vrsHeads[0].className).not.toContain('uppercase');
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-h-7');
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-w-6');
     expect(pri().queryByTestId('fm-duration-band')).toBeNull();
@@ -129,8 +132,10 @@ describe('FM Card 1 — segments', () => {
     open(ankle());
     fireEvent.change(pri().getByLabelText('TA trauma and onset'), { target: { value: 'Insidious' } });
     expect(read().chiefComplaint.onset).toBe('Insidious');
-    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    const sinceBtn = pri().getByRole('button', { name: 'TA since' });
+    fireEvent.click(sinceBtn);
     const pop = within(screen.getByRole('group', { name: 'TA duration' }));
+    expect(document.activeElement).toBe(pop.getByLabelText('TA duration number'));
     expect(pop.queryByRole('button', { name: '+ to' })).toBeNull();
     expect(pop.queryByRole('button', { name: 'Done' })).toBeNull();
     fireEvent.change(pop.getByLabelText('TA duration number'), { target: { value: '8' } });
@@ -139,16 +144,18 @@ describe('FM Card 1 — segments', () => {
     expect(read().chiefComplaint.since).toBe('6+ months');
     fireEvent.change(pop.getByLabelText('TA first started number'), { target: { value: '3' } });
     expect(read().chiefComplaint.firstEpisode).toEqual({ n: 3, unit: 'years' });
-    // Enter closes the popover and the closed cell reads as a sentence with "first 3 years ago" underneath.
+    // Enter closes the popover, returns focus to the cell, and shows "first 3 years ago" underneath.
     fireEvent.keyDown(pop.getByLabelText('TA first started number'), { key: 'Enter' });
     expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
-    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('8 months');
-    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('first 3 years ago');
-    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    expect(document.activeElement).toBe(sinceBtn);
+    expect(sinceBtn.textContent).toContain('8 months');
+    expect(sinceBtn.textContent).toContain('first 3 years ago');
+    fireEvent.click(sinceBtn);
     fireEvent.change(screen.getByLabelText('TA duration number'), { target: { value: '' } });
     expect(read().chiefComplaint.sinceExact).toBeUndefined();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
+    expect(document.activeElement).toBe(sinceBtn);
     fireEvent.change(pri().getByLabelText('TA Rec/Con'), { target: { value: 'Con' } });
     expect(read().chiefComplaint.painProfile?.pattern).toBe('Constant');
   });
@@ -178,6 +185,19 @@ describe('FM Card 1 — segments', () => {
     open(first);
     fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
     expect(screen.queryByLabelText('TA first started number')).toBeNull();
+
+    // Derived-from-date duration stays read-only, while First started can still be added/edited in the popover
+    cleanup();
+    const derived = ankle();
+    derived.chiefComplaint.sinceDerivedFrom = 'injuryDate';
+    derived.chiefComplaint.episodePattern = 'Recurrent';
+    open(derived);
+    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    expect(screen.queryByLabelText('TA duration number')).toBeNull();
+    const firstInp = screen.getByLabelText('TA first started number');
+    expect(document.activeElement).toBe(firstInp);
+    fireEvent.change(firstInp, { target: { value: '4' } });
+    expect(read().chiefComplaint.firstEpisode).toEqual({ n: 4, unit: 'years' });
   });
 
   it('pain and painful movements are the complaint\'s own: typed here, they change the Chief complaint', () => {

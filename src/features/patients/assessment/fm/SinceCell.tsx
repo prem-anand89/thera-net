@@ -65,14 +65,21 @@ export function SinceCell({
     };
   }, [open, place]);
 
+  const close = useCallback((refocus = false) => {
+    setOpen(false);
+    if (refocus) {
+      box.current?.querySelector<HTMLButtonElement>('[data-since-btn]')?.focus();
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!box.current?.contains(t) && !pop.current?.contains(t)) setOpen(false);
+      if (!box.current?.contains(t) && !pop.current?.contains(t)) close(false);
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') close(true);
     };
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', esc);
@@ -80,36 +87,40 @@ export function SinceCell({
       document.removeEventListener('mousedown', away);
       document.removeEventListener('keydown', esc);
     };
-  }, [open]);
+  }, [open, close]);
+
+  useEffect(() => {
+    if (!open || !pos) return;
+    pop.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+  }, [open, pos]);
 
   const exactLabel = durationExact ? durationText(durationExact) : '';
   const bandLabel = !exactLabel && sinceBand ? sinceText(sinceBand) : '';
   const firstLabel = !hideFirst && firstEpisode ? `first ${durationText(firstEpisode)} ago` : '';
 
-  if (durationDerived) {
+  if (readOnly || (durationDerived && hideFirst)) {
     return (
       <div className="space-y-0.5">
-        <span className="text-label text-[var(--ink)]">{derivedText ?? '—'}</span>
-        {!readOnly && (
-          <span className="block text-hint text-[var(--muted)]">from the injury / surgery date</span>
+        {durationDerived ? (
+          <>
+            <span className="text-label text-[var(--ink)]">{derivedText ?? '—'}</span>
+            {!readOnly && (
+              <span className="block text-hint text-[var(--muted)]">
+                from the injury / surgery date
+              </span>
+            )}
+          </>
+        ) : (
+          <span className={exactLabel ? 'text-label text-[var(--ink)]' : 'text-label text-[var(--muted)]'}>
+            {exactLabel || bandLabel || '—'}
+          </span>
         )}
         {firstLabel && <span className="block text-hint text-[var(--muted)]">{firstLabel}</span>}
       </div>
     );
   }
 
-  if (readOnly) {
-    return (
-      <div className="space-y-0.5">
-        <span className={exactLabel ? 'text-label text-[var(--ink)]' : 'text-label text-[var(--muted)]'}>
-          {exactLabel || bandLabel || '—'}
-        </span>
-        {firstLabel && <span className="block text-hint text-[var(--muted)]">{firstLabel}</span>}
-      </div>
-    );
-  }
-
-  const isEmpty = !exactLabel && !bandLabel;
+  const isEmpty = !durationDerived && !exactLabel && !bandLabel;
 
   return (
     <span ref={box} className="inline-flex max-w-full items-center">
@@ -127,7 +138,14 @@ export function SinceCell({
               : 'border-transparent hover:border-[var(--border)]'
         }`}
       >
-        {isEmpty ? (
+        {durationDerived ? (
+          <>
+            <span className="text-label text-[var(--ink)]">{derivedText ?? '—'}</span>
+            <span className="block text-hint text-[var(--muted)]">
+              from the injury / surgery date
+            </span>
+          </>
+        ) : isEmpty ? (
           <span>Add duration</span>
         ) : (
           <span className={exactLabel ? 'text-label text-[var(--ink)]' : 'text-label text-[var(--muted)]'}>
@@ -146,20 +164,29 @@ export function SinceCell({
             aria-label={`${segment} duration`}
             style={{ top: pos.top, bottom: pos.bottom, left: pos.left }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') setOpen(false);
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                close(true);
+              }
             }}
             className="fixed z-50 grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-2.5 shadow-lg"
           >
             <span className="whitespace-nowrap text-xs font-semibold text-[var(--muted)]">
               Since
             </span>
-            <DurationInput
-              label={`${segment} duration`}
-              value={durationExact}
-              legacyBand={sinceBand}
-              compact
-              onChange={onDurationChange}
-            />
+            {durationDerived ? (
+              <span className="text-xs text-[var(--muted)]">
+                {derivedText ?? '—'} (from date)
+              </span>
+            ) : (
+              <DurationInput
+                label={`${segment} duration`}
+                value={durationExact}
+                legacyBand={sinceBand}
+                compact
+                onChange={onDurationChange}
+              />
+            )}
             {!hideFirst && (
               <>
                 <span className="whitespace-nowrap text-xs font-semibold text-[var(--muted)]">

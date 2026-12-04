@@ -472,7 +472,9 @@ export function FmSegmentsCard({
               <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
                 {HEADS.slice(1, 6).map((h, k) => (
                   <div key={h} className="min-w-0">
-                    <dt className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
+                    <dt
+                      className={`text-hint font-semibold tracking-wide text-[var(--muted)] ${h === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
+                    >
                       {h}
                     </dt>
                     <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
@@ -499,12 +501,12 @@ export function FmSegmentsCard({
                   <col />
                 </colgroup>
                 <thead>
-                  <tr className="text-left text-hint uppercase tracking-wide">
+                  <tr className="text-left text-hint tracking-wide">
                     {HEADS.map((h) => (
                       <th
                         key={h}
                         scope="col"
-                        className="border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)]"
+                        className={`border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)] ${h === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
                       >
                         {h}
                       </th>
