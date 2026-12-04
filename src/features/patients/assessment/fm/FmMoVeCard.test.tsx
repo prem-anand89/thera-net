@@ -97,7 +97,9 @@ describe('FM Card 6 — Re-check', () => {
     fireEvent.click(afterBtn);
     expect(readFm(payloadOf())?.cells?.find((c) => c.segment === 'TA')?.post).toBe('1');
 
-    // Typing Post 2 on Pre 6 shows −4
+    // Typing Post 2 on Pre 6 shows −4, and desktop table uses fixed widths capped at 720px (N5)
+    expect(screen.getByRole('table').className).toContain('table-fixed');
+    expect(screen.getByRole('table').parentElement?.className).toContain('max-w-[720px]');
     fireEvent.change(screen.getByLabelText('GE Knee flexion post-treatment pain'), { target: { value: '2' } });
     expect(screen.getByTestId('fm-move-change').textContent).toBe('−4');
 

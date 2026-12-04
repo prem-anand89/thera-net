@@ -229,8 +229,16 @@ export function FmMoVeCard({
             })}
           </ul>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-            <table className="w-full min-w-[440px] border-collapse text-label">
+          <div className="max-w-[720px] overflow-x-auto rounded-lg border border-[var(--border)]">
+            <table className="w-full min-w-[540px] table-fixed border-collapse text-label">
+              <colgroup>
+                <col className="w-[96px]" />
+                <col className="w-[260px]" />
+                <col className="w-[92px]" />
+                <col className="w-[76px]" />
+                <col className="w-[110px]" />
+                <col className="w-[86px]" />
+              </colgroup>
               <thead>
                 <tr className="bg-[var(--paper)] text-left text-hint uppercase tracking-wide text-[var(--muted)]">
                   {['Segment', 'Movement / test', 'Plane', 'Pre', 'Post', 'Change'].map((h, i) => (

@@ -332,22 +332,22 @@ export function FmMoVeListCard({
                     </Button>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div>
                   {readOnly ? (
-                    <span className="min-w-0 flex-1 text-label font-medium text-[var(--ink)]">
+                    <span className="block text-label font-medium text-[var(--ink)]">
                       {r.movement}
                     </span>
                   ) : (
-                    <div className="min-w-0 flex-1">
-                      <MoVeNameInput
-                        value={r.movement}
-                        ariaLabel={`${r.segment} ${r.movement} name`}
-                        isPhone
-                        onCommit={(movement) => applyIdentityEdit(r.key, { movement })}
-                      />
-                    </div>
+                    <MoVeNameInput
+                      value={r.movement}
+                      ariaLabel={`${r.segment} ${r.movement} name`}
+                      isPhone
+                      onCommit={(movement) => applyIdentityEdit(r.key, { movement })}
+                    />
                   )}
-                  <span className="shrink-0 text-hint font-semibold text-[var(--muted)]">
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-hint font-semibold text-[var(--muted)]">
                     Pain before
                   </span>
                   <ScoreInput
@@ -363,8 +363,15 @@ export function FmMoVeListCard({
           })}
         </ul>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-          <table className="w-full min-w-[440px] border-collapse text-label">
+        <div className="max-w-[720px] overflow-x-auto rounded-lg border border-[var(--border)]">
+          <table className="w-full min-w-[600px] table-fixed border-collapse text-label">
+            <colgroup>
+              <col className="w-[136px]" />
+              <col className="w-[244px]" />
+              <col className="w-[152px]" />
+              <col className="w-[140px]" />
+              <col className="w-[48px]" />
+            </colgroup>
             <thead>
               <tr className="bg-[var(--paper)] text-left text-hint uppercase tracking-wide text-[var(--muted)]">
                 {['Segment', 'Movement / test', 'FM plane', 'Pain before (0–10)', ''].map((h, i) => (
@@ -508,7 +515,7 @@ export function FmMoVeListCard({
       {hypothesis && (
         <p
           data-testid="fm-move-hypothesis"
-          className="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-[var(--teal)]/20 bg-[var(--teal-mist)] px-3 py-1.5 text-xs text-[var(--ink)]"
+          className="flex max-w-[720px] flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-[var(--teal)]/20 bg-[var(--teal-mist)] px-3 py-1.5 text-xs text-[var(--ink)]"
         >
           <strong className="font-semibold text-[var(--teal-strong)]">Working hypothesis</strong>
           <span aria-hidden="true" className="text-[var(--muted)]">

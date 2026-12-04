@@ -152,6 +152,9 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     };
     render(<Harness initial={p} />);
     const line = screen.getByTestId('fm-move-hypothesis');
+    expect(line.className).toContain('max-w-[720px]');
+    expect(screen.getByRole('table').className).toContain('table-fixed');
+    expect(screen.getByRole('table').parentElement?.className).toContain('max-w-[720px]');
     expect(line.textContent).toContain('Working hypothesis');
     expect(line.textContent).toContain('Lateromotion (R)');
     expect(line.textContent).toContain('Palpate first');
