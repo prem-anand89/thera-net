@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExactDuration } from '@/domain/assessment/duration';
-import { bandPlaceholder, DurationInput } from './DurationInput';
+import { bandPlaceholder, DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
 
 afterEach(cleanup);
 
@@ -11,10 +11,14 @@ function Controlled({
   initial,
   onChange,
   legacyBand,
+  units,
+  defaultUnit,
 }: {
   initial?: ExactDuration;
   onChange: (d: ExactDuration | null) => void;
   legacyBand?: string;
+  units?: readonly ExactDuration['unit'][];
+  defaultUnit?: ExactDuration['unit'];
 }) {
   const [val, setVal] = useState<ExactDuration | undefined>(initial);
   return (
@@ -22,6 +26,8 @@ function Controlled({
       label="Since"
       value={val}
       legacyBand={legacyBand}
+      units={units}
+      defaultUnit={defaultUnit}
       onChange={(next) => {
         setVal(next ?? undefined);
         onChange(next);
@@ -40,20 +46,22 @@ describe('bandPlaceholder', () => {
 });
 
 describe('DurationInput', () => {
-  it('typing 10 with unit days calls onChange({ n: 10, unit: "days" })', () => {
+  it('typing 10 with unit days calls onChange({ n: 10, unit: "days" }) and offers no "+ to" button', () => {
     const onChange = vi.fn();
     render(<Controlled onChange={onChange} />);
+    expect(screen.queryByRole('button', { name: '+ to' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Since unit'), { target: { value: 'days' } });
     fireEvent.change(screen.getByLabelText('Since number'), { target: { value: '10' } });
     expect(onChange).toHaveBeenLastCalledWith({ n: 10, unit: 'days' });
   });
 
-  it('"+ to" then 20 after 15 years calls with { n: 15, unit: "years", to: 20 }', () => {
+  it('displays a saved range ("15–20 years") and preserves it when changing unit', () => {
     const onChange = vi.fn();
-    render(<Controlled initial={{ n: 15, unit: 'years' }} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ to' }));
-    fireEvent.change(screen.getByLabelText('Since to'), { target: { value: '20' } });
-    expect(onChange).toHaveBeenLastCalledWith({ n: 15, unit: 'years', to: 20 });
+    render(<Controlled initial={{ n: 15, unit: 'years', to: 20 }} onChange={onChange} />);
+    expect((screen.getByLabelText('Since number') as HTMLInputElement).value).toBe('15');
+    expect((screen.getByLabelText('Since to') as HTMLInputElement).value).toBe('20');
+    fireEvent.change(screen.getByLabelText('Since unit'), { target: { value: 'months' } });
+    expect(onChange).toHaveBeenLastCalledWith({ n: 15, unit: 'months', to: 20 });
   });
 
   it('shows legacy band as placeholder without firing onChange on render', () => {
@@ -74,14 +82,26 @@ describe('DurationInput', () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it('inverted "to" range (20 then "to 15") never saves an inverted to', () => {
+  it('First started units offer months and years only (default years), while preserving legacy saved weeks', () => {
     const onChange = vi.fn();
-    render(<Controlled initial={{ n: 20, unit: 'years' }} onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ to' }));
-    const toInput = screen.getByLabelText('Since to') as HTMLInputElement;
-    fireEvent.change(toInput, { target: { value: '15' } });
-    expect(onChange).toHaveBeenLastCalledWith({ n: 20, unit: 'years' });
-    fireEvent.blur(toInput);
-    expect(screen.queryByLabelText('Since to')).toBeNull();
+    const { unmount } = render(
+      <Controlled units={FIRST_STARTED_UNITS} defaultUnit="years" onChange={onChange} />
+    );
+    const unitSel = screen.getByLabelText('Since unit') as HTMLSelectElement;
+    expect(unitSel.value).toBe('years');
+    expect(Array.from(unitSel.options).map((o) => o.value)).toEqual(['months', 'years']);
+    unmount();
+
+    render(
+      <Controlled
+        initial={{ n: 2, unit: 'weeks' }}
+        units={FIRST_STARTED_UNITS}
+        defaultUnit="years"
+        onChange={onChange}
+      />
+    );
+    const legacySel = screen.getByLabelText('Since unit') as HTMLSelectElement;
+    expect(legacySel.value).toBe('weeks');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

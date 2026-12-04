@@ -51,10 +51,10 @@ import {
 } from '@/domain/fm/fmPayload';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
-import { DurationInput } from '../DurationInput';
 import { FmCardHeader } from './FmCardHeader';
 import { PainfulMovementsCell } from './PainfulMovementsCell';
 import { ScoreInput } from './ScoreInput';
+import { SinceCell } from './SinceCell';
 
 const GROUP_LABEL = 'Segment';
 const segmentName = (s: FmSegment): string =>
@@ -110,7 +110,6 @@ export function FmSegmentsCard({
     null
   );
   const [note, setNote] = useState('');
-  const [openFirstKeys, setOpenFirstKeys] = useState<Set<string>>(() => new Set());
 
   function updateFm(fn: (cur: FmModuleV1 | undefined) => FmModuleV1) {
     onChange((prev) => withFm(prev, fn(readFm(prev))));
@@ -305,65 +304,26 @@ export function FmSegmentsCard({
       </select>
     );
   };
-  /** Since: exact number + unit (with optional "+ to" range), and optional "1st:" line underneath. */
+  /** Since: sentence readout that opens a portalled popover for Since and First started. */
   const durationCell = (g: FmComplaintGroup) => {
     const row = g.main;
     if (!row.fromCore) return <span className="text-[var(--muted)]">—</span>;
-    const isPrimary = g.role === 'SiPa';
-    const hideFirst = isPrimary && row.episodePattern === 'First';
-    const showFirst =
-      !hideFirst &&
-      (Boolean(row.firstEpisode) ||
-        openFirstKeys.has(g.key) ||
-        (isPrimary && (row.episodePattern === 'Recurrent' || row.episodePattern === 'Chronic')));
-
+    const hideFirst = g.role === 'SiPa' && row.episodePattern === 'First';
     return (
-      <div className="space-y-1">
-        {row.durationDerived ? (
-          <>
-            <span>{row.duration ?? '—'}</span>
-            {!readOnly && (
-              <span className="block text-xs text-[var(--muted)]">
-                from the injury / surgery date
-              </span>
-            )}
-          </>
-        ) : (
-          <DurationInput
-            label={`${row.segment} duration`}
-            value={row.durationExact}
-            legacyBand={row.sinceBand}
-            readOnly={readOnly}
-            compact
-            onChange={(d) => onChange((prev) => unconfirmCarried(setRowDuration(prev, row, d)))}
-          />
-        )}
-        {showFirst ? (
-          <div className="flex flex-wrap items-center gap-1 text-xs text-[var(--muted)]">
-            <span>1st:</span>
-            <DurationInput
-              label={`${row.segment} first started`}
-              value={row.firstEpisode}
-              readOnly={readOnly}
-              compact
-              onChange={(d) =>
-                onChange((prev) => unconfirmCarried(setRowFirstEpisode(prev, row, d)))
-              }
-            />
-          </div>
-        ) : (
-          !readOnly &&
-          !hideFirst && (
-            <Button
-              type="button"
-              onClick={() => setOpenFirstKeys((prev) => new Set(prev).add(g.key))}
-              className="block text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
-            >
-              + first started
-            </Button>
-          )
-        )}
-      </div>
+      <SinceCell
+        segment={row.segment}
+        durationExact={row.durationExact}
+        sinceBand={row.sinceBand}
+        durationDerived={row.durationDerived}
+        derivedText={row.duration}
+        firstEpisode={row.firstEpisode}
+        hideFirst={hideFirst}
+        readOnly={readOnly}
+        onDurationChange={(d) => onChange((prev) => unconfirmCarried(setRowDuration(prev, row, d)))}
+        onFirstEpisodeChange={(d) =>
+          onChange((prev) => unconfirmCarried(setRowFirstEpisode(prev, row, d)))
+        }
+      />
     );
   };
   /** Pain now / max: primary shows two ScoreInputs; concurrent shows severity; Int keeps its own VRS. */

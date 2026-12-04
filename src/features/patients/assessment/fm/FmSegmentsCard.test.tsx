@@ -101,8 +101,8 @@ describe('FM Card 1 — segments', () => {
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-h-7');
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-w-6');
     expect(pri().queryByTestId('fm-duration-band')).toBeNull();
-    expect((pri().getByLabelText('TA duration number') as HTMLInputElement).placeholder).toBe('6+');
-    expect((pri().getByLabelText('TA duration unit') as HTMLSelectElement).value).toBe('months');
+    // Closed Since cell shows the legacy band greyed; clicking opens the portalled popover.
+    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('over 6 months');
     expect((pri().getByLabelText('TA trauma and onset') as HTMLSelectElement).value).toBe('Sudden');
     expect((pri().getByLabelText('TA pain now') as HTMLInputElement).value).toBe('6');
     expect(pri().queryByLabelText('GE pain now')).toBeNull(); // one pain for the complaint
@@ -125,18 +125,59 @@ describe('FM Card 1 — segments', () => {
     expect((pri().getByLabelText('TA side') as HTMLSelectElement).value).toBe('Left');
   });
 
-  it('onset (with trauma) and duration are editable and write to the Chief complaint', () => {
+  it('onset (with trauma) and duration are editable via the Since popover and write to the Chief complaint', () => {
     open(ankle());
     fireEvent.change(pri().getByLabelText('TA trauma and onset'), { target: { value: 'Insidious' } });
     expect(read().chiefComplaint.onset).toBe('Insidious');
-    fireEvent.change(pri().getByLabelText('TA duration number'), { target: { value: '8' } });
-    fireEvent.change(pri().getByLabelText('TA duration unit'), { target: { value: 'months' } });
+    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    const pop = within(screen.getByRole('group', { name: 'TA duration' }));
+    expect(pop.queryByRole('button', { name: '+ to' })).toBeNull();
+    expect(pop.queryByRole('button', { name: 'Done' })).toBeNull();
+    fireEvent.change(pop.getByLabelText('TA duration number'), { target: { value: '8' } });
+    fireEvent.change(pop.getByLabelText('TA duration unit'), { target: { value: 'months' } });
     expect(read().chiefComplaint.sinceExact).toEqual({ n: 8, unit: 'months' });
     expect(read().chiefComplaint.since).toBe('6+ months');
-    fireEvent.change(pri().getByLabelText('TA duration number'), { target: { value: '' } });
+    fireEvent.change(pop.getByLabelText('TA first started number'), { target: { value: '3' } });
+    expect(read().chiefComplaint.firstEpisode).toEqual({ n: 3, unit: 'years' });
+    // Enter closes the popover and the closed cell reads as a sentence with "first 3 years ago" underneath.
+    fireEvent.keyDown(pop.getByLabelText('TA first started number'), { key: 'Enter' });
+    expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
+    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('8 months');
+    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('first 3 years ago');
+    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    fireEvent.change(screen.getByLabelText('TA duration number'), { target: { value: '' } });
     expect(read().chiefComplaint.sinceExact).toBeUndefined();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
     fireEvent.change(pri().getByLabelText('TA Rec/Con'), { target: { value: 'Con' } });
     expect(read().chiefComplaint.painProfile?.pattern).toBe('Constant');
+  });
+
+  it('Since popover hides First started for First episodes and preserves saved ranges and legacy units when opened and closed', () => {
+    const p = ankle();
+    p.chiefComplaint.sinceExact = { n: 15, unit: 'years', to: 20 };
+    p.chiefComplaint.firstEpisode = { n: 2, unit: 'weeks' };
+    open(p);
+    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('15–20 years');
+    expect(pri().getByRole('button', { name: 'TA since' }).textContent).toContain('first 2 weeks ago');
+    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    expect((screen.getByLabelText('TA first started unit') as HTMLSelectElement).value).toBe('weeks');
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
+    expect(read().chiefComplaint.sinceExact).toEqual({ n: 15, unit: 'years', to: 20 });
+    expect(read().chiefComplaint.firstEpisode).toEqual({ n: 2, unit: 'weeks' });
+
+    // Empty secondary complaint shows "Add duration"
+    const con = within(screen.getByTestId('fm-group-PaConc'));
+    expect(con.getByRole('button', { name: 'LU since' }).textContent).toBe('Add duration');
+
+    // Primary with episodePattern === 'First' hides First started
+    cleanup();
+    const first = ankle();
+    first.chiefComplaint.episodePattern = 'First';
+    open(first);
+    fireEvent.click(pri().getByRole('button', { name: 'TA since' }));
+    expect(screen.queryByLabelText('TA first started number')).toBeNull();
   });
 
   it('pain and painful movements are the complaint\'s own: typed here, they change the Chief complaint', () => {

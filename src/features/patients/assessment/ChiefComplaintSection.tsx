@@ -75,7 +75,7 @@ import {
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
-import { DurationInput } from './DurationInput';
+import { DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
 
 /** Side choices: a midline main area (spine, head, trunk) also offers Central. */
@@ -1073,6 +1073,8 @@ export function ChiefComplaintSection({
                       <DurationInput
                         label="First started"
                         value={cc.firstEpisode}
+                        units={FIRST_STARTED_UNITS}
+                        defaultUnit="years"
                         readOnly={readOnly}
                         onChange={(d) => updateCC({ firstEpisode: d ?? undefined })}
                       />
@@ -1862,6 +1864,8 @@ export function ChiefComplaintSection({
                                 <DurationInput
                                   label={`Secondary complaint ${idx + 1} first started`}
                                   value={row.firstEpisode}
+                                  units={FIRST_STARTED_UNITS}
+                                  defaultUnit="years"
                                   readOnly={readOnly}
                                   onChange={(d) => patchRow({ firstEpisode: d ?? undefined })}
                                 />

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Button } from '@/components/Button';
 import { normalizeDuration, type ExactDuration } from '@/domain/assessment/duration';
 import type { SinceBand, SinceUnit } from '@/domain/assessment/payload';
 
 const UNITS: readonly SinceUnit[] = ['days', 'weeks', 'months', 'years'];
+export const FIRST_STARTED_UNITS: readonly SinceUnit[] = ['months', 'years'];
 
 /** Maps a legacy `since` band to a greyed placeholder number + unit for older notes without `sinceExact`. */
 export function bandPlaceholder(band: SinceBand | string | undefined): { n: string; unit: SinceUnit } | null {
@@ -31,6 +31,8 @@ export function DurationInput({
   legacyBand,
   readOnly = false,
   compact = false,
+  units = UNITS,
+  defaultUnit,
   onChange,
 }: {
   /** Aria prefix, e.g. "Since", "First started", "GE duration". */
@@ -39,24 +41,29 @@ export function DurationInput({
   /** Shown greyed as placeholder when `value` is absent; never saved until a number is typed. */
   legacyBand?: string;
   readOnly?: boolean;
-  /** Tighter sizing for Card 1 table cells. */
+  /** Tighter sizing for Card 1 table cells / popover (taller on touch widths). */
   compact?: boolean;
+  /** Allowed units for new entries; any legacy saved unit outside this list still displays. */
+  units?: readonly SinceUnit[];
+  /** Initial unit when empty (defaults to 'weeks' if allowed, else the first allowed unit). */
+  defaultUnit?: SinceUnit;
   onChange: (d: ExactDuration | null) => void;
 }) {
   const legacy = !value ? bandPlaceholder(legacyBand) : null;
-  const [unitDraft, setUnitDraft] = useState<SinceUnit>('weeks');
-  const [toOpen, setToOpen] = useState(false);
+  const fallbackUnit: SinceUnit = defaultUnit ?? (units.includes('weeks') ? 'weeks' : units[0]);
+  const [unitDraft, setUnitDraft] = useState<SinceUnit>(fallbackUnit);
   const [toDraft, setToDraft] = useState<string | null>(null);
 
   const unit: SinceUnit = value?.unit ?? legacy?.unit ?? unitDraft;
-  const showTo = toOpen || value?.to !== undefined;
+  const unitOptions = UNITS.filter((u) => units.includes(u) || u === value?.unit || u === legacy?.unit);
+  const showTo = value?.to !== undefined;
   const toDisplay = toDraft !== null ? toDraft : value?.to !== undefined ? String(value.to) : '';
 
   const numCls = compact
-    ? 'font-num h-8 w-12 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/60 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
+    ? 'font-num h-8 max-tab:h-10 w-12 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/60 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
     : 'font-num h-9 w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-sm tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/60 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
   const selCls = compact
-    ? 'h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
+    ? 'h-8 max-tab:h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
     : 'h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
 
   function emit(nextN: number | undefined, nextUnit: SinceUnit, nextTo: number | undefined) {
@@ -77,7 +84,6 @@ export function DurationInput({
           const n = digits ? parseInt(digits, 10) : 0;
           if (!n) {
             setToDraft(null);
-            setToOpen(false);
             onChange(null);
             return;
           }
@@ -110,7 +116,6 @@ export function DurationInput({
             onBlur={() => {
               // Sync displayed value back to normalized stored value on blur so invalid ranges don't linger.
               setToDraft(null);
-              if (value?.to === undefined) setToOpen(false);
             }}
             className={numCls}
           />
@@ -130,22 +135,12 @@ export function DurationInput({
         }}
         className={selCls}
       >
-        {UNITS.map((u) => (
+        {unitOptions.map((u) => (
           <option key={u} value={u}>
             {u}
           </option>
         ))}
       </select>
-
-      {!readOnly && !showTo && (
-        <Button
-          type="button"
-          onClick={() => setToOpen(true)}
-          className="px-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
-        >
-          + to
-        </Button>
-      )}
     </span>
   );
 }
