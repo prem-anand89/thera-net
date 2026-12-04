@@ -513,9 +513,10 @@ export function FmPvGrid({
                 <tr key={`b-${vi}-${v.date}-${v.kind}`}>
                   <td
                     colSpan={colCount}
-                    className="bg-[var(--paper)] px-2 py-0.5 text-hint font-semibold uppercase tracking-wide text-[var(--muted)]"
+                    data-testid="pv-earlier-head"
+                    className="h-[18px] border-y border-[var(--border)] bg-[var(--paper)] px-2 py-0 text-hint font-semibold uppercase leading-4 tracking-wide text-[var(--muted)]"
                   >
-                    Earlier visit · {dm(v.date)}{' '}
+                    Earlier visit · {dmy(v.date)} ·{' '}
                     {v.kind === 'session' ? 'session note' : 'assessment'}
                   </td>
                 </tr>,
@@ -534,7 +535,7 @@ export function FmPvGrid({
                 <td
                   colSpan={colCount}
                   data-testid="pv-today-head"
-                  className="bg-[var(--teal-mist)] px-2 py-0.5 text-hint font-semibold uppercase tracking-wide text-[var(--teal-strong)]"
+                  className="h-[18px] border-y border-[var(--border)] bg-[var(--teal-mist)] px-2 py-0 text-hint font-semibold uppercase leading-4 tracking-wide text-[var(--teal-strong)]"
                 >
                   Today{visitDate ? ` · ${dmy(visitDate)}` : ''}
                   {visitKind ? ` · ${visitKind === 'session' ? 'session note' : 'assessment'}` : ''}

@@ -118,6 +118,12 @@ describe('PV grid', () => {
     const v = (date: string): EarlierVisit => ({ date, kind: 'assessment', fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '3+' }] } });
     render(<Harness initial={knee()} earlier={[v('2026-10-01'), v('2026-11-01'), v('2026-11-12')]} />);
     expect(screen.getAllByTestId('pv-prior-row')).toHaveLength(2);
+    expect(screen.getAllByTestId('pv-earlier-head').map((el) => el.textContent)).toEqual([
+      'Earlier visit · 1 Nov 2026 · assessment',
+      'Earlier visit · 12 Nov 2026 · assessment',
+    ]);
+    expect(screen.getAllByTestId('pv-earlier-head')[0].className).toContain('h-[18px]');
+    expect(screen.getByTestId('pv-today-head').className).toContain('h-[18px]');
     expect(screen.getAllByRole('img', { name: /GE right La, grade 3\+ \(earlier visit\)/ })).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 older visit' }));
     expect(screen.getAllByTestId('pv-prior-row')).toHaveLength(3);
