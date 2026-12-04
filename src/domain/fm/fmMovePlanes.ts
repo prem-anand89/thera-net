@@ -16,6 +16,10 @@ const SPINE_RULES: readonly Rule[] = [
 ];
 
 const BALL_SOCKET_RULES: readonly Rule[] = [
+  // Shoulder functional tests (owner, 2026-12-04), before the generic abduction / adduction words.
+  [/behind (the )?back|\bHBB\b/i, 'Ir'],
+  [/horizontal abduction/i, 'La'],
+  [/horizontal adduction/i, 'Me'],
   [/internal rotation/i, 'Ir'],
   [/external rotation/i, 'Er'],
   [/abduction/i, 'La'],
@@ -66,11 +70,42 @@ const RULES_BY_SEGMENT: Readonly<Partial<Record<FmSegment, readonly Rule[]>>> = 
   TA: ANKLE_RULES,
 };
 
+/**
+ * A resisted strength test is named by its muscle group ("Resisted Hip abductors"): read it as the movement the muscle
+ * makes, then use the segment's rule as for any movement (owner, 2026-12-04). Specific words first (dorsiflexors before
+ * flexors). A muscle with no single movement (Serratus anterior, Supraspinatus) gets no suggestion.
+ */
+const MUSCLE_TO_MOVEMENT: readonly (readonly [RegExp, string])[] = [
+  [/dorsi[- ]?flexors?/i, 'dorsiflexion'],
+  [/plantar[- ]?flexors?|\bcalf\b|\bcalves\b/i, 'plantarflexion'],
+  [/external rotators?/i, 'external rotation'],
+  [/internal rotators?/i, 'internal rotation'],
+  [/invertors?/i, 'inversion'],
+  [/evertors?/i, 'eversion'],
+  [/abductors?/i, 'abduction'],
+  [/adductors?/i, 'adduction'],
+  [/quadriceps|\bquads?\b/i, 'extension'],
+  [/hamstrings?/i, 'flexion'],
+  [/flexors?/i, 'flexion'],
+  [/extensors?/i, 'extension'],
+];
+
+export const RESISTED_PREFIX = 'Resisted ';
+
+function asMovement(text: string): string {
+  if (!/^resisted\s+/i.test(text)) return text;
+  const muscle = text.replace(/^resisted\s+/i, '');
+  for (const [pattern, move] of MUSCLE_TO_MOVEMENT) {
+    if (pattern.test(muscle)) return muscle.replace(pattern, move);
+  }
+  return muscle;
+}
+
 /** Suggests an FM plane for an explicit (segment, movement) pair, or `undefined` when none applies. */
 export function suggestPlane(segment: FmSegment, movement: string): FmPlane | undefined {
   const rules = RULES_BY_SEGMENT[segment];
   if (!rules) return undefined;
-  const text = movement.trim();
+  const text = asMovement(movement.trim());
   if (!text) return undefined;
   for (const [pattern, plane] of rules) {
     if (pattern.test(text)) return plane;

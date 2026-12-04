@@ -8,6 +8,7 @@ import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
 import { splitRegionPrefix } from '../assessment/regionPrefix';
 import type { SessionResponse } from '../sessionNote';
 import { fmComplaintGroups } from './fmBridge';
+import { RESISTED_PREFIX } from './fmMovePlanes';
 import type { EarlierVisit } from './fmGrid';
 import {
   isFmSegment,
@@ -71,7 +72,25 @@ function segmentForRegion(region: string | undefined, fallback: FmSegment | unde
 }
 
 function objSide(side: string | undefined): FmRowSide | undefined {
-  return side === 'R' ? 'Right' : side === 'L' ? 'Left' : undefined;
+  return side === 'R' || side === 'Right' ? 'Right' : side === 'L' || side === 'Left' ? 'Left' : undefined;
+}
+
+/** Where a resisted muscle group is tested: by the muscle when its name says (Hip abductors → CX even under Knee). */
+const MUSCLE_SEGMENT: readonly (readonly [RegExp, FmSegment])[] = [
+  [/^hip\b/i, 'CX'],
+  [/^(wrist|grip)\b/i, 'CA'],
+  [/^elbow\b/i, 'CU'],
+  [/quadriceps|hamstrings?/i, 'GE'],
+  [/calves|calf|dorsi[- ]?flexors?|plantar[- ]?flexors?|invertors?|evertors?/i, 'TA'],
+  [/serratus|trapezius|scapular/i, 'SC'],
+  [/neck|cervical/i, 'CL'],
+  [/thoracic/i, 'TH'],
+  [/trunk|core/i, 'LU'],
+];
+
+function segmentForMuscle(muscle: string, region: string | undefined, fallback: FmSegment | undefined): FmSegment | undefined {
+  const hit = MUSCLE_SEGMENT.find(([pattern]) => pattern.test(muscle));
+  return hit ? hit[1] : segmentForRegion(region, fallback);
 }
 
 /** 1-tap MoVe suggestions from Card 1, Objective, and the latest earlier visit (deduped against stored rows). */
@@ -79,13 +98,16 @@ export function moVeSuggestions(
   p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective' | 'modules'>,
   earlier: readonly EarlierVisit[] = [],
 ): MoVeSuggestion[] {
-  const seen = new Set(moVeRows(p).map((r) => r.key));
+  const stored = moVeRows(p);
+  const seen = new Set(stored.map((r) => r.key));
+  // A test already in the table is not offered again under another segment (owner, 2026-12-04): same side and name.
+  const inTable = new Set(stored.map((r) => `${r.side ?? ''}|${r.movement.trim().toLowerCase()}`));
   const out: MoVeSuggestion[] = [];
   const push = (s: MoVeSuggestion) => {
     const movement = s.movement.trim();
     if (!movement) return;
     const key = moVeKey({ segment: s.segment, side: s.side, movement });
-    if (seen.has(key)) return;
+    if (seen.has(key) || inTable.has(`${s.side ?? ''}|${movement.toLowerCase()}`)) return;
     seen.add(key);
     out.push({ ...s, movement });
   };
@@ -110,6 +132,15 @@ export function moVeSuggestions(
     const side = objSide(r.side);
     push({ segment: seg, ...(side ? { side } : {}), movement: display, source: 'objective' });
   }
+  // Resisted strength tests marked painful, named "Resisted <muscle group>" (owner, 2026-12-04).
+  for (const r of p.objective?.strength ?? []) {
+    if (!r.painful) continue;
+    const { display, region } = splitRegionPrefix(r.muscle);
+    const seg = segmentForMuscle(display, r.region ?? region, primarySeg);
+    if (!seg) continue;
+    const side = objSide(r.side);
+    push({ segment: seg, ...(side ? { side } : {}), movement: `${RESISTED_PREFIX}${display}`, source: 'objective' });
+  }
   for (const t of p.objective?.specialTests ?? []) {
     if (t.result !== 'Positive') continue;
     const { display, region } = splitRegionPrefix(t.test);
@@ -124,6 +155,17 @@ export function moVeSuggestions(
     if (!seg) continue;
     const side = objSide(n.side);
     push({ segment: seg, ...(side ? { side } : {}), movement: n.name, source: 'objective' });
+  }
+
+  // Functional screen tasks (Single-leg squat, Squat / sit-to-stand …) are MoVe tests in themselves; Gait is not.
+  for (const f of p.objective?.functionalScreen ?? []) {
+    const { display, region } = splitRegionPrefix(f.name);
+    const name = display.replace(/\s+(quality|pattern)$/i, '').trim();
+    if (!name || /^gait$/i.test(name)) continue;
+    const seg = segmentForRegion(region, primarySeg);
+    if (!seg) continue;
+    const side = objSide(f.side);
+    push({ segment: seg, ...(side ? { side } : {}), movement: name, source: 'objective' });
   }
 
   // 3. Last visit's MoVe rows (caller passes earlier=[] on assessment notes)

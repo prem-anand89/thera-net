@@ -98,6 +98,45 @@ describe('moVeRows & moVeSuggestions', () => {
     expect(moVeSuggestions(p).map((s) => `${s.segment} ${s.movement}`)).toEqual(['CX Flexion', 'CX Extension', 'CX FABER']);
   });
 
+  it('offers painful resisted strength tests on the muscle\'s own segment, and every functional screen task but Gait', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
+    p.objective.strength = [
+      { muscle: 'Hip abductors', region: 'Knee', side: 'R', grade: '4', painful: true },
+      { muscle: 'Quadriceps', region: 'Knee', side: 'R', grade: '4' }, // not painful: not offered
+      { muscle: 'Shoulder — External rotators (cuff)', side: 'L', painful: true },
+      { muscle: 'Invertors', region: 'Ankle / Foot', side: 'R', painful: true },
+      { muscle: 'Wrist extensors', region: 'Elbow', side: 'R', painful: true },
+      { muscle: 'Lower trapezius', region: 'Shoulder', side: 'R', painful: true },
+    ];
+    p.objective.functionalScreen = [
+      { name: 'Single-leg squat quality', side: 'R', value: 'Poor' },
+      { name: 'Hip — Squat / sit-to-stand quality', value: 'Fair' },
+      { name: 'Gait', note: 'Antalgic' },
+    ];
+    expect(moVeSuggestions(p).map((s) => `${s.segment} ${s.side ?? '-'} ${s.movement}`)).toEqual([
+      'CX Right Resisted Hip abductors',
+      'HU Left Resisted External rotators (cuff)',
+      'TA Right Resisted Invertors',
+      'CA Right Resisted Wrist extensors',
+      'SC Right Resisted Lower trapezius',
+      'GE Right Single-leg squat',
+      'CX - Squat / sit-to-stand',
+    ]);
+  });
+
+  it('does not offer a test that is already in the table under another segment', () => {
+    let p = emptyPayloadV14();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['shoulder'], anatomicalRegion: 'Shoulder', side: 'Right' };
+    p.objective.rom = [{ movement: 'Abduction', region: 'Shoulder', side: 'R', painful: true, unit: 'deg' }];
+    expect(moVeSuggestions(p).map((s) => s.movement)).toEqual(['Abduction']);
+    p = withFm(p, addMoVe(readFm(p), { segment: 'SC', side: 'Right', movement: 'abduction ' }));
+    expect(moVeSuggestions(p)).toEqual([]);
+    // The other side is still a different test.
+    p.objective.rom = [{ movement: 'Abduction', region: 'Shoulder', side: 'L', painful: true, unit: 'deg' }];
+    expect(moVeSuggestions(p).map((s) => `${s.side} ${s.movement}`)).toEqual(['Left Abduction']);
+  });
+
   it('addMoVes, setMoVe, moVeChange, removeMoVe, setPostVrs, setSinceLast work cleanly', () => {
     let fm = addMoVes(undefined, [
       { segment: 'GE', side: 'Right', movement: 'Knee flexion' },
@@ -138,8 +177,40 @@ describe('suggestPlane (owner-approved plane table 2026-12-04)', () => {
 
   it('returns undefined for functional tests, spine rotation, and unlisted segments', () => {
     expect(suggestPlane('GE', 'Squat')).toBeUndefined();
+    expect(suggestPlane('HU', 'Resisted Supraspinatus')).toBeUndefined();
     expect(suggestPlane('LU', 'Rotation (R)')).toBeUndefined();
     expect(suggestPlane('PE', 'Flexion')).toBeUndefined();
+  });
+});
+
+describe('suggestPlane — shoulder functional tests and resisted strength (owner, 2026-12-04)', () => {
+  it('maps horizontal adduction / abduction and hand behind back', () => {
+    expect(suggestPlane('HU', 'Horizontal adduction')).toBe('Me');
+    expect(suggestPlane('HU', 'Horizontal abduction')).toBe('La');
+    expect(suggestPlane('HU', 'Behind back')).toBe('Ir');
+    expect(suggestPlane('HU', 'Hand behind back')).toBe('Ir');
+    expect(suggestPlane('SC', 'HBB')).toBe('Ir');
+  });
+
+  it('reads a resisted muscle as the movement it makes, by its segment\'s rule', () => {
+    expect(suggestPlane('CX', 'Resisted Hip abductors')).toBe('La');
+    expect(suggestPlane('CX', 'Resisted Hip adductors')).toBe('Me');
+    expect(suggestPlane('CX', 'Resisted Hip extensors (glutes)')).toBe('Re');
+    expect(suggestPlane('HU', 'Resisted External rotators (cuff)')).toBe('Er');
+    expect(suggestPlane('HU', 'Resisted Internal rotators')).toBe('Ir');
+    expect(suggestPlane('HU', 'Resisted Abductors (deltoid)')).toBe('La');
+    expect(suggestPlane('HU', 'Resisted Flexors')).toBe('An');
+    expect(suggestPlane('GE', 'Resisted Quadriceps')).toBe('An');
+    expect(suggestPlane('GE', 'Resisted Hamstrings')).toBe('Re');
+    expect(suggestPlane('TA', 'Resisted Dorsiflexors')).toBe('An');
+    expect(suggestPlane('TA', 'Resisted Plantarflexors (gastroc/soleus)')).toBe('Re');
+    expect(suggestPlane('TA', 'Resisted Calves')).toBe('Re');
+    expect(suggestPlane('TA', 'Resisted Invertors')).toBe('Ir');
+    expect(suggestPlane('TA', 'Resisted Evertors')).toBe('Er');
+    expect(suggestPlane('CA', 'Resisted Wrist flexors')).toBe('An');
+    expect(suggestPlane('CL', 'Resisted Deep neck flexors')).toBe('An');
+    expect(suggestPlane('LU', 'Resisted Trunk extensors')).toBe('Re');
+    expect(suggestPlane('SC', 'Resisted Serratus anterior')).toBeUndefined();
   });
 });
 
