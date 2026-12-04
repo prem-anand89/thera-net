@@ -10,65 +10,130 @@ import { FmSequenceCard } from './FmSequenceCard';
 
 afterEach(cleanup);
 
-function Harness({ initial, readOnly = false, earlier }: { initial: AssessmentPayloadV14; readOnly?: boolean; earlier?: Parameters<typeof FmSequenceCard>[0]['earlier'] }) {
+function Harness({
+  initial,
+  readOnly = false,
+  earlier,
+}: {
+  initial: AssessmentPayloadV14;
+  readOnly?: boolean;
+  earlier?: Parameters<typeof FmSequenceCard>[0]['earlier'];
+}) {
   const [payload, setPayload] = useState(initial);
   return (
     <AssessmentUndoProvider>
-      <FmSequenceCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} earlier={earlier} />
+      <FmSequenceCard
+        payload={payload}
+        onChange={(u) => setPayload(u)}
+        readOnly={readOnly}
+        earlier={earlier}
+      />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
 }
-const fmOf = () => readFm(JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14);
+const fmOf = () =>
+  readFm(JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14);
 
 function withCells(): AssessmentPayloadV14 {
   const p = emptyPayloadV14();
-  const c = (segment: 'TA' | 'GE' | 'CX' | 'LU', plane: 'La' | 'AL', grade: '2' | '2+' | '3+', extra = {}) => ({ segment, side: 'Right' as const, plane, grade, ...extra });
+  const c = (
+    segment: 'TA' | 'GE' | 'CX' | 'LU',
+    plane: 'La' | 'AL',
+    grade: '2' | '2+' | '3+',
+    extra = {}
+  ) => ({ segment, side: 'Right' as const, plane, grade, ...extra });
   p.modules = {
-    fm: { version: '1.0', cells: [c('TA', 'La', '3+', { treated: true, post: '0' }), c('GE', 'La', '2+'), c('CX', 'La', '2'), c('TA', 'AL', '2'), c('LU', 'AL', '2')] },
+    fm: {
+      version: '1.0',
+      cells: [
+        c('TA', 'La', '3+', { treated: true, post: '0' }),
+        c('GE', 'La', '2+'),
+        c('CX', 'La', '2'),
+        c('TA', 'AL', '2'),
+        c('LU', 'AL', '2'),
+      ],
+    },
   };
   return p;
 }
 
 describe('FM Card 4 — hypothesis & sequence', () => {
-  it('several patterns: the banner suggests the densest one (tap Use it); tapping a pattern adds its points; the label then derives from the sequence', () => {
+  it('tapping a pattern adds its points; no "Suggested" banner; "Apply top findings" hidden when a pattern exists', () => {
     render(<Harness initial={withCells()} />);
-    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('Suggested: La sequence (R)');
-    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('1 more below');
+    expect(screen.queryByText(/Suggested/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Apply top findings' })).toBeNull();
     const chips = screen.getByRole('group', { name: 'Detected patterns' });
     fireEvent.click(within(chips).getByRole('button', { name: /La sequence \(R\)/ }));
     expect(fmOf()?.sequence?.map((p) => p.segment)).toEqual(['TA', 'GE', 'CX']);
     expect(screen.getByTestId('fm-hypothesis').textContent).toContain('La sequence · R');
     expect(screen.getByTestId('fm-seq-count').textContent).toBe('3 points planned · 1 treated');
-    expect(within(chips).getByRole('button', { name: /La sequence \(R\)/ }).getAttribute('aria-pressed')).toBe('true'); // already added
+    expect(within(chips).getByRole('button', { name: /La sequence \(R\)/ }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('the pattern survives treating a point down to 0 (it reads the grade before treatment)', () => {
     render(<Harness initial={withCells()} />);
-    expect(screen.getByRole('button', { name: /La sequence \(R\)/ })).toBeTruthy(); // TA La is 3+ → 0 after treatment
+    expect(screen.getByRole('button', { name: /La sequence \(R\)/ })).toBeTruthy();
   });
 
-  it('✓ on a step is the grid cell\'s tick; it needs a graded point', () => {
+  it('with no sequence and treated grid cells, "Use treated from Grid (2)" populates sequence in grid order', () => {
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        cells: [
+          { segment: 'TA', side: 'Right', plane: 'La', grade: '3', treated: true },
+          { segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true },
+        ],
+      },
+    };
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Use treated from Grid (2)' }));
+    // GE comes before TA in FM_SEGMENTS grid order
+    expect(fmOf()?.sequence?.map((pt) => pt.segment)).toEqual(['GE', 'TA']);
+  });
+
+  it('✓ on a step is the grid cell\'s tick with Undo on untick; ungraded points link to grid with dashed outline', () => {
     const p = withCells();
     render(<Harness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: /La sequence \(R\)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Treated GE R La' }));
     expect(fmOf()?.cells?.find((c) => c.segment === 'GE' && c.plane === 'La')?.treated).toBe(true);
-    // a planned point that is not graded cannot be ticked
+    // Unticking TA R La (which has post: '0') clears post and Undo restores both treated and post
+    fireEvent.click(screen.getByRole('button', { name: 'Treated TA R La' }));
+    expect(fmOf()?.cells?.find((c) => c.segment === 'TA' && c.plane === 'La')?.treated).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(fmOf()?.cells?.find((c) => c.segment === 'TA' && c.plane === 'La')).toMatchObject({
+      treated: true,
+      post: '0',
+    });
+
+    // Adding an ungraded point via Other point
     fireEvent.click(screen.getByRole('button', { name: '+ Add point' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other point' }));
     fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'PE' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByRole('button', { name: 'Treated PE R La' }).hasAttribute('disabled')).toBe(true);
+    const link = screen.getByRole('link', { name: /PE R · La/ });
+    expect(link.getAttribute('href')).toBe('#fm-card-grid');
   });
 
-  it('Apply top findings, move, remove with Undo, and the one-segment hint', () => {
-    render(<Harness initial={withCells()} />);
+  it('Apply top findings appears only when no pattern exists; move, remove with Undo, and one-segment hint', () => {
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        cells: [
+          { segment: 'TA', side: 'Right', plane: 'La', grade: '3+' },
+          { segment: 'TA', side: 'Right', plane: 'AL', grade: '2' },
+        ],
+      },
+    };
+    render(<Harness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: 'Apply top findings' }));
-    expect(fmOf()?.sequence?.map((p) => `${p.segment}${p.plane}`)).toEqual(['TALa']);
+    expect(fmOf()?.sequence?.map((pt) => `${pt.segment}${pt.plane}`)).toEqual(['TALa']);
     fireEvent.click(screen.getByRole('button', { name: '+ Add point' }));
-    fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'TA' } });
-    fireEvent.change(screen.getByLabelText('Plane'), { target: { value: 'AL' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ TA R AL' }));
     expect(screen.getByRole('status').textContent).toContain('All planned points are on TA');
     fireEvent.click(screen.getByRole('button', { name: 'Move TA La later' }));
     fireEvent.click(screen.getAllByRole('button', { name: /Remove TA .* from the sequence/ })[0]);
@@ -89,12 +154,11 @@ describe('FM Card 4 — hypothesis & sequence', () => {
     expect(fmOf()?.sequence).toHaveLength(3);
   });
 
-  it('steps show the grade before treatment; "Sort by grade" puts the densest first; Clear empties with Undo', () => {
+  it('steps show no grade badge; "Sort by grade" puts the densest first; Clear empties with Undo', () => {
     render(<Harness initial={withCells()} />);
     fireEvent.click(screen.getByRole('button', { name: /La sequence \(R\)/ }));
     const steps = screen.getAllByTestId('fm-seq-step');
-    expect(steps[1].textContent).toContain('2+');
-    // GE La is 2+ and CX La is 2, TA La is 3+: move TA last, then sort
+    expect(steps[1].textContent).not.toContain('2+');
     fireEvent.click(screen.getByRole('button', { name: 'Move TA La later' }));
     fireEvent.click(screen.getByRole('button', { name: 'Sort by grade' }));
     expect(fmOf()?.sequence?.map((p) => p.segment)).toEqual(['TA', 'GE', 'CX']);
@@ -104,41 +168,45 @@ describe('FM Card 4 — hypothesis & sequence', () => {
     expect(fmOf()?.sequence).toHaveLength(3);
   });
 
-  it('an ungraded planned point says so and links to the grid', () => {
-    render(<Harness initial={withCells()} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Add point' }));
-    fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'PE' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    const link = screen.getByRole('link', { name: 'not graded' });
-    expect(link.getAttribute('href')).toBe('#fm-card-grid');
-  });
-
-  it('+ Add point starts at the first Primary segment and its side', () => {
+  it('+ Add point Other point starts at the first Primary segment and its side', () => {
     const p = withCells();
-    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['shoulder'], anatomicalRegion: 'Shoulder', side: 'Left' };
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      complaintAreas: ['shoulder'],
+      anatomicalRegion: 'Shoulder',
+      side: 'Left',
+    };
     render(<Harness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: '+ Add point' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Other point' }));
     expect((screen.getByLabelText('Segment') as HTMLSelectElement).value).toBe('HU');
     expect((screen.getByLabelText('Side') as HTMLSelectElement).value).toBe('Left');
   });
 
-  it('reasoning tags and text are saved; read-only disables the controls', () => {
+  it('reasoning toggle opens tags & text; read-only disables controls', () => {
     const { unmount } = render(<Harness initial={withCells()} />);
+    expect(screen.queryByLabelText('Clinical reasoning')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Reasoning note' }));
     fireEvent.click(screen.getByRole('button', { name: 'Density chain' }));
-    expect(screen.getByRole('button', { name: 'Old trauma / scar' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Contralateral' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Ascending chain|Descending chain/ })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Clinical reasoning'), { target: { value: 'Ascending lateral line' } });
-    expect(fmOf()?.reasoning).toEqual({ tags: ['Density chain'], text: 'Ascending lateral line' });
+    fireEvent.change(screen.getByLabelText('Clinical reasoning'), {
+      target: { value: 'Ascending lateral line' },
+    });
+    expect(fmOf()?.reasoning).toEqual({
+      tags: ['Density chain'],
+      text: 'Ascending lateral line',
+    });
     unmount();
     render(<Harness initial={withCells()} readOnly />);
     expect(screen.queryByRole('button', { name: '+ Add point' })).toBeNull();
-    expect(screen.getByRole('button', { name: /La sequence \(R\)/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /La sequence \(R\)/ }).hasAttribute('disabled')).toBe(
+      true
+    );
   });
 
-  it('the A / D marker toggles Ascending / Descending and shows on the hypothesis print line', () => {
+  it('Direction group toggles Ascending / Descending', () => {
     render(<Harness initial={withCells()} />);
-    const group = screen.getByRole('group', { name: 'Chain direction' });
+    const group = screen.getByRole('group', { name: 'Direction' });
+    expect(group.textContent).toContain('Direction');
     fireEvent.click(within(group).getByRole('button', { name: 'Ascending' }));
     expect(fmOf()?.direction).toBe('Ascending');
     fireEvent.click(within(group).getByRole('button', { name: 'Descending' }));
@@ -149,25 +217,61 @@ describe('FM Card 4 — hypothesis & sequence', () => {
 
   it('antagonist pairs are detected from the grid, marked where both planes meet, and added with their points', () => {
     const p = emptyPayloadV14();
-    p.modules = { fm: { version: '1.0', cells: [
-      { segment: 'SC', side: 'Right', plane: 'An', grade: '2' }, { segment: 'HU', side: 'Right', plane: 'An', grade: '2' },
-      { segment: 'HU', side: 'Right', plane: 'Re', grade: '2' }, { segment: 'CL', side: 'Right', plane: 'Re', grade: '2' },
-    ] } };
+    p.modules = {
+      fm: {
+        version: '1.0',
+        cells: [
+          { segment: 'SC', side: 'Right', plane: 'An', grade: '2' },
+          { segment: 'HU', side: 'Right', plane: 'An', grade: '2' },
+          { segment: 'HU', side: 'Right', plane: 'Re', grade: '2' },
+          { segment: 'CL', side: 'Right', plane: 'Re', grade: '2' },
+        ],
+      },
+    };
     render(<Harness initial={p} />);
     const chips = screen.getByRole('group', { name: 'Detected patterns' });
-    const pair = within(chips).getByRole('button', { name: /Sagittal balance \(An \+ Re\) \(R\)/ });
+    const pair = within(chips).getByRole('button', {
+      name: /Sagittal balance \(An \+ Re\) \(R\)/,
+    });
     expect(pair.textContent).toContain('both on HU');
     fireEvent.click(pair);
-    expect(fmOf()?.sequence?.map((x) => `${x.segment}${x.plane}`).sort()).toEqual(['CLRe', 'HUAn', 'HURe', 'SCAn']);
-    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('Sagittal balance (An + Re) · R');
+    expect(fmOf()?.sequence?.map((x) => `${x.segment}${x.plane}`).sort()).toEqual([
+      'CLRe',
+      'HUAn',
+      'HURe',
+      'SCAn',
+    ]);
+    expect(screen.getByTestId('fm-hypothesis').textContent).toContain(
+      'Sagittal balance (An + Re) · R'
+    );
   });
 
-  it('shows the grades behind the hypothesis and the last visit\'s hypothesis', () => {
-    const earlier = [{ date: '2026-11-10', kind: 'assessment' as const, fm: { version: '1.0' as const, direction: 'Ascending' as const, cells: [{ segment: 'GE' as const, side: 'Right' as const, plane: 'La' as const, grade: '3' as const }], sequence: [{ segment: 'GE' as const, side: 'Right' as const, plane: 'La' as const }] } }];
+  it('shows last visit hypothesis cleanly beneath the label without verbose subtitle', () => {
+    const earlier = [
+      {
+        date: '2026-11-10',
+        kind: 'assessment' as const,
+        fm: {
+          version: '1.0' as const,
+          direction: 'Ascending' as const,
+          cells: [
+            { segment: 'GE' as const, side: 'Right' as const, plane: 'La' as const, grade: '3' as const },
+          ],
+          sequence: [{ segment: 'GE' as const, side: 'Right' as const, plane: 'La' as const }],
+        },
+      },
+    ];
     const p = withCells();
-    p.modules!.fm!.sequence = [{ segment: 'TA', side: 'Right', plane: 'La' }, { segment: 'GE', side: 'Right', plane: 'La' }];
+    p.modules!.fm!.sequence = [
+      { segment: 'TA', side: 'Right', plane: 'La' },
+      { segment: 'GE', side: 'Right', plane: 'La' },
+    ];
     render(<Harness initial={p} earlier={earlier} />);
-    expect(screen.getByTestId('fm-hypothesis').textContent).toContain('TA La 3+ · GE La 2+');
-    expect(screen.getByTestId('fm-last-hypothesis').textContent).toContain('La sequence · R · Ascending');
+    expect(screen.getByTestId('fm-hypothesis').textContent).not.toContain(
+      'from the planned sequence'
+    );
+    expect(screen.getByTestId('fm-last-hypothesis').textContent).toContain(
+      'La sequence · R · Ascending'
+    );
   });
 });

@@ -3,7 +3,7 @@
  * Treated lives on the grid cell only; the sequence only keeps the order of the points. The hypothesis label is
  * derived (fmPatterns.hypothesisLabel), never stored.
  */
-import { cellKey, gradeRank, type FmCell, type FmModuleV1, type FmSeqPoint } from './fmPayload';
+import { cellKey, FM_PLANES, FM_SEGMENTS, gradeRank, type FmCell, type FmModuleV1, type FmSeqPoint } from './fmPayload';
 import { topFindings, type FmPattern } from './fmPatterns';
 
 const same = (a: FmSeqPoint, b: FmSeqPoint) => cellKey(a) === cellKey(b);
@@ -33,6 +33,29 @@ export function moveInSequence(fm: FmModuleV1 | undefined, index: number, by: -1
   [seq[index], seq[to]] = [seq[to], seq[index]];
   return withSequence(fm, seq);
 }
+
+/** Treated graded points from the grid, in grid order (segment, Right first, plane). */
+export function treatedFromGrid(cells: readonly FmCell[]): FmSeqPoint[] {
+  const segRank = (s: FmCell['segment']) => {
+    const i = FM_SEGMENTS.indexOf(s);
+    return i === -1 ? -1 : i;
+  };
+  return cells
+    .filter((c) => c.treated && c.grade)
+    .slice()
+    .sort(
+      (a, b) =>
+        segRank(a.segment) - segRank(b.segment) ||
+        (a.side === b.side ? 0 : a.side === 'Right' ? -1 : 1) ||
+        FM_PLANES.indexOf(a.plane) - FM_PLANES.indexOf(b.plane),
+    )
+    .map(point);
+}
+
+/** Populates the sequence from points already marked treated in the grid. */
+export const applyTreatedFromGrid = (fm: FmModuleV1 | undefined): FmModuleV1 =>
+  addToSequence(fm, treatedFromGrid(fm?.cells ?? []));
+export const useTreatedFromGrid = applyTreatedFromGrid;
 
 /** "Apply top findings": the highest-graded points (grade 2 or higher). */
 export const applyTopFindings = (fm: FmModuleV1 | undefined): FmModuleV1 => addToSequence(fm, topFindings(fm?.cells ?? []).map(point));
