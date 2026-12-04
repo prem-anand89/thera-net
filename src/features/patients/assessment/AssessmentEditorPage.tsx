@@ -37,7 +37,7 @@ import type { EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
 import { FM_CARDS, fmCardHasData, type FmCardId } from '@/domain/fm/fmCards';
-import { hasFmData, readFm } from '@/domain/fm/fmPayload';
+import { hasFmData, readFm, withFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
@@ -298,12 +298,17 @@ function AssessmentEditorInner() {
   const [completeSheetOpen, setCompleteSheetOpen] = useState(false);
   const focusWrapRef = useRef<HTMLDivElement | null>(null);
   const alertWrapRef = useRef<HTMLDivElement | null>(null);
+  const desktopMenuRef = useRef<HTMLDivElement | null>(null);
+  const [desktopMenuOpen, setDesktopMenuOpen] = useState(false);
+  const [confirmRemoveFm, setConfirmRemoveFm] = useState(false);
   const [activeSection, setActiveSection] = useState<AssessmentSectionKey>('chiefComplaint');
   const [activeFmCard, setActiveFmCard] = useState<FmCardId>('fm-card-segments');
   // Core | FM switch (N1): lives in the pinned section strip once FM is added or holds data.
   const [editorView, setEditorView] = useState<EditorView>('core');
   const [fmAdded, setFmAdded] = useState(false);
   const hasFm = fmAdded || hasFmData(editor.payload);
+  const fmWithData = hasFmData(editor.payload);
+  const canRemoveFm = hasFm && !editor.readOnly;
   const inFm = editorView === 'fm' && hasFm;
   const fmGradedCount = fmCounts(readFm(editor.payload)).graded;
   const fmCardsData = useMemo(() => fmCardHasData(editor.payload), [editor.payload]);
@@ -409,6 +414,28 @@ function AssessmentEditorInner() {
       document.removeEventListener('mousedown', onMouseDown);
     };
   }, [alertPopoverOpen]);
+
+  // Close desktop ⋯ menu on Escape or outside tap.
+  useEffect(() => {
+    if (!desktopMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDesktopMenuOpen(false);
+      }
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (desktopMenuRef.current && !desktopMenuRef.current.contains(e.target as Node)) {
+        setDesktopMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [desktopMenuOpen]);
 
   // Print text for every section — folded sections display the exact print sentence once.
   const summaries = useMemo(
@@ -696,6 +723,27 @@ function AssessmentEditorInner() {
     } else {
       scrollSectionIntoView(key);
     }
+  }
+
+  function removeFmNow() {
+    const before = readFm(editor.payload);
+    editor.updatePayload((prev) => withFm(prev, undefined));
+    setFmAdded(false);
+    setEditorView('core');
+    setConfirmRemoveFm(false);
+    if (before) {
+      notifyRemove('Fascial Manipulation', () => {
+        editor.updatePayload((prev) => withFm(prev, before));
+        setFmAdded(true);
+      });
+    }
+  }
+
+  function requestRemoveFm() {
+    setOverflowMenuOpen(false);
+    setDesktopMenuOpen(false);
+    if (fmWithData) setConfirmRemoveFm(true);
+    else removeFmNow();
   }
 
   function jumpToFmCard(id: FmCardId) {
@@ -1482,6 +1530,38 @@ function AssessmentEditorInner() {
                 </Button>
               )}
 
+              {canRemoveFm && (
+                <div ref={desktopMenuRef} className="relative shrink-0">
+                  <Button
+                    type="button"
+                    data-testid="desktop-header-menu-btn"
+                    aria-label="More options"
+                    aria-haspopup="menu"
+                    aria-expanded={desktopMenuOpen}
+                    onClick={() => setDesktopMenuOpen((v) => !v)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-bold text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]"
+                  >
+                    ⋯
+                  </Button>
+                  {desktopMenuOpen && (
+                    <div
+                      role="menu"
+                      data-testid="desktop-header-menu"
+                      className="absolute right-0 top-full z-30 mt-1 w-44 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg"
+                    >
+                      <Button
+                        type="button"
+                        role="menuitem"
+                        onClick={requestRemoveFm}
+                        className="flex min-h-9 w-full items-center rounded-lg px-2.5 text-left text-xs font-semibold text-[var(--rust)] hover:bg-[var(--rust-light)]/50"
+                      >
+                        Remove FM
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {!editor.readOnly && (
                 <Button
                   type="button"
@@ -1644,8 +1724,39 @@ function AssessmentEditorInner() {
               >
                 Save now
               </Button>
+
+              {canRemoveFm && (
+                <Button
+                  type="button"
+                  role="menuitem"
+                  onClick={requestRemoveFm}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-semibold text-[var(--rust)] hover:bg-[var(--rust-light)]/50"
+                >
+                  Remove FM
+                </Button>
+              )}
             </div>
           </div>
+        </div>
+      )}
+
+      {confirmRemoveFm && canRemoveFm && (
+        <div
+          role="alert"
+          data-testid="confirm-remove-fm"
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--amber)]/40 bg-[var(--amber-light)] px-3.5 py-2.5 text-xs text-[var(--amber-strong)]"
+        >
+          <span>
+            {fmGradedCount > 0
+              ? `Remove FM and its ${fmGradedCount} graded point${fmGradedCount === 1 ? '' : 's'}?`
+              : 'Remove FM and what you entered in it?'}
+          </span>
+          <Button type="button" onClick={removeFmNow} className="font-semibold underline">
+            Remove
+          </Button>
+          <Button type="button" onClick={() => setConfirmRemoveFm(false)} className="underline">
+            Keep
+          </Button>
         </div>
       )}
 

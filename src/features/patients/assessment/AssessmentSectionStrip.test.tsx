@@ -524,4 +524,43 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     expect(screen.getByTestId('fm-strip-switch')).toBeTruthy();
     expect(screen.getByTestId('strip-position')).toBeTruthy();
   });
+
+  it('N2: Remove FM lives in the ⋯ menu (desktop beside Print and tablet/phone), confirms when holding data, and offers Undo', () => {
+    // 1. Desktop: no ⋯ button until FM is present; removing empty FM needs no confirmation
+    mockPayload = emptyPayloadV14();
+    const { rerender, unmount } = render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('desktop-header-menu-btn')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ FM' }));
+    fireEvent.click(screen.getByTestId('desktop-header-menu-btn'));
+    fireEvent.click(within(screen.getByTestId('desktop-header-menu')).getByRole('menuitem', { name: 'Remove FM' }));
+    expect(screen.queryByTestId('confirm-remove-fm')).toBeNull();
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+
+    // 2. When FM holds graded points: asks for confirmation with point count, then Undo restores it
+    mockPayload = {
+      ...emptyPayloadV14(),
+      modules: { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2' }] } },
+    };
+    rerender(<AssessmentEditorPage />);
+    fireEvent.click(screen.getByTestId('desktop-header-menu-btn'));
+    fireEvent.click(within(screen.getByTestId('desktop-header-menu')).getByRole('menuitem', { name: 'Remove FM' }));
+    const confirm = screen.getByTestId('confirm-remove-fm');
+    expect(confirm.textContent).toContain('Remove FM and its 1 graded point?');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }));
+    expect(mockPayload.modules).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(mockPayload.modules?.fm?.cells).toHaveLength(1);
+    unmount();
+
+    // 3. Tablet ⋯ menu also holds Remove FM when FM is present
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 820 });
+    try {
+      render(<AssessmentEditorPage />);
+      fireEvent.click(screen.getByTestId('tablet-header-menu-btn'));
+      expect(within(screen.getByTestId('tablet-header-menu')).getByRole('menuitem', { name: 'Remove FM' })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
+    }
+  });
 });
