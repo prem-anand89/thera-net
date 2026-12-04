@@ -102,14 +102,23 @@ describe('PV grid', () => {
     expect(screen.getByRole('button', { name: 'L · 1' })).toBeTruthy();
   });
 
-  it('layouts reorder the points; "CCs only" warns about graded CF points it hides', () => {
+  it('layouts reorder the points; Ante · Retro groups ANTE R/L then RETRO R/L with heavy divider; single side keeps Ante then Retro; "CCs only" warns', () => {
     const p = knee();
     p.modules = { fm: { version: '1.0', cells: [{ segment: 'GE', side: 'Right', plane: 'AL', grade: '2' }] } };
     render(<Harness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: 'Ante · Retro' }));
-    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads.slice(0, 5)).toEqual(['Segment', 'Right ·Ante', 'Retro', 'Left ·Ante', 'Retro']);
-    expect(heads.slice(5, 15)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'RL', 'RM', 'Re', 'Er', 'La']);
+    const colHeads = screen.getAllByRole('columnheader');
+    const heads = colHeads.map((h) => h.textContent);
+    expect(heads.slice(0, 5)).toEqual(['Segment', 'Ante ·Right', 'Ante ·Left', 'Retro ·Right', 'Retro ·Left']);
+    expect(colHeads[3].className).toContain('border-l-[3px]'); // heavy divider between Ante and Retro
+    expect(heads.slice(5, 15)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'AL', 'AM', 'An', 'Ir', 'Me']);
+    expect(heads.slice(15, 25)).toEqual(['RL', 'RM', 'Re', 'Er', 'La', 'RL', 'RM', 'Re', 'Er', 'La']);
+    // Single side selected: that side's Ante then Retro.
+    fireEvent.click(screen.getByRole('button', { name: 'R · 1' }));
+    const singleHeads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(singleHeads.slice(0, 3)).toEqual(['Segment', 'Right ·Ante', 'Retro']);
+    expect(singleHeads.slice(3, 13)).toEqual(['AL', 'AM', 'An', 'Ir', 'Me', 'RL', 'RM', 'Re', 'Er', 'La']);
+    fireEvent.click(screen.getByRole('button', { name: 'Both' }));
     fireEvent.click(screen.getByRole('button', { name: 'CCs only' }));
     expect(screen.getByRole('status').textContent).toContain('1 graded CF point is hidden');
   });

@@ -21,17 +21,18 @@ import {
   bySegmentOrder,
   clearCell,
   gradeTone,
+  gridColumnGroups,
   gridSuggestions,
   hiddenCfCount,
   layoutPlanes,
   orderEarlierVisits,
   PV_LAYOUT_LABEL,
-  PV_LAYOUTS,
   restoreCells,
   sideCounts,
   todayGridSegments,
   toggleTreated,
   type EarlierVisit,
+  type PvColumnGroup,
   type PvLayout,
 } from '@/domain/fm/fmGrid';
 import {
@@ -185,7 +186,7 @@ export function FmPvGrid({
   const effSide: SideView = isPhone && wanted === 'Both' ? phoneDefault : wanted;
   const sides: FmSide[] = effSide === 'Both' ? ['Right', 'Left'] : [effSide];
   const planes = layoutPlanes(layout);
-  const groups = PV_LAYOUTS[layout];
+  const colGroups = gridColumnGroups(layout, sides);
   const counts = sideCounts(cells);
   const todaySegs = todayGridSegments(card1, cells, added);
   const suggest = gridSuggestions(payload.history, todaySegs);
@@ -247,14 +248,14 @@ export function FmPvGrid({
   const filterBtn = (on: boolean) =>
     `px-2.5 py-1 text-xs font-semibold ${on ? 'bg-[var(--teal-mid)] text-white' : 'bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]'}`;
 
-  /** Lines: thin between points, thicker between groups, thickest between Right and Left. */
-  const lineCls = (si: number, plane: FmPlane) => {
-    const pi = planes.indexOf(plane);
-    if (si > 0 && pi === 0) return 'border-l-[3px] border-l-[#cfcfcc]';
-    const g = groups.find((x) => x.planes.includes(plane));
-    if (pi > 0 && g?.planes[0] === plane) return 'border-l-2 border-l-[var(--border)]';
-    return 'border-l border-l-[var(--border)]/60';
+  /** Lines: thin between points, thicker between groups, thickest between major halves (Right/Left or Ante/Retro). */
+  const dividerCls = (div: PvColumnGroup['leftDivider'], forHead = false) => {
+    if (div === 'heavy') return 'border-l-[3px] border-l-[var(--muted)]/45';
+    if (div === 'group') return 'border-l-2 border-l-[var(--border)]';
+    return forHead ? '' : 'border-l border-l-[var(--border)]/60';
   };
+  const cellLineCls = (g: PvColumnGroup, pi: number) =>
+    pi === 0 ? dividerCls(g.leftDivider) : 'border-l border-l-[var(--border)]/60';
   const stickySeg = showDate ? (isPhone ? 'left-10' : 'left-[52px]') : 'left-0';
 
   const renderRow = (
@@ -282,14 +283,14 @@ export function FmPvGrid({
         <b className="font-num text-xs">{seg}</b>
         {names && <span className="ml-1 text-xs text-[var(--muted)]">{segName(seg)}</span>}
       </td>
-      {sides.map((side, si) =>
-        planes.map((plane) => {
-          const point = { segment: seg, side, plane };
+      {colGroups.flatMap((g) =>
+        g.planes.map((plane, pi) => {
+          const point = { segment: seg, side: g.side, plane };
           const k = cellKey(point);
           return (
             <td
-              key={`${side}-${plane}`}
-              className={`border-b border-[var(--border)]/60 p-0.5 ${prior ? 'h-[30px]' : slotH} ${isCf(plane) ? CF_BAND : ''} ${lineCls(si, plane)}`}
+              key={`${g.side}-${plane}`}
+              className={`border-b border-[var(--border)]/60 p-0.5 ${prior ? 'h-[30px]' : slotH} ${isCf(plane) ? CF_BAND : ''} ${cellLineCls(g, pi)}`}
             >
               <PvCell
                 point={point}
@@ -444,7 +445,7 @@ export function FmPvGrid({
           <colgroup>
             {showDate && <col className={isPhone ? 'w-10' : 'w-[52px]'} />}
             <col className={names ? 'w-[190px]' : isPhone ? 'w-10' : 'w-12'} />
-            {sides.flatMap((s) => planes.map((p) => <col key={`${s}-${p}`} />))}
+            {colGroups.flatMap((g) => g.planes.map((p) => <col key={`${g.side}-${p}`} />))}
             {showRemoveCol && <col className="w-8" />}
           </colgroup>
           <thead>
@@ -460,27 +461,25 @@ export function FmPvGrid({
               >
                 {names ? 'Segment' : 'Seg'}
               </th>
-              {sides.map((s, si) =>
-                groups.map((g, gi) => (
-                  <th
-                    key={`${s}-${g.group}`}
-                    colSpan={g.planes.length}
-                    className={`border-b border-[var(--border)] px-1.5 py-1 text-left ${headCls} ${si > 0 && gi === 0 ? 'border-l-[3px] border-l-[#cfcfcc]' : gi > 0 ? 'border-l-2 border-l-[var(--border)]' : ''}`}
-                  >
-                    {gi === 0 && <b className="mr-1 text-[var(--ink)]">{s} ·</b>}
-                    {g.group.replace(' (Diagonals)', '').replace(' (Coordination)', '')}
-                  </th>
-                ))
-              )}
+              {colGroups.map((g, gi) => (
+                <th
+                  key={`${g.side}-${g.heading}-${gi}`}
+                  colSpan={g.planes.length}
+                  className={`border-b border-[var(--border)] px-1.5 py-1 text-left ${headCls} ${dividerCls(g.leftDivider, true)}`}
+                >
+                  {g.lead && <b className="mr-1 text-[var(--ink)]">{g.lead}</b>}
+                  {g.heading}
+                </th>
+              ))}
               {showRemoveCol && <th rowSpan={2} className={headCls} aria-hidden="true" />}
             </tr>
             <tr>
-              {sides.map((s, si) =>
-                planes.map((p) => (
+              {colGroups.flatMap((g) =>
+                g.planes.map((p, pi) => (
                   <th
-                    key={`${s}-${p}`}
+                    key={`${g.side}-${p}`}
                     scope="col"
-                    className={`border-b border-[var(--border)] py-1 text-center text-hint font-semibold ${isCf(p) ? CF_BAND_HEAD : 'bg-[var(--paper)] text-[var(--ink)]'} ${lineCls(si, p)}`}
+                    className={`border-b border-[var(--border)] py-1 text-center text-hint font-semibold ${isCf(p) ? CF_BAND_HEAD : 'bg-[var(--paper)] text-[var(--ink)]'} ${cellLineCls(g, pi)}`}
                   >
                     {p}
                   </th>

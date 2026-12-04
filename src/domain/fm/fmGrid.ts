@@ -29,6 +29,44 @@ export const PV_LAYOUT_LABEL: Readonly<Record<PvLayout, string>> = {
 
 export const layoutPlanes = (layout: PvLayout): FmPlane[] => PV_LAYOUTS[layout].flatMap((g) => [...g.planes]);
 
+export interface PvColumnGroup {
+  lead?: string;
+  heading: string;
+  side: FmSide;
+  planes: readonly FmPlane[];
+  /** Left border before this group's first column: 'heavy' between major halves, 'group' between sub-groups. */
+  leftDivider: 'heavy' | 'group' | 'none';
+}
+
+/**
+ * Ordered column groups for the PV grid.
+ * In `ante-retro` with both sides visible, columns group by Ante then Retro:
+ * ANTE Right · ANTE Left | heavy divider | RETRO Right · RETRO Left.
+ * With one side (or phone), that side's Ante then Retro.
+ * `cf-cc` and `cc-only` keep Right then Left.
+ */
+export function gridColumnGroups(layout: PvLayout, sides: readonly FmSide[]): PvColumnGroup[] {
+  const groups = PV_LAYOUTS[layout];
+  if (layout === 'ante-retro' && sides.length === 2) {
+    const [ante, retro] = groups;
+    return [
+      { lead: 'Ante ·', heading: sides[0], side: sides[0], planes: ante.planes, leftDivider: 'none' },
+      { lead: 'Ante ·', heading: sides[1], side: sides[1], planes: ante.planes, leftDivider: 'group' },
+      { lead: 'Retro ·', heading: sides[0], side: sides[0], planes: retro.planes, leftDivider: 'heavy' },
+      { lead: 'Retro ·', heading: sides[1], side: sides[1], planes: retro.planes, leftDivider: 'group' },
+    ];
+  }
+  return sides.flatMap((side, si) =>
+    groups.map((g, gi) => ({
+      lead: gi === 0 ? `${side} ·` : undefined,
+      heading: g.group.replace(' (Diagonals)', '').replace(' (Coordination)', ''),
+      side,
+      planes: g.planes,
+      leftDivider: si > 0 && gi === 0 ? 'heavy' : gi > 0 ? 'group' : 'none',
+    }))
+  );
+}
+
 const SEGMENT_ORDER: readonly string[] = ['CP', ...FM_SEGMENTS];
 export const bySegmentOrder = (a: string, b: string): number => SEGMENT_ORDER.indexOf(a) - SEGMENT_ORDER.indexOf(b);
 
