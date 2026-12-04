@@ -486,4 +486,42 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
     }
   });
+
+  it('N1: Core | FM switch and six FM card pills live in the pinned section strip; jumping to a Core section from FM switches back to Core', () => {
+    mockPayload = emptyPayloadV14();
+    mockPayload.chiefComplaint.complaintAreas = ['knee'];
+    mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<AssessmentEditorPage />);
+
+    // Without FM: no Core | FM switch in the strip; + FM button sits in the canvas
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ FM' }));
+
+    // In FM: Core | FM sits in the strip, followed by the 6 FM card pills; Core pills & n/7 recorded are hidden
+    expect(screen.getByTestId('fm-strip-switch')).toBeTruthy();
+    expect(screen.queryByTestId('strip-position')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull();
+    const strip = screen.getByTestId('section-strip');
+    expect(within(strip).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      '1 Segments',
+      '2 History',
+      '3 MoVe',
+      '4 Grid',
+      '5 Sequence',
+      '6 Re-check',
+    ]);
+    // 1 Segments has data (filled), 4 Grid does not (empty)
+    expect(within(strip).getByRole('button', { name: '1 Segments' }).getAttribute('data-state')).toBe('filled');
+    expect(within(strip).getByRole('button', { name: '4 Grid' }).getAttribute('data-state')).toBe('empty');
+    // No separate FmWorkspace jump bar in assessment editor
+    expect(screen.queryByRole('navigation', { name: 'Jump to FM card' })).toBeNull();
+
+    // Jumping to a Core section while in FM (via Complete reminder sheet) switches back to Core
+    fireEvent.click(screen.getByTestId('header-complete-btn'));
+    const sheet = screen.getByTestId('complete-reminder-sheet');
+    fireEvent.click(within(sheet).getAllByRole('button')[0]);
+    expect(screen.getByRole('tab', { name: 'Core' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('fm-strip-switch')).toBeTruthy();
+    expect(screen.getByTestId('strip-position')).toBeTruthy();
+  });
 });

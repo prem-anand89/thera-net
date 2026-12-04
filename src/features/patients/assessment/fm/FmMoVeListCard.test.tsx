@@ -217,7 +217,7 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(fmOf()?.moVe).toHaveLength(2);
   });
 
-  it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order and sticks to the top', () => {
+  it('FmWorkspace omits its own jump bar in the assessment editor (lives in the strip) and keeps it in session pop-ups (N1)', () => {
     const { unmount } = render(
       <AssessmentUndoProvider>
         <FmWorkspace payload={emptyPayloadV14()} onChange={() => {}} readOnly={false} visitKind="assessment" />
@@ -228,21 +228,7 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(ws.className).toContain('desktop:border');
     expect(screen.getByText("Test the movements you'll re-test after treatment — before palpation").className).toContain('hidden');
     expect(screen.getByText("Test the movements you'll re-test after treatment — before palpation").className).toContain('tab:inline');
-    const nav = screen.getByRole('navigation', { name: 'Jump to FM card' });
-    expect(nav.className).toContain('sticky');
-    expect(nav.className).toContain('flex-nowrap');
-    expect(nav.className).toContain('overflow-x-auto');
-    expect(nav.className).toContain('top-[calc(');
-    const links = Array.from(nav.querySelectorAll('a'));
-    expect(links.every((a) => a.className.includes('shrink-0'))).toBe(true);
-    expect(links.map((a) => a.textContent)).toEqual([
-      '1 Segments',
-      '2 History',
-      '3 MoVe',
-      '4 Grid',
-      '5 Sequence',
-      '6 Re-check',
-    ]);
+    expect(screen.queryByRole('navigation', { name: 'Jump to FM card' })).toBeNull();
     unmount();
 
     render(
@@ -252,7 +238,19 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     );
     const sessionNav = screen.getByRole('navigation', { name: 'Jump to FM card' });
     expect(sessionNav.className).toContain('sticky');
+    expect(sessionNav.className).toContain('flex-nowrap');
+    expect(sessionNav.className).toContain('overflow-x-auto');
     expect(sessionNav.className).toContain('top-0');
+    const links = Array.from(sessionNav.querySelectorAll('a'));
+    expect(links.every((a) => a.className.includes('shrink-0'))).toBe(true);
+    expect(links.map((a) => a.textContent)).toEqual([
+      '1 Segments',
+      '2 History',
+      '3 MoVe',
+      '4 Grid',
+      '5 Sequence',
+      '6 Re-check',
+    ]);
   });
 
   it('shows a Both-sided row as Both and can set it back', () => {

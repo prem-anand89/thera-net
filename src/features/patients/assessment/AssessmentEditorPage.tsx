@@ -33,9 +33,12 @@ import {
   secondaryFromArea,
   withPrimaryAreas,
 } from '@/domain/assessment/complaintSiteEdit';
-import { FmTabs, type EditorView } from './fm/FmTabs';
+import type { EditorView } from './fm/FmTabs';
 import { FmWorkspace } from './fm/FmWorkspace';
-import { hasFmData } from '@/domain/fm/fmPayload';
+import { fmSegmentRows } from '@/domain/fm/fmBridge';
+import { FM_CARDS, fmCardHasData, type FmCardId } from '@/domain/fm/fmCards';
+import { hasFmData, readFm } from '@/domain/fm/fmPayload';
+import { fmCounts } from '@/domain/fm/fmRemaining';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
 import { InterventionSection } from './InterventionSection';
@@ -296,9 +299,15 @@ function AssessmentEditorInner() {
   const focusWrapRef = useRef<HTMLDivElement | null>(null);
   const alertWrapRef = useRef<HTMLDivElement | null>(null);
   const [activeSection, setActiveSection] = useState<AssessmentSectionKey>('chiefComplaint');
-  // Core | FM tabs (FM plan rev 3.1): the FM tab shows once FM is added by hand or the note already holds FM data.
+  const [activeFmCard, setActiveFmCard] = useState<FmCardId>('fm-card-segments');
+  // Core | FM switch (N1): lives in the pinned section strip once FM is added or holds data.
   const [editorView, setEditorView] = useState<EditorView>('core');
   const [fmAdded, setFmAdded] = useState(false);
+  const hasFm = fmAdded || hasFmData(editor.payload);
+  const inFm = editorView === 'fm' && hasFm;
+  const fmGradedCount = fmCounts(readFm(editor.payload)).graded;
+  const fmCardsData = useMemo(() => fmCardHasData(editor.payload), [editor.payload]);
+  const complaintSegments = useMemo(() => fmSegmentRows(editor.payload).length, [editor.payload]);
   const [stripHasLeftOverflow, setStripHasLeftOverflow] = useState(false);
   const [stripHasRightOverflow, setStripHasRightOverflow] = useState(false);
   const skipSpyUntilRef = useRef<number>(0);
@@ -317,6 +326,7 @@ function AssessmentEditorInner() {
     return () => ro.disconnect();
   }, [barEl]);
   const pillRefs = useRef<Map<AssessmentSectionKey, HTMLSpanElement>>(new Map());
+  const fmPillRefs = useRef<Map<FmCardId, HTMLSpanElement>>(new Map());
   const initializedOpenRef = useRef(false);
   const pendingScrollKeyRef = useRef<AssessmentSectionKey | null>(null);
 
@@ -451,6 +461,33 @@ function AssessmentEditorInner() {
     return () => observer.disconnect();
   }, [editor.ready, editor.patient]);
 
+  // FM scroll-spy: highlight the pill for whichever FM card is currently in view.
+  useEffect(() => {
+    if (!inFm || !editor.ready || !editor.patient || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const visible = new Set<FmCardId>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = entry.target.id as FmCardId;
+          if (!FM_CARDS.some((c) => c.id === id)) continue;
+          if (entry.isIntersecting) visible.add(id);
+          else visible.delete(id);
+        }
+        if (Date.now() < skipSpyUntilRef.current) return;
+        const firstVisible = FM_CARDS.find((c) => visible.has(c.id))?.id;
+        if (firstVisible) setActiveFmCard(firstVisible);
+      },
+      { rootMargin: '-120px 0px -55% 0px', threshold: 0 }
+    );
+    for (const c of FM_CARDS) {
+      const el = document.getElementById(c.id);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [inFm, editor.ready, editor.patient]);
+
   // Edge fades on the section strip whenever pills sit off-screen to the left or right.
   const updateStripFade = useCallback(() => {
     const el = stripNavRef.current;
@@ -463,16 +500,19 @@ function AssessmentEditorInner() {
     updateStripFade();
     window.addEventListener('resize', updateStripFade);
     return () => window.removeEventListener('resize', updateStripFade);
-  }, [updateStripFade, isPhone, isTablet, isShortLandscape, editor.ready]);
+  }, [updateStripFade, isPhone, isTablet, isShortLandscape, editor.ready, inFm, hasFm]);
 
-  // Keep the active section pill scrolled into view on narrow screens.
+  // Keep the active section (or FM card) pill scrolled into view on narrow screens.
   useEffect(() => {
     if (!isPhone && !isTablet) return;
-    const activeStripKey =
-      SECTION_STRIP.find((item) => item.sectionKeys.includes(activeSection))?.key ?? activeSection;
-    const pillWrap = pillRefs.current.get(activeStripKey);
+    const pillWrap = inFm
+      ? fmPillRefs.current.get(activeFmCard)
+      : pillRefs.current.get(
+          SECTION_STRIP.find((item) => item.sectionKeys.includes(activeSection))?.key ??
+            activeSection
+        );
     pillWrap?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-  }, [activeSection, isPhone, isTablet]);
+  }, [activeSection, activeFmCard, inFm, isPhone, isTablet]);
 
   // Header alerts omit Impression Precaution (usually multi-sentence patient dos/don'ts; kept in Impression,
   // Intervention risk strip, rail, and print) so true medical contraindications stay front and centre (H1).
@@ -549,13 +589,14 @@ function AssessmentEditorInner() {
     }
   }, []);
 
-  // Scroll after React commits folding a tall section so the target section lands cleanly under the sticky strip.
+  // Scroll after React commits folding a tall section (or switching from FM back to Core) so the target lands cleanly under the sticky strip.
   useEffect(() => {
+    if (editorView === 'fm') return;
     const target = pendingScrollKeyRef.current;
     if (!target) return;
     pendingScrollKeyRef.current = null;
     scrollSectionIntoView(target);
-  }, [openSections, scrollSectionIntoView]);
+  }, [openSections, editorView, scrollSectionIntoView]);
 
   // Header only opens or folds its own section — never opens another section.
   // In single-open mode, opening a folded section folds whichever single section was open.
@@ -644,15 +685,29 @@ function AssessmentEditorInner() {
   function jumpTo(key: AssessmentSectionKey) {
     skipSpyUntilRef.current = Date.now() + 600;
     setActiveSection(key);
+    const switchingFromFm = editorView === 'fm';
+    if (switchingFromFm) setEditorView('core');
     const next = openSections.size > 1 ? new Set([...openSections, key]) : new Set([key]);
     const changed = next.size !== openSections.size || [...next].some((k) => !openSections.has(k));
-    if (changed) {
-      // Opening the target folds the section you were in; scroll only after that fold has rendered, or the page
-      // shrinks under the scroll and the target's top lands hidden under the pinned bars (owner, 2026-11-27).
+    if (changed || switchingFromFm) {
+      // Opening the target folds the section you were in (or unhides Core from FM); scroll only after render commits.
       pendingScrollKeyRef.current = key;
-      setOpenSections(next);
+      if (changed) setOpenSections(next);
     } else {
       scrollSectionIntoView(key);
+    }
+  }
+
+  function jumpToFmCard(id: FmCardId) {
+    skipSpyUntilRef.current = Date.now() + 600;
+    setActiveFmCard(id);
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const el = document.getElementById(id);
+    if (typeof el?.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
     }
   }
 
@@ -927,7 +982,56 @@ function AssessmentEditorInner() {
         isShortLandscape ? '-mx-4 border-b bg-[var(--surface)] px-4' : ''
       }`}
     >
-      {isPhone && (
+      {hasFm && (
+        <>
+          <span
+            role="tablist"
+            aria-label="Note parts"
+            data-testid="fm-strip-switch"
+            className="mr-1.5 inline-flex shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!inFm}
+              onClick={() => setEditorView('core')}
+              className={`inline-flex items-center px-2.5 text-xs font-semibold transition-colors ${isPhone ? 'min-h-9' : 'py-1'} ${
+                !inFm
+                  ? 'bg-[var(--ink)] text-[var(--surface)]'
+                  : 'text-[var(--ink)] hover:bg-[var(--paper)]'
+              }`}
+            >
+              Core
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inFm}
+              onClick={() => setEditorView('fm')}
+              className={`inline-flex items-center gap-1 border-l border-[var(--border)] px-2.5 text-xs font-semibold transition-colors ${isPhone ? 'min-h-9' : 'py-1'} ${
+                inFm
+                  ? 'bg-[var(--ink)] text-[var(--surface)]'
+                  : 'text-[var(--ink)] hover:bg-[var(--paper)]'
+              }`}
+            >
+              FM
+              {fmGradedCount > 0 && (
+                <span
+                  className={`font-num rounded-full px-1.5 text-hint tabular-nums ${
+                    inFm
+                      ? 'bg-white/20 text-[var(--surface)]'
+                      : 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                  }`}
+                >
+                  {fmGradedCount}
+                </span>
+              )}
+            </button>
+          </span>
+          <span aria-hidden="true" className="mr-1.5 h-5 w-px shrink-0 bg-[var(--border)]" />
+        </>
+      )}
+      {isPhone && !inFm && (
         <span
           data-testid="phone-strip-progress"
           aria-label={`${touchedCount} of 7 sections recorded`}
@@ -940,57 +1044,99 @@ function AssessmentEditorInner() {
         <nav
           ref={stripNavRef}
           onScroll={updateStripFade}
-          aria-label="Assessment sections"
+          aria-label={inFm ? 'FM cards' : 'Assessment sections'}
           data-testid="section-strip"
           className={`flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isPhone ? 'py-0.5 pr-6' : 'py-1.5'}`}
         >
-          {SECTION_STRIP.map((item) => {
-            const hasContent = item.sectionKeys.some((k) =>
-              k === 'chiefComplaint'
-                ? Boolean(summaries.chiefComplaint || summaries.secondary)
-                : Boolean(summaries[k])
-            );
-            const state: 'filled' | 'empty' = hasContent ? 'filled' : 'empty';
-            const isActive = item.sectionKeys.includes(activeSection);
-
-            return (
-              <span
-                key={item.key}
-                ref={(el) => {
-                  if (el) pillRefs.current.set(item.key, el);
-                  else pillRefs.current.delete(item.key);
-                }}
-                className="shrink-0"
-              >
-                <Button
-                  type="button"
-                  data-state={state}
-                  aria-current={isActive ? 'location' : undefined}
-                  onClick={() => jumpTo(item.key)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border text-xs font-medium transition-colors ${isPhone ? 'min-h-9 px-2.5 py-1.5' : 'px-3 py-1'} ${
-                    isActive
-                      ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                  }`}
-                >
+          {inFm
+            ? FM_CARDS.map((card) => {
+                const hasContent = fmCardsData[card.id];
+                const state: 'filled' | 'empty' = hasContent ? 'filled' : 'empty';
+                const isActive = activeFmCard === card.id;
+                return (
                   <span
-                    aria-hidden="true"
-                    // On the active (dark teal) pill the dot is white so it stays visible.
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      isActive
-                        ? hasContent
-                          ? 'bg-white'
-                          : 'bg-white/45'
-                        : hasContent
-                          ? 'bg-[var(--teal)]'
-                          : 'bg-[var(--border)]'
-                    }`}
-                  />
-                  <span>{item.label}</span>
-                </Button>
-              </span>
-            );
-          })}
+                    key={card.id}
+                    ref={(el) => {
+                      if (el) fmPillRefs.current.set(card.id, el);
+                      else fmPillRefs.current.delete(card.id);
+                    }}
+                    className="shrink-0"
+                  >
+                    <Button
+                      type="button"
+                      data-state={state}
+                      aria-current={isActive ? 'location' : undefined}
+                      onClick={() => jumpToFmCard(card.id)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border text-xs font-medium transition-colors ${isPhone ? 'min-h-9 px-2.5 py-1.5' : 'px-3 py-1'} ${
+                        isActive
+                          ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          isActive
+                            ? hasContent
+                              ? 'bg-white'
+                              : 'bg-white/45'
+                            : hasContent
+                              ? 'bg-[var(--teal)]'
+                              : 'bg-[var(--border)]'
+                        }`}
+                      />
+                      <span>{card.label}</span>
+                    </Button>
+                  </span>
+                );
+              })
+            : SECTION_STRIP.map((item) => {
+                const hasContent = item.sectionKeys.some((k) =>
+                  k === 'chiefComplaint'
+                    ? Boolean(summaries.chiefComplaint || summaries.secondary)
+                    : Boolean(summaries[k])
+                );
+                const state: 'filled' | 'empty' = hasContent ? 'filled' : 'empty';
+                const isActive = item.sectionKeys.includes(activeSection);
+
+                return (
+                  <span
+                    key={item.key}
+                    ref={(el) => {
+                      if (el) pillRefs.current.set(item.key, el);
+                      else pillRefs.current.delete(item.key);
+                    }}
+                    className="shrink-0"
+                  >
+                    <Button
+                      type="button"
+                      data-state={state}
+                      aria-current={isActive ? 'location' : undefined}
+                      onClick={() => jumpTo(item.key)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border text-xs font-medium transition-colors ${isPhone ? 'min-h-9 px-2.5 py-1.5' : 'px-3 py-1'} ${
+                        isActive
+                          ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        // On the active (dark teal) pill the dot is white so it stays visible.
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          isActive
+                            ? hasContent
+                              ? 'bg-white'
+                              : 'bg-white/45'
+                            : hasContent
+                              ? 'bg-[var(--teal)]'
+                              : 'bg-[var(--border)]'
+                        }`}
+                      />
+                      <span>{item.label}</span>
+                    </Button>
+                  </span>
+                );
+              })}
         </nav>
 
         {/* Left-edge fade when pills have scrolled off to the left (phone & narrow tablet) */}
@@ -1012,7 +1158,7 @@ function AssessmentEditorInner() {
         )}
       </div>
 
-      {isTablet && (
+      {isTablet && !inFm && (
         <span
           data-testid="strip-position"
           className="font-num ml-2 shrink-0 text-xs tabular-nums text-[var(--muted)]"
@@ -1021,7 +1167,7 @@ function AssessmentEditorInner() {
         </span>
       )}
 
-      {isDesktop && (
+      {isDesktop && !inFm && (
         <div className="ml-3 flex shrink-0 items-center gap-2.5 text-xs text-[var(--muted)]">
           <span data-testid="strip-position" className="font-num tabular-nums">
             {touchedCount}/{ALL_SECTION_KEYS.length} recorded
@@ -1568,16 +1714,27 @@ function AssessmentEditorInner() {
               onDismiss={() => setBaselineDismissed(true)}
             />
           )}
-          <FmTabs
-            payload={editor.payload}
-            view={editorView}
-            onView={setEditorView}
-            fmAdded={fmAdded}
-            onAdded={setFmAdded}
-            onChange={editor.updatePayload}
-            readOnly={editor.readOnly}
-          />
-          {editorView === 'fm' && (fmAdded || hasFmData(editor.payload)) && (
+          {!hasFm && !editor.readOnly && (
+            <div data-testid="fm-add-bar" className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                onClick={() => {
+                  setFmAdded(true);
+                  setEditorView('fm');
+                }}
+                title="Fascial Manipulation: segments, palpation grid and sequence"
+                className="inline-flex min-h-8 items-center rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+              >
+                + FM
+              </Button>
+              {complaintSegments >= 2 && (
+                <span className="text-xs text-[var(--muted)]">
+                  suggested — the complaint spans {complaintSegments} segments
+                </span>
+              )}
+            </div>
+          )}
+          {inFm && (
             <FmWorkspace
               payload={editor.payload}
               onChange={editor.updatePayload}
@@ -1589,12 +1746,8 @@ function AssessmentEditorInner() {
             />
           )}
           <div
-            hidden={editorView === 'fm' && (fmAdded || hasFmData(editor.payload))}
-            className={
-              editorView === 'fm' && (fmAdded || hasFmData(editor.payload))
-                ? 'hidden'
-                : 'flex flex-col gap-2.5'
-            }
+            hidden={inFm}
+            className={inFm ? 'hidden' : 'flex flex-col gap-2.5'}
           >
             {/* 1. Chief complaint */}
             <SectionShell
