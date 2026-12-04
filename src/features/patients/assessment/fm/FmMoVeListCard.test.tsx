@@ -122,6 +122,13 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(screen.getByRole('status').textContent).toContain('already in the list');
     expect(fmOf()?.moVe?.[0].movement).toBe('Deep squat');
     expect(renamed.value).toBe('Deep squat');
+
+    // Typing a typo and pressing Escape cancels without saving on the resulting blur
+    renamed.focus();
+    fireEvent.change(renamed, { target: { value: 'Typo' } });
+    fireEvent.keyDown(renamed, { key: 'Escape' });
+    expect(fmOf()?.moVe?.[0].movement).toBe('Deep squat');
+    expect(renamed.value).toBe('Deep squat');
   });
 
   it('shows the derived Working hypothesis line under the MoVe table without saving it to FM (C3)', () => {

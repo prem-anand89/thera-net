@@ -89,10 +89,11 @@ export function SinceCell({
     };
   }, [open, close]);
 
+  const hasPos = Boolean(pos);
   useEffect(() => {
-    if (!open || !pos) return;
+    if (!open || !hasPos) return;
     pop.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
-  }, [open, pos]);
+  }, [open, hasPos]);
 
   const exactLabel = durationExact ? durationText(durationExact) : '';
   const bandLabel = !exactLabel && sinceBand ? sinceText(sinceBand) : '';

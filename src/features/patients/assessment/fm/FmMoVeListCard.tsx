@@ -2,7 +2,7 @@
  * FM Card 3 — MoVe (Movement verification before palpation; redesign 2026-12-04, §C).
  * Only rows the therapist adds appear in the table; Card 1, Objective and last-visit items are 1-tap dashed chips.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
@@ -59,6 +59,7 @@ function MoVeNameInput({
   onCommit: (next: string) => boolean;
 }) {
   const [draft, setDraft] = useState(value);
+  const cancelledRef = useRef(false);
   useEffect(() => setDraft(value), [value]);
 
   function commit() {
@@ -75,14 +76,25 @@ function MoVeNameInput({
       type="text"
       aria-label={ariaLabel}
       value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
+      onChange={(e) => {
+        cancelledRef.current = false;
+        setDraft(e.target.value);
+      }}
+      onBlur={() => {
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          setDraft(value);
+          return;
+        }
+        commit();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           commit();
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
+          cancelledRef.current = true;
           setDraft(value);
           e.currentTarget.blur();
         }

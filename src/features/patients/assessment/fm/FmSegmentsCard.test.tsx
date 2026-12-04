@@ -144,6 +144,11 @@ describe('FM Card 1 — segments', () => {
     expect(read().chiefComplaint.since).toBe('6+ months');
     fireEvent.change(pop.getByLabelText('TA first started number'), { target: { value: '3' } });
     expect(read().chiefComplaint.firstEpisode).toEqual({ n: 3, unit: 'years' });
+    // Resizing while focused in "First started" does not steal focus back to the Since number field.
+    const firstInput = pop.getByLabelText('TA first started number');
+    firstInput.focus();
+    fireEvent(window, new Event('resize'));
+    expect(document.activeElement).toBe(firstInput);
     // Enter closes the popover, returns focus to the cell, and shows "first 3 years ago" underneath.
     fireEvent.keyDown(pop.getByLabelText('TA first started number'), { key: 'Enter' });
     expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
