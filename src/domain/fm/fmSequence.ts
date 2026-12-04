@@ -53,7 +53,6 @@ export function treatedFromGrid(cells: readonly FmCell[]): FmSeqPoint[] {
 /** Populates the sequence from points already marked treated in the grid. */
 export const applyTreatedFromGrid = (fm: FmModuleV1 | undefined): FmModuleV1 =>
   addToSequence(fm, treatedFromGrid(fm?.cells ?? []));
-export const useTreatedFromGrid = applyTreatedFromGrid;
 
 /** "Apply top findings": the highest-graded points (grade 2 or higher). */
 export const applyTopFindings = (fm: FmModuleV1 | undefined): FmModuleV1 => addToSequence(fm, topFindings(fm?.cells ?? []).map(point));

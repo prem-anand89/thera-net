@@ -1063,8 +1063,7 @@ export function ChiefComplaintSection({
                     onChange={(d) =>
                       updateCC({
                         sinceExact: d ?? undefined,
-                        since: d ? bandFromExact(d.n, d.unit) : undefined,
-                        sinceDerivedFrom: undefined,
+                        ...(d ? { since: bandFromExact(d.n, d.unit), sinceDerivedFrom: undefined } : {}),
                       })
                     }
                   />
@@ -1853,7 +1852,7 @@ export function ChiefComplaintSection({
                               onChange={(d) =>
                                 patchRow({
                                   sinceExact: d ?? undefined,
-                                  since: d ? bandFromExact(d.n, d.unit) : undefined,
+                                  ...(d ? { since: bandFromExact(d.n, d.unit) } : {}),
                                 })
                               }
                             />

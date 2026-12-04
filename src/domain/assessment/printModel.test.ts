@@ -818,22 +818,33 @@ describe('print — Fascial Manipulation block', () => {
     expect(text('Reasoning')).toBe('Density chain · Ascending lateral line.');
   });
 
-  it('prints the complaint\'s painful movements with its pain now as Pre (even untyped) and the visit\'s response', async () => {
+  it('prints stored MoVe rows (not untyped Card 1 movements), overall pain, since-last outcome, response and notes', async () => {
     const { emptyPayloadV14 } = await import('./catalogs');
     const p = emptyPayloadV14();
-    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right', painProfile: { nrs: { current: 6 }, aggravating: ['Squat'], easing: [] } };
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      complaintAreas: ['knee'],
+      anatomicalRegion: 'Knee',
+      side: 'Right',
+      painProfile: { nrs: { current: 6 }, aggravating: ['Stairs'], easing: [] },
+    };
     p.modules = {
       fm: {
         version: '1.0',
         cells: [{ segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true }],
-        moVe: [{ segment: 'GE', side: 'Right', movement: 'Squat', post: 3 }],
+        moVe: [{ segment: 'GE', side: 'Right', movement: 'Squat', plane: 'RL', pre: 6, post: 3 }],
+        postVrs: 2,
+        sinceLast: 'Better',
         notes: 'Avoid deep squats for 24 h.',
       },
     };
     p.treatment = { ...p.treatment, session: { response: 'Better' } };
     const fm = assessmentPrintModel(p, { noteId: 'n1' }).sections.find((s) => s.id === 'fm')!;
     const text = (label: string) => fm.rows.find((r) => r.label === label)!.lines.map((l) => l.map((x) => x.text).join('')).join(' | ');
-    expect(text('Mo/Ve')).toBe('GE R Squat: 6 → 3');
+    expect(text('Since last treatment')).toBe('Better');
+    expect(text('MoVe')).toBe('GE R Squat (Re-La): 6 → 3');
+    expect(text('MoVe')).not.toContain('Stairs');
+    expect(text('Overall pain')).toBe('6 → 2');
     expect(text('Response')).toBe('Better');
     expect(text('Notes')).toBe('Avoid deep squats for 24 h.');
   });

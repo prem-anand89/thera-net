@@ -73,4 +73,15 @@ describe('DurationInput', () => {
     fireEvent.change(screen.getByLabelText('Since number'), { target: { value: '' } });
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
+
+  it('inverted "to" range (20 then "to 15") never saves an inverted to', () => {
+    const onChange = vi.fn();
+    render(<Controlled initial={{ n: 20, unit: 'years' }} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ to' }));
+    const toInput = screen.getByLabelText('Since to') as HTMLInputElement;
+    fireEvent.change(toInput, { target: { value: '15' } });
+    expect(onChange).toHaveBeenLastCalledWith({ n: 20, unit: 'years' });
+    fireEvent.blur(toInput);
+    expect(screen.queryByLabelText('Since to')).toBeNull();
+  });
 });

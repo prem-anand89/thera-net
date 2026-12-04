@@ -551,9 +551,8 @@ export function setRowDuration(
 ): AssessmentPayloadV14 {
   if (row.durationDerived) return p;
   const next = patchRowComplaint(p, row, (c) => {
-    const { sinceExact: _e, since: _s, ...rest } = c;
+    const { sinceExact: _e, ...rest } = c;
     void _e;
-    void _s;
     return d && d.n > 0 ? ({ ...rest, since: bandFromExact(d.n, d.unit), sinceExact: d } as typeof c) : (rest as typeof c);
   });
   if (row.role === 'SiPa') {

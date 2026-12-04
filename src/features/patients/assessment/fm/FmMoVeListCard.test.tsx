@@ -7,6 +7,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { readFm } from '@/domain/fm/fmPayload';
 import { AssessmentUndoProvider } from '../AssessmentRefinements';
 import { FmMoVeListCard } from './FmMoVeListCard';
+import { FmWorkspace } from './FmWorkspace';
 
 afterEach(cleanup);
 
@@ -82,5 +83,22 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(fmOf()?.moVe).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(fmOf()?.moVe).toHaveLength(2);
+  });
+
+  it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order', () => {
+    render(
+      <AssessmentUndoProvider>
+        <FmWorkspace payload={emptyPayloadV14()} onChange={() => {}} readOnly={false} />
+      </AssessmentUndoProvider>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Jump to FM card' });
+    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
+      '1 Segments',
+      '2 History',
+      '3 MoVe',
+      '4 Grid',
+      '5 Sequence',
+      '6 Re-check',
+    ]);
   });
 });
