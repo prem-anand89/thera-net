@@ -353,15 +353,17 @@ export function FmSegmentsCard({
       <div className="inline-flex items-center gap-1">
         <ScoreInput
           label={`${g.main.segment} pain now`}
+          bare
           disabled={readOnly}
           value={g.pain}
           onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPain(prev, g, v)))}
         />
         <span className="text-xs text-[var(--muted)]" aria-hidden="true">
-          /
+          –
         </span>
         <ScoreInput
           label={`${g.main.segment} pain max`}
+          bare
           disabled={readOnly}
           value={g.painMax}
           onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPainMax(prev, g, v)))}
@@ -370,6 +372,7 @@ export function FmSegmentsCard({
     ) : (
       <ScoreInput
         label={`${g.main.segment} pain`}
+        bare
         disabled={readOnly}
         value={g.pain}
         onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPain(prev, g, v)))}
