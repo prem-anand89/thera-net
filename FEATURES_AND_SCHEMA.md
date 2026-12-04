@@ -524,7 +524,7 @@ by `carryChiefComplaint` — except pain now (`painProfile.nrs.current`) and cou
 summary with "Still the same" and "Edit" (P3 slice 13, built). Red flags are never carried.
 
 Chief complaint and History screens (P3 slice 13): Chief complaint is four `Block`s — Problem & region (Presenting
-problem beside Most limited activity, region, Side), Symptoms & onset (symptoms, onset, Since with "+ Exact", Course,
+problem beside Most limited activity, region, Side), Symptoms & onset (symptoms, onset, Since as `DurationInput` number + unit + optional "+ to" range with "First started … ago" on the same line, Course,
 systemic line), Pain (only with Pain; NRS with "last: N/10" from the previous assessment beside Pain now, Best and
 Worst, Aggravating, "+ Easing", "+ Pattern, sleep & triggers"), More (Secondary complaint, Psychosocial, Work & sport,
 Subjective notes). No bordered or tinted boxes inside a section. On a re-assessment the carried complaint shows as one

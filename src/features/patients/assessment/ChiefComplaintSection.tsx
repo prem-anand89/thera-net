@@ -17,8 +17,6 @@ import {
   parsePresentingProblem,
   PSYCHOSOCIAL_ITEMS,
   sideOptionsFor,
-  SINCE_BANDS,
-  SINCE_UNITS,
   SURG_CATS,
   surgCategoryForRegion,
   SURGERY_TO_TEMPLATE,
@@ -55,7 +53,6 @@ import type {
   RegionKey,
   SecondaryComplaintV14,
   Side,
-  SinceBand,
   SinceUnit,
   TemplateIdV14,
 } from '@/domain/assessment/payload';
@@ -78,6 +75,7 @@ import {
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
+import { DurationInput } from './DurationInput';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
 
 /** Side choices: a midline main area (spine, head, trunk) also offers Central. */
@@ -151,7 +149,8 @@ export function ChiefComplaintSection({
   const [editingCarried, setEditingCarried] = useState(false);
   const [surgElsewhere, setSurgElsewhere] = useState(false);
   const [dismissedTemplates, setDismissedTemplates] = useState<Set<TemplateIdV14>>(() => new Set());
-  const [showExactSince, setShowExactSince] = useState(false);
+  const [showFirstStarted, setShowFirstStarted] = useState(false);
+  const [openSecFirstIds, setOpenSecFirstIds] = useState<Set<string>>(() => new Set());
   const [showBestWorst, setShowBestWorst] = useState(false);
   const [showAggOther, setShowAggOther] = useState(false);
   const [showEasing, setShowEasing] = useState(false);
@@ -508,8 +507,13 @@ export function ChiefComplaintSection({
     pain?.sleepDisturbed !== undefined ||
     Boolean(pain?.aggravatingNonMechanical?.length);
 
-  // ---- Since exact visibility ----
-  const exactSinceOpen = showExactSince || Boolean(cc.sinceExact && !cc.sinceDerivedFrom);
+  // ---- First started visibility ----
+  const showPrimaryFirstStarted =
+    cc.episodePattern !== 'First' &&
+    (cc.episodePattern === 'Recurrent' ||
+      cc.episodePattern === 'Chronic' ||
+      showFirstStarted ||
+      Boolean(cc.firstEpisode));
 
   // ---- Systemic visibility ----
   const sysSymptoms = cc.systemicSymptoms ?? [];
@@ -1039,7 +1043,7 @@ export function ChiefComplaintSection({
               )}
             </FieldRow>
 
-            {/* Since (bands + "+ Exact" reveal for number & unit) */}
+            {/* Since (number + unit + optional range, and First started on the same line) */}
             <FieldRow label="Since">
               {derivedReadout ? (
                 <p className="font-num py-1 text-sm text-[var(--ink)] tabular-nums">
@@ -1050,87 +1054,42 @@ export function ChiefComplaintSection({
                   </span>
                 </p>
               ) : (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {SINCE_BANDS.map((b) => (
-                      <ChipButton
-                        key={b.key}
-                        selected={cc.since === b.key}
-                        disabled={readOnly}
-                        onClick={() => {
-                          const next: SinceBand | undefined =
-                            cc.since === b.key ? undefined : b.key;
-                          updateCC({
-                            since: next,
-                            sinceExact: undefined,
-                            sinceDerivedFrom: undefined,
-                          });
-                        }}
-                      >
-                        {b.label}
-                      </ChipButton>
-                    ))}
-                    {!readOnly && (
-                      <InlinePlusToggle
-                        open={exactSinceOpen}
-                        label="Exact"
-                        onToggle={() => setShowExactSince((v) => !v)}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <DurationInput
+                    label="Since"
+                    value={cc.sinceExact}
+                    legacyBand={cc.since}
+                    readOnly={readOnly}
+                    onChange={(d) =>
+                      updateCC({
+                        sinceExact: d ?? undefined,
+                        since: d ? bandFromExact(d.n, d.unit) : undefined,
+                        sinceDerivedFrom: undefined,
+                      })
+                    }
+                  />
+                  {showPrimaryFirstStarted ? (
+                    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                      <span>First started</span>
+                      <DurationInput
+                        label="First started"
+                        value={cc.firstEpisode}
+                        readOnly={readOnly}
+                        onChange={(d) => updateCC({ firstEpisode: d ?? undefined })}
                       />
-                    )}
-                  </div>
-
-                  {exactSinceOpen && (
-                    <div className="inline-flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="number"
-                        min={1}
-                        max={999}
-                        inputMode="numeric"
-                        aria-label="Exact duration number"
-                        disabled={readOnly}
-                        value={cc.sinceExact?.n ?? ''}
-                        placeholder="e.g. 10"
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          if (!raw) {
-                            updateCC({ sinceExact: undefined });
-                            return;
-                          }
-                          const n = parseInt(raw, 10);
-                          if (!(n > 0)) return;
-                          const unit: SinceUnit = cc.sinceExact?.unit ?? 'weeks';
-                          updateCC({
-                            since: bandFromExact(n, unit),
-                            sinceExact: { n, unit },
-                            sinceDerivedFrom: undefined,
-                          });
-                        }}
-                        className="font-num w-[76px] shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-sm tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/70 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70"
-                      />
-                      <select
-                        aria-label="Exact duration unit"
-                        disabled={readOnly}
-                        value={cc.sinceExact?.unit ?? 'weeks'}
-                        onChange={(e) => {
-                          const unit = e.target.value as SinceUnit;
-                          const n = cc.sinceExact?.n;
-                          if (n && n > 0) {
-                            updateCC({
-                              since: bandFromExact(n, unit),
-                              sinceExact: { n, unit },
-                              sinceDerivedFrom: undefined,
-                            });
-                          }
-                        }}
-                        className={`${assessmentSelectCls} shrink-0`}
+                      <span>ago</span>
+                    </span>
+                  ) : (
+                    !readOnly &&
+                    cc.episodePattern !== 'First' && (
+                      <Button
+                        type="button"
+                        onClick={() => setShowFirstStarted(true)}
+                        className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
                       >
-                        {SINCE_UNITS.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                        + first started
+                      </Button>
+                    )
                   )}
                 </div>
               )}
@@ -1885,19 +1844,43 @@ export function ChiefComplaintSection({
                         </div>
                         <div>
                           <FieldLabel>Since</FieldLabel>
-                          <div className="flex flex-wrap gap-1">
-                            {SINCE_BANDS.map((b) => (
-                              <ChipButton
-                                key={b.key}
-                                selected={row.since === b.key}
-                                disabled={readOnly}
-                                onClick={() =>
-                                  patchRow({ since: row.since === b.key ? undefined : b.key })
-                                }
-                              >
-                                {b.label}
-                              </ChipButton>
-                            ))}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <DurationInput
+                              label={`Secondary complaint ${idx + 1} since`}
+                              value={row.sinceExact}
+                              legacyBand={row.since}
+                              readOnly={readOnly}
+                              onChange={(d) =>
+                                patchRow({
+                                  sinceExact: d ?? undefined,
+                                  since: d ? bandFromExact(d.n, d.unit) : undefined,
+                                })
+                              }
+                            />
+                            {openSecFirstIds.has(row.id) || Boolean(row.firstEpisode) ? (
+                              <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                                <span>First started</span>
+                                <DurationInput
+                                  label={`Secondary complaint ${idx + 1} first started`}
+                                  value={row.firstEpisode}
+                                  readOnly={readOnly}
+                                  onChange={(d) => patchRow({ firstEpisode: d ?? undefined })}
+                                />
+                                <span>ago</span>
+                              </span>
+                            ) : (
+                              !readOnly && (
+                                <Button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenSecFirstIds((prev) => new Set(prev).add(row.id))
+                                  }
+                                  className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
+                                >
+                                  + first started
+                                </Button>
+                              )
+                            )}
                           </div>
                         </div>
                       </div>

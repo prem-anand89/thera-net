@@ -71,7 +71,7 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     fireEvent.keyDown(pp, { key: 'Enter' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Gradual' }));
-    fireEvent.click(screen.getByRole('button', { name: '1–4 wks' }));
+    fireEvent.change(screen.getByLabelText('Since number'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'First' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
 
@@ -93,10 +93,10 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     expect(p.chiefComplaint.anatomicalRegion).toBe('Knee');
     expect(p.chiefComplaint.side).toBe('Right');
     expect(screen.getByTestId('cc-fold').textContent).toBe(
-      'Right knee pain on stairs after starting running. Gradual onset, present for 1–4 weeks; first episode. Pain 5/10 (NRS). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.',
+      'Right knee pain on stairs after starting running. Gradual onset, present for 3 weeks; first episode. Pain 5/10 (NRS). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.',
     );
     expect(screen.getByTestId('cc-print').textContent).toBe(
-      'Right knee pain on stairs after starting running. Gradual onset, present for 1–4 weeks; first episode. Pain 5/10 (NRS; worst 7). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.',
+      'Right knee pain on stairs after starting running. Gradual onset, present for 3 weeks; first episode. Pain 5/10 (NRS; worst 7). Aggravated by going down stairs; eased by rest. Most limited activity: Running 5 km.',
     );
   });
 
@@ -237,19 +237,23 @@ describe('ChiefComplaintSection — Blocks, trims & re-assessment summary (P3 sl
     expect(screen.getByRole('button', { name: 'Rest' })).toBeTruthy();
   });
 
-  it('hides Since exact boxes until "+ Exact" is tapped, and opens by default when sinceExact was typed', () => {
-    const { unmount } = render(<Harness />);
-    expect(screen.queryByLabelText('Exact duration number')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '+ Exact' }));
-    expect(screen.getByLabelText('Exact duration number')).toBeTruthy();
-    expect(screen.getByLabelText('Exact duration unit')).toBeTruthy();
+  it('shows Since as number + unit with legacy band placeholder and First started visibility rules', () => {
+    const legacy = emptyPayloadV14();
+    legacy.chiefComplaint.since = '3-6 months';
+    const { unmount } = render(<Harness initial={legacy} />);
+    const num = screen.getByLabelText('Since number') as HTMLInputElement;
+    expect(num.placeholder).toBe('3–6');
+    expect(num.value).toBe('');
+    expect(screen.getByRole('button', { name: '+ first started' })).toBeTruthy();
     unmount();
 
     const typed = emptyPayloadV14();
     typed.chiefComplaint.since = '1-4 weeks';
     typed.chiefComplaint.sinceExact = { n: 3, unit: 'weeks' };
+    typed.chiefComplaint.episodePattern = 'Recurrent';
     render(<Harness initial={typed} />);
-    expect((screen.getByLabelText('Exact duration number') as HTMLInputElement).value).toBe('3');
+    expect((screen.getByLabelText('Since number') as HTMLInputElement).value).toBe('3');
+    expect(screen.getByLabelText('First started number')).toBeTruthy();
   });
 
   it('shows last pain values beside matching strips when previous exists, and none otherwise', () => {
