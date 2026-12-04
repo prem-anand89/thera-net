@@ -51,11 +51,27 @@ export interface FmSeqPoint {
   side: FmSide;
   plane: FmPlane;
 }
-/** The plane pairs the FM chart groups Mo/Ve under (Antemotion-Mediomotion, Retromotion-Lateromotion, …). */
+/** Legacy plane pairs (read-only on older notes; converted to `plane` on read). */
 export const FM_MOVE_PAIRS = ['An-Me', 'Re-La', 'Re-Me', 'An-La'] as const;
 export type FmMovePair = (typeof FM_MOVE_PAIRS)[number];
+export const PAIR_TO_PLANE: Readonly<Record<FmMovePair, FmPlane>> = {
+  'An-Me': 'AM',
+  'Re-La': 'RL',
+  'Re-Me': 'RM',
+  'An-La': 'AL',
+};
+/** Display names for diagonal CF planes (chart wording). */
+export const PLANE_LABEL: Readonly<Partial<Record<FmPlane, string>>> = {
+  AM: 'An-Me',
+  RL: 'Re-La',
+  RM: 'Re-Me',
+  AL: 'An-La',
+};
 export type FmDirection = 'Ascending' | 'Descending';
+export type FmOutcome = 'Better' | 'Same' | 'Worse';
 export interface FmMoVe {
+  plane?: FmPlane;
+  /** Legacy field on older notes; converted to `plane` on read and never written. */
   pair?: FmMovePair;
   segment: FmSegment;
   side?: FmRowSide;
@@ -70,6 +86,10 @@ export interface FmModuleV1 {
   sequence?: FmSeqPoint[];
   reasoning?: { tags?: string[]; text?: string };
   moVe?: FmMoVe[];
+  /** Optional overall post-session pain 0–10 (Card 6 Re-check). */
+  postVrs?: number;
+  /** Outcome since the last FM treatment ("treat 2°" on session notes). */
+  sinceLast?: FmOutcome;
   /** The chart's HYP. A / D marker: does the chain run up or down from the segment treated. */
   direction?: FmDirection;
   internalDysfunction?: { apparatuses?: string[]; tensileStructures?: string[]; catenary?: string; notes?: string };
@@ -146,13 +166,20 @@ export function cleanFm(raw: unknown): FmModuleV1 | undefined {
     if (!isFmSegment(o?.segment) || typeof o.movement !== 'string' || !o.movement.trim()) continue;
     const m: FmMoVe = { segment: o.segment, movement: o.movement };
     if (isRowSide(o.side)) m.side = o.side;
-    if ((FM_MOVE_PAIRS as readonly unknown[]).includes(o.pair)) m.pair = o.pair as FmMovePair;
+    if (isPlane(o.plane)) m.plane = o.plane;
+    else if ((FM_MOVE_PAIRS as readonly unknown[]).includes(o.pair)) m.plane = PAIR_TO_PLANE[o.pair as FmMovePair];
     if (typeof o.pre === 'number') m.pre = o.pre;
     if (typeof o.post === 'number') m.post = o.post;
     moVe.push(m);
   }
   if (moVe.length) out.moVe = moVe;
 
+  if (typeof r.postVrs === 'number' && Number.isFinite(r.postVrs) && r.postVrs >= 0 && r.postVrs <= 10) {
+    out.postVrs = Math.round(r.postVrs);
+  }
+  if (r.sinceLast === 'Better' || r.sinceLast === 'Same' || r.sinceLast === 'Worse') {
+    out.sinceLast = r.sinceLast;
+  }
   if (r.direction === 'Ascending' || r.direction === 'Descending') out.direction = r.direction;
 
   const rs = r.reasoning as Record<string, unknown> | undefined;

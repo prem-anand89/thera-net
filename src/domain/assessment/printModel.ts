@@ -942,17 +942,18 @@ function nameFirst(line: string, name: string, emphasise: boolean): Span[] {
 /** Fascial Manipulation (only when the note holds FM data): the hypothesis, the sequence and the graded points as a
  *  list grouped by segment ("R La 2+ ✓ → 1") — never the 20-column grid. */
 function fmSection(p: AssessmentPayloadV14): PrintSection | null {
-  const block = fmPrintBlock(readFm(p));
+  const block = fmPrintBlock(readFm(p), p.chiefComplaint.painProfile?.nrs.current);
   if (!block) return null;
   const rows: PrintRow[] = [];
+  if (block.sinceLast) rows.push({ label: 'Since last treatment', lines: [[t(block.sinceLast)]] });
   if (block.hypothesis) rows.push({ label: 'Hypothesis', lines: [[t(block.hypothesis, { strong: true })]] });
   if (block.sequence.length) {
     rows.push({ label: 'Sequence', lines: block.sequence.map((s) => [t(s.replace(/^\d+\. /, ''))]), list: 'number' });
   }
   for (const g of block.points) rows.push({ label: g.segment, lines: [[t(g.points.join(' · '))]] });
-  // Mo/Ve: the typed rows plus Card 1's painful movements whose Pre is the segment's VRS, with any Post.
-  const moVe = moVeRows(p).filter((m) => m.pre !== undefined || m.post !== undefined).map(moVeLine);
-  if (moVe.length) rows.push({ label: 'Mo/Ve', lines: moVe.map((m) => [t(m)]), ...(moVe.length > 1 ? { list: 'bullet' as const } : {}) });
+  const moVe = moVeRows(p).filter((m) => m.pre !== undefined || m.post !== undefined || m.plane !== undefined).map(moVeLine);
+  if (moVe.length) rows.push({ label: 'MoVe', lines: moVe.map((m) => [t(m)]), ...(moVe.length > 1 ? { list: 'bullet' as const } : {}) });
+  if (block.overallPain) rows.push({ label: 'Overall pain', lines: [[t(block.overallPain)]] });
   const response = p.treatment.session?.response;
   if (response) rows.push({ label: 'Response', lines: [[t(String(response))]] });
   if (block.reasoning) rows.push({ label: 'Reasoning', lines: [[t(block.reasoning)]] });

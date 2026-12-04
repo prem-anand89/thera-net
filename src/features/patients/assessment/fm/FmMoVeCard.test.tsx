@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { recheckOrder } from '@/domain/fm/fmGrid';
 import { readFm } from '@/domain/fm/fmPayload';
+import { fmPrintBlock } from '@/domain/fm/fmPrint';
 import { AssessmentUndoProvider } from '../AssessmentRefinements';
 import { FmMoVeCard } from './FmMoVeCard';
 
@@ -19,85 +21,85 @@ function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14;
     </AssessmentUndoProvider>
   );
 }
-const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
 
-function ankle(): AssessmentPayloadV14 {
-  const p = emptyPayloadV14();
-  p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['ankle'], anatomicalRegion: 'Ankle / Foot', side: 'Right', primaryComplaint: ['Pain'], painProfile: { nrs: { current: 6 }, aggravating: ['Single-leg hop', 'Inversion'], easing: [] } };
-  p.modules = {
-    fm: {
+const payloadOf = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+
+describe('FM Card 6 — Re-check', () => {
+  it('recheckOrder puts sequence points first, then remaining treated points in grid order', () => {
+    const ordered = recheckOrder({
       version: '1.0',
-      cells: [{ segment: 'TA', side: 'Right', plane: 'La', grade: '3+', treated: true }, { segment: 'GE', side: 'Right', plane: 'La', grade: '2' }],
-    },
-  };
-  return p;
-}
-
-describe('FM Card 5 — Mo/Ve & re-check', () => {
-  it('Mo/Ve rows follow the complaint\'s painful movements with Pre = its pain now; typing Post shows the change', () => {
-    render(<Harness initial={ankle()} />);
-    const rows = screen.getAllByTestId('fm-move-row');
-    expect(rows).toHaveLength(2);
-    expect((within(rows[0]).getByLabelText('TA Single-leg hop pre-treatment pain') as HTMLInputElement).value).toBe('6');
-    fireEvent.change(within(rows[0]).getByLabelText('TA Single-leg hop post-treatment pain'), { target: { value: '3' } });
-    expect(within(screen.getAllByTestId('fm-move-row')[0]).getByTestId('fm-move-change').textContent).toBe('−3');
-    expect(readFm(read())?.moVe).toEqual([{ segment: 'TA', side: 'Right', movement: 'Single-leg hop', pre: 6, post: 3 }]);
+      sequence: [
+        { segment: 'TA', side: 'Right', plane: 'La' },
+        { segment: 'GE', side: 'Right', plane: 'La' },
+      ],
+      cells: [
+        { segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true },
+        { segment: 'TA', side: 'Right', plane: 'La', grade: '3', treated: true },
+        { segment: 'CX', side: 'Right', plane: 'La', grade: '2', treated: true },
+      ],
+    });
+    expect(ordered.map((c) => c.segment)).toEqual(['TA', 'GE', 'CX']);
   });
 
-  it('a movement of one\'s own can be added and removed with Undo', () => {
-    render(<Harness initial={ankle()} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Add movement' }));
-    fireEvent.change(screen.getByLabelText('Movement'), { target: { value: 'Calf raise' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(screen.getAllByTestId('fm-move-row')).toHaveLength(3);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove TA Calf raise' }));
-    expect(screen.getAllByTestId('fm-move-row')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(screen.getAllByTestId('fm-move-row')).toHaveLength(3);
+  it('fmPrintBlock returns a block when only notes or reasoning exist', () => {
+    expect(fmPrintBlock({ version: '1.0', notes: 'Ice' })).not.toBeNull();
+    expect(fmPrintBlock({ version: '1.0', reasoning: { tags: ['Density chain'] } })).not.toBeNull();
+    expect(fmPrintBlock({ version: '1.0', postVrs: 2, sinceLast: 'Better' }, 4)).toMatchObject({
+      overallPain: '4 → 2',
+      sinceLast: 'Better',
+    });
   });
 
-  it('re-check lists the treated points; an after-grade is set on the grid cell itself and can be toggled off', () => {
-    render(<Harness initial={ankle()} />);
-    expect(screen.getByTestId('fm-recheck-count').textContent).toBe('1 point treated');
-    const item = screen.getByTestId('fm-recheck-item');
-    fireEvent.click(within(item).getByRole('button', { name: 'After 2' }));
-    expect(readFm(read())?.cells?.find((c) => c.segment === 'TA')).toMatchObject({ grade: '3+', treated: true, post: '2' });
-    fireEvent.click(within(screen.getByTestId('fm-recheck-item')).getByRole('button', { name: 'After 2' }));
-    expect(readFm(read())?.cells?.find((c) => c.segment === 'TA')?.post).toBeUndefined();
-  });
+  it('renders Palpatory re-check before MoVe re-test, calculates Change, omits Intervention hint, and saves Overall pain & notes', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.painProfile = { nrs: { current: 5 }, aggravating: [], easing: [] };
+    p.modules = {
+      fm: {
+        version: '1.0',
+        sequence: [
+          { segment: 'TA', side: 'Right', plane: 'La' },
+          { segment: 'GE', side: 'Right', plane: 'La' },
+        ],
+        cells: [
+          { segment: 'GE', side: 'Right', plane: 'La', grade: '2', treated: true },
+          { segment: 'TA', side: 'Right', plane: 'La', grade: '3', treated: true },
+        ],
+        moVe: [{ segment: 'GE', side: 'Right', movement: 'Knee flexion', plane: 'Re', pre: 6 }],
+      },
+    };
+    render(<Harness initial={p} />);
 
-  it('response to treatment is Intervention\'s own whole-visit field', () => {
-    render(<Harness initial={ankle()} />);
+    // DOM order: Palpatory re-check comes before MoVe re-test
+    const palpHeading = screen.getByText('Palpatory re-check');
+    const moveHeading = screen.getByText('MoVe re-test');
+    expect(Boolean(palpHeading.compareDocumentPosition(moveHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    // Palpatory re-check items follow Card 5 sequence order: TA then GE
+    const items = screen.getAllByTestId('fm-recheck-item');
+    expect(items[0].textContent).toContain('TA');
+    expect(items[1].textContent).toContain('GE');
+
+    // Tapping after-grade writes cell.post
+    fireEvent.click(within(items[0]).getByRole('button', { name: 'After 1' }));
+    expect(readFm(payloadOf())?.cells?.find((c) => c.segment === 'TA')?.post).toBe('1');
+
+    // Typing Post 2 on Pre 6 shows −4
+    fireEvent.change(screen.getByLabelText('GE Knee flexion post-treatment pain'), { target: { value: '2' } });
+    expect(screen.getByTestId('fm-move-change').textContent).toBe('−4');
+
+    // No internal plumbing hint
+    expect(screen.queryByText(/same field as in Intervention/i)).toBeNull();
+
+    // Response + Overall pain after
     fireEvent.click(screen.getByRole('button', { name: 'Better' }));
-    expect(read().treatment.session?.response).toBe('Better');
-    fireEvent.click(screen.getByRole('button', { name: 'Better' }));
-    expect(read().treatment.session).toBeUndefined();
-  });
+    expect(payloadOf().treatment.session?.response).toBe('Better');
+    fireEvent.change(screen.getByLabelText('Overall pain after'), { target: { value: '2' } });
+    expect(readFm(payloadOf())?.postVrs).toBe(2);
 
-  it('empty states; read-only disables the inputs and hides the add control', () => {
-    const { unmount } = render(<Harness initial={emptyPayloadV14()} />);
-    expect(screen.getByTestId('fm-move-empty')).toBeTruthy();
-    expect(screen.getByTestId('fm-recheck-empty')).toBeTruthy();
-    unmount();
-    render(<Harness initial={ankle()} readOnly />);
-    expect(screen.queryByRole('button', { name: '+ Add movement' })).toBeNull();
-    expect((screen.getByLabelText('TA Inversion post-treatment pain') as HTMLInputElement).disabled).toBe(true);
-  });
-
-  it('optional FM notes are saved and cleared with the text', () => {
-    render(<Harness initial={ankle()} />);
-    fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: 'Ice if sore' } });
-    expect(readFm(read())?.notes).toBe('Ice if sore');
-    fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: '' } });
-    expect(readFm(read())?.notes).toBeUndefined();
-  });
-
-  it('groups Mo/Ve by plane pair and stores the pair on the row', () => {
-    render(<Harness initial={ankle()} />);
-    fireEvent.change(screen.getByLabelText('TA Inversion plane pair'), { target: { value: 'Re-La' } });
-    expect(readFm(read())?.moVe).toEqual([{ segment: 'TA', side: 'Right', movement: 'Inversion', pair: 'Re-La' }]);
-    const heads = screen.getAllByTestId('fm-move-pair-head').map((h) => h.textContent);
-    expect(heads).toEqual(['Re-La', 'No plane pair']);
-    expect(screen.getAllByTestId('fm-move-row')[0].textContent).toContain('Inversion');
+    // Notes behind quiet toggle
+    expect(screen.queryByLabelText('FM notes')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add aftercare / next-visit note' }));
+    fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: 'Hydrate well' } });
+    expect(readFm(payloadOf())?.notes).toBe('Hydrate well');
   });
 });

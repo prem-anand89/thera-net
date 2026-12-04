@@ -2,7 +2,7 @@
  * FM's summary line and printed block (FM plan rev 3.1, §5). Never the 20-column grid: the graded points as a list
  * grouped by segment, both grades shown ("GE R La 2+ ✓ → 1").
  */
-import { FM_PLANES, FM_SEGMENTS, type FmCell, type FmModuleV1 } from './fmPayload';
+import { FM_PLANES, FM_SEGMENTS, PAIR_TO_PLANE, PLANE_LABEL, type FmCell, type FmModuleV1, type FmMovePair, type FmPlane } from './fmPayload';
 import { detectPatterns, hypothesisLabel, sideLetter } from './fmPatterns';
 import { fmCounts } from './fmRemaining';
 
@@ -39,10 +39,20 @@ export function fmSummaryLine(fm: FmModuleV1 | undefined): string {
   return `FM: ${label ? `${label} — ` : ''}${pts}`;
 }
 
-/** "GE R Squat: 6 → 3" (a missing number reads –). */
-export function moVeLine(m: { segment: string; side?: string; movement: string; pair?: string; pre?: number; post?: number }): string {
+/** "GE R Knee flexion (Re): 6 → 2" (a missing number reads –; diagonals use chart labels like Re-La). */
+export function moVeLine(m: {
+  segment: string;
+  side?: string;
+  movement: string;
+  plane?: FmPlane;
+  pair?: string;
+  pre?: number;
+  post?: number;
+}): string {
+  const plane = m.plane ?? (m.pair ? PAIR_TO_PLANE[m.pair as FmMovePair] : undefined);
+  const planeTag = plane ? ` (${PLANE_LABEL[plane] ?? plane})` : '';
   return (
-    `${m.pair ? `${m.pair} · ` : ''}${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}` +
+    `${m.segment}${m.side ? ` ${sideLetter(m.side)}` : ''} ${m.movement}${planeTag}` +
     (m.pre !== undefined || m.post !== undefined ? `: ${m.pre ?? '–'} → ${m.post ?? '–'}` : '')
   );
 }
@@ -54,25 +64,44 @@ export interface FmPrintBlock {
   /** Graded points grouped by segment, e.g. { segment: 'GE', points: ['R La 2+ ✓ → 1'] }. */
   points: { segment: string; points: string[] }[];
   moVe: string[];
+  overallPain?: string;
+  sinceLast?: string;
   reasoning?: string;
   notes?: string;
 }
 
-export function fmPrintBlock(fm: FmModuleV1 | undefined): FmPrintBlock | null {
+export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPrintBlock | null {
   if (!fm) return null;
   const cells = sortedCells(fm);
-  if (!cells.length && !fm.sequence?.length && !fm.moVe?.length) return null;
+  const hasAny = Boolean(
+    cells.length ||
+      fm.sequence?.length ||
+      fm.moVe?.length ||
+      fm.notes ||
+      fm.reasoning ||
+      fm.postVrs !== undefined ||
+      fm.sinceLast,
+  );
+  if (!hasAny) return null;
   const groups = new Map<string, string[]>();
   for (const c of cells) {
     const text = cellText(c).split(' ').slice(1).join(' ');
     groups.set(c.segment, [...(groups.get(c.segment) ?? []), text]);
   }
+  const overallPain =
+    fm.postVrs !== undefined
+      ? painNow !== undefined
+        ? `${painNow} → ${fm.postVrs}`
+        : `→ ${fm.postVrs}`
+      : undefined;
   return {
     heading: 'Fascial Manipulation (FM)',
     hypothesis: withDirection(hypothesisLabel(fm.sequence), fm.direction),
     sequence: (fm.sequence ?? []).map((p, i) => `${i + 1}. ${p.segment} ${sideLetter(p.side)} ${p.plane}`),
     points: [...groups].map(([segment, points]) => ({ segment, points })),
     moVe: (fm.moVe ?? []).map(moVeLine),
+    ...(overallPain ? { overallPain } : {}),
+    ...(fm.sinceLast ? { sinceLast: fm.sinceLast } : {}),
     ...(fm.reasoning ? { reasoning: [...(fm.reasoning.tags ?? []), ...(fm.reasoning.text ? [fm.reasoning.text] : [])].join(' · ') } : {}),
     ...(fm.notes ? { notes: fm.notes } : {}),
   };

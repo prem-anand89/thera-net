@@ -1,0 +1,297 @@
+/**
+ * FM Card 3 — MoVe (Movement verification before palpation; redesign 2026-12-04, §C).
+ * Only rows the therapist adds appear in the table; Card 1, Objective and last-visit items are 1-tap dashed chips.
+ */
+import { useState } from 'react';
+import { Button } from '@/components/Button';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { fmSegmentRows } from '@/domain/fm/fmBridge';
+import type { EarlierVisit } from '@/domain/fm/fmGrid';
+import {
+  addMoVe,
+  addMoVes,
+  moVeRows,
+  moVeSuggestions,
+  removeMoVe,
+  setMoVe,
+  type MoVeSuggestion,
+} from '@/domain/fm/fmMoVe';
+import { suggestPlane } from '@/domain/fm/fmMovePlanes';
+import { sideLetter } from '@/domain/fm/fmPatterns';
+import {
+  FM_PLANES,
+  FM_SEGMENTS,
+  PLANE_LABEL,
+  readFm,
+  restoreFmKeys,
+  withFm,
+  type FmModuleV1,
+  type FmPlane,
+  type FmRowSide,
+  type FmSegment,
+} from '@/domain/fm/fmPayload';
+import { ChipButton } from '../AssessmentControls';
+import { useUndoRemove } from '../AssessmentRefinements';
+import { FmCardHeader } from './FmCardHeader';
+import { ScoreInput } from './ScoreInput';
+
+const SOURCE_LABELS: readonly { source: MoVeSuggestion['source']; label: string }[] = [
+  { source: 'card1', label: 'From Card 1:' },
+  { source: 'objective', label: 'From Objective:' },
+  { source: 'lastVisit', label: 'From last visit:' },
+];
+
+const planeLabel = (p: FmPlane) => PLANE_LABEL[p] ?? p;
+
+export function FmMoVeListCard({
+  payload,
+  onChange,
+  readOnly,
+  earlier = [],
+}: {
+  payload: AssessmentPayloadV14;
+  onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
+  readOnly: boolean;
+  /** Passed only on session notes so last-visit MoVe chips appear there. */
+  earlier?: readonly EarlierVisit[];
+}) {
+  const notifyRemove = useUndoRemove();
+  const fm = readFm(payload);
+  const rows = moVeRows(payload);
+  const suggestions = readOnly ? [] : moVeSuggestions(payload, earlier);
+  const card1 = fmSegmentRows(payload);
+  const card1Segs = [...new Set(card1.map((r) => r.segment))];
+  const segChoices: readonly FmSegment[] = card1Segs.length ? card1Segs : FM_SEGMENTS;
+
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState<{ segment: FmSegment; side: '' | 'Right' | 'Left'; movement: string }>({
+    segment: segChoices[0] ?? 'GE',
+    side: card1[0]?.side === 'Left' ? 'Left' : card1[0]?.side === 'Right' ? 'Right' : '',
+    movement: '',
+  });
+
+  const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
+    onChange((prev) => withFm(prev, fn(readFm(prev))));
+
+  return (
+    <section
+      id="fm-card-movelist"
+      data-testid="fm-card-movelist"
+      className="scroll-mt-28 space-y-3"
+    >
+      <FmCardHeader
+        number={3}
+        title="MoVe"
+        hint="Test the movements you'll re-test after treatment — before palpation"
+      />
+
+      {!readOnly && suggestions.length > 0 && (
+        <div className="space-y-1.5 text-xs">
+          {SOURCE_LABELS.map(({ source, label }) => {
+            const list = suggestions.filter((s) => s.source === source);
+            if (!list.length) return null;
+            return (
+              <div key={source} className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-[var(--muted)]">{label}</span>
+                {source === 'lastVisit' && list.length > 1 && (
+                  <Button
+                    type="button"
+                    onClick={() => update((cur) => addMoVes(cur, list))}
+                    className="min-h-7 rounded-full border border-dashed border-[var(--teal)] px-2.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+                  >
+                    + Add all {list.length}
+                  </Button>
+                )}
+                {list.map((s) => (
+                  <ChipButton
+                    key={`${s.segment}|${s.side ?? ''}|${s.movement}`}
+                    selected={false}
+                    dashed
+                    onClick={() => update((cur) => addMoVe(cur, s))}
+                  >
+                    + {s.movement}
+                    {s.side ? ` ${sideLetter(s.side)}` : ''}
+                  </ChipButton>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <p
+          data-testid="fm-movelist-empty"
+          className="rounded-lg border border-dashed border-[var(--border)] px-3 py-3 text-xs text-[var(--muted)]"
+        >
+          No movement tests added yet — tap a suggestion above or add a test below.
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+          <table className="w-full min-w-[440px] border-collapse text-label">
+            <thead>
+              <tr className="bg-[var(--paper)] text-left text-hint uppercase tracking-wide text-[var(--muted)]">
+                {['Segment', 'Movement / test', 'FM plane', 'Pre', ''].map((h, i) => (
+                  <th
+                    key={i}
+                    className="whitespace-nowrap border-b border-[var(--border)] px-2.5 py-1.5 font-semibold"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const suggested = !r.plane ? suggestPlane(r.segment, r.movement) : undefined;
+                return (
+                  <tr
+                    key={r.key}
+                    data-testid="fm-movelist-row"
+                    className="border-b border-[var(--border)]/60 last:border-b-0"
+                  >
+                    <td className="whitespace-nowrap px-2.5 py-2">
+                      <b className="font-num">{r.segment}</b> {sideLetter(r.side)}
+                    </td>
+                    <td className="px-2.5 py-2">{r.movement}</td>
+                    <td className="px-2.5 py-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <select
+                          aria-label={`${r.segment} ${r.movement} FM plane`}
+                          disabled={readOnly}
+                          value={r.plane ?? ''}
+                          onChange={(e) =>
+                            update((cur) =>
+                              setMoVe(cur, r, {
+                                plane: (e.target.value || null) as FmPlane | null,
+                              })
+                            )
+                          }
+                          className={`h-8 rounded-md border bg-transparent px-1.5 text-xs hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${r.plane ? 'border-transparent font-semibold text-[var(--ink)]' : 'border-dashed border-[var(--border)] text-[var(--muted)]'}`}
+                        >
+                          <option value="">—</option>
+                          {FM_PLANES.map((p) => (
+                            <option key={p} value={p}>
+                              {planeLabel(p)}
+                            </option>
+                          ))}
+                        </select>
+                        {!readOnly && suggested && (
+                          <ChipButton
+                            selected={false}
+                            dashed
+                            onClick={() => update((cur) => setMoVe(cur, r, { plane: suggested }))}
+                          >
+                            Suggest: {planeLabel(suggested)}
+                          </ChipButton>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2">
+                      <ScoreInput
+                        label={`${r.segment} ${r.movement} pre pain`}
+                        disabled={readOnly}
+                        value={r.pre}
+                        onValue={(v) => update((cur) => setMoVe(cur, r, { pre: v }))}
+                      />
+                    </td>
+                    <td className="px-1">
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          aria-label={`Remove ${r.segment} ${r.movement}`}
+                          onClick={() => {
+                            const before = fm;
+                            update((cur) => removeMoVe(cur, r.key));
+                            notifyRemove(`${r.segment} ${r.movement}`, () =>
+                              onChange((prev) =>
+                                withFm(prev, restoreFmKeys(readFm(prev), before, ['moVe']))
+                              )
+                            );
+                          }}
+                          className="min-h-8 min-w-8 text-xs text-[var(--muted)]/75 hover:text-[var(--rust)]"
+                        >
+                          ✕
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Button
+            type="button"
+            aria-expanded={adding}
+            onClick={() => setAdding((v) => !v)}
+            className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
+          >
+            + Add test
+          </Button>
+          {adding && (
+            <span
+              role="group"
+              aria-label="New movement test"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <select
+                aria-label="Test segment"
+                value={draft.segment}
+                onChange={(e) => setDraft({ ...draft, segment: e.target.value as FmSegment })}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+              >
+                {segChoices.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Test side"
+                value={draft.side}
+                onChange={(e) =>
+                  setDraft({ ...draft, side: e.target.value as '' | 'Right' | 'Left' })
+                }
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+              >
+                <option value="">—</option>
+                <option value="Right">R</option>
+                <option value="Left">L</option>
+              </select>
+              <input
+                aria-label="Test movement"
+                placeholder="e.g. Squat"
+                value={draft.movement}
+                onChange={(e) => setDraft({ ...draft, movement: e.target.value })}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+              />
+              <Button
+                type="button"
+                disabled={!draft.movement.trim()}
+                onClick={() => {
+                  update((cur) =>
+                    addMoVe(cur, {
+                      segment: draft.segment,
+                      ...(draft.side ? { side: draft.side as FmRowSide } : {}),
+                      movement: draft.movement,
+                    })
+                  );
+                  setDraft({ ...draft, movement: '' });
+                  setAdding(false);
+                }}
+                className="min-h-8 rounded-lg bg-[var(--teal)] px-3 font-semibold text-white disabled:opacity-40"
+              >
+                Add
+              </Button>
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

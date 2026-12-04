@@ -1,56 +1,133 @@
 /**
- * Card 5 — Movement verification (Mo/Ve) rules (FM plan rev 3.1, §4.5). The rows follow Card 1: every painful movement
- * of a complaint is a Mo/Ve row, filed under the complaint's main segment (Pre defaults to the complaint's pain now);
- * the therapist can add a movement of their own. Only the numbers the therapist types (and their own rows) are stored in `moVe`. Pure.
+ * Card 3 (MoVe) & Card 6 (Re-check) rules (redesign 2026-12-04, §C / §F).
+ * Only stored MoVe rows appear in the list; Card 1, Objective and last-visit items are offered as 1-tap suggestions.
  */
+import { COMPLAINT_AREAS } from '../assessment/complaintAreas';
+import { COMPLAINT_AREA_KEYS, type AssessmentPayloadV14 } from '../assessment/payload';
 import { fmComplaintGroups } from './fmBridge';
-import { FM_MOVE_PAIRS, readFm, type FmModuleV1, type FmMoVe, type FmMovePair, type FmRowSide, type FmSegment } from './fmPayload';
-import type { AssessmentPayloadV14 } from '../assessment/payload';
+import type { EarlierVisit } from './fmGrid';
+import {
+  PAIR_TO_PLANE,
+  readFm,
+  type FmModuleV1,
+  type FmMoVe,
+  type FmOutcome,
+  type FmPlane,
+  type FmRowSide,
+  type FmSegment,
+} from './fmPayload';
 
 export interface MoVeRow {
   key: string;
   segment: FmSegment;
   side?: FmRowSide;
   movement: string;
-  pair?: FmMovePair;
-  /** Pre-treatment 0–10 (the complaint's pain now until typed). */
+  plane?: FmPlane;
   pre?: number;
   post?: number;
-  /** True when the movement comes from Card 1 (it cannot be removed here). */
-  fromCard1: boolean;
-  preSuggested?: boolean;
 }
 
-export const moVeKey = (m: { segment: string; side?: string; movement: string }) => `${m.segment}|${m.side ?? ''}|${m.movement.trim().toLowerCase()}`;
+export interface MoVeSuggestion {
+  segment: FmSegment;
+  side?: FmRowSide;
+  movement: string;
+  source: 'card1' | 'objective' | 'lastVisit';
+}
+
+export const moVeKey = (m: { segment: string; side?: string; movement: string }) =>
+  `${m.segment}|${m.side ?? ''}|${m.movement.trim().toLowerCase()}`;
 
 const clamp = (n: number) => Math.max(0, Math.min(10, Math.round(n)));
 
-export function moVeRows(p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modules'>): MoVeRow[] {
-  const stored = new Map((readFm(p)?.moVe ?? []).map((m) => [moVeKey(m), m]));
-  const rows: MoVeRow[] = [];
-  const seen = new Set<string>();
-  for (const g of fmComplaintGroups(p)) {
-    const r = { segment: g.main.segment, side: g.main.side, vrs: g.pain };
+/** The stored MoVe rows only, in stored order. */
+export function moVeRows(p: Pick<AssessmentPayloadV14, 'modules'>): MoVeRow[] {
+  return (readFm(p)?.moVe ?? []).map((m) => {
+    const plane = m.plane ?? (m.pair ? PAIR_TO_PLANE[m.pair] : undefined);
+    return {
+      key: moVeKey(m),
+      segment: m.segment,
+      ...(m.side ? { side: m.side } : {}),
+      movement: m.movement,
+      ...(plane ? { plane } : {}),
+      ...(m.pre !== undefined ? { pre: m.pre } : {}),
+      ...(m.post !== undefined ? { post: m.post } : {}),
+    };
+  });
+}
+
+function segmentForRegion(region: string | undefined, fallback: FmSegment | undefined): FmSegment | undefined {
+  if (region) {
+    const areaKey = COMPLAINT_AREA_KEYS.find((k) => COMPLAINT_AREAS[k].region === region);
+    if (areaKey) return COMPLAINT_AREAS[areaKey].segment;
+  }
+  return fallback;
+}
+
+function objSide(side: string | undefined): FmRowSide | undefined {
+  return side === 'R' ? 'Right' : side === 'L' ? 'Left' : undefined;
+}
+
+/** 1-tap MoVe suggestions from Card 1, Objective, and the latest earlier visit (deduped against stored rows). */
+export function moVeSuggestions(
+  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'objective' | 'modules'>,
+  earlier: readonly EarlierVisit[] = [],
+): MoVeSuggestion[] {
+  const seen = new Set(moVeRows(p).map((r) => r.key));
+  const out: MoVeSuggestion[] = [];
+  const push = (s: MoVeSuggestion) => {
+    const movement = s.movement.trim();
+    if (!movement) return;
+    const key = moVeKey({ segment: s.segment, side: s.side, movement });
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ ...s, movement });
+  };
+
+  const groups = fmComplaintGroups(p);
+  const primarySeg = groups.find((g) => g.role === 'SiPa')?.main.segment;
+
+  // 1. Card 1 painful movements
+  for (const g of groups) {
     for (const movement of g.painful) {
-      const key = moVeKey({ segment: r.segment, side: r.side, movement });
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const s = stored.get(key);
-      const pre = s?.pre ?? r.vrs;
-      rows.push({ key, segment: r.segment, ...(r.side ? { side: r.side } : {}), movement, ...(s?.pair ? { pair: s.pair } : {}), ...(pre !== undefined ? { pre } : {}), ...(s?.post !== undefined ? { post: s.post } : {}), fromCard1: true, ...(s?.pre === undefined && r.vrs !== undefined ? { preSuggested: true } : {}) });
+      push({ segment: g.main.segment, ...(g.main.side ? { side: g.main.side } : {}), movement, source: 'card1' });
     }
   }
-  for (const [key, s] of stored) {
-    if (seen.has(key)) continue;
-    rows.push({ key, segment: s.segment, ...(s.side ? { side: s.side } : {}), movement: s.movement, ...(s.pair ? { pair: s.pair } : {}), ...(s.pre !== undefined ? { pre: s.pre } : {}), ...(s.post !== undefined ? { post: s.post } : {}), fromCard1: false });
+
+  // 2. Objective: painful or limited ROM, positive special tests, positive neurodynamics
+  for (const r of p.objective?.rom ?? []) {
+    if (!r.painful && r.full !== false) continue;
+    const seg = segmentForRegion(r.region, primarySeg);
+    if (!seg) continue;
+    const side = objSide(r.side);
+    push({ segment: seg, ...(side ? { side } : {}), movement: r.movement, source: 'objective' });
   }
-  // Grouped by plane pair (chart order), movements without a pair last; otherwise the order stays as it was.
-  const rank = (r: MoVeRow) => (r.pair ? FM_MOVE_PAIRS.indexOf(r.pair) : FM_MOVE_PAIRS.length);
-  return rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r);
+  for (const t of p.objective?.specialTests ?? []) {
+    if (t.result !== 'Positive') continue;
+    const seg = segmentForRegion(t.region, primarySeg);
+    if (!seg) continue;
+    const side = objSide(t.side);
+    push({ segment: seg, ...(side ? { side } : {}), movement: t.name, source: 'objective' });
+  }
+  for (const n of p.objective?.neurodynamics ?? []) {
+    if (!n.value || !/pos/i.test(n.value)) continue;
+    const seg = segmentForRegion(n.region, primarySeg);
+    if (!seg) continue;
+    const side = objSide(n.side);
+    push({ segment: seg, ...(side ? { side } : {}), movement: n.name, source: 'objective' });
+  }
+
+  // 3. Last visit's MoVe rows (caller passes earlier=[] on assessment notes)
+  const lastWithMove = [...earlier].reverse().find((v) => v.fm.moVe?.length);
+  for (const m of lastWithMove?.fm.moVe ?? []) {
+    push({ segment: m.segment, ...(m.side ? { side: m.side } : {}), movement: m.movement, source: 'lastVisit' });
+  }
+
+  return out;
 }
 
 /** Change after treatment: negative = better (pain went down). */
-export const moVeChange = (r: Pick<MoVeRow, 'pre' | 'post'>): number | undefined => (r.pre !== undefined && r.post !== undefined ? r.post - r.pre : undefined);
+export const moVeChange = (r: Pick<MoVeRow, 'pre' | 'post'>): number | undefined =>
+  r.pre !== undefined && r.post !== undefined ? r.post - r.pre : undefined;
 
 function put(fm: FmModuleV1 | undefined, next: FmMoVe[]): FmModuleV1 {
   const { moVe: _old, ...rest } = fm ?? { version: '1.0' as const };
@@ -58,12 +135,20 @@ function put(fm: FmModuleV1 | undefined, next: FmMoVe[]): FmModuleV1 {
   return { ...rest, ...(next.length ? { moVe: next } : {}) };
 }
 
-/** Types Pre and / or Post (null clears). A Card 1 movement with nothing typed is not stored at all. */
-export function setMoVe(fm: FmModuleV1 | undefined, row: Pick<MoVeRow, 'segment' | 'side' | 'movement' | 'fromCard1'>, patch: { pre?: number | null; post?: number | null; pair?: FmMovePair | null }): FmModuleV1 {
+/** Updates Pre, Post, or FM plane on a stored MoVe row (null clears the field). */
+export function setMoVe(
+  fm: FmModuleV1 | undefined,
+  row: Pick<MoVeRow, 'segment' | 'side' | 'movement'>,
+  patch: { pre?: number | null; post?: number | null; plane?: FmPlane | null },
+): FmModuleV1 {
   const key = moVeKey(row);
   const cur = fm?.moVe ?? [];
-  const old = cur.find((m) => moVeKey(m) === key);
-  const next: FmMoVe = { ...(old ?? { segment: row.segment, ...(row.side ? { side: row.side } : {}), movement: row.movement.trim() }) };
+  const idx = cur.findIndex((m) => moVeKey(m) === key);
+  const old = idx >= 0 ? cur[idx] : undefined;
+  const next: FmMoVe = {
+    ...(old ?? { segment: row.segment, ...(row.side ? { side: row.side } : {}), movement: row.movement.trim() }),
+  };
+  delete next.pair;
   if ('pre' in patch) {
     if (patch.pre == null) delete next.pre;
     else next.pre = clamp(patch.pre);
@@ -72,22 +157,53 @@ export function setMoVe(fm: FmModuleV1 | undefined, row: Pick<MoVeRow, 'segment'
     if (patch.post == null) delete next.post;
     else next.post = clamp(patch.post);
   }
-  if ('pair' in patch) {
-    if (patch.pair == null) delete next.pair;
-    else next.pair = patch.pair;
+  if ('plane' in patch) {
+    if (patch.plane == null) delete next.plane;
+    else next.plane = patch.plane;
   }
-  const keep = !row.fromCard1 || next.pre !== undefined || next.post !== undefined || next.pair !== undefined;
-  return put(fm, [...cur.filter((m) => moVeKey(m) !== key), ...(keep ? [next] : [])]);
+  const list = idx >= 0 ? cur.map((m, i) => (i === idx ? next : m)) : [...cur, next];
+  return put(fm, list);
 }
 
-/** A movement of the therapist's own (not in Card 1). */
-export function addMoVe(fm: FmModuleV1 | undefined, m: { segment: FmSegment; side?: FmRowSide; movement: string; pair?: FmMovePair }): FmModuleV1 {
+/** Adds one MoVe row if not already present. */
+export function addMoVe(
+  fm: FmModuleV1 | undefined,
+  m: { segment: FmSegment; side?: FmRowSide; movement: string; plane?: FmPlane },
+): FmModuleV1 {
   const movement = m.movement.trim();
   if (!movement) return fm ?? { version: '1.0' };
   const key = moVeKey({ ...m, movement });
   const cur = fm?.moVe ?? [];
   if (cur.some((x) => moVeKey(x) === key)) return fm ?? { version: '1.0' };
-  return put(fm, [...cur, { segment: m.segment, ...(m.side ? { side: m.side } : {}), ...(m.pair ? { pair: m.pair } : {}), movement }]);
+  return put(fm, [
+    ...cur,
+    { segment: m.segment, ...(m.side ? { side: m.side } : {}), ...(m.plane ? { plane: m.plane } : {}), movement },
+  ]);
 }
 
-export const removeMoVe = (fm: FmModuleV1 | undefined, key: string): FmModuleV1 => put(fm, (fm?.moVe ?? []).filter((m) => moVeKey(m) !== key));
+/** Adds several suggestions at once (deduped against existing rows). */
+export function addMoVes(
+  fm: FmModuleV1 | undefined,
+  list: readonly Pick<MoVeSuggestion, 'segment' | 'side' | 'movement'>[],
+): FmModuleV1 {
+  let out = fm ?? { version: '1.0' as const };
+  for (const item of list) out = addMoVe(out, item);
+  return out;
+}
+
+export const removeMoVe = (fm: FmModuleV1 | undefined, key: string): FmModuleV1 =>
+  put(fm, (fm?.moVe ?? []).filter((m) => moVeKey(m) !== key));
+
+/** Sets or clears overall post-session pain 0–10 (`fm.postVrs`). */
+export function setPostVrs(fm: FmModuleV1 | undefined, v: number | null): FmModuleV1 {
+  const { postVrs: _old, ...rest } = fm ?? { version: '1.0' as const };
+  void _old;
+  return v == null ? rest : { ...rest, postVrs: clamp(v) };
+}
+
+/** Sets or clears the outcome since last FM treatment (`fm.sinceLast`). */
+export function setSinceLast(fm: FmModuleV1 | undefined, v: FmOutcome | null): FmModuleV1 {
+  const { sinceLast: _old, ...rest } = fm ?? { version: '1.0' as const };
+  void _old;
+  return v == null ? rest : { ...rest, sinceLast: v };
+}

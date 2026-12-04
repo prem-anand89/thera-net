@@ -5,7 +5,7 @@
 import { segmentNeighbours, type StecSegment } from '../assessment/complaintAreas';
 import type { HistoryV14 } from '../assessment/payload';
 import { fmHistoryRows } from './fmHistory';
-import { cellKey, FM_SEGMENTS, gradeRank, type FmCell, type FmModuleV1, type FmPlane, type FmSegment, type FmSide, type PvGrade, type PvPostGrade } from './fmPayload';
+import { cellKey, FM_PLANES, FM_SEGMENTS, gradeRank, type FmCell, type FmModuleV1, type FmPlane, type FmSegment, type FmSide, type PvGrade, type PvPostGrade } from './fmPayload';
 
 export type PvLayout = 'cf-cc' | 'ante-retro' | 'cc-only';
 
@@ -46,6 +46,31 @@ export function todayGridSegments(
 export function restoreCells(fm: FmModuleV1 | undefined, cells: readonly FmCell[]): FmModuleV1 {
   const keep = (fm?.cells ?? []).filter((c) => !cells.some((x) => cellKey(x) === cellKey(c)));
   return { ...(fm ?? { version: '1.0' as const }), cells: [...keep, ...cells] };
+}
+
+/** Treated graded points for Card 6 Palpatory re-check: Card 5 sequence order first, then any other treated points in grid order. */
+export function recheckOrder(fm: FmModuleV1 | undefined): FmCell[] {
+  const treated = (fm?.cells ?? []).filter((c) => c.treated && c.grade);
+  const byKey = new Map(treated.map((c) => [cellKey(c), c]));
+  const seen = new Set<string>();
+  const out: FmCell[] = [];
+  for (const s of fm?.sequence ?? []) {
+    const k = cellKey(s);
+    const cell = byKey.get(k);
+    if (cell && !seen.has(k)) {
+      seen.add(k);
+      out.push(cell);
+    }
+  }
+  const rest = treated
+    .filter((c) => !seen.has(cellKey(c)))
+    .sort(
+      (a, b) =>
+        bySegmentOrder(a.segment, b.segment) ||
+        (a.side === b.side ? 0 : a.side === 'Right' ? -1 : 1) ||
+        FM_PLANES.indexOf(a.plane) - FM_PLANES.indexOf(b.plane),
+    );
+  return [...out, ...rest];
 }
 
 export interface EarlierVisit {

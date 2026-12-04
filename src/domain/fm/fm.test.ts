@@ -349,34 +349,18 @@ describe('Card 4 sequence edits', () => {
   });
 });
 
-describe('Card 5 Mo/Ve rules', () => {
-  const base = () => withComplaint({ complaintAreas: ['knee'], side: 'Left', painProfile: { nrs: { current: 5 }, aggravating: ['Squat'], easing: [] } });
-  it('rows follow the complaint\'s painful movements; Pre defaults to its pain now; typed numbers are stored; change = post − pre', async () => {
-    const { moVeRows, moVeChange, setMoVe } = await import('./fmMoVe');
-    let p = base();
-    p.chiefComplaint.painProfile!.aggravating = ['Squat', 'Stairs ↓'];
-    let rows = moVeRows(p);
-    expect(rows.map((r) => `${r.segment}:${r.movement}:${r.pre}`)).toEqual(['GE:Squat:5', 'GE:Stairs ↓:5']);
-    expect(rows[0].preSuggested).toBe(true);
-    p = withFm(p, setMoVe(readFm(p), rows[0], { post: 2 }));
-    rows = moVeRows(p);
-    expect(moVeChange(rows[0])).toBe(-3);
-    p = withFm(p, setMoVe(readFm(p), rows[0], { pre: 6 }));
-    expect(moVeRows(p)[0]).toMatchObject({ pre: 6, post: 2 });
-    expect(moVeRows(p)[0].preSuggested).toBeUndefined();
-    // clearing both numbers drops the stored entry of a Card 1 movement
-    p = withFm(p, setMoVe(setMoVe(readFm(p), rows[0], { pre: null }), rows[0], { post: null }));
-    expect(readFm(p)?.moVe).toBeUndefined();
-  });
-  it('a movement of the therapist\'s own is kept and removable; numbers are clamped 0–10', async () => {
-    const { addMoVe, moVeRows, removeMoVe, setMoVe } = await import('./fmMoVe');
+describe('Card 3/6 MoVe rules', () => {
+  it('stored rows only; Pre starts empty; typed numbers are clamped 0–10; change = post − pre', async () => {
+    const { addMoVe, moVeRows, moVeChange, removeMoVe, setMoVe } = await import('./fmMoVe');
     let fm = addMoVe(undefined, { segment: 'LU', movement: ' Flexion ' });
     expect(addMoVe(fm, { segment: 'LU', movement: 'flexion' }).moVe).toHaveLength(1); // no duplicate
     const p = withFm(withComplaint({}), fm);
     const row = moVeRows(p)[0];
-    expect(row).toMatchObject({ segment: 'LU', movement: 'Flexion', fromCard1: false });
+    expect(row).toMatchObject({ segment: 'LU', movement: 'Flexion' });
+    expect(row.pre).toBeUndefined();
     fm = setMoVe(fm, row, { pre: 14, post: -2 });
     expect(fm.moVe?.[0]).toMatchObject({ pre: 10, post: 0 });
+    expect(moVeChange(fm.moVe![0])).toBe(-10);
     expect(removeMoVe(fm, row.key).moVe).toBeUndefined();
   });
 });
@@ -431,11 +415,12 @@ describe('hypothesis label — antagonist pairs', () => {
     expect(hypothesisLabel([pt('La'), pt('La', 'Right', 'TA')])).toBe('La sequence · R');
   });
 
-describe('A / D, Rec / Con and Mo/Ve plane pairs', () => {
-  it('cleanFm keeps a valid direction and pair, drops junk', () => {
+describe('A / D, Rec / Con and MoVe planes', () => {
+  it('cleanFm keeps a valid direction and converts legacy pair to plane, dropping junk', () => {
     const fm = cleanFm({ version: '1.0', direction: 'Ascending', moVe: [{ segment: 'GE', movement: 'Squat', pair: 'An-Me' }, { segment: 'GE', movement: 'Hop', pair: 'X' }] });
     expect(fm?.direction).toBe('Ascending');
-    expect(fm?.moVe?.map((m) => m.pair)).toEqual(['An-Me', undefined]);
+    expect(fm?.moVe?.map((m) => m.plane)).toEqual(['AM', undefined]);
+    expect(fm?.moVe?.map((m) => m.pair)).toEqual([undefined, undefined]);
     expect(cleanFm({ version: '1.0', direction: 'Sideways' })?.direction).toBeUndefined();
   });
   it('the print hypothesis carries the direction', () => {

@@ -354,7 +354,7 @@ export function FmPvGrid({
       }
     >
       <FmCardHeader
-        number={3}
+        number={4}
         title="Palpatory verification"
         hint="Tap a box, pick its grade · ✓ treated today · ⌫ clears (Undo)"
       />
