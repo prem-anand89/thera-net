@@ -59,10 +59,10 @@ describe('moVeRows & moVeSuggestions', () => {
       { movement: 'Knee extension', region: 'Knee', side: 'R', full: true, unit: 'deg' },
     ];
     p.objective.specialTests = [
-      { name: 'McMurray', region: 'Knee', side: 'R', result: 'Positive' },
-      { name: 'Lachman', region: 'Knee', side: 'R', result: 'Negative' },
+      { test: 'McMurray', region: 'Knee', side: 'R', result: 'Positive' },
+      { test: 'Lachman', region: 'Knee', side: 'R', result: 'Negative' },
     ];
-    p.objective.neurodynamics = [{ name: 'SLR', region: 'Lumbar Spine', side: 'R', value: 'Positive at 45°' }];
+    p.objective.neurodynamics = [{ name: 'SLR', side: 'R', value: 'Positive at 45°' }];
 
     const earlier = [
       {
@@ -77,7 +77,7 @@ describe('moVeRows & moVeSuggestions', () => {
       { segment: 'GE', side: 'Right', movement: 'Stairs', source: 'card1' },
       { segment: 'GE', side: 'Right', movement: 'Knee flexion', source: 'objective' },
       { segment: 'GE', side: 'Right', movement: 'McMurray', source: 'objective' },
-      { segment: 'LU', side: 'Right', movement: 'SLR', source: 'objective' },
+      { segment: 'GE', side: 'Right', movement: 'SLR', source: 'objective' },
       { segment: 'GE', side: 'Right', movement: 'Squat', source: 'lastVisit' },
     ]);
 

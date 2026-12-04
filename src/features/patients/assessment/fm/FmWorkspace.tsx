@@ -4,6 +4,7 @@
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { FmHistoryCard } from './FmHistoryCard';
+import { FmLastTreatment } from './FmLastTreatment';
 import { FmMoVeCard } from './FmMoVeCard';
 import { FmMoVeListCard } from './FmMoVeListCard';
 import { FmPvGrid, type PvDensity } from './FmPvGrid';
@@ -58,6 +59,13 @@ export function FmWorkspace({
           </a>
         ))}
       </nav>
+      <FmLastTreatment
+        payload={payload}
+        onChange={onChange}
+        readOnly={readOnly}
+        earlier={earlier}
+        visitKind={visitKind}
+      />
       <FmSegmentsCard
         payload={payload}
         onChange={onChange}

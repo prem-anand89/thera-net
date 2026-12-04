@@ -36,10 +36,8 @@ export function moveInSequence(fm: FmModuleV1 | undefined, index: number, by: -1
 
 /** Treated graded points from the grid, in grid order (segment, Right first, plane). */
 export function treatedFromGrid(cells: readonly FmCell[]): FmSeqPoint[] {
-  const segRank = (s: FmCell['segment']) => {
-    const i = FM_SEGMENTS.indexOf(s);
-    return i === -1 ? -1 : i;
-  };
+  const order: readonly string[] = ['CP', ...FM_SEGMENTS];
+  const segRank = (s: FmCell['segment']) => order.indexOf(s);
   return cells
     .filter((c) => c.treated && c.grade)
     .slice()

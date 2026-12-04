@@ -106,11 +106,11 @@ export function moVeSuggestions(
     const seg = segmentForRegion(t.region, primarySeg);
     if (!seg) continue;
     const side = objSide(t.side);
-    push({ segment: seg, ...(side ? { side } : {}), movement: t.name, source: 'objective' });
+    push({ segment: seg, ...(side ? { side } : {}), movement: t.test, source: 'objective' });
   }
   for (const n of p.objective?.neurodynamics ?? []) {
     if (!n.value || !/pos/i.test(n.value)) continue;
-    const seg = segmentForRegion(n.region, primarySeg);
+    const seg = primarySeg;
     if (!seg) continue;
     const side = objSide(n.side);
     push({ segment: seg, ...(side ? { side } : {}), movement: n.name, source: 'objective' });

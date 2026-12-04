@@ -2,6 +2,7 @@
  * FM's summary line and printed block (FM plan rev 3.1, §5). Never the 20-column grid: the graded points as a list
  * grouped by segment, both grades shown ("GE R La 2+ ✓ → 1").
  */
+import { recheckOrder, type EarlierVisit } from './fmGrid';
 import { FM_PLANES, FM_SEGMENTS, PAIR_TO_PLANE, PLANE_LABEL, type FmCell, type FmModuleV1, type FmMovePair, type FmPlane } from './fmPayload';
 import { detectPatterns, hypothesisLabel, sideLetter } from './fmPatterns';
 import { fmCounts } from './fmRemaining';
@@ -104,5 +105,32 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPr
     ...(fm.sinceLast ? { sinceLast: fm.sinceLast } : {}),
     ...(fm.reasoning ? { reasoning: [...(fm.reasoning.tags ?? []), ...(fm.reasoning.text ? [fm.reasoning.text] : [])].join(' · ') } : {}),
     ...(fm.notes ? { notes: fm.notes } : {}),
+  };
+}
+
+export interface LastTreatmentSummary {
+  date: string;
+  hypothesis: string | null;
+  treated: string[];
+  moVe: string[];
+}
+
+/** Latest earlier visit in the episode with at least one treated FM cell, for the session-note "treat 2°" banner. */
+export function lastTreatmentSummary(earlier: readonly EarlierVisit[]): LastTreatmentSummary | null {
+  const ordered = earlier
+    .filter((v) => (v.fm.cells ?? []).some((c) => c.treated && c.grade))
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === 'assessment' ? -1 : 1));
+  const last = ordered[ordered.length - 1];
+  if (!last) return null;
+  const treated = recheckOrder(last.fm).map((c) => `${c.segment} ${sideLetter(c.side)} ${c.plane}`);
+  const moVe = (last.fm.moVe ?? [])
+    .filter((m) => m.pre !== undefined && m.post !== undefined)
+    .map(moVeLine);
+  return {
+    date: last.date,
+    hypothesis: withDirection(hypothesisLabel(last.fm.sequence), last.fm.direction),
+    treated,
+    moVe,
   };
 }
