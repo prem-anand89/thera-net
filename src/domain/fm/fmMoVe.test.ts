@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import { addMoVe, addMoVes, moVeChange, moVeRows, moVeSuggestions, removeMoVe, setMoVe, setPostVrs, setSinceLast } from './fmMoVe';
+import { painReference, responseFromSession, RESPONSE_TO_SESSION } from './fmMoVe';
 import { suggestPlane } from './fmMovePlanes';
 import { cleanFm, readFm, withFm } from './fmPayload';
 import { fmPrintBlock, moVeLine } from './fmPrint';
@@ -86,6 +87,17 @@ describe('moVeRows & moVeSuggestions', () => {
     expect(moVeSuggestions(p, earlier).some((s) => s.movement === 'Knee flexion')).toBe(false);
   });
 
+  it('a row taken under another region ("Hip — Flexion") is suggested by its bare name, on that region\'s segment', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
+    p.objective.rom = [
+      { movement: 'Hip — Flexion', side: 'R', painful: true, unit: 'deg' },
+      { movement: 'Hip — Extension', region: 'Hip', side: 'R', painful: true, unit: 'deg' },
+    ];
+    p.objective.specialTests = [{ test: 'Hip — FABER', side: 'R', result: 'Positive' }];
+    expect(moVeSuggestions(p).map((s) => `${s.segment} ${s.movement}`)).toEqual(['CX Flexion', 'CX Extension', 'CX FABER']);
+  });
+
   it('addMoVes, setMoVe, moVeChange, removeMoVe, setPostVrs, setSinceLast work cleanly', () => {
     let fm = addMoVes(undefined, [
       { segment: 'GE', side: 'Right', movement: 'Knee flexion' },
@@ -128,5 +140,18 @@ describe('suggestPlane (owner-approved plane table 2026-12-04)', () => {
     expect(suggestPlane('GE', 'Squat')).toBeUndefined();
     expect(suggestPlane('LU', 'Rotation (R)')).toBeUndefined();
     expect(suggestPlane('PE', 'Flexion')).toBeUndefined();
+  });
+});
+
+describe('session response and pain reference', () => {
+  it('maps Re-check\'s response to the session note\'s own field and back', () => {
+    expect(RESPONSE_TO_SESSION).toEqual({ Better: 'eased', Same: 'unchanged', Worse: 'aggravated' });
+    expect((['eased', 'unchanged', 'aggravated', null] as const).map((r) => responseFromSession(r))).toEqual(['Better', 'Same', 'Worse', undefined]);
+  });
+  it('reads the after score against today\'s pain, else the last recorded one with its date', () => {
+    expect(painReference(5, { value: 7, date: '2026-11-18' })).toEqual({ value: 5 });
+    expect(painReference(0)).toEqual({ value: 0 });
+    expect(painReference(null, { value: 7, date: '2026-11-18' })).toEqual({ value: 7, date: '2026-11-18' });
+    expect(painReference(undefined)).toBeUndefined();
   });
 });

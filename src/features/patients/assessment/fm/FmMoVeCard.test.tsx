@@ -95,6 +95,8 @@ describe('FM Card 6 — Re-check', () => {
     expect(payloadOf().treatment.session?.response).toBe('Better');
     fireEvent.change(screen.getByLabelText('Overall pain after'), { target: { value: '2' } });
     expect(readFm(payloadOf())?.postVrs).toBe(2);
+    // The after score is read against today's pain, named, with no arrow
+    expect(screen.getByTestId('fm-pain-before').textContent).toBe('was 5/10 before treatment today');
 
     // Notes behind quiet toggle
     expect(screen.queryByLabelText('FM notes')).toBeNull();

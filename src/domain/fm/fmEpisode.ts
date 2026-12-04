@@ -4,6 +4,7 @@
  * CLINICAL date (`clinicalDateFor`), never by when it was last edited. Pure.
  */
 import { clinicalDateFor } from '../assessment/clinicalPicture';
+import { upcastToV14 } from '../assessment/upcast';
 import { cleanFm, readFm, type FmModuleV1 } from './fmPayload';
 import type { EarlierVisit } from './fmGrid';
 import type { ConsultationNote } from '../types';
@@ -63,4 +64,26 @@ export function latestEpisodeAssessment(notes: readonly ConsultationNote[], o: E
   const list = earlierNotes(notes, o).filter((x) => x.kind === 'assessment');
   list.sort((a, b) => a.date.localeCompare(b.date) || a.n.updatedAt.localeCompare(b.n.updatedAt));
   return list[list.length - 1]?.n;
+}
+
+/** A note's own pain score: a session note's pain today, an assessment's pain now (the stored score as a fallback). */
+function painOfNote(n: ConsultationNote, kind: 'assessment' | 'session'): number | undefined {
+  const raw = n.assessmentPayload as Record<string, unknown>;
+  let v: unknown;
+  if (kind === 'session') v = (raw.subjective as { painNrs?: unknown } | undefined)?.painNrs;
+  else v = upcastToV14(raw).chiefComplaint.painProfile?.nrs.current;
+  if (typeof v !== 'number') v = n.nrsScore;
+  return typeof v === 'number' && v >= 0 && v <= 10 ? v : undefined;
+}
+
+/** The latest pain score recorded earlier in the episode, with its clinical date (Re-check's "last recorded"). */
+export function latestEpisodePain(notes: readonly ConsultationNote[], o: EpisodeFmOptions): { value: number; date: string } | undefined {
+  const list = earlierNotes(notes, o).sort(
+    (a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? a.n.updatedAt.localeCompare(b.n.updatedAt) : a.kind === 'assessment' ? -1 : 1),
+  );
+  for (let i = list.length - 1; i >= 0; i--) {
+    const value = painOfNote(list[i].n, list[i].kind);
+    if (value !== undefined) return { value, date: list[i].date };
+  }
+  return undefined;
 }

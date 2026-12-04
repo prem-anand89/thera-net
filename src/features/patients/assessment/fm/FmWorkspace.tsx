@@ -5,7 +5,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { FmHistoryCard } from './FmHistoryCard';
 import { FmLastTreatment } from './FmLastTreatment';
-import { FmMoVeCard } from './FmMoVeCard';
+import { FmMoVeCard, type FmSessionRecheck } from './FmMoVeCard';
 import { FmMoVeListCard } from './FmMoVeListCard';
 import { FmPvGrid, type PvDensity } from './FmPvGrid';
 import { FmSegmentsCard } from './FmSegmentsCard';
@@ -29,6 +29,7 @@ export function FmWorkspace({
   coreReadOnly = false,
   visitDate,
   visitKind,
+  sessionRecheck,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -42,6 +43,8 @@ export function FmWorkspace({
   /** This note's clinical date and kind, for the grid's "Today · 3 Dec · assessment" heading. */
   visitDate?: string;
   visitKind?: 'assessment' | 'session';
+  /** A session note's own response and pain reference for Re-check (never the assessment's). */
+  sessionRecheck?: FmSessionRecheck;
 }) {
   return (
     <div
@@ -65,6 +68,11 @@ export function FmWorkspace({
         readOnly={readOnly}
         earlier={earlier}
         visitKind={visitKind}
+        session={
+          sessionRecheck?.onSinceLast
+            ? { value: sessionRecheck.sinceLast, onChange: sessionRecheck.onSinceLast }
+            : undefined
+        }
       />
       <FmSegmentsCard
         payload={payload}
@@ -94,7 +102,7 @@ export function FmWorkspace({
         visitKind={visitKind}
       />
       <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} />
-      <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} />
+      <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} session={sessionRecheck} />
     </div>
   );
 }

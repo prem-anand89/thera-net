@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from '../types';
-import { episodeFmVisits, fmOfNote, latestEpisodeAssessment } from './fmEpisode';
+import { episodeFmVisits, fmOfNote, latestEpisodeAssessment, latestEpisodePain } from './fmEpisode';
 
 const cell = { segment: 'GE', side: 'Right', plane: 'La', grade: '3' };
 function note(p: Partial<ConsultationNote> & { id: string }, payload: Record<string, unknown>): ConsultationNote {
@@ -68,5 +68,31 @@ describe('episodeFmVisits', () => {
   it('fmOfNote: a note with no FM, or a session with junk, has none', () => {
     expect(fmOfNote(note({ id: 'x', noteMode: 'session' }, { fm: 'junk' }))).toBeUndefined();
     expect(fmOfNote(note({ id: 'y' }, {}))).toBeUndefined();
+  });
+});
+
+describe('latestEpisodePain', () => {
+  const before = { date: '2026-12-09', updatedAt: '\uffff', kind: 'session' as const };
+  const o = { enrollmentId: 'e1', before };
+  it('takes the latest earlier note that has a score: a session note\'s pain today, an assessment\'s pain now', () => {
+    const a = note({ id: 'a1', updatedAt: '2026-12-02T09:00:00Z' }, { chiefComplaint: { painProfile: { nrs: { current: 6 }, aggravating: [], easing: [] } } });
+    const s1 = note({ id: 's1', updatedAt: '2026-12-05T09:00:00Z', noteMode: 'session' }, { subjective: { painNrs: 4, oneLiner: '' } });
+    const s2 = note({ id: 's2', updatedAt: '2026-12-07T09:00:00Z', noteMode: 'session' }, { subjective: { painNrs: null, oneLiner: '' } });
+    expect(latestEpisodePain([a, s1, s2], o)).toEqual({ value: 4, date: '2026-12-05' });
+    expect(latestEpisodePain([a], o)).toEqual({ value: 6, date: '2026-12-02' });
+  });
+  it('never reads the note being edited, a draft, another episode or a later note', () => {
+    const mk = (id: string, extra: Partial<ConsultationNote>) =>
+      note({ id, updatedAt: '2026-12-05T09:00:00Z', noteMode: 'session', ...extra }, { subjective: { painNrs: 3, oneLiner: '' } });
+    const notes = [
+      mk('self', {}),
+      mk('draft', { status: 'draft' }),
+      mk('other', { enrollmentId: 'e2' }),
+      note({ id: 'later', updatedAt: '2026-12-20T09:00:00Z', noteMode: 'session', visitId: 'v' }, { subjective: { painNrs: 9, oneLiner: '' } }),
+    ];
+    expect(latestEpisodePain(notes, { ...o, exceptId: 'self', visitDates: new Map([['v', '2026-12-20']]) })).toBeUndefined();
+  });
+  it('falls back to the stored score column', () => {
+    expect(latestEpisodePain([note({ id: 'a', nrsScore: 5 }, {})], o)).toEqual({ value: 5, date: expect.any(String) });
   });
 });

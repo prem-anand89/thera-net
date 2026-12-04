@@ -2,14 +2,18 @@
  * FM Card 6 — Re-check (redesign 2026-12-04, §F). Runs tissue first, then movement:
  *  1. Palpatory re-check (treated points in Card 5 sequence order, then any other treated points).
  *  2. MoVe re-test (Card 3 rows with read-only Pre, Post 0–10 input, and Change).
- *  3. Response (Better / Same / Worse) + optional Overall pain after (`fm.postVrs`).
+ *  3. Response (Better / Same / Worse) + Overall pain after (`fm.postVrs`), read against the pain before: today's, or
+ *     on a session note without one, the last recorded score and its date. On a session note Response is the note's
+ *     own `sessionResponse` (passed in as `session`), never the assessment's.
  *  4. Quiet "+ Add aftercare / next-visit note" toggle (`fm.notes`).
  */
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14, Response3 } from '@/domain/assessment/payload';
 import { gradeTone, recheckOrder, setPost } from '@/domain/fm/fmGrid';
-import { moVeChange, moVeRows, setMoVe, setPostVrs } from '@/domain/fm/fmMoVe';
+import { dmy } from '@/domain/assessment/sentences/secondary';
+import type { SessionSinceLast } from '@/domain/sessionNote';
+import { moVeChange, moVeRows, painReference, setMoVe, setPostVrs, type PainReference } from '@/domain/fm/fmMoVe';
 import { sideLetter } from '@/domain/fm/fmPatterns';
 import {
   cellKey,
@@ -30,21 +34,37 @@ const RESPONSES = [
   { key: 'Worse' as const, label: 'Worse', tone: 'concern' as const },
 ];
 
+/** On a session note: the note's own response and the pain the after score is read against. */
+export interface FmSessionRecheck {
+  response?: Response3;
+  onResponse: (r: Response3 | undefined) => void;
+  painBefore?: PainReference;
+  /** The note's own "Since last session" (asked in the last-treatment banner). */
+  sinceLast?: SessionSinceLast | null;
+  onSinceLast?: (v: SessionSinceLast | null) => void;
+}
+
 export function FmMoVeCard({
   payload,
   onChange,
   readOnly,
+  session,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  session?: FmSessionRecheck;
 }) {
   const fm = readFm(payload);
   const treated = recheckOrder(fm);
   const seqPos = new Map((fm?.sequence ?? []).map((s, i) => [cellKey(s), i + 1]));
   const rows = moVeRows(payload);
-  const painNow = payload.chiefComplaint.painProfile?.nrs.current;
-  const response = (payload.treatment.session?.response as Response3 | '' | undefined) || undefined;
+  const painBefore = session
+    ? session.painBefore
+    : painReference(payload.chiefComplaint.painProfile?.nrs.current);
+  const response = session
+    ? session.response
+    : (payload.treatment.session?.response as Response3 | '' | undefined) || undefined;
 
   const [notesOpen, setNotesOpen] = useState(false);
   const showNotes = notesOpen || Boolean(fm?.notes);
@@ -53,6 +73,10 @@ export function FmMoVeCard({
     onChange((prev) => withFm(prev, fn(readFm(prev))));
 
   function setResponse(r: Response3 | undefined) {
+    if (session) {
+      session.onResponse(r);
+      return;
+    }
     onChange((prev) => {
       const cur = prev.treatment;
       if (!r) {
@@ -225,19 +249,21 @@ export function FmMoVeCard({
             onChange={setResponse}
           />
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
-          <span>Overall pain after (optional)</span>
-          {painNow !== undefined && (
-            <span className="font-num font-semibold text-[var(--ink)] tabular-nums">
-              {painNow} →
-            </span>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-label font-medium text-[var(--ink)]">Overall pain after</span>
           <ScoreInput
             label="Overall pain after"
             disabled={readOnly}
             value={fm?.postVrs}
             onValue={(v) => update((cur) => setPostVrs(cur, v))}
           />
+          {painBefore && (
+            <span data-testid="fm-pain-before" className="text-xs text-[var(--muted)]">
+              {painBefore.date
+                ? `last recorded ${painBefore.value}/10 on ${dmy(painBefore.date)}`
+                : `was ${painBefore.value}/10 before treatment today`}
+            </span>
+          )}
         </div>
       </div>
 

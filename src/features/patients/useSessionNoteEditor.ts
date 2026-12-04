@@ -18,7 +18,7 @@ import {
 } from '@/domain/assessment/clinicalPicture';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { upcastToV14 } from '@/domain/assessment/upcast';
-import { episodeFmVisits, latestEpisodeAssessment } from '@/domain/fm/fmEpisode';
+import { episodeFmVisits, latestEpisodeAssessment, latestEpisodePain } from '@/domain/fm/fmEpisode';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import {
@@ -89,7 +89,13 @@ export interface SessionNoteEditor {
   picture: ClinicalPicture | null;
   latestAssessment: AssessmentPayloadV14 | null;
   /** FM across this episode: earlier visits (assessments and sessions, by clinical date) and the latest FM assessment's plan. */
-  fmEpisode: { earlier: EarlierVisit[]; assessment: AssessmentPayloadV14 | null; clinicalDate: string };
+  fmEpisode: {
+    earlier: EarlierVisit[];
+    assessment: AssessmentPayloadV14 | null;
+    clinicalDate: string;
+    /** The last pain score recorded earlier in the episode, for FM Re-check's "pain before". */
+    lastPain?: { value: number; date: string };
+  };
   previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   previousReview: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   visitNumber: number;
@@ -656,6 +662,7 @@ export function useSessionNoteEditor({
       earlier: episodeFmVisits(notes, opts),
       assessment: assessmentNote?.assessmentPayload ? upcastToV14(assessmentNote.assessmentPayload) : null,
       clinicalDate: currentClinicalDate,
+      lastPain: latestEpisodePain(notes, opts),
     };
   }, [notes, enrollmentId, persistedNoteId, currentClinicalDate, currentUpdatedAt, visitDates, zone]);
 

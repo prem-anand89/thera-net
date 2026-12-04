@@ -12,7 +12,10 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { fmLog, treatedSegments } from '@/domain/fm/fmLog';
+import { painReference, RESPONSE_TO_SESSION, responseFromSession } from '@/domain/fm/fmMoVe';
 import { readFm, withFm, type FmModuleV1 } from '@/domain/fm/fmPayload';
+import type { SessionResponse, SessionSinceLast } from '@/domain/sessionNote';
+import type { FmSessionRecheck } from './assessment/fm/FmMoVeCard';
 import { FmWorkspace } from './assessment/fm/FmWorkspace';
 import type { PvDensity } from './assessment/fm/FmPvGrid';
 
@@ -24,6 +27,12 @@ export function SessionFmPanel({
   readOnly,
   density,
   today,
+  sessionResponse,
+  onSessionResponse,
+  painToday,
+  lastPain,
+  sinceLast,
+  onSinceLast,
 }: {
   earlier: readonly EarlierVisit[];
   /** The episode's latest assessment (its complaint and history feed the FM module); null when there is none. */
@@ -35,6 +44,15 @@ export function SessionFmPanel({
   density: PvDensity;
   /** The note's clinical date (YYYY-MM-DD), for the "today" row of the log. */
   today: string;
+  /** This session note's own response (Re-check's Better / Same / Worse writes here, never to the assessment). */
+  sessionResponse?: SessionResponse | null;
+  onSessionResponse?: (r: SessionResponse | null) => void;
+  /** This session note's pain today, and the last score recorded earlier in the episode (Re-check's "pain before"). */
+  painToday?: number | null;
+  lastPain?: { value: number; date: string };
+  /** This session note's own "Since last session" (the FM last-treatment banner asks the same question). */
+  sinceLast?: SessionSinceLast | null;
+  onSinceLast?: (v: SessionSinceLast | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const log = useMemo(() => fmLog([...earlier, { date: today, kind: 'session', fm: fm ?? { version: '1.0' } }]), [earlier, fm, today]);
@@ -43,6 +61,12 @@ export function SessionFmPanel({
   if (readOnly && !hasFm) return null;
 
   const adapter: AssessmentPayloadV14 = withFm(assessment ?? emptyPayloadV14(), fm);
+  const sessionRecheck: FmSessionRecheck = {
+    response: responseFromSession(sessionResponse),
+    onResponse: (r) => onSessionResponse?.(r ? RESPONSE_TO_SESSION[r] : null),
+    painBefore: painReference(painToday, lastPain),
+    ...(onSinceLast ? { sinceLast, onSinceLast } : {}),
+  };
   const treatedToday = treatedSegments(fm);
 
   return (
@@ -76,6 +100,7 @@ export function SessionFmPanel({
           readOnly={readOnly}
           density={density}
           today={today}
+          sessionRecheck={sessionRecheck}
           onClose={() => setOpen(false)}
           onChange={(next) => {
             const f = readFm(next);
@@ -93,6 +118,7 @@ function FmPopup({
   readOnly,
   density,
   today,
+  sessionRecheck,
   onChange,
   onClose,
 }: {
@@ -101,6 +127,7 @@ function FmPopup({
   readOnly: boolean;
   density: PvDensity;
   today: string;
+  sessionRecheck: FmSessionRecheck;
   onChange: (next: AssessmentPayloadV14) => void;
   onClose: () => void;
 }) {
@@ -130,7 +157,7 @@ function FmPopup({
           <Button type="button" onClick={onClose} className="ml-auto min-h-9 rounded-lg bg-[var(--teal)] px-4 text-sm font-semibold text-white">Done</Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly />
+          <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly sessionRecheck={sessionRecheck} />
         </div>
       </div>
     </div>

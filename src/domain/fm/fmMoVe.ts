@@ -3,10 +3,14 @@
  * Only stored MoVe rows appear in the list; Card 1, Objective and last-visit items are offered as 1-tap suggestions.
  */
 import { COMPLAINT_AREAS } from '../assessment/complaintAreas';
-import { COMPLAINT_AREA_KEYS, type AssessmentPayloadV14 } from '../assessment/payload';
+import { COMPLAINT_AREA_KEYS, type AssessmentPayloadV14, type Response3 } from '../assessment/payload';
+import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
+import { splitRegionPrefix } from '../assessment/regionPrefix';
+import type { SessionResponse } from '../sessionNote';
 import { fmComplaintGroups } from './fmBridge';
 import type { EarlierVisit } from './fmGrid';
 import {
+  isFmSegment,
   PAIR_TO_PLANE,
   readFm,
   type FmModuleV1,
@@ -55,7 +59,10 @@ export function moVeRows(p: Pick<AssessmentPayloadV14, 'modules'>): MoVeRow[] {
   });
 }
 
+/** A region's main joint (Hip → CX, Shoulder → HU, Wrist / Hand → CA), where its movements are tested. */
 function segmentForRegion(region: string | undefined, fallback: FmSegment | undefined): FmSegment | undefined {
+  const main = region ? (REGION_TO_SEGMENTS as Readonly<Record<string, readonly string[]>>)[region]?.[0] : undefined;
+  if (isFmSegment(main)) return main;
   if (region) {
     const areaKey = COMPLAINT_AREA_KEYS.find((k) => COMPLAINT_AREAS[k].region === region);
     if (areaKey) return COMPLAINT_AREAS[areaKey].segment;
@@ -96,17 +103,20 @@ export function moVeSuggestions(
   // 2. Objective: painful or limited ROM, positive special tests, positive neurodynamics
   for (const r of p.objective?.rom ?? []) {
     if (!r.painful && r.full !== false) continue;
-    const seg = segmentForRegion(r.region, primarySeg);
+    // A row taken under another region is stored as "Hip — Flexion": show the bare name, use the prefix's region.
+    const { display, region } = splitRegionPrefix(r.movement);
+    const seg = segmentForRegion(r.region ?? region, primarySeg);
     if (!seg) continue;
     const side = objSide(r.side);
-    push({ segment: seg, ...(side ? { side } : {}), movement: r.movement, source: 'objective' });
+    push({ segment: seg, ...(side ? { side } : {}), movement: display, source: 'objective' });
   }
   for (const t of p.objective?.specialTests ?? []) {
     if (t.result !== 'Positive') continue;
-    const seg = segmentForRegion(t.region, primarySeg);
+    const { display, region } = splitRegionPrefix(t.test);
+    const seg = segmentForRegion(t.region ?? region, primarySeg);
     if (!seg) continue;
     const side = objSide(t.side);
-    push({ segment: seg, ...(side ? { side } : {}), movement: t.test, source: 'objective' });
+    push({ segment: seg, ...(side ? { side } : {}), movement: display, source: 'objective' });
   }
   for (const n of p.objective?.neurodynamics ?? []) {
     if (!n.value || !/pos/i.test(n.value)) continue;
@@ -206,4 +216,31 @@ export function setSinceLast(fm: FmModuleV1 | undefined, v: FmOutcome | null): F
   const { sinceLast: _old, ...rest } = fm ?? { version: '1.0' as const };
   void _old;
   return v == null ? rest : { ...rest, sinceLast: v };
+}
+
+/**
+ * Re-check's Response on a session note is the note's own `sessionResponse` (Eased / Unchanged / Aggravated), never a
+ * second copy: Better ↔ eased, Same ↔ unchanged, Worse ↔ aggravated. An assessment keeps `treatment.session.response`.
+ */
+export const RESPONSE_TO_SESSION: Readonly<Record<Response3, SessionResponse>> = {
+  Better: 'eased',
+  Same: 'unchanged',
+  Worse: 'aggravated',
+};
+export const responseFromSession = (r: SessionResponse | null | undefined): Response3 | undefined =>
+  r === 'eased' ? 'Better' : r === 'unchanged' ? 'Same' : r === 'aggravated' ? 'Worse' : undefined;
+
+/** The pain score Re-check's "Overall pain after" is read against; no `date` means it was recorded today. */
+export interface PainReference {
+  value: number;
+  date?: string;
+}
+
+/** Today's pain when recorded, else the last one recorded earlier in the episode (with its date), else nothing. */
+export function painReference(
+  today: number | null | undefined,
+  last?: { value: number; date: string },
+): PainReference | undefined {
+  if (typeof today === 'number') return { value: today };
+  return last ? { value: last.value, date: last.date } : undefined;
 }

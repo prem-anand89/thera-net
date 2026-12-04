@@ -1055,6 +1055,12 @@ export function SessionNoteEditorView({
                 readOnly={readOnly}
                 density={isPhoneWidth ? 'phone' : isTabletWidth ? 'tablet' : 'desktop'}
                 today={editor.fmEpisode.clinicalDate}
+                sessionResponse={payload.sessionResponse}
+                onSessionResponse={(r) => update('sessionResponse', r)}
+                painToday={payload.subjective.painNrs}
+                lastPain={editor.fmEpisode.lastPain}
+                sinceLast={payload.sinceLast}
+                onSinceLast={(v) => (v ? handleSinceLast(v) : update('sinceLast', null))}
               />
 
               {/* Compact optional Progression / Response */}
