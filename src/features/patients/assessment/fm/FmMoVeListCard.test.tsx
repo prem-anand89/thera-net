@@ -154,6 +154,28 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(fmOf()).toEqual(p.modules.fm);
   });
 
+  it('"+ Add test" focuses the movement field and Enter adds it when non-blank; inline controls carry phone touch sizing', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Add test' }));
+    const moveInp = screen.getByLabelText('Test movement') as HTMLInputElement;
+    expect(document.activeElement).toBe(moveInp);
+    expect(moveInp.className).toContain('max-tab:h-10');
+
+    // Blank Enter does nothing
+    fireEvent.keyDown(moveInp, { key: 'Enter' });
+    expect(fmOf()?.moVe).toBeUndefined();
+
+    // Non-blank Enter adds the row and closes the form
+    fireEvent.change(moveInp, { target: { value: 'Step down' } });
+    fireEvent.keyDown(moveInp, { key: 'Enter' });
+    expect(fmOf()?.moVe).toEqual([{ segment: 'GE', side: 'Right', movement: 'Step down' }]);
+    expect(screen.queryByLabelText('Test movement')).toBeNull();
+    expect(screen.getByLabelText('GE Step down segment').className).toContain('max-tab:h-10');
+    expect(screen.getByLabelText('GE Step down name').className).toContain('max-tab:h-10');
+  });
+
   it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order and sticks to the top', () => {
     const { unmount } = render(
       <AssessmentUndoProvider>
@@ -162,8 +184,12 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Jump to FM card' });
     expect(nav.className).toContain('sticky');
+    expect(nav.className).toContain('flex-nowrap');
+    expect(nav.className).toContain('overflow-x-auto');
     expect(nav.className).toContain('top-[calc(');
-    expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent)).toEqual([
+    const links = Array.from(nav.querySelectorAll('a'));
+    expect(links.every((a) => a.className.includes('shrink-0'))).toBe(true);
+    expect(links.map((a) => a.textContent)).toEqual([
       '1 Segments',
       '2 History',
       '3 MoVe',

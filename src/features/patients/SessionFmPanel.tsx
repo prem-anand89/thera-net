@@ -16,6 +16,7 @@ import { painReference, RESPONSE_TO_SESSION, responseFromSession } from '@/domai
 import { readFm, withFm, type FmModuleV1 } from '@/domain/fm/fmPayload';
 import type { SessionResponse, SessionSinceLast } from '@/domain/sessionNote';
 import type { FmSessionRecheck } from './assessment/fm/FmMoVeCard';
+import { AssessmentUndoProvider } from './assessment/AssessmentRefinements';
 import { FmWorkspace } from './assessment/fm/FmWorkspace';
 import type { PvDensity } from './assessment/fm/FmPvGrid';
 
@@ -144,22 +145,24 @@ function FmPopup({
   };
   return (
     <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/40 desktop:items-center desktop:p-6">
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="flex w-full flex-col bg-[var(--paper)] desktop:max-h-full desktop:max-w-5xl desktop:rounded-2xl desktop:shadow-xl"
-      >
-        <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 desktop:rounded-t-2xl">
-          <h2 id={titleId} className="font-display text-base font-semibold text-[var(--teal-strong)]">Fascial Manipulation</h2>
-          <span className="text-xs text-[var(--muted)]">saved into this session note · Segments and History come from the assessment — edit them there (or start a re-assessment)</span>
-          <Button type="button" onClick={onClose} className="ml-auto min-h-9 rounded-lg bg-[var(--teal)] px-4 text-sm font-semibold text-white">Done</Button>
+      <AssessmentUndoProvider>
+        <div
+          ref={ref}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          className="flex w-full flex-col bg-[var(--paper)] desktop:max-h-full desktop:max-w-5xl desktop:rounded-2xl desktop:shadow-xl"
+        >
+          <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 desktop:rounded-t-2xl">
+            <h2 id={titleId} className="font-display text-base font-semibold text-[var(--teal-strong)]">Fascial Manipulation</h2>
+            <span className="text-xs text-[var(--muted)]">saved into this session note · Segments and History come from the assessment — edit them there (or start a re-assessment)</span>
+            <Button type="button" onClick={onClose} className="ml-auto min-h-9 rounded-lg bg-[var(--teal)] px-4 text-sm font-semibold text-white">Done</Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly sessionRecheck={sessionRecheck} />
+          </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly sessionRecheck={sessionRecheck} />
-        </div>
-      </div>
+      </AssessmentUndoProvider>
     </div>
   );
 }

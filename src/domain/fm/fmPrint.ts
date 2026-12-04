@@ -93,7 +93,7 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPr
     fm.postVrs !== undefined
       ? painNow !== undefined
         ? `${painNow} → ${fm.postVrs}`
-        : `→ ${fm.postVrs}`
+        : `${fm.postVrs}/10 after`
       : undefined;
   return {
     heading: 'Fascial Manipulation (FM)',

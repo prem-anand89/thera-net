@@ -48,6 +48,9 @@ describe('FM Card 6 — Re-check', () => {
       overallPain: '4 → 2',
       sinceLast: 'Better',
     });
+    expect(fmPrintBlock({ version: '1.0', postVrs: 2 })).toMatchObject({
+      overallPain: '2/10 after',
+    });
   });
 
   it('renders Palpatory re-check before MoVe re-test, calculates Change, omits Intervention hint, and saves Overall pain & notes', () => {
@@ -79,8 +82,11 @@ describe('FM Card 6 — Re-check', () => {
     expect(items[0].textContent).toContain('TA');
     expect(items[1].textContent).toContain('GE');
 
-    // Tapping after-grade writes cell.post
-    fireEvent.click(within(items[0]).getByRole('button', { name: 'After 1' }));
+    // Tapping after-grade writes cell.post and buttons carry phone touch sizing
+    const afterBtn = within(items[0]).getByRole('button', { name: 'After 1' });
+    expect(afterBtn.className).toContain('max-tab:h-10');
+    expect(afterBtn.className).toContain('max-tab:w-10');
+    fireEvent.click(afterBtn);
     expect(readFm(payloadOf())?.cells?.find((c) => c.segment === 'TA')?.post).toBe('1');
 
     // Typing Post 2 on Pre 6 shows −4

@@ -105,4 +105,35 @@ describe('SessionFmPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue FM' }));
     expect(screen.getByTestId('fm-pain-before').textContent).toBe('was 3/10 before treatment today');
   });
+
+  it('removing a MoVe row inside the pop-up shows Undo and restores the row without an outer provider', () => {
+    function BareHarness() {
+      const [fm, setFm] = useState<FmModuleV1 | undefined>({
+        version: '1.0',
+        moVe: [{ segment: 'GE', side: 'Right', movement: 'Squat', plane: 'Re', pre: 6 }],
+      });
+      return (
+        <>
+          <SessionFmPanel
+            earlier={earlier}
+            assessment={null}
+            fm={fm}
+            onFmChange={setFm}
+            readOnly={false}
+            density="desktop"
+            today="2026-12-03"
+          />
+          <pre data-testid="fm-json">{JSON.stringify(fm ?? null)}</pre>
+        </>
+      );
+    }
+    render(<BareHarness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue FM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove GE Squat' }));
+    expect(JSON.parse(screen.getByTestId('fm-json').textContent!)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(JSON.parse(screen.getByTestId('fm-json').textContent!)?.moVe).toEqual([
+      { segment: 'GE', side: 'Right', movement: 'Squat', plane: 'Re', pre: 6 },
+    ]);
+  });
 });

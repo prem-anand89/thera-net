@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { dmy } from '@/domain/assessment/sentences/secondary';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
 import {
   FM_PLANES,
@@ -143,7 +144,7 @@ export function FmSequenceCard({
               data-testid="fm-last-hypothesis"
               className="block text-xs text-[var(--muted)]"
             >
-              Last visit ({lastVisit.date}): <b className="text-[var(--ink)]">{lastLabel}</b>
+              Last visit ({dmy(lastVisit.date)}): <b className="text-[var(--ink)]">{lastLabel}</b>
             </span>
           )}
         </div>

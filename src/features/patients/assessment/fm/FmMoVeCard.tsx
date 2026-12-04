@@ -151,7 +151,7 @@ export function FmMoVeCard({
                         aria-label={`After ${g}`}
                         disabled={readOnly}
                         onClick={() => update((cur) => setPost(cur, c, c.post === g ? undefined : g))}
-                        className={`font-num inline-grid h-8 w-8 place-items-center rounded-md border border-[var(--border)] text-xs font-semibold ${PV_GRADE_CLS[gradeTone(g)]} ${c.post === g ? 'ring-2 ring-[var(--teal)]' : ''} disabled:opacity-60`}
+                        className={`font-num inline-grid h-8 w-8 max-tab:h-10 max-tab:w-10 place-items-center rounded-md border border-[var(--border)] text-xs font-semibold ${PV_GRADE_CLS[gradeTone(g)]} ${c.post === g ? 'ring-2 ring-[var(--teal)]' : ''} disabled:opacity-60`}
                       >
                         {g}
                       </button>

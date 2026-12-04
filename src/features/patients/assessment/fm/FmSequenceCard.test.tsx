@@ -270,6 +270,7 @@ describe('FM Card 4 — hypothesis & sequence', () => {
     expect(screen.getByTestId('fm-hypothesis').textContent).not.toContain(
       'from the planned sequence'
     );
+    expect(screen.getByTestId('fm-last-hypothesis').textContent).toContain('10 Nov 2026');
     expect(screen.getByTestId('fm-last-hypothesis').textContent).toContain(
       'La sequence · R · Ascending'
     );

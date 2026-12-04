@@ -60,7 +60,7 @@ export function FmWorkspace({
     >
       <nav
         aria-label="Jump to FM card"
-        className={`sticky z-10 -mx-3.5 -mt-3.5 flex flex-wrap gap-1.5 border-b border-[var(--border)]/80 bg-[var(--surface)]/95 px-3.5 py-2 backdrop-blur-sm tab:-mx-4 tab:-mt-4 tab:px-4 ${
+        className={`sticky z-10 -mx-3.5 -mt-3.5 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-[var(--border)]/80 bg-[var(--surface)]/95 px-3.5 py-2 backdrop-blur-sm tab:-mx-4 tab:-mt-4 tab:px-4 ${
           inPopup ? 'top-0 rounded-t-xl' : 'top-[calc(var(--app-header-h,3.5rem)+var(--assess-bar-h,5rem))]'
         }`}
       >
@@ -68,7 +68,7 @@ export function FmWorkspace({
           <a
             key={c.id}
             href={`#${c.id}`}
-            className="rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-xs font-semibold text-[var(--muted)] hover:text-[var(--teal)]"
+            className="shrink-0 whitespace-nowrap rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-xs font-semibold text-[var(--muted)] hover:text-[var(--teal)]"
           >
             {c.label}
           </a>

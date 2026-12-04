@@ -46,7 +46,7 @@ const SOURCE_LABELS: readonly { source: MoVeSuggestion['source']; label: string 
 const planeLabel = (p: FmPlane) => PLANE_LABEL[p] ?? p;
 
 const QUIET_SEL =
-  'h-8 rounded-md border border-transparent bg-transparent px-1 text-label hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
+  'h-8 max-tab:h-10 rounded-md border border-transparent bg-transparent px-1 text-label hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
 
 /** Inline movement name editor: keeps a local draft while typing and commits on blur or Enter. */
 function MoVeNameInput({
@@ -99,7 +99,7 @@ function MoVeNameInput({
           e.currentTarget.blur();
         }
       }}
-      className="h-8 w-full min-w-[120px] max-w-[260px] rounded-md border border-transparent bg-transparent px-1.5 text-label text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:bg-[var(--surface)] focus:outline-none"
+      className="h-8 max-tab:h-10 w-full min-w-[120px] max-w-[260px] rounded-md border border-transparent bg-transparent px-1.5 text-label text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:bg-[var(--surface)] focus:outline-none"
     />
   );
 }
@@ -126,6 +126,7 @@ export function FmMoVeListCard({
   const segChoices: readonly FmSegment[] = card1Segs.length ? card1Segs : FM_SEGMENTS;
 
   const [adding, setAdding] = useState(false);
+  const addMoveRef = useRef<HTMLInputElement>(null);
   const [editError, setEditError] = useState('');
   const [draft, setDraft] = useState<{ segment: FmSegment; side: '' | FmRowSide; movement: string }>({
     segment: segChoices[0] ?? 'GE',
@@ -133,8 +134,25 @@ export function FmMoVeListCard({
     movement: '',
   });
 
+  useEffect(() => {
+    if (adding) addMoveRef.current?.focus();
+  }, [adding]);
+
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
     onChange((prev) => withFm(prev, fn(readFm(prev))));
+
+  function submitNewTest() {
+    if (!draft.movement.trim()) return;
+    update((cur) =>
+      addMoVe(cur, {
+        segment: draft.segment,
+        ...(draft.side ? { side: draft.side as FmRowSide } : {}),
+        movement: draft.movement,
+      })
+    );
+    setDraft({ ...draft, movement: '' });
+    setAdding(false);
+  }
 
   function applyIdentityEdit(
     oldKey: string,
@@ -291,7 +309,7 @@ export function FmMoVeListCard({
                               })
                             )
                           }
-                          className={`h-8 rounded-md border bg-transparent px-1.5 text-xs hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${r.plane ? 'border-transparent font-semibold text-[var(--ink)]' : 'border-dashed border-[var(--border)] text-[var(--muted)]'}`}
+                          className={`h-8 max-tab:h-10 rounded-md border bg-transparent px-1.5 text-xs hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${r.plane ? 'border-transparent font-semibold text-[var(--ink)]' : 'border-dashed border-[var(--border)] text-[var(--muted)]'}`}
                         >
                           <option value="">—</option>
                           {FM_PLANES.map((p) => (
@@ -410,7 +428,7 @@ export function FmMoVeListCard({
                 aria-label="Test segment"
                 value={draft.segment}
                 onChange={(e) => setDraft({ ...draft, segment: e.target.value as FmSegment })}
-                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+                className="h-8 max-tab:h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
               >
                 {segChoices.map((s) => (
                   <option key={s} value={s}>
@@ -424,7 +442,7 @@ export function FmMoVeListCard({
                 onChange={(e) =>
                   setDraft({ ...draft, side: e.target.value as '' | FmRowSide })
                 }
-                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+                className="h-8 max-tab:h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
               >
                 <option value="">—</option>
                 <option value="Right">R</option>
@@ -432,27 +450,24 @@ export function FmMoVeListCard({
                 <option value="Bilateral">Both</option>
               </select>
               <input
+                ref={addMoveRef}
                 aria-label="Test movement"
                 placeholder="e.g. Squat"
                 value={draft.movement}
                 onChange={(e) => setDraft({ ...draft, movement: e.target.value })}
-                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    submitNewTest();
+                  }
+                }}
+                className="h-8 max-tab:h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
               />
               <Button
                 type="button"
                 disabled={!draft.movement.trim()}
-                onClick={() => {
-                  update((cur) =>
-                    addMoVe(cur, {
-                      segment: draft.segment,
-                      ...(draft.side ? { side: draft.side as FmRowSide } : {}),
-                      movement: draft.movement,
-                    })
-                  );
-                  setDraft({ ...draft, movement: '' });
-                  setAdding(false);
-                }}
-                className="min-h-8 rounded-lg bg-[var(--teal)] px-3 font-semibold text-white disabled:opacity-40"
+                onClick={submitNewTest}
+                className="min-h-8 max-tab:min-h-10 rounded-lg bg-[var(--teal)] px-3 font-semibold text-white disabled:opacity-40"
               >
                 Add
               </Button>
