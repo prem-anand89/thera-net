@@ -177,7 +177,7 @@ describe('suggestPlane (owner-approved plane table 2026-12-04)', () => {
 
   it('returns undefined for functional tests, spine rotation, and unlisted segments', () => {
     expect(suggestPlane('GE', 'Squat')).toBeUndefined();
-    expect(suggestPlane('HU', 'Resisted Supraspinatus')).toBeUndefined();
+    expect(suggestPlane('HU', 'Resisted Serratus anterior')).toBeUndefined();
     expect(suggestPlane('LU', 'Rotation (R)')).toBeUndefined();
     expect(suggestPlane('PE', 'Flexion')).toBeUndefined();
   });
@@ -211,6 +211,8 @@ describe('suggestPlane — shoulder functional tests and resisted strength (owne
     expect(suggestPlane('CL', 'Resisted Deep neck flexors')).toBe('An');
     expect(suggestPlane('LU', 'Resisted Trunk extensors')).toBe('Re');
     expect(suggestPlane('SC', 'Resisted Serratus anterior')).toBeUndefined();
+    expect(suggestPlane('HU', 'Resisted Supraspinatus')).toBe('La');
+    expect(suggestPlane('SC', 'Resisted Supraspinatus')).toBe('La');
   });
 });
 

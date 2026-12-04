@@ -73,7 +73,8 @@ const RULES_BY_SEGMENT: Readonly<Partial<Record<FmSegment, readonly Rule[]>>> = 
 /**
  * A resisted strength test is named by its muscle group ("Resisted Hip abductors"): read it as the movement the muscle
  * makes, then use the segment's rule as for any movement (owner, 2026-12-04). Specific words first (dorsiflexors before
- * flexors). A muscle with no single movement (Serratus anterior, Supraspinatus) gets no suggestion.
+ * flexors). Supraspinatus is read as abduction; a muscle with no single
+ * movement (Serratus anterior) gets no suggestion.
  */
 const MUSCLE_TO_MOVEMENT: readonly (readonly [RegExp, string])[] = [
   [/dorsi[- ]?flexors?/i, 'dorsiflexion'],
@@ -82,7 +83,7 @@ const MUSCLE_TO_MOVEMENT: readonly (readonly [RegExp, string])[] = [
   [/internal rotators?/i, 'internal rotation'],
   [/invertors?/i, 'inversion'],
   [/evertors?/i, 'eversion'],
-  [/abductors?/i, 'abduction'],
+  [/abductors?|supraspinatus/i, 'abduction'],
   [/adductors?/i, 'adduction'],
   [/quadriceps|\bquads?\b/i, 'extension'],
   [/hamstrings?/i, 'flexion'],
