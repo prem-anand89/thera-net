@@ -36,18 +36,18 @@ export const areaPatch = (area: ComplaintAreaKey): Row => ({ ...historyAreaField
 
 export interface NewHistoryEvent {
   kind: 'Surgery' | 'Injury' | 'Past pain';
-  area: ComplaintAreaKey;
+  area?: ComplaintAreaKey;
   side?: 'Left' | 'Right' | 'Bilateral';
   /** Partial ISO date: a year, or year-month. */
   date?: string;
   detail?: string;
 }
 
-/** A new Core history row from FM's "+ Add event" (a past-pain row starts at its own status). */
+/** A new Core history row from FM Card 2 (may start empty and be filled in the Edit view). */
 export function addHistoryEvent(h: HistoryV14, e: NewHistoryEvent): HistoryV14 {
   const list: HistoryListKey = e.kind === 'Surgery' ? 'surgeries' : e.kind === 'Injury' ? 'traumas' : 'previousPainHistory';
   const row: Row = {
-    ...historyAreaFields(e.area),
+    ...(e.area ? historyAreaFields(e.area) : {}),
     ...(e.side ? { side: e.side } : {}),
     ...(e.date?.trim() ? { date: e.date.trim() } : {}),
     ...(e.detail?.trim() ? { detail: e.detail.trim() } : {}),

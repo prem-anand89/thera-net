@@ -15,7 +15,7 @@ import {
   type ComplaintAreaKey,
 } from '@/domain/assessment/payload';
 import { regionLabel } from '@/domain/assessment/regions';
-import { fmHistoryRows, type FmHistoryRow } from '@/domain/fm/fmHistory';
+import { fmHistoryRows, type FmHistoryRow, type HistoryListKey } from '@/domain/fm/fmHistory';
 import {
   addHistoryEvent,
   areaPatch,
@@ -144,14 +144,6 @@ export function FmHistoryCard({
   const notifyRemove = useUndoRemove();
   const rows = fmHistoryRows(payload.history);
   const editable = !readOnly && Boolean(onChange);
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState<{
-    kind: NewHistoryEvent['kind'];
-    area?: ComplaintAreaKey;
-    side: string;
-    date: string;
-    detail: string;
-  }>({ kind: 'Injury', side: '', date: '', detail: '' });
 
   const [openRows, setOpenRows] = useState<Set<string>>(() => new Set());
   const rowKey = (r: FmHistoryRow) => `${r.ref.list}${r.ref.index}`;
@@ -179,6 +171,14 @@ export function FmHistoryCard({
     keepOpen(r);
     edit((h) => patchHistoryRow(h, r.ref, p));
   };
+
+  function addKind(kind: NewHistoryEvent['kind']) {
+    const list: HistoryListKey =
+      kind === 'Surgery' ? 'surgeries' : kind === 'Injury' ? 'traumas' : 'previousPainHistory';
+    const nextIndex = payload.history[list]?.length ?? 0;
+    setOpenRows((cur) => new Set(cur).add(`${list}${nextIndex}`));
+    edit((h) => addHistoryEvent(h, { kind }));
+  }
 
   function remove(r: FmHistoryRow) {
     const before = payload.history;
@@ -224,18 +224,11 @@ export function FmHistoryCard({
   );
   const sideCell = (r: FmHistoryRow) =>
     editable ? (
-      <select
-        aria-label={`${label(r)} side`}
-        value={r.side ?? ''}
-        onChange={(e) => patch(r, { side: e.target.value || undefined })}
-        className={selCls}
-      >
-        <option value="">Side…</option>
-        <option value="Left">Left</option>
-        <option value="Right">Right</option>
-        <option value="Bilateral">Both</option>
-        <option value="N/A">Central</option>
-      </select>
+      <HistorySidePills
+        label={label(r)}
+        value={r.side}
+        onPick={(side) => patch(r, { side })}
+      />
     ) : (
       sideOf(r.side) || '—'
     );
@@ -424,83 +417,17 @@ export function FmHistoryCard({
       )}
 
       {editable && (
-        <div className="space-y-2">
-          <Button
-            type="button"
-            aria-expanded={adding}
-            onClick={() => setAdding((v) => !v)}
-            className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
-          >
-            + Add event
-          </Button>
-          {adding && (
-            <div
-              role="group"
-              aria-label="New history event"
-              className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] p-2.5"
+        <div className="flex flex-wrap items-center gap-2">
+          {(['Surgery', 'Injury', 'Past pain'] as const).map((kind) => (
+            <Button
+              key={kind}
+              type="button"
+              onClick={() => addKind(kind)}
+              className="min-h-8 rounded-full border border-dashed border-[var(--teal)] px-3 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-light)]"
             >
-              <select
-                aria-label="Event type"
-                value={draft.kind}
-                onChange={(e) =>
-                  setDraft({ ...draft, kind: e.target.value as NewHistoryEvent['kind'] })
-                }
-                className={selCls}
-              >
-                {(['Surgery', 'Injury', 'Past pain'] as const).map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-              <AreaSelect
-                label="Event area"
-                value={draft.area}
-                onPick={(a) => setDraft({ ...draft, area: a })}
-              />
-              <HistorySidePills
-                label="Event"
-                value={draft.side || undefined}
-                onPick={(side) => setDraft({ ...draft, side: side ?? '' })}
-              />
-              <input
-                aria-label="Event year"
-                placeholder="Year"
-                inputMode="numeric"
-                value={draft.date}
-                onChange={(e) => setDraft({ ...draft, date: e.target.value })}
-                className={`${selCls} w-20`}
-              />
-              <input
-                aria-label="Event detail"
-                placeholder="Detail (optional)"
-                value={draft.detail}
-                onChange={(e) => setDraft({ ...draft, detail: e.target.value })}
-                className={`${selCls} min-w-40 flex-1`}
-              />
-              <Button
-                type="button"
-                disabled={!draft.area}
-                onClick={() => {
-                  if (!draft.area) return;
-                  edit((h) =>
-                    addHistoryEvent(h, {
-                      kind: draft.kind,
-                      area: draft.area as ComplaintAreaKey,
-                      side: (draft.side || undefined) as NewHistoryEvent['side'],
-                      date: draft.date,
-                      detail: draft.detail,
-                    })
-                  );
-                  setDraft({ kind: draft.kind, side: '', date: '', detail: '' });
-                  setAdding(false);
-                }}
-                className="min-h-8 rounded-lg bg-[var(--teal)] px-3 text-xs font-semibold text-white disabled:opacity-40"
-              >
-                Add
-              </Button>
-            </div>
-          )}
+              + {kind}
+            </Button>
+          ))}
         </div>
       )}
     </section>

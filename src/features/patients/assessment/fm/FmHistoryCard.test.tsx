@@ -92,20 +92,27 @@ describe('FM Card 2 — editing in place', () => {
     expect(read().history.previousPainHistory).toHaveLength(1);
   });
 
-  it('+ Add event creates a Core history row and cancels "No relevant history"', () => {
+  it('+ Surgery / + Injury / + Past pain add an empty Core row straight into Edit view with side pills and outcome pills, and cancel "No relevant history"', () => {
     const p = emptyPayloadV14();
     p.statements = { noRelevantHistory: true } as never;
     render(<EditHarness initial={p} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Add event' }));
-    const add = screen.getByRole('button', { name: 'Add' });
-    expect(add.hasAttribute('disabled')).toBe(true); // needs an area
-    fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'Surgery' } });
-    fireEvent.change(screen.getByLabelText('Event area'), { target: { value: 'knee' } });
-    fireEvent.click(within(screen.getByRole('group', { name: 'Event side' })).getByRole('button', { name: 'Left' }));
-    fireEvent.change(screen.getByLabelText('Event year'), { target: { value: '2019' } });
-    fireEvent.change(screen.getByLabelText('Event detail'), { target: { value: 'Meniscectomy' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    expect(read().history.surgeries).toEqual([{ area: 'knee', region: 'Knee', side: 'Left', date: '2019', detail: 'Meniscectomy' }]);
+    expect(screen.queryByRole('button', { name: '+ Add event' })).toBeNull();
+    expect(screen.getByRole('button', { name: '+ Injury' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Past pain' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     expect(read().statements?.noRelevantHistory).toBeUndefined();
+    // Opens straight into the Edit view with area, HistorySidePills, date, detail and outcome pills
+    expect(screen.getByRole('group', { name: 'Surgery 1 recovery' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Surgery 1 area'), { target: { value: 'knee' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 side' })).getByRole('button', { name: 'Left' }));
+    const dateInp = screen.getByLabelText('Surgery 1 date');
+    fireEvent.change(dateInp, { target: { value: '2019' } });
+    fireEvent.blur(dateInp);
+    fireEvent.change(screen.getByLabelText('Surgery 1 detail'), { target: { value: 'Meniscectomy' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 recovery' })).getByRole('button', { name: 'Recovered' }));
+    expect(read().history.surgeries).toEqual([
+      { area: 'knee', region: 'Knee', side: 'Left', date: '2019', detail: 'Meniscectomy', recovery: 'Full' },
+    ]);
   });
 });
