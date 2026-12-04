@@ -49,11 +49,14 @@ export function FmMoVeCard({
   onChange,
   readOnly,
   session,
+  isPhone = false,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   session?: FmSessionRecheck;
+  /** Phone (< tab): stacked block per MoVe re-test row so there is no horizontal scrolling at 360px. */
+  isPhone?: boolean;
 }) {
   const fm = readFm(payload);
   const treated = recheckOrder(fm);
@@ -174,6 +177,57 @@ export function FmMoVeCard({
           >
             No movement tests yet — add them in Card 3 (MoVe).
           </p>
+        ) : isPhone ? (
+          <ul
+            aria-label="MoVe re-test rows"
+            className="divide-y divide-[var(--border)]/60 rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+          >
+            {rows.map((r) => {
+              const d = moVeChange(r);
+              return (
+                <li
+                  key={r.key}
+                  data-testid="fm-move-row"
+                  className="space-y-1.5 px-2.5 py-2"
+                >
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                    <span className="min-w-0 truncate">
+                      <b className="font-num text-[var(--ink)]">{r.segment}</b>
+                      {r.side ? ` ${sideLetter(r.side)}` : ''}
+                      {r.plane ? ` · ${PLANE_LABEL[r.plane] ?? r.plane}` : ''}
+                    </span>
+                    <span
+                      data-testid="fm-move-change"
+                      className={`ml-auto shrink-0 font-num font-semibold tabular-nums ${d === undefined ? 'text-[var(--muted)]' : d < 0 ? 'text-[var(--moss-strong)]' : d > 0 ? 'text-[var(--rust)]' : 'text-[var(--muted)]'}`}
+                    >
+                      {d === undefined
+                        ? '—'
+                        : d > 0
+                          ? `+${d}`
+                          : d === 0
+                            ? '0'
+                            : `−${Math.abs(d)}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 text-label font-medium text-[var(--ink)]">
+                      {r.movement}
+                    </span>
+                    <span className="font-num shrink-0 text-xs font-semibold tabular-nums text-[var(--muted)]">
+                      {r.pre !== undefined ? `${r.pre} →` : '— →'}
+                    </span>
+                    <ScoreInput
+                      label={`${r.segment} ${r.movement} post-treatment pain`}
+                      disabled={readOnly}
+                      value={r.post}
+                      bare
+                      onValue={(v) => update((cur) => setMoVe(cur, r, { post: v }))}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
             <table className="w-full min-w-[440px] border-collapse text-label">

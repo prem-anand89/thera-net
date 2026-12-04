@@ -14,14 +14,22 @@ afterEach(cleanup);
 function Harness({
   initial,
   earlier,
+  isPhone = false,
 }: {
   initial: AssessmentPayloadV14;
   earlier?: Parameters<typeof FmMoVeListCard>[0]['earlier'];
+  isPhone?: boolean;
 }) {
   const [payload, setPayload] = useState(initial);
   return (
     <AssessmentUndoProvider>
-      <FmMoVeListCard payload={payload} onChange={(u) => setPayload(u)} readOnly={false} earlier={earlier} />
+      <FmMoVeListCard
+        payload={payload}
+        onChange={(u) => setPayload(u)}
+        readOnly={false}
+        earlier={earlier}
+        isPhone={isPhone}
+      />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
@@ -174,6 +182,36 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(screen.queryByLabelText('Test movement')).toBeNull();
     expect(screen.getByLabelText('GE Step down segment').className).toContain('max-tab:h-10');
     expect(screen.getByLabelText('GE Step down name').className).toContain('max-tab:h-10');
+  });
+
+  it('phone layout renders one stacked block per test without a table or duplicate labels (N4)', () => {
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        moVe: [
+          { segment: 'SC', side: 'Right', movement: 'Abduction', pre: 6 },
+          { segment: 'HU', side: 'Right', movement: 'Behind back', plane: 'Ir', pre: 3 },
+        ],
+      },
+    };
+    render(<Harness initial={p} isPhone />);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByTestId('fm-movelist-row')).toHaveLength(2);
+    // Suggest chip, editing, duplicate blocking, and Undo all work with the same aria labels
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest: La' }));
+    expect(fmOf()?.moVe?.[0].plane).toBe('La');
+    fireEvent.change(screen.getByLabelText('SC Abduction pre pain'), { target: { value: '7' } });
+    expect(fmOf()?.moVe?.[0].pre).toBe(7);
+    fireEvent.change(screen.getByLabelText('SC Abduction segment'), { target: { value: 'HU' } });
+    const nameInp = screen.getByLabelText('HU Abduction name') as HTMLInputElement;
+    fireEvent.change(nameInp, { target: { value: 'Behind back' } });
+    fireEvent.blur(nameInp);
+    expect(screen.getByRole('status').textContent).toContain('already in the list');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove HU Abduction' }));
+    expect(fmOf()?.moVe).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(fmOf()?.moVe).toHaveLength(2);
   });
 
   it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order and sticks to the top', () => {

@@ -12,11 +12,19 @@ import { FmMoVeCard } from './FmMoVeCard';
 
 afterEach(cleanup);
 
-function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14; readOnly?: boolean }) {
+function Harness({
+  initial,
+  readOnly = false,
+  isPhone = false,
+}: {
+  initial: AssessmentPayloadV14;
+  readOnly?: boolean;
+  isPhone?: boolean;
+}) {
   const [payload, setPayload] = useState(initial);
   return (
     <AssessmentUndoProvider>
-      <FmMoVeCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} />
+      <FmMoVeCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} isPhone={isPhone} />
       <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
     </AssessmentUndoProvider>
   );
@@ -110,5 +118,23 @@ describe('FM Card 6 — Re-check', () => {
     fireEvent.click(footer.getByRole('button', { name: '+ Add aftercare / next-visit note' }));
     fireEvent.change(screen.getByLabelText('FM notes'), { target: { value: 'Hydrate well' } });
     expect(readFm(payloadOf())?.notes).toBe('Hydrate well');
+  });
+
+  it('phone layout renders stacked MoVe re-test blocks without a table or duplicate labels (N4)', () => {
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        moVe: [{ segment: 'GE', side: 'Right', movement: 'Knee flexion', plane: 'Re', pre: 6 }],
+      },
+    };
+    render(<Harness initial={p} isPhone />);
+    expect(screen.queryByRole('table')).toBeNull();
+    const row = screen.getByTestId('fm-move-row');
+    expect(row.textContent).toContain('GE R · Re');
+    expect(row.textContent).toContain('Knee flexion');
+    expect(row.textContent).toContain('6 →');
+    fireEvent.change(screen.getByLabelText('GE Knee flexion post-treatment pain'), { target: { value: '2' } });
+    expect(screen.getByTestId('fm-move-change').textContent).toBe('−4');
   });
 });

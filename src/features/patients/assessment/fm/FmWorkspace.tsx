@@ -103,6 +103,7 @@ export function FmWorkspace({
         onChange={onChange}
         readOnly={readOnly}
         earlier={visitKind === 'session' ? earlier : []}
+        isPhone={density === 'phone'}
       />
       <FmPvGrid
         payload={payload}
@@ -114,7 +115,13 @@ export function FmWorkspace({
         visitKind={visitKind}
       />
       <FmSequenceCard payload={payload} onChange={onChange} readOnly={readOnly} earlier={earlier} />
-      <FmMoVeCard payload={payload} onChange={onChange} readOnly={readOnly} session={sessionRecheck} />
+      <FmMoVeCard
+        payload={payload}
+        onChange={onChange}
+        readOnly={readOnly}
+        session={sessionRecheck}
+        isPhone={density === 'phone'}
+      />
     </div>
   );
 }

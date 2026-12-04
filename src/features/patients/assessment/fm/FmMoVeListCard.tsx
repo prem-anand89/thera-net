@@ -52,10 +52,12 @@ const QUIET_SEL =
 function MoVeNameInput({
   value,
   ariaLabel,
+  isPhone = false,
   onCommit,
 }: {
   value: string;
   ariaLabel: string;
+  isPhone?: boolean;
   onCommit: (next: string) => boolean;
 }) {
   const [draft, setDraft] = useState(value);
@@ -99,7 +101,9 @@ function MoVeNameInput({
           e.currentTarget.blur();
         }
       }}
-      className="h-8 max-tab:h-10 w-full min-w-[120px] max-w-[260px] rounded-md border border-transparent bg-transparent px-1.5 text-label text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:bg-[var(--surface)] focus:outline-none"
+      className={`h-8 max-tab:h-10 w-full rounded-md border border-transparent bg-transparent px-1.5 text-label text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:bg-[var(--surface)] focus:outline-none ${
+        isPhone ? 'min-w-0 font-medium' : 'min-w-[120px] max-w-[260px]'
+      }`}
     />
   );
 }
@@ -109,12 +113,15 @@ export function FmMoVeListCard({
   onChange,
   readOnly,
   earlier = [],
+  isPhone = false,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Passed only on session notes so last-visit MoVe chips appear there. */
   earlier?: readonly EarlierVisit[];
+  /** Phone (< tab): stacked block per test so there is no horizontal scrolling at 360px. */
+  isPhone?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
   const fm = readFm(payload);
@@ -222,6 +229,139 @@ export function FmMoVeListCard({
         >
           No movement tests added yet — tap a suggestion above or add a test below.
         </p>
+      ) : isPhone ? (
+        <ul
+          aria-label="Movement verification tests"
+          className="divide-y divide-[var(--border)]/60 rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+        >
+          {rows.map((r) => {
+            const suggested = !r.plane ? suggestPlane(r.segment, r.movement) : undefined;
+            return (
+              <li
+                key={r.key}
+                data-testid="fm-movelist-row"
+                className="space-y-1.5 px-2.5 py-2"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {readOnly ? (
+                    <span className="text-label">
+                      <b className="font-num">{r.segment}</b> {sideLetter(r.side)}
+                    </span>
+                  ) : (
+                    <>
+                      <select
+                        aria-label={`${r.segment} ${r.movement} segment`}
+                        value={r.segment}
+                        onChange={(e) =>
+                          applyIdentityEdit(r.key, { segment: e.target.value as FmSegment })
+                        }
+                        className="h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 font-num text-label font-bold text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
+                      >
+                        {FM_SEGMENTS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label={`${r.segment} ${r.movement} side`}
+                        value={r.side ?? ''}
+                        onChange={(e) =>
+                          applyIdentityEdit(r.key, {
+                            side: (e.target.value || null) as FmRowSide | null,
+                          })
+                        }
+                        className="h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 text-label text-[var(--muted)] focus:border-[var(--teal)] focus:outline-none"
+                      >
+                        <option value="">—</option>
+                        <option value="Right">R</option>
+                        <option value="Left">L</option>
+                        <option value="Bilateral">Both</option>
+                      </select>
+                    </>
+                  )}
+                  <select
+                    aria-label={`${r.segment} ${r.movement} FM plane`}
+                    disabled={readOnly}
+                    value={r.plane ?? ''}
+                    onChange={(e) =>
+                      update((cur) =>
+                        setMoVe(cur, r, {
+                          plane: (e.target.value || null) as FmPlane | null,
+                        })
+                      )
+                    }
+                    className={`h-10 rounded-md border bg-[var(--surface)] px-2 text-xs focus:border-[var(--teal)] focus:outline-none disabled:opacity-60 ${
+                      r.plane
+                        ? 'border-[var(--border)] font-semibold text-[var(--ink)]'
+                        : 'border-dashed border-[var(--border)] text-[var(--muted)]'
+                    }`}
+                  >
+                    <option value="">—</option>
+                    {FM_PLANES.map((p) => (
+                      <option key={p} value={p}>
+                        {planeLabel(p)}
+                      </option>
+                    ))}
+                  </select>
+                  {!readOnly && suggested && (
+                    <ChipButton
+                      selected={false}
+                      dashed
+                      onClick={() => update((cur) => setMoVe(cur, r, { plane: suggested }))}
+                    >
+                      Suggest: {planeLabel(suggested)}
+                    </ChipButton>
+                  )}
+                  {!readOnly && (
+                    <Button
+                      type="button"
+                      aria-label={`Remove ${r.segment} ${r.movement}`}
+                      onClick={() => {
+                        const before = fm;
+                        update((cur) => removeMoVe(cur, r.key));
+                        notifyRemove(`${r.segment} ${r.movement}`, () =>
+                          onChange((prev) =>
+                            withFm(prev, restoreFmKeys(readFm(prev), before, ['moVe']))
+                          )
+                        );
+                      }}
+                      className="ml-auto min-h-10 min-w-10 text-xs text-[var(--muted)]/75 hover:text-[var(--rust)]"
+                    >
+                      ✕
+                    </Button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {readOnly ? (
+                    <span className="min-w-0 flex-1 text-label font-medium text-[var(--ink)]">
+                      {r.movement}
+                    </span>
+                  ) : (
+                    <div className="min-w-0 flex-1">
+                      <MoVeNameInput
+                        value={r.movement}
+                        ariaLabel={`${r.segment} ${r.movement} name`}
+                        isPhone
+                        onCommit={(movement) => applyIdentityEdit(r.key, { movement })}
+                      />
+                    </div>
+                  )}
+                  <span className="shrink-0 text-hint font-semibold text-[var(--muted)]">
+                    Pain before
+                  </span>
+                  <ScoreInput
+                    label={`${r.segment} ${r.movement} pre pain`}
+                    disabled={readOnly}
+                    value={r.pre}
+                    bare
+                    onValue={(v) => update((cur) => setMoVe(cur, r, { pre: v }))}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
           <table className="w-full min-w-[440px] border-collapse text-label">
