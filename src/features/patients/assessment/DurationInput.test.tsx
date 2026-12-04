@@ -75,6 +75,17 @@ describe('DurationInput', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('a unit picked before the number wins over the old band\'s unit', () => {
+    const onChange = vi.fn();
+    render(<Controlled legacyBand="1-4 weeks" onChange={onChange} />);
+    const unit = screen.getByLabelText('Since unit') as HTMLSelectElement;
+    fireEvent.change(unit, { target: { value: 'months' } });
+    expect(unit.value).toBe('months');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Since number'), { target: { value: '3' } });
+    expect(onChange).toHaveBeenLastCalledWith({ n: 3, unit: 'months' });
+  });
+
   it('clearing the number calls onChange(null)', () => {
     const onChange = vi.fn();
     render(<Controlled initial={{ n: 6, unit: 'weeks' }} onChange={onChange} />);

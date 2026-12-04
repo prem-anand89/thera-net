@@ -182,4 +182,16 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(sessionNav.className).toContain('sticky');
     expect(sessionNav.className).toContain('top-0');
   });
+
+  it('shows a Both-sided row as Both and can set it back', () => {
+    const p = emptyPayloadV14();
+    p.modules = { fm: { version: '1.0', moVe: [{ segment: 'LU', side: 'Bilateral', movement: 'Forward bend' }] } };
+    render(<Harness initial={p} />);
+    const side = screen.getByLabelText('LU Forward bend side') as HTMLSelectElement;
+    expect(side.value).toBe('Bilateral');
+    fireEvent.change(side, { target: { value: 'Left' } });
+    expect(fmOf()?.moVe?.[0].side).toBe('Left');
+    fireEvent.change(screen.getByLabelText('LU Forward bend side'), { target: { value: 'Bilateral' } });
+    expect(fmOf()?.moVe?.[0].side).toBe('Bilateral');
+  });
 });

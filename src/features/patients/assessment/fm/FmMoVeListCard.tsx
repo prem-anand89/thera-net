@@ -127,9 +127,9 @@ export function FmMoVeListCard({
 
   const [adding, setAdding] = useState(false);
   const [editError, setEditError] = useState('');
-  const [draft, setDraft] = useState<{ segment: FmSegment; side: '' | 'Right' | 'Left'; movement: string }>({
+  const [draft, setDraft] = useState<{ segment: FmSegment; side: '' | FmRowSide; movement: string }>({
     segment: segChoices[0] ?? 'GE',
-    side: card1[0]?.side === 'Left' ? 'Left' : card1[0]?.side === 'Right' ? 'Right' : '',
+    side: card1[0]?.side ?? '',
     movement: '',
   });
 
@@ -262,6 +262,7 @@ export function FmMoVeListCard({
                             <option value="">—</option>
                             <option value="Right">R</option>
                             <option value="Left">L</option>
+                            <option value="Bilateral">Both</option>
                           </select>
                         </span>
                       )}
@@ -421,13 +422,14 @@ export function FmMoVeListCard({
                 aria-label="Test side"
                 value={draft.side}
                 onChange={(e) =>
-                  setDraft({ ...draft, side: e.target.value as '' | 'Right' | 'Left' })
+                  setDraft({ ...draft, side: e.target.value as '' | FmRowSide })
                 }
                 className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1"
               >
                 <option value="">—</option>
                 <option value="Right">R</option>
                 <option value="Left">L</option>
+                <option value="Bilateral">Both</option>
               </select>
               <input
                 aria-label="Test movement"

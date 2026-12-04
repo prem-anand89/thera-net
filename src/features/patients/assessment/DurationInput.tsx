@@ -51,10 +51,11 @@ export function DurationInput({
 }) {
   const legacy = !value ? bandPlaceholder(legacyBand) : null;
   const fallbackUnit: SinceUnit = defaultUnit ?? (units.includes('weeks') ? 'weeks' : units[0]);
-  const [unitDraft, setUnitDraft] = useState<SinceUnit>(fallbackUnit);
+  // The unit the therapist picked; null until they pick one, so an old band's unit can show as the hint.
+  const [pickedUnit, setPickedUnit] = useState<SinceUnit | null>(null);
   const [toDraft, setToDraft] = useState<string | null>(null);
 
-  const unit: SinceUnit = value?.unit ?? legacy?.unit ?? unitDraft;
+  const unit: SinceUnit = value?.unit ?? pickedUnit ?? legacy?.unit ?? fallbackUnit;
   const unitOptions = UNITS.filter((u) => units.includes(u) || u === value?.unit || u === legacy?.unit);
   const showTo = value?.to !== undefined;
   const toDisplay = toDraft !== null ? toDraft : value?.to !== undefined ? String(value.to) : '';
@@ -128,7 +129,7 @@ export function DurationInput({
         value={unit}
         onChange={(e) => {
           const nextUnit = e.target.value as SinceUnit;
-          setUnitDraft(nextUnit);
+          setPickedUnit(nextUnit);
           if (value?.n) {
             emit(value.n, nextUnit, value.to);
           }
