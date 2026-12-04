@@ -96,10 +96,12 @@ describe('FM Card 1 — segments', () => {
     expect(codes.map((c) => c.textContent?.replace('✕', ''))).toEqual(['TA', 'GE', 'LU']);
     expect(pri().getAllByTestId('fm-seg-row')).toHaveLength(2); // TA and GE share the primary row
     expect(pri().queryByText(/Chief complaint/)).toBeNull(); // no "↳ Chief complaint" under each segment
-    expect(pri().getByTestId('fm-duration-band').textContent).toContain('over 6 months'); // an older band-only duration stays visible
+    expect(pri().queryByTestId('fm-duration-band')).toBeNull();
+    expect((pri().getByLabelText('TA duration number') as HTMLInputElement).placeholder).toBe('6+');
+    expect((pri().getByLabelText('TA duration unit') as HTMLSelectElement).value).toBe('months');
     expect((pri().getByLabelText('TA trauma and onset') as HTMLSelectElement).value).toBe('Sudden');
-    expect((pri().getByLabelText('TA pain') as HTMLInputElement).value).toBe('6');
-    expect(pri().queryByLabelText('GE pain')).toBeNull(); // one pain for the complaint
+    expect((pri().getByLabelText('TA pain now') as HTMLInputElement).value).toBe('6');
+    expect(pri().queryByLabelText('GE pain now')).toBeNull(); // one pain for the complaint
     const con = within(screen.getByTestId('fm-group-PaConc'));
     expect(con.getByLabelText('LU severity')).toBeTruthy();
     // Painful movements: one line that opens a menu; nothing is listed until it is opened.
@@ -123,24 +125,28 @@ describe('FM Card 1 — segments', () => {
     open(ankle());
     fireEvent.change(pri().getByLabelText('TA trauma and onset'), { target: { value: 'Insidious' } });
     expect(read().chiefComplaint.onset).toBe('Insidious');
-    fireEvent.change(pri().getByLabelText('TA duration'), { target: { value: '8' } });
+    fireEvent.change(pri().getByLabelText('TA duration number'), { target: { value: '8' } });
     fireEvent.change(pri().getByLabelText('TA duration unit'), { target: { value: 'months' } });
     expect(read().chiefComplaint.sinceExact).toEqual({ n: 8, unit: 'months' });
     expect(read().chiefComplaint.since).toBe('6+ months');
-    fireEvent.change(pri().getByLabelText('TA duration'), { target: { value: '' } });
+    fireEvent.change(pri().getByLabelText('TA duration number'), { target: { value: '' } });
     expect(read().chiefComplaint.sinceExact).toBeUndefined();
+    fireEvent.change(pri().getByLabelText('TA Rec/Con'), { target: { value: 'Con' } });
+    expect(read().chiefComplaint.painProfile?.pattern).toBe('Constant');
   });
 
   it('pain and painful movements are the complaint\'s own: typed here, they change the Chief complaint', () => {
     const p = emptyPayloadV14();
     p.chiefComplaint = { ...p.chiefComplaint, complaintAreas: ['knee'], anatomicalRegion: 'Knee', side: 'Right' };
     open(p);
-    const field = pri().getByLabelText('GE pain') as HTMLInputElement;
+    const field = pri().getByLabelText('GE pain now') as HTMLInputElement;
     expect(field.type).toBe('text');
     fireEvent.change(field, { target: { value: '7x' } });
     expect(read().chiefComplaint.painProfile?.nrs.current).toBe(7);
     fireEvent.change(field, { target: { value: '99' } });
     expect(read().chiefComplaint.painProfile?.nrs.current).toBe(10);
+    fireEvent.change(pri().getByLabelText('GE pain max'), { target: { value: '9' } });
+    expect(read().chiefComplaint.painProfile?.nrs.worst).toBe(9);
     fireEvent.click(pri().getByRole('button', { name: 'GE movements' }));
     const menu = () => within(screen.getByRole('group', { name: 'GE painful movements' }));
     expect(menu().getByText('Common for knee')).toBeTruthy();
@@ -276,7 +282,7 @@ describe('FM Card 1 — header and phone layout', () => {
     expect(screen.getAllByTestId('fm-seg-row')).toHaveLength(3);
     const group = within(screen.getByTestId('fm-group-SiPa'));
     expect(group.getByText('Since')).toBeTruthy();
-    fireEvent.change(group.getByLabelText('TA pain'), { target: { value: '3' } });
+    fireEvent.change(group.getByLabelText('TA pain now'), { target: { value: '3' } });
     expect(read().chiefComplaint.painProfile?.nrs.current).toBe(3);
   });
 });

@@ -347,6 +347,8 @@ export interface FmSeedRow {
   role: 'SiPa' | 'PaConc';
   main?: boolean;
   radiates?: boolean;
+  /** The secondary complaint's id for a PaConc row, so two concurrent complaints on the same segment stay distinct. */
+  complaintId?: string;
 }
 
 function fmSide(seg: StecSegment, side: string | undefined): FmSeedRow['side'] {
@@ -355,6 +357,7 @@ function fmSide(seg: StecSegment, side: string | undefined): FmSeedRow['side'] {
 }
 
 interface ComplaintLike {
+  id?: string;
   complaintAreas?: readonly unknown[];
   radiatesTo?: readonly unknown[];
   radiationSide?: string;
@@ -362,7 +365,8 @@ interface ComplaintLike {
 }
 
 /** FM Segmental assessment seed (owner, 2026-12-02): every primary-complaint segment is SiPa (main first,
- *  radiation destinations too), every secondary-complaint segment is PaConc. One row per segment and side. */
+ *  radiation destinations too), every secondary-complaint segment is PaConc. One row per segment and side
+ *  (and per secondary complaint id for PaConc). */
 export function fmSegmentsForComplaint(
   primary: ComplaintLike & { primaryComplaint?: readonly string[] },
   secondaries: readonly ComplaintLike[] = [],
@@ -370,7 +374,7 @@ export function fmSegmentsForComplaint(
   const rows: FmSeedRow[] = [];
   const seen = new Set<string>();
   const add = (row: FmSeedRow) => {
-    const id = `${row.segment}|${row.side}`;
+    const id = row.role === 'PaConc' ? `${row.segment}|${row.side}|${row.complaintId ?? ''}` : `${row.segment}|${row.side}`;
     if (seen.has(id)) return;
     seen.add(id);
     rows.push(row);
@@ -390,7 +394,7 @@ export function fmSegmentsForComplaint(
   for (const s of secondaries) {
     for (const a of cleanAreas(s.complaintAreas)) {
       const seg = COMPLAINT_AREAS[a].segment;
-      add({ segment: seg, side: fmSide(seg, s.side), role: 'PaConc' });
+      add({ segment: seg, side: fmSide(seg, s.side), role: 'PaConc', ...(s.id ? { complaintId: s.id } : {}) });
     }
   }
   return rows;

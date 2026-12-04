@@ -43,14 +43,20 @@ export interface FmSegmentRow {
   /** The concurrent complaint a PaConc row belongs to (its secondary complaint id). */
   complaintId?: string;
   duration?: string;
-  /** The exact duration the complaint holds (number + unit), when there is one. */
-  durationExact?: { n: number; unit: SinceUnit };
+  /** The stored legacy `since` band, for placeholder display when `durationExact` is absent. */
+  sinceBand?: ChiefComplaintV14['since'];
+  /** The exact duration the complaint holds (number + unit + optional upper bound), when there is one. */
+  durationExact?: { n: number; unit: SinceUnit; to?: number };
+  /** Optional first-episode duration. */
+  firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+  /** Primary complaint's episode pattern (controls First started visibility). */
+  episodePattern?: ChiefComplaintV14['episodePattern'];
   /** True when the duration is worked out from the injury / surgery date (edit the date in Core, not here). */
   durationDerived?: boolean;
   /** The complaint's onset as Core stores it (Insidious = Gradual, Sudden, Post-Surgical, Flare-up). */
   onset?: string;
   trauma?: 'Yes' | 'No';
-  /** The chart's Rec / Con: Intermittent pain reads Rec, Constant reads Con (the Chief complaint's pain pattern; concurrent complaints have none). */
+  /** The chart's Rec / Con: Intermittent pain reads Rec, Constant reads Con. */
   recCon?: 'Rec' | 'Con';
   /** An Int row's own VRS (FM-only). Complaint rows share their complaint's pain: see `fmComplaintGroups`. */
   vrs?: number;
@@ -66,10 +72,10 @@ const rowSide = (s: string): FmRowSide | undefined =>
 
 const durationOf = (c: {
   since?: string;
-  sinceExact?: { n: number; unit: string };
+  sinceExact?: { n: number; unit: string; to?: number };
 }): string | undefined => {
   const text = c.sinceExact
-    ? sinceExactText(c.sinceExact.n, c.sinceExact.unit)
+    ? sinceExactText(c.sinceExact.n, c.sinceExact.unit, c.sinceExact.to)
     : sinceText(c.since);
   return text || undefined;
 };
@@ -96,13 +102,16 @@ export function fmSegmentRows(
     const side = rowSide(seed.side);
     const secondary =
       seed.role === 'PaConc'
-        ? (cc.secondaryComplaints ?? []).find((s) =>
-            cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === seed.segment)
-          )
+        ? seed.complaintId
+          ? (cc.secondaryComplaints ?? []).find((s) => s.id === seed.complaintId)
+          : (cc.secondaryComplaints ?? []).find((s) =>
+              cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === seed.segment)
+            )
         : undefined;
     const source = secondary ?? cc;
+    const pattern = secondary ? secondary.pattern : cc.painProfile?.pattern;
     rows.push({
-      key: `${segment}|${side ?? ''}|${seed.role}`,
+      key: `${segment}|${side ?? ''}|${seed.role}${secondary ? `|${secondary.id}` : ''}`,
       segment,
       ...(side ? { side } : {}),
       role: seed.role,
@@ -111,11 +120,14 @@ export function fmSegmentRows(
       fromCore: true,
       ...(secondary ? { complaintId: secondary.id } : {}),
       duration: durationOf(source),
+      ...(source.since ? { sinceBand: source.since } : {}),
       ...(source.sinceExact ? { durationExact: source.sinceExact } : {}),
+      ...(source.firstEpisode ? { firstEpisode: source.firstEpisode } : {}),
+      ...(!secondary && cc.episodePattern ? { episodePattern: cc.episodePattern } : {}),
       ...(!secondary && cc.sinceDerivedFrom ? { durationDerived: true } : {}),
       ...(source.onset ? { onset: source.onset } : {}),
       trauma: traumaOf(source.onset),
-      ...(!secondary && cc.painProfile?.pattern ? { recCon: cc.painProfile.pattern === 'Constant' ? ('Con' as const) : ('Rec' as const) } : {}),
+      ...(pattern ? { recCon: pattern === 'Constant' ? ('Con' as const) : ('Rec' as const) } : {}),
       painful: [],
     });
   }
@@ -150,6 +162,7 @@ export interface FmComplaintGroup {
   /** The row whose side stands for the complaint's side (none when every segment is midline). */
   sideRow?: FmSegmentRow;
   pain?: number;
+  painMax?: number;
   severity?: FmSeverity;
   painful: string[];
 }
@@ -171,9 +184,11 @@ export function fmComplaintGroups(
   const primary = rows.filter((r) => r.role === 'SiPa');
   if (primary.length) {
     const nrs = cc.painProfile?.nrs.current;
+    const worst = cc.painProfile?.nrs.worst;
     groups.push(
       make('SiPa', 'SiPa', primary, {
         ...(nrs !== undefined ? { pain: nrs } : {}),
+        ...(worst !== undefined ? { painMax: worst } : {}),
         painful: [...(cc.painProfile?.aggravating ?? [])],
       })
     );
@@ -220,6 +235,35 @@ export function setGroupPain(p: AssessmentPayloadV14, g: FmComplaintGroup, v: nu
   const { current: _c, ...nrs } = pp.nrs;
   void _c;
   return { ...p, chiefComplaint: { ...p.chiefComplaint, painProfile: { ...pp, nrs: n === undefined ? nrs : { ...nrs, current: n } } } };
+}
+
+/** The complaint's pain max (0–10; `null` clears): the Chief complaint's NRS worst. */
+export function setGroupPainMax(p: AssessmentPayloadV14, g: FmComplaintGroup, v: number | null): AssessmentPayloadV14 {
+  if (g.role !== 'SiPa') return p;
+  const n = v === null ? undefined : Math.max(0, Math.min(10, Math.round(v)));
+  const pp = p.chiefComplaint.painProfile ?? emptyPain();
+  const { worst: _w, ...nrs } = pp.nrs;
+  void _w;
+  return { ...p, chiefComplaint: { ...p.chiefComplaint, painProfile: { ...pp, nrs: n === undefined ? nrs : { ...nrs, worst: n } } } };
+}
+
+/** The complaint's Rec / Con (Intermittent / Constant; `null` clears). */
+export function setGroupRecCon(p: AssessmentPayloadV14, g: FmComplaintGroup, v: 'Rec' | 'Con' | null): AssessmentPayloadV14 {
+  const pattern = v === 'Con' ? ('Constant' as const) : v === 'Rec' ? ('Intermittent' as const) : undefined;
+  if (g.role === 'SiPa') {
+    const pp = p.chiefComplaint.painProfile ?? emptyPain();
+    const { pattern: _p, ...rest } = pp;
+    void _p;
+    return { ...p, chiefComplaint: { ...p.chiefComplaint, painProfile: pattern ? { ...rest, pattern } : rest } };
+  }
+  if (g.role === 'PaConc') {
+    return patchSecondary(p, g.complaintId, (s) => {
+      const { pattern: _p, ...rest } = s;
+      void _p;
+      return pattern ? { ...rest, pattern } : rest;
+    });
+  }
+  return p;
 }
 
 /** A concurrent complaint's severity (`null` clears) — the secondary complaint's own field. */
@@ -452,14 +496,26 @@ export function segmentsOfGroup(group: ComplaintAreaGroup, splitHead = false): F
 export const isMidlineSegment = (s: FmSegment): boolean =>
   MIDLINE_SEGMENTS.has(s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s);
 
-/** The complaint a Core row belongs to: the Chief complaint, or the concurrent complaint that holds the row's segment. */
+/** The complaint a Core row belongs to: the Chief complaint, or the concurrent complaint targeted by id. */
 function patchRowComplaint(
   p: AssessmentPayloadV14,
   row: FmSegmentRow,
-  fn: <T extends { since?: ChiefComplaintV14['since']; sinceExact?: { n: number; unit: SinceUnit } }>(c: T) => T
+  fn: <
+    T extends {
+      since?: ChiefComplaintV14['since'];
+      sinceExact?: { n: number; unit: SinceUnit; to?: number };
+      firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+    },
+  >(c: T) => T
 ): AssessmentPayloadV14 {
   if (row.role === 'SiPa') return { ...p, chiefComplaint: fn(p.chiefComplaint) };
   if (row.role !== 'PaConc') return p;
+  if (row.complaintId) {
+    const secondaries = (p.chiefComplaint.secondaryComplaints ?? []).map((s) =>
+      s.id === row.complaintId ? fn(s) : s
+    );
+    return { ...p, chiefComplaint: { ...p.chiefComplaint, secondaryComplaints: secondaries } };
+  }
   const stec = row.segment === 'CP1' || row.segment === 'CP2' || row.segment === 'CP3' ? 'CP' : row.segment;
   const secondaries = (p.chiefComplaint.secondaryComplaints ?? []).map((s) =>
     cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === stec) ? fn(s) : s
@@ -491,12 +547,13 @@ export function setRowOnset(
 export function setRowDuration(
   p: AssessmentPayloadV14,
   row: FmSegmentRow,
-  d: { n: number; unit: SinceUnit } | null
+  d: { n: number; unit: SinceUnit; to?: number } | null
 ): AssessmentPayloadV14 {
   if (row.durationDerived) return p;
   const next = patchRowComplaint(p, row, (c) => {
-    const { sinceExact: _e, ...rest } = c;
+    const { sinceExact: _e, since: _s, ...rest } = c;
     void _e;
+    void _s;
     return d && d.n > 0 ? ({ ...rest, since: bandFromExact(d.n, d.unit), sinceExact: d } as typeof c) : (rest as typeof c);
   });
   if (row.role === 'SiPa') {
@@ -505,6 +562,19 @@ export function setRowDuration(
     return { ...next, chiefComplaint: cc };
   }
   return next;
+}
+
+/** Sets or clears the optional first-episode duration on a row's complaint. */
+export function setRowFirstEpisode(
+  p: AssessmentPayloadV14,
+  row: FmSegmentRow,
+  d: { n: number; unit: SinceUnit; to?: number } | null
+): AssessmentPayloadV14 {
+  return patchRowComplaint(p, row, (c) => {
+    const { firstEpisode: _f, ...rest } = c;
+    void _f;
+    return d && d.n > 0 ? ({ ...rest, firstEpisode: d } as typeof c) : (rest as typeof c);
+  });
 }
 
 /**
@@ -526,10 +596,14 @@ export function setRowSide(
     next = { ...p, chiefComplaint: cc };
   } else if (row.role === 'PaConc') {
     const secondaries = (p.chiefComplaint.secondaryComplaints ?? []).map((s) =>
-      cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment) &&
-      (s.side ?? '') === (row.side ?? '')
-        ? { ...s, side }
-        : s
+      row.complaintId
+        ? s.id === row.complaintId
+          ? { ...s, side }
+          : s
+        : cleanAreas(s.complaintAreas).some((a) => COMPLAINT_AREAS[a].segment === row.segment) &&
+            (s.side ?? '') === (row.side ?? '')
+          ? { ...s, side }
+          : s
     );
     next = { ...p, chiefComplaint: { ...p.chiefComplaint, secondaryComplaints: secondaries } };
   }

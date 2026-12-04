@@ -17,7 +17,6 @@ import type {
   AssessmentPayloadV14,
   ChiefComplaintV14,
   ComplaintAreaKey,
-  SinceUnit,
 } from '@/domain/assessment/payload';
 import {
   addConcurrentArea,
@@ -25,13 +24,16 @@ import {
   fmComplaintGroups,
   painfulSuggestionGroups,
   setGroupPain,
+  setGroupPainMax,
   setGroupPainful,
+  setGroupRecCon,
   setGroupSeverity,
   removeSegmentFromComplaint,
   segmentAreaOptions,
   segmentsOfGroup,
   setHeadSegment,
   setRowDuration,
+  setRowFirstEpisode,
   setRowOnset,
   setRowSide,
   unconfirmCarried,
@@ -49,6 +51,7 @@ import {
 } from '@/domain/fm/fmPayload';
 import { ChipButton } from '../AssessmentControls';
 import { useUndoRemove } from '../AssessmentRefinements';
+import { DurationInput } from '../DurationInput';
 import { FmCardHeader } from './FmCardHeader';
 import { PainfulMovementsCell } from './PainfulMovementsCell';
 import { ScoreInput } from './ScoreInput';
@@ -64,12 +67,10 @@ const ONSET_CHOICES: readonly { key: NonNullable<ChiefComplaintV14['onset']>; la
   { key: 'Sudden', label: 'Yes · sudden injury' },
   { key: 'Post-Surgical', label: 'Yes · post-surgical' },
 ];
-const DURATION_UNITS: readonly SinceUnit[] = ['days', 'weeks', 'months', 'years'];
-
 const ROLE_HEAD: Readonly<Record<FmRole, { title: string; code: string; stripe: string }>> = {
   SiPa: { title: 'Primary complaint', code: 'SiPa', stripe: 'border-l-[var(--teal)]' },
   PaConc: { title: 'Concurrent complaint', code: 'PaConc', stripe: 'border-l-[var(--amber)]' },
-  Int: { title: 'Internal', code: 'Int', stripe: 'border-l-[#8a949b]' },
+  Int: { title: 'Internal', code: 'Int', stripe: 'border-l-[var(--muted)]' },
 };
 const SEVERITIES: readonly FmSeverity[] = ['Mild', 'Moderate', 'Severe'];
 /** A quiet choice in a table cell: reads as text with a caret; the border shows on hover and focus. */
@@ -83,7 +84,7 @@ const HEADS = [
   'Since',
   'Trauma',
   'Rec/Con',
-  'Pain',
+  'Pain now / max',
   'Painful movements',
 ] as const;
 
@@ -109,7 +110,7 @@ export function FmSegmentsCard({
     null
   );
   const [note, setNote] = useState('');
-  const [unitDraft, setUnitDraft] = useState<Record<string, SinceUnit>>({});
+  const [openFirstKeys, setOpenFirstKeys] = useState<Set<string>>(() => new Set());
 
   function updateFm(fn: (cur: FmModuleV1 | undefined) => FmModuleV1) {
     onChange((prev) => withFm(prev, fn(readFm(prev))));
@@ -313,66 +314,68 @@ export function FmSegmentsCard({
       </select>
     );
   };
-  /** Since: the complaint's exact number and unit, typed here; one worked out from a date stays read-only. */
+  /** Since: exact number + unit (with optional "+ to" range), and optional "1st:" line underneath. */
   const durationCell = (g: FmComplaintGroup) => {
     const row = g.main;
-    if (readOnly || !row.fromCore || row.durationDerived) {
-      return (
-        <>
-          {row.duration ?? '—'}
-          {row.durationDerived && !readOnly && (
-            <span className="block text-xs text-[var(--muted)]">
-              from the injury / surgery date
-            </span>
-          )}
-        </>
-      );
-    }
-    const unit = row.durationExact?.unit ?? unitDraft[g.key] ?? 'weeks';
+    if (!row.fromCore) return <span className="text-[var(--muted)]">—</span>;
+    const isPrimary = g.role === 'SiPa';
+    const hideFirst = isPrimary && row.episodePattern === 'First';
+    const showFirst =
+      !hideFirst &&
+      (Boolean(row.firstEpisode) ||
+        openFirstKeys.has(g.key) ||
+        (isPrimary && (row.episodePattern === 'Recurrent' || row.episodePattern === 'Chronic')));
+
     return (
-      <span className="inline-flex flex-col items-start gap-0.5">
-        <span className="inline-flex items-center gap-0.5">
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label={`${row.segment} duration`}
-            placeholder="–"
-            value={row.durationExact?.n ?? ''}
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, '').slice(0, 3);
-              const n = digits ? parseInt(digits, 10) : 0;
-              onChange((prev) => setRowDuration(prev, row, n > 0 ? { n, unit } : null));
-            }}
-            className={`font-num h-8 w-10 rounded-md border bg-transparent text-center text-label tabular-nums placeholder:text-[var(--muted)] hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none ${row.durationExact || row.duration ? 'border-transparent' : 'border-dashed border-[var(--amber)]'}`}
+      <div className="space-y-1">
+        {row.durationDerived ? (
+          <>
+            <span>{row.duration ?? '—'}</span>
+            {!readOnly && (
+              <span className="block text-xs text-[var(--muted)]">
+                from the injury / surgery date
+              </span>
+            )}
+          </>
+        ) : (
+          <DurationInput
+            label={`${row.segment} duration`}
+            value={row.durationExact}
+            legacyBand={row.sinceBand}
+            readOnly={readOnly}
+            compact
+            onChange={(d) => onChange((prev) => unconfirmCarried(setRowDuration(prev, row, d)))}
           />
-          <select
-            aria-label={`${row.segment} duration unit`}
-            value={unit}
-            onChange={(e) => {
-              const u = e.target.value as SinceUnit;
-              setUnitDraft((d) => ({ ...d, [g.key]: u }));
-              if (row.durationExact)
-                onChange((prev) => setRowDuration(prev, row, { n: row.durationExact!.n, unit: u }));
-            }}
-            className={`${GHOST} border-transparent px-1`}
-          >
-            {DURATION_UNITS.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
-        </span>
-        {/* A band without an exact number (older notes) stays visible instead of being squeezed into the field. */}
-        {!row.durationExact && row.duration && (
-          <span data-testid="fm-duration-band" className="text-xs text-[var(--muted)]">
-            recorded: {row.duration}
-          </span>
         )}
-      </span>
+        {showFirst ? (
+          <div className="flex flex-wrap items-center gap-1 text-xs text-[var(--muted)]">
+            <span>1st:</span>
+            <DurationInput
+              label={`${row.segment} first started`}
+              value={row.firstEpisode}
+              readOnly={readOnly}
+              compact
+              onChange={(d) =>
+                onChange((prev) => unconfirmCarried(setRowFirstEpisode(prev, row, d)))
+              }
+            />
+          </div>
+        ) : (
+          !readOnly &&
+          !hideFirst && (
+            <Button
+              type="button"
+              onClick={() => setOpenFirstKeys((prev) => new Set(prev).add(g.key))}
+              className="block text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
+            >
+              + first started
+            </Button>
+          )
+        )}
+      </div>
     );
   };
-  /** Pain now: the Chief complaint's NRS (or an Int row's own); a concurrent complaint has a severity instead. */
+  /** Pain now / max: primary shows two ScoreInputs; concurrent shows severity; Int keeps its own VRS. */
   const painCell = (g: FmComplaintGroup) =>
     g.role === 'PaConc' ? (
       <select
@@ -395,6 +398,24 @@ export function FmSegmentsCard({
           </option>
         ))}
       </select>
+    ) : g.role === 'SiPa' ? (
+      <div className="inline-flex items-center gap-1">
+        <ScoreInput
+          label={`${g.main.segment} pain now`}
+          disabled={readOnly}
+          value={g.pain}
+          onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPain(prev, g, v)))}
+        />
+        <span className="text-xs text-[var(--muted)]" aria-hidden="true">
+          /
+        </span>
+        <ScoreInput
+          label={`${g.main.segment} pain max`}
+          disabled={readOnly}
+          value={g.painMax}
+          onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPainMax(prev, g, v)))}
+        />
+      </div>
     ) : (
       <ScoreInput
         label={`${g.main.segment} pain`}
@@ -412,9 +433,28 @@ export function FmSegmentsCard({
       onChange={(next) => onChange((prev) => unconfirmCarried(setGroupPainful(prev, g, next)))}
     />
   );
-  const recConCell = (g: FmComplaintGroup) => (
-    <span className={g.main.recCon ? '' : 'text-[var(--muted)]'}>{g.main.recCon ?? '—'}</span>
-  );
+  const recConCell = (g: FmComplaintGroup) =>
+    !g.main.fromCore ? (
+      <span className="text-[var(--muted)]">—</span>
+    ) : (
+      <select
+        aria-label={`${g.main.segment} Rec/Con`}
+        disabled={readOnly}
+        value={g.main.recCon ?? ''}
+        onChange={(e) =>
+          onChange((prev) =>
+            unconfirmCarried(
+              setGroupRecCon(prev, g, (e.target.value || null) as 'Rec' | 'Con' | null)
+            )
+          )
+        }
+        className={ghost(Boolean(g.main.recCon))}
+      >
+        <option value="">Not set</option>
+        <option value="Rec">Rec</option>
+        <option value="Con">Con</option>
+      </select>
+    );
   const cells = (g: FmComplaintGroup) => [
     codesCell(g),
     sideCell(g),
@@ -509,11 +549,11 @@ export function FmSegmentsCard({
               <table className="w-full min-w-[760px] table-fixed border-collapse text-label">
                 <colgroup>
                   <col className="w-[150px]" />
-                  <col className="w-[92px]" />
-                  <col className="w-[128px]" />
-                  <col className="w-[160px]" />
-                  <col className="w-[72px]" />
-                  <col className="w-[104px]" />
+                  <col className="w-[88px]" />
+                  <col className="w-[158px]" />
+                  <col className="w-[152px]" />
+                  <col className="w-[84px]" />
+                  <col className="w-[144px]" />
                   <col />
                 </colgroup>
                 <thead className={i === 0 ? '' : 'sr-only'}>

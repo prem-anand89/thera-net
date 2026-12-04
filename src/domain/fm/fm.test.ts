@@ -9,10 +9,14 @@ import {
   painfulSuggestionGroups,
   segmentAreaOptions,
   setGroupPain,
+  setGroupPainMax,
   setGroupPainful,
+  setGroupRecCon,
   setGroupSeverity,
   setRowDuration,
+  setRowFirstEpisode,
   setRowOnset,
+  setRowSide,
   unconfirmCarried,
 } from './fmBridge';
 import { fmHistoryRows } from './fmHistory';
@@ -469,5 +473,42 @@ describe('A / D, Rec / Con and Mo/Ve plane pairs', () => {
     const cur: FmModuleV1 = { version: '1.0', notes: 'new', moVe: [{ segment: 'GE', movement: 'Squat' }] };
     expect(restoreFmKeys(cur, before, ['sequence'])).toEqual({ version: '1.0', notes: 'new', moVe: [{ segment: 'GE', movement: 'Squat' }], sequence: before.sequence });
     expect(restoreFmKeys({ ...cur, sequence: before.sequence }, { version: '1.0' }, ['sequence']).sequence).toBeUndefined();
+  });
+
+  it('two concurrent complaints on the same segment stay distinct and edit independently', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.secondaryComplaints = [
+      { id: 'left-knee', complaintAreas: ['knee'], region: 'Knee', side: 'Left' },
+      { id: 'right-knee', complaintAreas: ['knee'], region: 'Knee', side: 'Right' },
+    ];
+    const groups = fmComplaintGroups(p).filter((g) => g.role === 'PaConc');
+    expect(groups).toHaveLength(2);
+    expect(groups.map((g) => g.complaintId)).toEqual(['left-knee', 'right-knee']);
+
+    let next = setRowDuration(p, groups[1].main, { n: 4, unit: 'weeks', to: 6 });
+    expect(next.chiefComplaint.secondaryComplaints?.[0].sinceExact).toBeUndefined();
+    expect(next.chiefComplaint.secondaryComplaints?.[1].sinceExact).toEqual({ n: 4, unit: 'weeks', to: 6 });
+
+    next = setRowFirstEpisode(next, groups[1].main, { n: 2, unit: 'years' });
+    expect(next.chiefComplaint.secondaryComplaints?.[0].firstEpisode).toBeUndefined();
+    expect(next.chiefComplaint.secondaryComplaints?.[1].firstEpisode).toEqual({ n: 2, unit: 'years' });
+
+    next = setGroupRecCon(next, groups[1], 'Con');
+    expect(next.chiefComplaint.secondaryComplaints?.[0].pattern).toBeUndefined();
+    expect(next.chiefComplaint.secondaryComplaints?.[1].pattern).toBe('Constant');
+
+    next = setRowSide(next, groups[0].main, 'Bilateral');
+    expect(next.chiefComplaint.secondaryComplaints?.[0].side).toBe('Bilateral');
+    expect(next.chiefComplaint.secondaryComplaints?.[1].side).toBe('Right');
+  });
+
+  it('setGroupPainMax writes primary nrs.worst and clears on null', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.complaintAreas = ['knee'];
+    const pri = fmComplaintGroups(p)[0];
+    let next = setGroupPainMax(p, pri, 8);
+    expect(next.chiefComplaint.painProfile?.nrs.worst).toBe(8);
+    next = setGroupPainMax(next, pri, null);
+    expect(next.chiefComplaint.painProfile?.nrs.worst).toBeUndefined();
   });
 });
