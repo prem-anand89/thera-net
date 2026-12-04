@@ -124,6 +124,29 @@ describe('FM Card 3 — MoVe list before the grid', () => {
     expect(renamed.value).toBe('Deep squat');
   });
 
+  it('shows the derived Working hypothesis line under the MoVe table without saving it to FM (C3)', () => {
+    const p = emptyPayloadV14();
+    p.modules = {
+      fm: {
+        version: '1.0',
+        moVe: [
+          { segment: 'SC', side: 'Right', movement: 'Abduction', plane: 'La', pre: 7 },
+          { segment: 'HU', side: 'Right', movement: 'Behind back', plane: 'Ir', pre: 4 },
+        ],
+      },
+    };
+    render(<Harness initial={p} />);
+    const line = screen.getByTestId('fm-move-hypothesis');
+    expect(line.textContent).toContain('Working hypothesis');
+    expect(line.textContent).toContain('Lateromotion (R)');
+    expect(line.textContent).toContain('Palpate first');
+    expect(line.textContent).toContain('La R');
+    expect(line.textContent).toContain('Me R');
+    expect(line.textContent).toContain('then Ir R');
+    // Derived only — never mutates or saves to FM
+    expect(fmOf()).toEqual(p.modules.fm);
+  });
+
   it('FmWorkspace jump bar lists "3 MoVe" in the 6-card order and sticks to the top', () => {
     const { unmount } = render(
       <AssessmentUndoProvider>

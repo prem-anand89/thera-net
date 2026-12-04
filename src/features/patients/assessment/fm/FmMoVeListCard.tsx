@@ -17,6 +17,7 @@ import {
   setMoVe,
   type MoVeSuggestion,
 } from '@/domain/fm/fmMoVe';
+import { moVeWorkingHypothesis } from '@/domain/fm/fmMoveHypothesis';
 import { suggestPlane } from '@/domain/fm/fmMovePlanes';
 import { sideLetter } from '@/domain/fm/fmPatterns';
 import {
@@ -106,6 +107,7 @@ export function FmMoVeListCard({
   const notifyRemove = useUndoRemove();
   const fm = readFm(payload);
   const rows = moVeRows(payload);
+  const hypothesis = moVeWorkingHypothesis(rows);
   const suggestions = readOnly ? [] : moVeSuggestions(payload, earlier);
   const card1 = fmSegmentRows(payload);
   const card1Segs = [...new Set(card1.map((r) => r.segment))];
@@ -330,6 +332,43 @@ export function FmMoVeListCard({
             </tbody>
           </table>
         </div>
+      )}
+
+      {hypothesis && (
+        <p
+          data-testid="fm-move-hypothesis"
+          className="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-[var(--teal)]/20 bg-[var(--teal-mist)] px-3 py-1.5 text-xs text-[var(--ink)]"
+        >
+          <strong className="font-semibold text-[var(--teal-strong)]">Working hypothesis</strong>
+          <span aria-hidden="true" className="text-[var(--muted)]">
+            ·
+          </span>
+          <span>{hypothesis.leads.join(' and ')}</span>
+          <span aria-hidden="true" className="text-[var(--muted)]">
+            ·
+          </span>
+          <span className="text-[var(--muted)]">Palpate first</span>
+          {hypothesis.palpateFirst.map((tok, i) => (
+            <span key={tok} className="inline-flex items-center">
+              <span className="font-num rounded-full border border-[var(--teal)] bg-[var(--surface)] px-2 py-0.5 text-hint font-bold text-[var(--teal-strong)]">
+                {tok}
+              </span>
+              {i < hypothesis.palpateFirst.length - 1 && (
+                <span aria-hidden="true" className="sr-only">
+                  ,{' '}
+                </span>
+              )}
+            </span>
+          ))}
+          {hypothesis.then.length > 0 && (
+            <>
+              <span aria-hidden="true" className="text-[var(--muted)]">
+                ·
+              </span>
+              <span className="text-[var(--muted)]">then {hypothesis.then.join(', ')}</span>
+            </>
+          )}
+        </p>
       )}
 
       {editError && (
