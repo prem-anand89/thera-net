@@ -136,4 +136,29 @@ describe('SessionFmPanel', () => {
       { segment: 'GE', side: 'Right', movement: 'Squat', plane: 'Re', pre: 6 },
     ]);
   });
+
+  it("shows the assessment's Int rows without saving them into the session, and says where facts come from", () => {
+    const assessment = emptyPayloadV14();
+    assessment.modules = { fm: { version: '1.0', segments: [{ segment: 'TA', side: 'Left', role: 'Int' }] } };
+    function H() {
+      const [fm, setFm] = useState<FmModuleV1 | undefined>(undefined);
+      return (
+        <AssessmentUndoProvider>
+          <SessionFmPanel earlier={[]} assessment={assessment} assessmentDate="2026-11-29" fm={fm} onFmChange={setFm} readOnly={false} density="desktop" today="2026-12-03" />
+          <pre data-testid="fm-json">{JSON.stringify(fm ?? null)}</pre>
+        </AssessmentUndoProvider>
+      );
+    }
+    render(<H />);
+    fireEvent.click(screen.getByRole('button', { name: '+ FM' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('from the assessment of 29 Nov 2026');
+    const segmentsCard = dialog.querySelector('#fm-card-segments') as HTMLElement;
+    expect(segmentsCard.textContent).toContain('TA');
+    fireEvent.change(within(dialog).getByLabelText(/overall pain after/i), { target: { value: '3' } });
+    fireEvent.blur(within(dialog).getByLabelText(/overall pain after/i));
+    const saved = JSON.parse(screen.getByTestId('fm-json').textContent ?? 'null');
+    expect(saved?.postVrs).toBe(3);
+    expect(saved?.segments).toBeUndefined();
+  });
 });

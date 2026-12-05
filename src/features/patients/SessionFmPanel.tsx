@@ -34,7 +34,13 @@ export function SessionFmPanel({
   lastPain,
   sinceLast,
   onSinceLast,
+  assessmentDate,
+  assessmentDraft,
 }: {
+  /** Clinical date of the assessment the read-only facts come from. */
+  assessmentDate?: string;
+  /** An assessment of this episode is still a draft, so it is not read. */
+  assessmentDraft?: boolean;
   earlier: readonly EarlierVisit[];
   /** The episode's latest assessment (its complaint and history feed the FM module); null when there is none. */
   assessment: AssessmentPayloadV14 | null;
@@ -61,7 +67,12 @@ export function SessionFmPanel({
   // A read-only note with no FM stays quiet.
   if (readOnly && !hasFm) return null;
 
-  const adapter: AssessmentPayloadV14 = withFm(assessment ?? emptyPayloadV14(), fm);
+  // Int rows and the head choice (CP1–3) are the assessment's Card 1 facts: shown here, never saved into the session.
+  const cardOne = assessment ? readFm(assessment)?.segments : undefined;
+  const adapter: AssessmentPayloadV14 = withFm(
+    assessment ?? emptyPayloadV14(),
+    cardOne ? { ...(fm ?? { version: '1.0' }), segments: cardOne } : fm
+  );
   const sessionRecheck: FmSessionRecheck = {
     response: responseFromSession(sessionResponse),
     onResponse: (r) => onSessionResponse?.(r ? RESPONSE_TO_SESSION[r] : null),
@@ -102,15 +113,33 @@ export function SessionFmPanel({
           density={density}
           today={today}
           sessionRecheck={sessionRecheck}
+          source={sourceLine(assessment ? assessmentDate : undefined, Boolean(assessment), Boolean(assessmentDraft))}
+          assessmentDate={assessment ? assessmentDate : undefined}
           onClose={() => setOpen(false)}
           onChange={(next) => {
-            const f = readFm(next);
+            const read = readFm(next);
+            let f: FmModuleV1 | undefined = read;
+            if (read) {
+              const { segments: _shown, ...own } = read;
+              void _shown;
+              f = fm?.segments ? { ...own, segments: fm.segments } : own;
+            }
             onFmChange(f && Object.keys(f).length > 1 ? f : undefined);
           }}
         />
       )}
     </section>
   );
+}
+
+function sourceLine(date: string | undefined, has: boolean, draft: boolean): string {
+  if (!has) {
+    return draft
+      ? 'The assessment is still a draft — complete it to see Segments and History here'
+      : 'No completed assessment yet — Segments and History are empty';
+  }
+  const from = `Segments, History and exam findings are from the assessment${date ? ` of ${dmy(date)}` : ''}`;
+  return draft ? `${from}; the newer draft is not included until it is completed` : `${from} — edit them there`;
 }
 
 function FmPopup({
@@ -120,9 +149,13 @@ function FmPopup({
   density,
   today,
   sessionRecheck,
+  source,
+  assessmentDate,
   onChange,
   onClose,
 }: {
+  source: string;
+  assessmentDate?: string;
   payload: AssessmentPayloadV14;
   earlier: readonly EarlierVisit[];
   readOnly: boolean;
@@ -155,11 +188,11 @@ function FmPopup({
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 desktop:rounded-t-2xl">
             <h2 id={titleId} className="font-display text-base font-semibold text-[var(--teal-strong)]">Fascial Manipulation</h2>
-            <span className="text-xs text-[var(--muted)]">saved into this session note · Segments and History come from the assessment — edit them there (or start a re-assessment)</span>
+            <span className="text-xs text-[var(--muted)]">saved into this session note · {source}</span>
             <Button type="button" onClick={onClose} className="ml-auto min-h-9 rounded-lg bg-[var(--teal)] px-4 text-sm font-semibold text-white">Done</Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly sessionRecheck={sessionRecheck} />
+            <FmWorkspace payload={live} onChange={apply} readOnly={readOnly} earlier={earlier} density={density} visitDate={today} visitKind="session" coreReadOnly sessionRecheck={sessionRecheck} objectiveDate={assessmentDate} />
           </div>
         </div>
       </AssessmentUndoProvider>

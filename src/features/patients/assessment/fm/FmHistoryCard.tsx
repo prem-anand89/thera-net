@@ -2,37 +2,32 @@
  * FM Card 2 — History (FM plan rev 3.1, §3 / §4). These are the Core history rows, never copies: still symptomatic
  * rust, residual issues amber, an adherent scar marked, recovered / resolved quiet — the likely culprits to palpate in
  * Card 3. Each row reads as one summary line (owner, 2026-12-03); Edit opens it in place (status, residual tags,
- * scar, area, side, date, detail, remove with Undo) and Done closes it. "+ Add event" creates a Core history row;
+ * scar, area, side, date, detail, remove with Undo) and Done closes it. "+ Surgery / + Injury / + Past pain" create a Core history row;
  * read-only on a locked note.
  */
 import { dmy as formatDate } from '@/domain/assessment/sentences/secondary';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
-import { COMPLAINT_AREA_GROUPS, COMPLAINT_AREAS } from '@/domain/assessment/complaintAreas';
-import {
-  COMPLAINT_AREA_KEYS,
-  type AssessmentPayloadV14,
-  type ComplaintAreaKey,
-} from '@/domain/assessment/payload';
+import { COMPLAINT_AREAS } from '@/domain/assessment/complaintAreas';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { regionLabel } from '@/domain/assessment/regions';
 import { fmHistoryRows, type FmHistoryRow, type HistoryListKey } from '@/domain/fm/fmHistory';
 import {
   addHistoryEvent,
-  areaPatch,
   patchHistoryRow,
   removeHistoryRow,
   type NewHistoryEvent,
 } from '@/domain/fm/fmHistoryEdit';
-import { sideLetter } from '@/domain/fm/fmPatterns';
 import {
   HISTORY_BADGE_CLS,
-  HistoryOutcomeLine,
   HistoryRowToggle,
-  HistorySidePills,
   HistorySummaryLine,
   HistoryWhere,
   historyRowHasContent,
 } from '../historyRowControls';
+import { HistoryEditRow } from '../HistoryEditRow';
+import { clinicToday } from '@/domain/clinicRegion';
 import { useUndoRemove } from '../AssessmentRefinements';
 import { FmCardHeader } from './FmCardHeader';
 
@@ -48,88 +43,6 @@ const TONE: Readonly<Record<FmHistoryRow['tone'], { stripe: string; pill: string
   quiet: { stripe: '', pill: 'bg-[var(--paper)] text-[var(--muted)]' },
 };
 const dmy = (d?: string) => formatDate(d) || '—';
-const sideOf = (s?: string) =>
-  s === 'Left' || s === 'Right' || s === 'Bilateral' ? sideLetter(s) : '';
-const selCls = 'rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs';
-
-const PARTIAL_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
-
-/** A year, year-month or full date, edited in place: saved when it is valid (or emptied), put back otherwise. */
-function DateField({
-  label,
-  value,
-  onCommit,
-}: {
-  label: string;
-  value?: string;
-  onCommit: (d: string | undefined) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? value ?? '';
-  const commit = () => {
-    if (draft === null) return;
-    const t = draft.trim();
-    if (t === '') onCommit(undefined);
-    else if (PARTIAL_DATE.test(t)) onCommit(t);
-    setDraft(null);
-  };
-  return (
-    <input
-      aria-label={label}
-      placeholder="YYYY-MM"
-      inputMode="numeric"
-      maxLength={10}
-      value={shown}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      className={`${selCls} font-num w-24 tabular-nums`}
-    />
-  );
-}
-
-function AreaSelect({
-  label,
-  value,
-  older,
-  disabled,
-  onPick,
-}: {
-  label: string;
-  value?: ComplaintAreaKey;
-  older?: string;
-  disabled?: boolean;
-  onPick: (a: ComplaintAreaKey) => void;
-}) {
-  return (
-    <select
-      aria-label={label}
-      disabled={disabled}
-      value={value ?? (older ? '__older' : '')}
-      onChange={(e) =>
-        e.target.value && e.target.value !== '__older' && onPick(e.target.value as ComplaintAreaKey)
-      }
-      className={selCls}
-    >
-      <option value="">Area…</option>
-      {older && !value && (
-        <option value="__older" disabled>
-          {older} (older entry — pick an area)
-        </option>
-      )}
-      {COMPLAINT_AREA_GROUPS.map((g) => (
-        <optgroup key={g.key} label={g.label}>
-          {COMPLAINT_AREA_KEYS.filter((k) => COMPLAINT_AREAS[k].group === g.key).map((k) => (
-            <option key={k} value={k}>
-              {COMPLAINT_AREAS[k].label} · {COMPLAINT_AREAS[k].segment}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  );
-}
-
 export function FmHistoryCard({
   payload,
   onChange,
@@ -142,19 +55,28 @@ export function FmHistoryCard({
   isPhone?: boolean;
 }) {
   const notifyRemove = useUndoRemove();
-  const rows = fmHistoryRows(payload.history);
+  const clinic = useContext(ClinicContext);
+  const todayIso = clinicToday(clinic ?? {});
+  const sorted = fmHistoryRows(payload.history);
+  // The open date picker; rows keep their order until it closes, so a row never jumps while its date is picked.
+  const [picking, setPicking] = useState<{ key: string; order: string[] } | null>(null);
   const editable = !readOnly && Boolean(onChange);
 
   const [openRows, setOpenRows] = useState<Set<string>>(() => new Set());
   const rowKey = (r: FmHistoryRow) => `${r.ref.list}${r.ref.index}`;
+  const rows = picking
+    ? [...sorted].sort((a, b) => picking.order.indexOf(rowKey(a)) - picking.order.indexOf(rowKey(b)))
+    : sorted;
   const keepOpen = (r: FmHistoryRow) =>
     setOpenRows((cur) => (cur.has(rowKey(r)) ? cur : new Set(cur).add(rowKey(r))));
-  const close = (r: FmHistoryRow) =>
+  const close = (r: FmHistoryRow) => {
+    setPicking(null);
     setOpenRows((cur) => {
       const next = new Set(cur);
       next.delete(rowKey(r));
       return next;
     });
+  };
   const isEditing = (r: FmHistoryRow) =>
     editable && (openRows.has(rowKey(r)) || !historyRowHasContent(r));
 
@@ -177,42 +99,19 @@ export function FmHistoryCard({
       kind === 'Surgery' ? 'surgeries' : kind === 'Injury' ? 'traumas' : 'previousPainHistory';
     const nextIndex = payload.history[list]?.length ?? 0;
     setOpenRows((cur) => new Set(cur).add(`${list}${nextIndex}`));
+    setPicking(null);
     edit((h) => addHistoryEvent(h, { kind }));
   }
 
   function remove(r: FmHistoryRow) {
     const before = payload.history;
     setOpenRows(new Set()); // the indices after it shift
+    setPicking(null);
     edit((h) => removeHistoryRow(h, r.ref));
     notifyRemove(`${r.kind.toLowerCase()}${r.detail ? ` — ${r.detail}` : ''}`, () =>
       onChange?.((prev) => ({ ...prev, history: before }))
     );
   }
-
-  const where = (r: FmHistoryRow) => {
-    // One column: the area and the FM segment(s) it falls on, e.g. "Knee · GE" (an older region-only row lists both).
-    const area = r.area
-      ? COMPLAINT_AREAS[r.area].label
-      : r.region && r.region !== 'Other'
-        ? regionLabel(r.region)
-        : (r.region ?? '');
-    return area ? (r.segments.length ? `${area} · ${r.segments.join(' / ')}` : area) : '—';
-  };
-  const whereCell = (r: FmHistoryRow) =>
-    editable ? (
-      <AreaSelect
-        label={`${r.kind} ${r.ref.index + 1} area`}
-        value={r.area}
-        older={
-          !r.area && r.region && r.region !== 'Other'
-            ? `${regionLabel(r.region)} · ${r.segments.join(' / ')}`
-            : undefined
-        }
-        onPick={(a) => patch(r, areaPatch(a))}
-      />
-    ) : (
-      where(r)
-    );
 
   const label = (r: FmHistoryRow) => `${r.kind} ${r.ref.index + 1}`;
   const typeBadge = (r: FmHistoryRow) => (
@@ -221,50 +120,6 @@ export function FmHistoryCard({
     >
       {r.kind}
     </span>
-  );
-  const sideCell = (r: FmHistoryRow) =>
-    editable ? (
-      <HistorySidePills
-        label={label(r)}
-        value={r.side}
-        onPick={(side) => patch(r, { side })}
-      />
-    ) : (
-      sideOf(r.side) || '—'
-    );
-  const dateCell = (r: FmHistoryRow) =>
-    editable ? (
-      <DateField
-        label={`${label(r)} date`}
-        value={r.date}
-        onCommit={(d) => patch(r, { date: d })}
-      />
-    ) : (
-      dmy(r.date)
-    );
-  const detailInput = (r: FmHistoryRow) => (
-    <input
-      aria-label={`${label(r)} detail`}
-      placeholder="Detail (optional)"
-      value={r.detail ?? ''}
-      onChange={(e) => patch(r, { detail: e.target.value || undefined })}
-      className={`${selCls} w-full min-w-0`}
-    />
-  );
-  /** Detail and, under it, the outcome pills (only while the row is open). */
-  const detailCell = (r: FmHistoryRow) => (
-    <div className="space-y-1.5">
-      {detailInput(r)}
-      <HistoryOutcomeLine
-        kind={r.kind}
-        label={label(r)}
-        recovery={r.recovery}
-        status={r.status}
-        scar={r.scar}
-        residual={r.residual}
-        onPatch={(patchValue) => patch(r, patchValue)}
-      />
-    </div>
   );
   const summary = (r: FmHistoryRow) => (
     <HistorySummaryLine
@@ -283,33 +138,34 @@ export function FmHistoryCard({
         onToggle={() => (isEditing(r) ? close(r) : keepOpen(r))}
       />
     );
-  /** The open row: every field in one wrapped line, the detail and its pills below. */
+  /** The open row: the same form as the Core History section. */
   const editor = (r: FmHistoryRow) => (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {typeBadge(r)}
-        {whereCell(r)}
-        {sideCell(r)}
-        {dateCell(r)}
-        <span className="ml-auto flex items-center gap-1">
-          {removeBtn(r)}
-          {historyRowHasContent(r) && toggle(r)}
-        </span>
-      </div>
-      {detailCell(r)}
-    </div>
+    <HistoryEditRow
+      label={label(r)}
+      badge={r.kind}
+      badgeCls={HISTORY_BADGE_CLS[r.kind]}
+      kind={r.kind}
+      row={{ ...r, status: r.kind === 'Past pain' ? r.status : undefined, adherentScar: r.scar }}
+      today={todayIso}
+      areaAriaLabel={`${label(r)} area`}
+      // FM reads segment code first ("CA Wrist"), as the saved row and Card 1 do.
+      areaOptionText={(k) => `${COMPLAINT_AREAS[k].segment} ${COMPLAINT_AREAS[k].label}`}
+      olderText={
+        r.region && r.region !== 'Other'
+          ? `${r.segments.join(' / ')} ${regionLabel(r.region)}`.trim()
+          : undefined
+      }
+      detailPlaceholder="Detail (optional)"
+      dateOpen={picking?.key === rowKey(r)}
+      onDateOpenChange={(open) => {
+        keepOpen(r);
+        setPicking(open ? { key: rowKey(r), order: rows.map(rowKey) } : null);
+      }}
+      onPatch={(p) => patch(r, p)}
+      onDone={historyRowHasContent(r) ? () => close(r) : undefined}
+      onRemove={() => remove(r)}
+    />
   );
-  const removeBtn = (r: FmHistoryRow) =>
-    editable && (
-      <Button
-        type="button"
-        aria-label={`Remove ${r.kind.toLowerCase()} ${r.ref.index + 1}`}
-        onClick={() => remove(r)}
-        className="min-h-8 min-w-8 rounded-md px-2 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-      >
-        ✕
-      </Button>
-    );
 
   return (
     <section id="fm-card-history" data-testid="fm-card-history" className="scroll-mt-[var(--fm-anchor-mt,11rem)] space-y-3">

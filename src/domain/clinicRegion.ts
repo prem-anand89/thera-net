@@ -181,3 +181,8 @@ export function regionSummary(input: { country: string; timezone: string; fyStar
   const month = MONTH_NAMES[input.fyStartMonth - 1];
   return [input.country, timezoneHint(input.timezone, at), month ? `Financial year from ${month}` : ''].filter(Boolean).join(' · ');
 }
+
+/** The clinic's own today (YYYY-MM-DD), not the device's. */
+export function clinicToday(clinic: { timezone?: string | null }, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}

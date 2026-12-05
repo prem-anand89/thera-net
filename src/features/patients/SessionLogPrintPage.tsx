@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { fmTreatmentLine } from '@/domain/fm/fmPrint';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -97,6 +98,8 @@ function formatTreatmentsWithParams(payload: SessionNotePayload): string {
   const list = payload.intervention.treatments.map((tx) =>
     params[tx]?.trim() ? `${tx} (${params[tx].trim()})` : tx
   );
+  const fm = fmTreatmentLine(payload.fm);
+  if (fm) list.push(fm);
   const note = payload.intervention.note?.trim();
   if (note) list.push(note);
   return list.join(', ');

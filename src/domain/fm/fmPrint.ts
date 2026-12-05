@@ -58,6 +58,12 @@ export function moVeLine(m: {
   );
 }
 
+/** The treatment an FM visit gave, from its treated points: "Fascial Manipulation: SC R An, HU R An"; '' when none. */
+export function fmTreatmentLine(fm: FmModuleV1 | undefined): string {
+  const points = recheckOrder(fm).map((c) => `${c.segment} ${sideLetter(c.side)} ${c.plane}`);
+  return points.length ? `Fascial Manipulation: ${points.join(', ')}` : '';
+}
+
 export interface FmPrintBlock {
   heading: string;
   hypothesis: string | null;

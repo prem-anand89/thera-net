@@ -82,7 +82,7 @@ describe('FM Card 2 — editing in place', () => {
     render(<EditHarness initial={p} />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Past pain 1' }));
     const area = screen.getByLabelText('Past pain 1 area') as HTMLSelectElement;
-    expect([...area.options].some((o) => /Hip \/ Pelvis · CX \/ PV \(older entry/.test(o.textContent ?? ''))).toBe(true);
+    expect([...area.options].some((o) => /CX \/ PV Hip \/ Pelvis \(older entry/.test(o.textContent ?? ''))).toBe(true);
     fireEvent.change(area, { target: { value: 'groin' } });
     expect(read().history.previousPainHistory?.[0]).toMatchObject({ area: 'groin', region: 'Hip' });
     expect(screen.getAllByTestId('fm-history-row')[0].textContent).toContain('CX'); // groin is one segment
@@ -104,15 +104,32 @@ describe('FM Card 2 — editing in place', () => {
     expect(read().statements?.noRelevantHistory).toBeUndefined();
     // Opens straight into the Edit view with area, HistorySidePills, date, detail and outcome pills
     expect(screen.getByRole('group', { name: 'Surgery 1 recovery' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'GE Knee' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Surgery 1 area'), { target: { value: 'knee' } });
     fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 side' })).getByRole('button', { name: 'Left' }));
-    const dateInp = screen.getByLabelText('Surgery 1 date');
-    fireEvent.change(dateInp, { target: { value: '2019' } });
-    fireEvent.blur(dateInp);
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Surgery 1 date year' }), { target: { value: '2019' } });
     fireEvent.change(screen.getByLabelText('Surgery 1 detail'), { target: { value: 'Meniscectomy' } });
     fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 recovery' })).getByRole('button', { name: 'Recovered' }));
     expect(read().history.surgeries).toEqual([
       { area: 'knee', region: 'Knee', side: 'Left', date: '2019', detail: 'Meniscectomy', recovery: 'Full' },
     ]);
+  });
+
+  it('rows hold their order while a date is being picked, and Done closes the row', () => {
+    const p = emptyPayloadV14();
+    p.history.surgeries = [
+      { date: '2020', area: 'knee', region: 'Knee', detail: 'Newer' },
+      { date: '2010', area: 'knee', region: 'Knee', detail: 'Older' },
+    ];
+    render(<EditHarness initial={p} />);
+    const order = () => screen.getAllByTestId('fm-history-row').map((r) => r.querySelector('[aria-label$=" detail"]') ? 'editing' : r.textContent);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Surgery 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 2 date' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Surgery 2 date year' }), { target: { value: '2024' } });
+    expect(order()[1]).toBe('editing');
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery 2 done' }));
+    expect(order()[0]).toContain('Older');
+    expect(screen.queryByLabelText('Surgery 2 detail')).toBeNull();
   });
 });

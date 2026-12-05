@@ -25,7 +25,8 @@ vi.mock('@tanstack/react-router', () => ({
   useSearch: () => mockSearch,
 }));
 
-vi.mock('@/app/clinicContext', () => ({
+vi.mock('@/app/clinicContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/app/clinicContext')>()),
   useClinic: () => ({ id: 'c1', name: 'Test Clinic', timezone: 'Asia/Kolkata' }),
 }));
 

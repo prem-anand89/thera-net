@@ -1,3 +1,4 @@
+import { fmTreatmentLine } from '@/domain/fm/fmPrint';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { Button } from '@/components/Button';
@@ -124,9 +125,12 @@ export function SessionContextCard({
               .filter(Boolean)
               .join(' · ') || 'Recorded'}
           </p>
-          {previousSession.payload.intervention.treatments.length > 0 && (
+          {(previousSession.payload.intervention.treatments.length > 0 ||
+            fmTreatmentLine(previousSession.payload.fm)) && (
             <p className="mt-0.5 text-[var(--muted)]">
-              {previousSession.payload.intervention.treatments.join(', ')}
+              {[...previousSession.payload.intervention.treatments, fmTreatmentLine(previousSession.payload.fm)]
+                .filter(Boolean)
+                .join(', ')}
             </p>
           )}
         </div>

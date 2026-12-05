@@ -92,6 +92,8 @@ export interface SessionNoteEditor {
   fmEpisode: {
     earlier: EarlierVisit[];
     assessment: AssessmentPayloadV14 | null;
+    assessmentDate?: string;
+    assessmentDraft?: boolean;
     clinicalDate: string;
     /** The last pain score recorded earlier in the episode, for FM Re-check's "pain before". */
     lastPain?: { value: number; date: string };
@@ -660,6 +662,13 @@ export function useSessionNoteEditor({
     const assessmentNote = latestEpisodeAssessment(notes, opts);
     return {
       earlier: episodeFmVisits(notes, opts),
+      assessmentDate: assessmentNote ? clinicalDateFor(assessmentNote, visitDates, zone) : undefined,
+      assessmentDraft: notes.some(
+        (n) =>
+          n.noteMode !== 'session' &&
+          n.status === 'draft' &&
+          (!enrollmentId || !n.enrollmentId || n.enrollmentId === enrollmentId)
+      ),
       assessment: assessmentNote?.assessmentPayload ? upcastToV14(assessmentNote.assessmentPayload) : null,
       clinicalDate: currentClinicalDate,
       lastPain: latestEpisodePain(notes, opts),

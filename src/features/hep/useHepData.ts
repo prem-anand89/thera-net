@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
-import { clinicTimezone } from '@/domain/clinicRegion';
+import { clinicToday } from '@/domain/clinicRegion';
 import { addDaysISO, listThumbKey, type Exercise } from '@/domain/hep';
 import { db } from '@/lib/db';
 import { hepMediaService } from '@/services/hepMediaService';
@@ -21,10 +21,7 @@ export function useOnline(): boolean {
   return useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
 }
 
-/** The clinic's own today (YYYY-MM-DD), not the device's. */
-export function clinicToday(clinic: { timezone?: string | null }, now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: clinicTimezone(clinic), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { clinicToday };
 
 /** Every exercise of the clinic in the offline cache, archived ones included (screens filter). undefined while loading. */
 export function useExercises(clinicId: string): Exercise[] | undefined {

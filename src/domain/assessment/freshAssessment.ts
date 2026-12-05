@@ -6,6 +6,7 @@
  *    rows with "last:" beside them.
  * Pure. (Claude, 2026-11-30)
  */
+import { readFm, withFm } from '../fm/fmPayload';
 import type { ConsultationNote } from '../types';
 import { emptyPayloadV14 } from './catalogs';
 import { carryChiefComplaint, hasCarriableComplaint } from './carryForward';
@@ -61,6 +62,10 @@ export function buildFreshAssessment(opts: {
         payload.chiefComplaint = carryChiefComplaint(previous.chiefComplaint);
         payload.chiefComplaintCarried = { from, confirmed: false };
       }
+      const segments = (readFm(previous)?.segments ?? [])
+        .filter((e) => e.role === 'Int' || e.segment === 'CP1' || e.segment === 'CP2' || e.segment === 'CP3')
+        .map(({ vrs: _score, ...keep }) => keep);
+      if (segments.length) payload.modules = withFm(payload, { version: '1.0', segments }).modules;
     }
   }
   return { payload, previous, previousDate: previous && latestSigned ? latestSigned.updatedAt.slice(0, 10) : null };

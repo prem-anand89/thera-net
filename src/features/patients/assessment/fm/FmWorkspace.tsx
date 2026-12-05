@@ -23,6 +23,7 @@ export function FmWorkspace({
   visitDate,
   visitKind,
   sessionRecheck,
+  objectiveDate,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -38,6 +39,8 @@ export function FmWorkspace({
   visitKind?: 'assessment' | 'session';
   /** A session note's own response and pain reference for Re-check (never the assessment's). */
   sessionRecheck?: FmSessionRecheck;
+  /** Session note: the date of the assessment whose Objective findings are suggested. */
+  objectiveDate?: string;
 }) {
   const inPopup = visitKind === 'session';
   const anchorMt = inPopup
@@ -98,7 +101,8 @@ export function FmWorkspace({
         payload={payload}
         onChange={onChange}
         readOnly={readOnly}
-        earlier={visitKind === 'session' ? earlier : []}
+        earlier={earlier}
+        objectiveDate={objectiveDate}
         isPhone={density === 'phone'}
       />
       <FmPvGrid

@@ -162,7 +162,9 @@ export function getCompleteReminders(
   }
 
   const hasTreatment = Boolean(
-    summaries.intervention || payload.treatment.interventionDosage?.length,
+    summaries.intervention ||
+      payload.treatment.interventionDosage?.length ||
+      readFm(payload)?.cells?.some((c) => c.treated && c.grade),
   );
   if (!hasTreatment) {
     items.push({

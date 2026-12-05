@@ -5,6 +5,7 @@
  *  - `noteTargetFor` / `headerNoteAction`: which editor a "+ note" opens, and what the header's note button says.
  * Pure: reads notes already loaded. (Claude, 2026-11-30)
  */
+import { fmTreatmentLine } from './fm/fmPrint';
 import type { ConsultationNote, UUID } from './types';
 import { ALL_SESSION_ASSESSMENT_OPTIONS, SESSION_PLAN_OPTIONS, upcastSessionPayload } from './sessionNote';
 import { upcastToV14 } from './assessment/upcast';
@@ -33,7 +34,10 @@ export function noteSummary(note: ConsultationNote): string {
   if (response) parts.push(response.toLowerCase());
   const plan = labelOf(SESSION_PLAN_OPTIONS, s.plan);
   if (plan) parts.push(`plan: ${plan.toLowerCase()}`);
-  const text = s.subjective.oneLiner.trim() || s.intervention.treatments.slice(0, 3).join(', ');
+  const text =
+    s.subjective.oneLiner.trim() ||
+    s.intervention.treatments.slice(0, 3).join(', ') ||
+    fmTreatmentLine(s.fm);
   if (text) parts.push(text);
   return parts.join(' · ');
 }

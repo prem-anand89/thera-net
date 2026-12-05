@@ -1,37 +1,21 @@
 import { useContext, useMemo, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
-import {
-  buildPartialDate,
-  daysInMonth,
-  parsePartialDate,
-  partialDateProblem,
-  yearFromYearsAgo,
-  yearsAgoFromYear,
-} from '@/domain/assessment/partialDate';
-import {
-  COMPLAINT_AREA_GROUPS,
-  COMPLAINT_AREAS,
-  historyAreaFields,
-} from '@/domain/assessment/complaintAreas';
 import { secondaryFromPainRow } from '@/domain/assessment/complaintSiteEdit';
 import {
-  COMPLAINT_AREA_KEYS,
   type ComplaintAreaKey,
   type AssessmentPayloadV14,
   type HistoryV14,
   type ResidualTag,
 } from '@/domain/assessment/payload';
-import { regionLabel } from '@/domain/assessment/regions';
 import { dmy } from '@/domain/assessment/sentences/secondary';
-import { clinicToday } from '@/features/hep/useHepData';
+import { clinicToday } from '@/domain/clinicRegion';
 import {
   assessmentInputCls,
   assessmentSelectCls,
   ChipButton,
   FieldLabel,
   InlinePlusToggle,
-  noSpinnerCls,
   REVEAL_HIGHLIGHT_CLS,
   REVEAL_SCROLL_MT,
   SegmentedChoice,
@@ -41,30 +25,14 @@ import {
 import { toneClasses } from './assessmentColours';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import {
-  HistoryOutcomeLine,
   HistoryRowToggle,
-  HistorySidePills,
   HistorySummaryLine,
   HistoryWhere,
   historyRowHasContent,
 } from './historyRowControls';
+import { HistoryEditRow } from './HistoryEditRow';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
-
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
 
 const CONDITION_GROUPS: readonly { label: string; items: readonly string[] }[] = [
   { label: 'Cardiopulmonary', items: ['Cardiac', 'Hypertension', 'Respiratory'] },
@@ -181,286 +149,6 @@ function splitChipString(
 function joinChipString(chips: readonly string[], freeText: string): string | undefined {
   const items = [...chips, freeText.trim()].filter(Boolean);
   return items.length ? items.join(', ') : undefined;
-}
-
-/**
- * One-line partial history date picker in normal page flow (no border or tinted box):
- * Year (4 digits) linked both ways with "≈ N yrs ago", native Month select, Day box, Clear & Done.
- */
-function PartialDateLine({
-  value,
-  today,
-  onChange,
-  onClose,
-  ariaLabel,
-}: {
-  value?: string;
-  today: string;
-  onChange: (next: string | undefined) => void;
-  onClose: () => void;
-  ariaLabel: string;
-}) {
-  const parsed = parsePartialDate(value);
-  const currentYear = Number(today.slice(0, 4)) || new Date().getFullYear();
-  const minDropdownYear = currentYear - 90;
-  const dropdownYears = useMemo(
-    () => Array.from({ length: 91 }, (_, i) => String(currentYear - i)),
-    [currentYear]
-  );
-  const [yearDraft, setYearDraft] = useState(parsed.year);
-  const [customYearMode, setCustomYearMode] = useState(() => {
-    if (parsed.year.length !== 4) return false;
-    const n = Number(parsed.year);
-    return n < minDropdownYear || n > currentYear;
-  });
-  const [yearsAgoDraft, setYearsAgoDraft] = useState(() => {
-    const n = yearsAgoFromYear(parsed.year, today);
-    return n !== null && n >= 0 ? String(n) : '';
-  });
-  const [monthDraft, setMonthDraft] = useState(parsed.month);
-  const [dayDraft, setDayDraft] = useState(parsed.day ? String(Number(parsed.day)) : '');
-
-  const yearComplete = yearDraft.length === 4;
-  const maxDay =
-    yearComplete && monthDraft ? daysInMonth(Number(yearDraft), Number(monthDraft)) : 31;
-
-  const currentParts = {
-    year: yearDraft,
-    month: yearComplete ? monthDraft : '',
-    day: yearComplete && monthDraft ? dayDraft : '',
-  };
-  const problem = partialDateProblem(currentParts, today);
-
-  function saveIfValid(y: string, m: string, d: string) {
-    const parts = { year: y, month: y.length === 4 ? m : '', day: y.length === 4 && m ? d : '' };
-    if (!parts.year) {
-      onChange(undefined);
-      return;
-    }
-    if (parts.year.length < 4) return;
-    if (partialDateProblem(parts, today)) return;
-    onChange(buildPartialDate(parts));
-  }
-
-  function handleYearChange(raw: string) {
-    const y = raw.replace(/\D/g, '').slice(0, 4);
-    setYearDraft(y);
-    if (y.length === 4) {
-      const ago = yearsAgoFromYear(y, today);
-      setYearsAgoDraft(ago !== null && ago >= 0 ? String(ago) : '');
-      saveIfValid(y, monthDraft, dayDraft);
-    } else {
-      setYearsAgoDraft('');
-      if (y === '') {
-        setMonthDraft('');
-        setDayDraft('');
-        onChange(undefined);
-      }
-    }
-  }
-
-  function handleYearsAgoChange(raw: string) {
-    const cleaned = raw.replace(/\D/g, '').slice(0, 3);
-    setYearsAgoDraft(cleaned);
-    if (cleaned === '') {
-      setYearDraft('');
-      setMonthDraft('');
-      setDayDraft('');
-      onChange(undefined);
-      return;
-    }
-    const y = yearFromYearsAgo(cleaned, today);
-    if (y) {
-      const yNum = Number(y);
-      setCustomYearMode(yNum < minDropdownYear || yNum > currentYear);
-      setYearDraft(y);
-      saveIfValid(y, monthDraft, dayDraft);
-    } else {
-      const fallbackY = Number(today.slice(0, 4)) - Number(cleaned);
-      if (fallbackY >= 1000) {
-        setCustomYearMode(fallbackY < minDropdownYear || fallbackY > currentYear);
-        setYearDraft(String(fallbackY));
-      } else {
-        setYearDraft('');
-      }
-    }
-  }
-
-  function handleMonthChange(m: string) {
-    const nextDay = m ? dayDraft : '';
-    setMonthDraft(m);
-    setDayDraft(nextDay);
-    saveIfValid(yearDraft, m, nextDay);
-  }
-
-  function handleDayChange(raw: string) {
-    const cleaned = raw.replace(/\D/g, '').slice(0, 2);
-    setDayDraft(cleaned);
-    saveIfValid(yearDraft, monthDraft, cleaned);
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    }
-  }
-
-  return (
-    <div
-      data-testid="partial-date-panel"
-      className="mt-1 space-y-1 border-l-2 border-[var(--teal-light)] pl-3"
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="inline-flex items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]">
-            <span>Year</span>
-            {customYearMode ? (
-              <span className="inline-flex items-center gap-1">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  aria-label={`${ariaLabel} year`}
-                  value={yearDraft}
-                  onChange={(e) => handleYearChange(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="YYYY"
-                  className="font-num min-h-8 w-[4.5rem] rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
-                />
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setCustomYearMode(false);
-                    const n = Number(yearDraft);
-                    if (yearDraft.length !== 4 || n < minDropdownYear || n > currentYear) {
-                      handleYearChange('');
-                    }
-                  }}
-                  className="px-1 text-hint font-medium text-[var(--teal-strong)] hover:underline"
-                >
-                  List
-                </Button>
-              </span>
-            ) : (
-              <select
-                aria-label={`${ariaLabel} year`}
-                value={yearDraft}
-                onChange={(e) => {
-                  if (e.target.value === 'earlier') {
-                    setCustomYearMode(true);
-                    handleYearChange('');
-                  } else {
-                    handleYearChange(e.target.value);
-                  }
-                }}
-                onKeyDown={handleKeyDown}
-                className={`${assessmentSelectCls} font-num min-h-8 text-xs tabular-nums`}
-              >
-                <option value="">Year…</option>
-                {dropdownYears.map((yr) => (
-                  <option key={yr} value={yr}>
-                    {yr}
-                  </option>
-                ))}
-                <option value="earlier">Earlier…</option>
-              </select>
-            )}
-          </label>
-          <label className="inline-flex items-center gap-1 text-xs text-[var(--muted)]">
-            <span aria-hidden="true">≈</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={3}
-              aria-label={`${ariaLabel} years ago`}
-              value={yearsAgoDraft}
-              onChange={(e) => handleYearsAgoChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="—"
-              className="font-num min-h-8 w-12 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none"
-            />
-            <span>yrs ago</span>
-          </label>
-        </div>
-
-        <div className="inline-flex items-center gap-2">
-          <select
-            aria-label={`${ariaLabel} month`}
-            disabled={!yearComplete}
-            value={yearComplete ? monthDraft : ''}
-            onChange={(e) => handleMonthChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            className={`${assessmentSelectCls} min-h-8 text-xs`}
-          >
-            <option value="">Month</option>
-            {MONTHS.map((mon, idx) => {
-              const mm = String(idx + 1).padStart(2, '0');
-              return (
-                <option key={mon} value={mm}>
-                  {mon}
-                </option>
-              );
-            })}
-          </select>
-
-          <input
-            type="number"
-            min={1}
-            max={maxDay}
-            inputMode="numeric"
-            aria-label={`${ariaLabel} day`}
-            disabled={!yearComplete || !monthDraft}
-            value={yearComplete && monthDraft ? dayDraft : ''}
-            onChange={(e) => handleDayChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="DD"
-            className={`${noSpinnerCls} font-num min-h-8 w-14 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-60`}
-          />
-        </div>
-
-        <div className="ml-auto inline-flex shrink-0 items-center gap-2">
-          <Button
-            type="button"
-            onClick={() => {
-              setCustomYearMode(false);
-              setYearDraft('');
-              setYearsAgoDraft('');
-              setMonthDraft('');
-              setDayDraft('');
-              onChange(undefined);
-              onClose();
-            }}
-            className="min-h-8 px-1.5 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-          >
-            Clear
-          </Button>
-          <Button
-            type="button"
-            onClick={onClose}
-            className="min-h-8 rounded-md bg-[var(--teal)] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[var(--teal-strong)]"
-          >
-            Done
-          </Button>
-        </div>
-      </div>
-
-      {problem && (
-        <p
-          role="alert"
-          data-testid="partial-date-problem"
-          className="text-xs font-medium text-[var(--rust)]"
-        >
-          {problem}
-        </p>
-      )}
-    </div>
-  );
 }
 
 interface UnifiedRow {
@@ -938,7 +626,6 @@ export function HistorySection({
                 const meta = KIND_META[row.kind];
                 const key = `${row.kind}-${row.index}`;
                 const dateOpen = openDateKey === key && !readOnly;
-                const dateAriaLabel = `${meta.label} ${row.index + 1} date`;
                 const rowLabel = `${meta.label} ${row.index + 1}`;
                 const editing = !readOnly && (openRows.has(key) || !historyRowHasContent(row));
                 if (!editing) {
@@ -991,144 +678,32 @@ export function HistorySection({
                     }
                     className={`${REVEAL_SCROLL_MT} py-2 transition-colors duration-700 first:pt-1 last:pb-0.5 motion-reduce:transition-none ${isHighlighted(`history-timeline-row-${key}`) ? REVEAL_HIGHLIGHT_CLS : ''}`}
                   >
-                    <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem] tab:items-center">
-                      <span
-                        className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-hint font-bold uppercase tracking-wide tab:col-start-1 tab:row-start-1 ${meta.badgeCls}`}
-                      >
-                        {meta.label}
-                      </span>
-
-                      <Button
-                        type="button"
-                        disabled={readOnly}
-                        aria-label={dateAriaLabel}
-                        aria-expanded={dateOpen}
-                        onClick={() => {
-                          if (dateOpen) {
-                            setOpenDateKey(null);
-                            setSortTick((t) => t + 1);
-                          } else {
-                            setOpenDateKey(key);
-                          }
-                        }}
-                        className={`order-2 font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 tab:col-start-2 tab:row-start-1 tab:w-full tab:min-w-0 ${
-                          dateOpen
-                            ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-                        }`}
-                      >
-                        {row.date ? dmy(row.date) : 'Date…'}
-                      </Button>
-
-                      {dateOpen && (
-                        <div className="order-4 basis-full tab:order-7 tab:col-span-full tab:row-start-2">
-                          <PartialDateLine
-                            value={row.date}
-                            today={todayIso}
-                            ariaLabel={dateAriaLabel}
-                            onChange={(date) => patchTimelineRow(row.kind, row.index, { date })}
-                            onClose={() => {
-                              setOpenDateKey(null);
-                              setSortTick((t) => t + 1);
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      <select
-                        aria-label={`${meta.label} ${row.index + 1} region`}
-                        disabled={readOnly}
-                        value={
-                          row.area ??
-                          (row.region ? (row.region === 'Other' ? 'Other' : '__older') : '')
-                        }
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          if (v === '__older') return;
-                          // An area (the same 25 as the complaint) is stored with the exam region derived from it.
-                          patchTimelineRow(
-                            row.kind,
-                            row.index,
-                            v === '' || v === 'Other'
-                              ? { area: undefined, region: v || undefined }
-                              : historyAreaFields(v as ComplaintAreaKey)
-                          );
-                        }}
-                        className={`${assessmentSelectCls} order-5 text-xs tab:order-3 tab:col-start-3 tab:row-start-1 tab:w-full`}
-                      >
-                        <option value="">Area…</option>
-                        {row.region && !row.area && row.region !== 'Other' && (
-                          <option value="__older" disabled>
-                            {regionLabel(row.region)} (older entry — pick an area)
-                          </option>
-                        )}
-                        {COMPLAINT_AREA_GROUPS.map((g) => (
-                          <optgroup key={g.key} label={g.label}>
-                            {COMPLAINT_AREA_KEYS.filter(
-                              (k) => COMPLAINT_AREAS[k].group === g.key
-                            ).map((k) => (
-                              <option key={k} value={k}>
-                                {COMPLAINT_AREAS[k].label}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                        <option value="Other">Other</option>
-                      </select>
-
-                      <span className="order-6 tab:order-4 tab:col-start-4 tab:row-start-1">
-                        <HistorySidePills
-                          label={`${meta.label} ${row.index + 1}`}
-                          value={row.side}
-                          disabled={readOnly}
-                          onPick={(side) => patchTimelineRow(row.kind, row.index, { side })}
-                        />
-                      </span>
-
-                      <input
-                        type="text"
-                        aria-label={`${meta.label} ${row.index + 1} detail`}
-                        disabled={readOnly}
-                        value={row.detail ?? ''}
-                        onChange={(e) =>
-                          patchTimelineRow(row.kind, row.index, {
-                            detail: e.target.value || undefined,
-                          })
-                        }
-                        placeholder={meta.detailPlaceholder}
-                        className={`${assessmentInputCls} order-7 w-full basis-full min-w-0 text-xs tab:order-5 tab:col-start-5 tab:row-start-1 tab:w-full`}
-                      />
-
-                      {/* Line 2, under the detail: recovery / status pills, then + Scar and residual tags. */}
-                      <div
-                        className={`order-8 basis-full tab:order-8 tab:col-start-5 tab:col-span-2 ${dateOpen ? 'tab:row-start-3' : 'tab:row-start-2'}`}
-                      >
-                        <HistoryOutcomeLine
-                          kind={
-                            row.kind === 'surgery'
-                              ? 'Surgery'
-                              : row.kind === 'trauma'
-                                ? 'Injury'
-                                : 'Past pain'
-                          }
-                          label={`${meta.label} ${row.index + 1}`}
-                          recovery={row.recovery}
-                          status={row.status}
-                          scar={Boolean(row.adherentScar)}
-                          residual={row.residual ?? []}
-                          disabled={readOnly}
-                          onPatch={(patch) => patchTimelineRow(row.kind, row.index, patch)}
-                        />
-                      </div>
-
-                      {stillPresent(row, 'order-9 tab:col-span-6 tab:row-start-4')}
-
-                      {!readOnly && historyRowHasContent(row) && (
-                        <span className="order-10 flex basis-full justify-end tab:col-span-full tab:row-start-5">
-                          <HistoryRowToggle
-                            label={rowLabel}
-                            editing
-                            onToggle={() => {
+                    <HistoryEditRow
+                      label={rowLabel}
+                      badge={meta.label}
+                      badgeCls={meta.badgeCls}
+                      kind={
+                        row.kind === 'surgery'
+                          ? 'Surgery'
+                          : row.kind === 'trauma'
+                            ? 'Injury'
+                            : 'Past pain'
+                      }
+                      row={row}
+                      today={todayIso}
+                      areaAriaLabel={`${rowLabel} region`}
+                      detailPlaceholder={meta.detailPlaceholder}
+                      disabled={readOnly}
+                      dateOpen={dateOpen}
+                      onDateOpenChange={(open) => {
+                        setOpenDateKey(open ? key : null);
+                        if (!open) setSortTick((t) => t + 1);
+                      }}
+                      onPatch={(patch) => patchTimelineRow(row.kind, row.index, patch)}
+                      footer={stillPresent(row, 'order-9 tab:col-span-6 tab:row-start-4')}
+                      onDone={
+                        !readOnly && historyRowHasContent(row)
+                          ? () => {
                               setOpenRows((cur) => {
                                 const next = new Set(cur);
                                 next.delete(key);
@@ -1136,22 +711,13 @@ export function HistorySection({
                               });
                               setOpenDateKey(null);
                               setSortTick((t) => t + 1);
-                            }}
-                          />
-                        </span>
-                      )}
-
-                      {!readOnly && (
-                        <Button
-                          type="button"
-                          aria-label={`Remove ${meta.label.toLowerCase()} ${row.index + 1}`}
-                          onClick={() => removeTimelineRow(row.kind, row.index)}
-                          className="order-3 ml-auto min-h-8 min-w-8 rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--rust)] tab:order-8 tab:col-start-6 tab:row-start-1 tab:ml-0"
-                        >
-                          ✕
-                        </Button>
-                      )}
-                    </div>
+                            }
+                          : undefined
+                      }
+                      onRemove={
+                        readOnly ? undefined : () => removeTimelineRow(row.kind, row.index)
+                      }
+                    />
                   </div>
                 );
               })}

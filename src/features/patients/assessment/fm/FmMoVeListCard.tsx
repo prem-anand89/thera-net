@@ -2,6 +2,7 @@
  * FM Card 3 — MoVe (Movement verification before palpation; redesign 2026-12-04, §C).
  * Only rows the therapist adds appear in the table; Card 1, Objective and last-visit items are 1-tap dashed chips.
  */
+import { dmy } from '@/domain/assessment/sentences/secondary';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -114,7 +115,9 @@ export function FmMoVeListCard({
   readOnly,
   earlier = [],
   isPhone = false,
+  objectiveDate,
 }: {
+  objectiveDate?: string;
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
@@ -195,7 +198,11 @@ export function FmMoVeListCard({
             if (!list.length) return null;
             return (
               <div key={source} className="flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-[var(--muted)]">{label}</span>
+                <span className="font-semibold text-[var(--muted)]">
+                  {source === 'objective' && objectiveDate
+                    ? `From Objective (${dmy(objectiveDate)}):`
+                    : label}
+                </span>
                 {source === 'lastVisit' && list.length > 1 && (
                   <Button
                     type="button"

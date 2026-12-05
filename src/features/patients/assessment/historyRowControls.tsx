@@ -127,7 +127,7 @@ export function HistoryOutcomeLine({
       <div
         role="group"
         aria-label={`${label} recovery`}
-        className="flex flex-wrap items-center gap-1"
+        className="contents"
       >
         {RECOVERY.map((p) => (
           <ChipButton
@@ -149,7 +149,7 @@ export function HistoryOutcomeLine({
       <div
         role="group"
         aria-label={`${label} residual`}
-        className="flex flex-wrap items-center gap-1"
+        className="contents"
       >
         <ChipButton
           selected={scar}
@@ -159,6 +159,8 @@ export function HistoryOutcomeLine({
         >
           {scarFull ? 'Adherent scar' : '+ Scar'}
         </ChipButton>
+        {/* A line break: what is left over reads apart from the recovery status. */}
+        {left && <span aria-hidden="true" className="h-0 basis-full" />}
         {left &&
           RESIDUAL_TAGS.map((tag) => (
             <ChipButton
@@ -286,7 +288,7 @@ export const historyRowHasContent = (r: {
 
 const SIDE_SHORT: Readonly<Record<string, string>> = { Left: 'L', Right: 'R', Bilateral: 'Bil' };
 
-/** Where a history row is, for its summary line: "DI Hand / fingers · R" (an older region-only row: "Wrist / Hand · R"). */
+/** Where a history row is, for its summary line: "Hand / fingers · R", in FM "DI Hand / fingers · R". */
 export function HistoryWhere({
   area,
   region,
@@ -296,11 +298,11 @@ export function HistoryWhere({
   area?: string;
   region?: string;
   side?: string;
-  /** FM Card 2: an older region-only row lists the segments its region covers ("CX / PV"). */
+  /** FM Card 2 only: the FM segment codes ("CA", or "CX / PV" for an older region-only row). Core shows no codes. */
   segments?: readonly string[];
 }) {
   const a = cleanAreas([area])[0];
-  const code = a ? COMPLAINT_AREAS[a].segment : segments?.length ? segments.join(' / ') : '';
+  const code = segments?.join(' / ') ?? '';
   const s = side ? SIDE_SHORT[side] : undefined;
   const name = a
     ? COMPLAINT_AREAS[a].label

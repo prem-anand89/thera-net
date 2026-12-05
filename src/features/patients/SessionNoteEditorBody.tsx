@@ -1,5 +1,6 @@
 import { useMediaQuery } from '@/components/useMediaQuery';
 import { SessionFmPanel } from './SessionFmPanel';
+import { fmTreatmentLine } from '@/domain/fm/fmPrint';
 import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PatientProfileBackTarget } from '@/app/router';
@@ -327,7 +328,9 @@ export function SessionNoteEditorView({
   function handleCompleteClick() {
     const missing: string[] = [];
     const hasIntervention =
-      payload.intervention.treatments.length > 0 || Boolean(payload.intervention.note?.trim());
+      payload.intervention.treatments.length > 0 ||
+      Boolean(payload.intervention.note?.trim()) ||
+      Boolean(fmTreatmentLine(payload.fm));
     if (!hasIntervention) missing.push('Intervention');
     if (safety === null) missing.push('Safety screen');
     if (isProgressReview) {
@@ -1050,6 +1053,8 @@ export function SessionNoteEditorView({
               <SessionFmPanel
                 earlier={editor.fmEpisode.earlier}
                 assessment={editor.fmEpisode.assessment}
+                assessmentDate={editor.fmEpisode.assessmentDate}
+                assessmentDraft={editor.fmEpisode.assessmentDraft}
                 fm={payload.fm}
                 onFmChange={(next) => update('fm', next)}
                 readOnly={readOnly}

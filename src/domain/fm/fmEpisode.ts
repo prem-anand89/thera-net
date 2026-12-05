@@ -48,12 +48,12 @@ function earlierNotes(notes: readonly ConsultationNote[], o: EpisodeFmOptions): 
   return out;
 }
 
-/** Earlier visits with graded FM points, oldest first (the assessment before a session note on one date). */
+/** Earlier visits with graded FM points or movement tests, oldest first (the assessment before a session note on one date). */
 export function episodeFmVisits(notes: readonly ConsultationNote[], o: EpisodeFmOptions): EarlierVisit[] {
   const out: EarlierVisit[] = [];
   for (const { n, date, kind } of earlierNotes(notes, o)) {
     const fm = fmOfNote(n);
-    if (!fm || !(fm.cells ?? []).some((c) => c.grade)) continue;
+    if (!fm || !((fm.cells ?? []).some((c) => c.grade) || fm.moVe?.length)) continue;
     out.push({ date, kind, fm });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === 'assessment' ? -1 : 1));
