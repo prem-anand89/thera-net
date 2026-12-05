@@ -77,16 +77,23 @@ unexpected form submission when clicked. This is caught by:
 
 ## Verification before committing
 
-Run before every commit that touches `src/`:
-```
-npm run typecheck && npm run lint && npm run test
-```
-(`npm run test` is already non-watch — `vitest run` in `package.json` —
-so no extra `-- --run` flag is needed.) `npm run build` too for anything
-touching shared components, routing, or Tailwind config (breakpoints,
-theme tokens). CI (`.github/workflows/ci.yml`) runs these same four
-checks as separate steps rather than one chained command, so a failure
-shows exactly which one broke.
+The full suite is slow (about 13 minutes on the dev machine) and running everything in one command can run it out of
+memory. So the work is split between the laptop and CI (`.github/workflows/ci.yml` runs typecheck, lint, the full test
+suite, the Vite build and the Playwright E2E suite on every push):
 
-The pre-commit hook automatically lints and fixes files before commit, so
-button type issues will be caught before they reach the PR.
+**On the laptop, per commit that touches `src/`** (run each on its own, never chained in one command):
+```
+npm run typecheck
+npm run lint
+npx vitest run <the test files for what you changed> --maxWorkers=2
+```
+(`vitest related <changed files>` also works.)
+
+**Run the full `npm run test` and `npm run build` locally only when** the change touches shared components, routing,
+Tailwind config (breakpoints, theme tokens), or a migration; or when the owner asks for a check before a push.
+
+**Everything else is left to CI.** After a push, check the CI run before reporting the change as safe. A red run is
+fixed with a follow-up commit.
+
+The pre-commit hook automatically lints and fixes files before commit, so button type issues are caught before they
+reach the PR. The pre-push hook runs typecheck and lint.
