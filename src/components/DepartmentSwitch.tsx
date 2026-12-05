@@ -80,7 +80,7 @@ export function DepartmentSwitch() {
         onClick={toggleMenu}
         className="flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--teal)]/40 hover:bg-[var(--surface)]"
       >
-        <span>{DEPARTMENT_LABELS[department]}</span>
+        <span className="max-w-[7rem] truncate whitespace-nowrap">{DEPARTMENT_LABELS[department]}</span>
         <svg aria-hidden className="h-3 w-3 shrink-0 text-[var(--muted)]" viewBox="0 0 16 16" fill="none">
           <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>

@@ -598,4 +598,20 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
       Object.defineProperty(window, 'scrollTo', { configurable: true, writable: true, value: origScrollTo });
     }
   });
+
+  it('gives phone-strip-progress horizontal margin next to the Core | FM divider (F3)', () => {
+    mockPayload = {
+      ...emptyPayloadV14(),
+      modules: { fm: { version: '1.0' } },
+    };
+    const origW = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+    try {
+      render(<AssessmentEditorPage />);
+      const progress = screen.getByTestId('phone-strip-progress');
+      expect(progress.className).toContain('mx-2');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
+    }
+  });
 });

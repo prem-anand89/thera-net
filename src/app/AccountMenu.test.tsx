@@ -57,6 +57,31 @@ afterEach(() => {
 });
 
 describe('AccountMenu rows by role', () => {
+  it('shows initials below desktop (no cut-off "Dr" prefix) and full name with shrink-0 truncate from desktop (F3)', () => {
+    render(
+      <AccountMenu
+        displayName="Dr Prem Anand"
+        fallbackName="dr"
+        role="admin"
+        setDisplayName={async () => { }}
+        clinicId="c1"
+        hasPasswordIdentity
+      />
+    );
+    const trigger = screen.getByRole('button', { name: 'Account' });
+    expect(trigger.className).toContain('shrink-0');
+    // Avatar shows initials "PA"
+    expect(trigger).toHaveTextContent('PA');
+    // No separate truncated "Dr" span for tablet portrait
+    const nameEl = screen.getByText('Dr Prem Anand');
+    expect(nameEl.parentElement?.className).toContain('hidden');
+    expect(nameEl.parentElement?.className).toContain('desktop:flex');
+    expect(nameEl.parentElement?.className).toContain('shrink-0');
+    expect(nameEl.parentElement?.className).toContain('desktop:max-w-[9rem]');
+    expect(nameEl.className).toContain('truncate');
+    expect(screen.queryByText('Dr')).not.toBeInTheDocument();
+  });
+
   it('shows the user name and role right on the closed header trigger', () => {
     render(
       <AccountMenu

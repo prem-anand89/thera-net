@@ -42,20 +42,6 @@ function Avatar({ name, photoUrl, size }: { name: string; photoUrl: string | nul
  * The unified account and clinic hub. Houses personal profile, working hours,
  * notifications, and clinic settings & switching for admins and multi-clinic staff.
  */
-/**
- * Short name for compact mobile header: first name if <= 8 chars, else initials.
- */
-function mobileDisplayName(fullName: string): string {
-  const trimmed = fullName.trim();
-  const first = trimmed.split(/\s+/)[0] || trimmed;
-  if (first.length <= 8) return first;
-  const parts = trimmed.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-  return first.slice(0, 6) + '…';
-}
-
 export function AccountMenu({
   active = false,
   displayName,
@@ -138,21 +124,17 @@ export function AccountMenu({
     <div className="relative">
       <button
         type="button"
-        className={`flex items-center gap-1.5 rounded-full p-0.5 hover:bg-[var(--paper)] sm:rounded-lg sm:px-1.5 sm:py-1 desktop:gap-2 ${active ? 'sm:bg-[var(--teal-light)] sm:ring-1 sm:ring-[var(--teal)]/40' : ''
+        className={`flex shrink-0 items-center gap-1.5 rounded-full p-0.5 hover:bg-[var(--paper)] desktop:gap-2 desktop:rounded-lg desktop:px-1.5 desktop:py-1 ${active ? 'desktop:bg-[var(--teal-light)] desktop:ring-1 desktop:ring-[var(--teal)]/40' : ''
           }`}
         aria-label="Account"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
         <Avatar name={name} photoUrl={photoUrl} size="sm" />
-        {/* Phone: the avatar alone. The name and role are the first thing in the dropdown, and the clinic pill needs the room. */}
-        <div className="hidden flex-col text-left max-w-[4.75rem] sm:flex desktop:max-w-[9rem]">
-          {/* Mobile & iPad portrait: first name (or initials if too long) */}
-          <span className="truncate text-xs font-semibold leading-tight text-[var(--ink)] desktop:hidden">
-            {mobileDisplayName(name)}
-          </span>
-          {/* Desktop & iPad landscape: full name */}
-          <span className="hidden truncate text-xs font-semibold leading-tight text-[var(--ink)] desktop:block">
+        {/* Phone & iPad portrait (< desktop): initials avatar alone so names like "Dr Prem Anand" never clip to "Dr".
+            Desktop & iPad landscape (desktop:): full name with shrink-0 and truncate. */}
+        <div className="hidden shrink-0 flex-col text-left desktop:flex desktop:max-w-[9rem]">
+          <span className="truncate text-xs font-semibold leading-tight text-[var(--ink)]">
             {name}
           </span>
           {roleLabel && (

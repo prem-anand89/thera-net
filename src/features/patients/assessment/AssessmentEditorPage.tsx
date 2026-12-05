@@ -1125,7 +1125,7 @@ function AssessmentEditorInner() {
         <span
           data-testid="phone-strip-progress"
           aria-label={`${touchedCount} of 7 sections recorded`}
-          className="font-num mr-2 shrink-0 text-xs font-semibold tabular-nums text-[var(--muted)]"
+          className="font-num mx-2 shrink-0 text-xs font-semibold tabular-nums text-[var(--muted)]"
         >
           {touchedCount}/{ALL_SECTION_KEYS.length}
         </span>

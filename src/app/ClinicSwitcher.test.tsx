@@ -46,4 +46,15 @@ describe('ClinicSwitcher (header clinic pill)', () => {
     expect(screen.getByRole('menuitemradio', { name: /Bay Rehab/ })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /Add another clinic/ })).not.toBeInTheDocument();
   });
+
+  it('keeps shrink-0 on the clinic switcher wrapper so it never compresses to a single letter (F3)', () => {
+    const clinics = [clinic('a', 'Evolve Physio'), clinic('b', 'Bay Rehab')];
+    render(<ClinicSwitcher clinic={clinics[0]} clinics={clinics} logoUrl={null} isAdmin={false} />);
+    const btn = screen.getByRole('button', { name: /Switch clinic/ });
+    expect(btn.parentElement?.className).toContain('shrink-0');
+    expect(btn.parentElement?.className).not.toContain('sm:shrink');
+    const nameSpan = screen.getByText('Evolve');
+    expect(nameSpan.className).toContain('truncate');
+    expect(nameSpan.className).toContain('max-w-[8rem]');
+  });
 });
