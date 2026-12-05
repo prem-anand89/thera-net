@@ -1,6 +1,7 @@
 /**
  * The open (editing) form of one history row, shared by the Core History section and FM Card 2 so the two never
- * drift apart: type, date (the partial-date line), area, side, detail, remove; outcome pills under the detail; Done.
+ * drift apart: type, area, side (WHERE), date (WHEN, the partial-date line), detail (WHAT HAPPENED), remove;
+ * outcome pills under the detail; Done.
  */
 import type { ReactNode } from 'react';
 import { Button } from '@/components/Button';
@@ -73,39 +74,12 @@ export function HistoryEditRow({
 }) {
   const dateLabel = `${label} date`;
   return (
-    <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem] tab:items-center">
+    <div className="flex flex-wrap items-center gap-2 tab:grid tab:grid-cols-[4rem_9rem_auto_6rem_minmax(0,1fr)_2rem] tab:items-center">
       <span
         className={`order-1 w-16 shrink-0 rounded-md px-2 py-0.5 text-center text-hint font-bold uppercase tracking-wide tab:col-start-1 tab:row-start-1 ${badgeCls}`}
       >
         {badge}
       </span>
-
-      <Button
-        type="button"
-        disabled={disabled}
-        aria-label={dateLabel}
-        aria-expanded={dateOpen}
-        onClick={() => onDateOpenChange(!dateOpen)}
-        className={`order-2 font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 tab:col-start-2 tab:row-start-1 tab:w-full tab:min-w-0 ${
-          dateOpen
-            ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
-        }`}
-      >
-        {row.date ? dmy(row.date) : 'Date…'}
-      </Button>
-
-      {dateOpen && (
-        <div className="order-4 basis-full tab:order-7 tab:col-span-full tab:row-start-2">
-          <PartialDateLine
-            value={row.date}
-            today={today}
-            ariaLabel={dateLabel}
-            onChange={(date) => onPatch({ date })}
-            onClose={() => onDateOpenChange(false)}
-          />
-        </div>
-      )}
 
       <select
         aria-label={areaAriaLabel}
@@ -121,7 +95,7 @@ export function HistoryEditRow({
               : historyAreaFields(v as ComplaintAreaKey)
           );
         }}
-        className={`${assessmentSelectCls} order-5 text-xs tab:order-3 tab:col-start-3 tab:row-start-1 tab:w-full`}
+        className={`${assessmentSelectCls} order-2 text-xs tab:order-2 tab:col-start-2 tab:row-start-1 tab:w-full`}
       >
         <option value="">Area…</option>
         {row.region && !row.area && row.region !== 'Other' && (
@@ -141,7 +115,7 @@ export function HistoryEditRow({
         <option value="Other">Other</option>
       </select>
 
-      <span className="order-6 tab:order-4 tab:col-start-4 tab:row-start-1">
+      <span className="order-4 tab:order-3 tab:col-start-3 tab:row-start-1">
         <HistorySidePills
           label={label}
           value={row.side}
@@ -149,6 +123,33 @@ export function HistoryEditRow({
           onPick={(side) => onPatch({ side })}
         />
       </span>
+
+      <Button
+        type="button"
+        disabled={disabled}
+        aria-label={dateLabel}
+        aria-expanded={dateOpen}
+        onClick={() => onDateOpenChange(!dateOpen)}
+        className={`order-5 font-num min-h-8 min-w-[96px] rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 tab:order-4 tab:col-start-4 tab:row-start-1 tab:w-full tab:min-w-0 ${
+          dateOpen
+            ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+        }`}
+      >
+        {row.date ? dmy(row.date) : 'Date…'}
+      </Button>
+
+      {dateOpen && (
+        <div className="order-6 basis-full tab:order-7 tab:col-span-full tab:row-start-2">
+          <PartialDateLine
+            value={row.date}
+            today={today}
+            ariaLabel={dateLabel}
+            onChange={(date) => onPatch({ date })}
+            onClose={() => onDateOpenChange(false)}
+          />
+        </div>
+      )}
 
       <input
         type="text"

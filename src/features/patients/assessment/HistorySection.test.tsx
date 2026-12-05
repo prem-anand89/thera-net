@@ -368,8 +368,8 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
       fireEvent.click(screen.getByRole('button', { name: 'Injury 1 date' }));
 
       const panel = screen.getByTestId('partial-date-panel');
-      // Date panel wrapper sits directly after Date button & ✕ on phones (order-4 basis-full tab:row-start-2)
-      expect(panel.parentElement?.className).toContain('order-4');
+      // Date panel wrapper sits directly after Date button on phones (order-6 basis-full tab:row-start-2)
+      expect(panel.parentElement?.className).toContain('order-6');
       expect(panel.parentElement?.className).toContain('basis-full');
       expect(panel.parentElement?.className).toContain('tab:row-start-2'); // on tablet and desktop it opens as row 2, right under the row
 
@@ -408,8 +408,21 @@ describe('HistorySection — One-line date picker (P3 slice 13)', { timeout: 60_
     for (const row of [surgeryRow, injuryRow]) {
       const grid = row.firstElementChild!;
       expect(grid.className).toContain('tab:grid');
-      expect(grid.className).toContain('tab:grid-cols-[4rem_6rem_9rem_auto_minmax(0,1fr)_2rem]');
+      expect(grid.className).toContain('tab:grid-cols-[4rem_9rem_auto_6rem_minmax(0,1fr)_2rem]');
     }
+
+    // Area and side (WHERE) come before Date (WHEN) in DOM, phone order and tablet grid columns
+    const areaSel = screen.getByLabelText('Surgery 1 region');
+    const sideGrp = screen.getByRole('group', { name: 'Surgery 1 side' });
+    const dateBtn = screen.getByRole('button', { name: 'Surgery 1 date' });
+    expect(areaSel.compareDocumentPosition(sideGrp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sideGrp.compareDocumentPosition(dateBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(areaSel.className).toContain('order-2');
+    expect(areaSel.className).toContain('tab:col-start-2');
+    expect(sideGrp.parentElement?.className).toContain('order-4');
+    expect(sideGrp.parentElement?.className).toContain('tab:col-start-3');
+    expect(dateBtn.className).toContain('order-5');
+    expect(dateBtn.className).toContain('tab:col-start-4');
 
     // The recovery pills sit on line 2, starting under the Detail column
     const surgeryRecovery = screen.getByRole('group', { name: 'Surgery 1 recovery' });

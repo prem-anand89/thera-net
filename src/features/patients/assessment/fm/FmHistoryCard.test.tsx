@@ -102,10 +102,21 @@ describe('FM Card 2 — editing in place', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '+ Surgery' }));
     expect(read().statements?.noRelevantHistory).toBeUndefined();
-    // Opens straight into the Edit view with area, HistorySidePills, date, detail and outcome pills
+    // Opens straight into the Edit view with area & side (WHERE) before date (WHEN), matching Card 2 headers
     expect(screen.getByRole('group', { name: 'Surgery 1 recovery' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'GE Knee' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Surgery 1 area'), { target: { value: 'knee' } });
+    const areaEl = screen.getByLabelText('Surgery 1 area');
+    const sideEl = screen.getByRole('group', { name: 'Surgery 1 side' });
+    const dateEl = screen.getByRole('button', { name: 'Surgery 1 date' });
+    const detailEl = screen.getByLabelText('Surgery 1 detail');
+    expect(areaEl.compareDocumentPosition(sideEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sideEl.compareDocumentPosition(dateEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(dateEl.compareDocumentPosition(detailEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(areaEl.className).toContain('tab:col-start-2');
+    expect(sideEl.parentElement?.className).toContain('tab:col-start-3');
+    expect(dateEl.className).toContain('tab:col-start-4');
+    expect(detailEl.className).toContain('tab:col-start-5');
+    fireEvent.change(areaEl, { target: { value: 'knee' } });
     fireEvent.click(within(screen.getByRole('group', { name: 'Surgery 1 side' })).getByRole('button', { name: 'Left' }));
     fireEvent.click(screen.getByRole('button', { name: 'Surgery 1 date' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Surgery 1 date year' }), { target: { value: '2019' } });
