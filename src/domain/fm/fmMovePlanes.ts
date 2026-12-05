@@ -55,6 +55,7 @@ const ANKLE_RULES: readonly Rule[] = [
 ];
 
 const RULES_BY_SEGMENT: Readonly<Partial<Record<FmSegment, readonly Rule[]>>> = {
+  CP: SPINE_RULES,
   CP1: SPINE_RULES,
   CP2: SPINE_RULES,
   CP3: SPINE_RULES,

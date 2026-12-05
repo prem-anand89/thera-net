@@ -275,4 +275,27 @@ describe('FM Card 4 — hypothesis & sequence', () => {
       'La sequence · R · Ascending'
     );
   });
+
+  it('shows before → after grade on treated sequence pills once post is recorded (C9)', () => {
+    const p = withCells();
+    const cur = readFm(p)!;
+    p.modules = {
+      fm: {
+        ...cur,
+        cells: cur.cells!.map((cell, idx) =>
+          idx === 1 ? { ...cell, treated: true } : cell
+        ),
+        sequence: [
+          { segment: 'TA', side: 'Right', plane: 'La' },
+          { segment: 'GE', side: 'Right', plane: 'La' },
+        ],
+      },
+    };
+    render(<Harness initial={p} />);
+    const steps = screen.getAllByTestId('fm-seq-step');
+    // TA is treated with grade '3+' and post '0' -> shows "3+ → 0"
+    expect(within(steps[0]).getByTestId('fm-seq-post').textContent).toBe('3+ → 0');
+    // GE is treated with no post yet -> no after-grade badge
+    expect(within(steps[1]).queryByTestId('fm-seq-post')).toBeNull();
+  });
 });

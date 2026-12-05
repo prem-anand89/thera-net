@@ -214,6 +214,13 @@ describe('suggestPlane — shoulder functional tests and resisted strength (owne
     expect(suggestPlane('HU', 'Resisted Supraspinatus')).toBe('La');
     expect(suggestPlane('SC', 'Resisted Supraspinatus')).toBe('La');
   });
+
+  it('suggests spine planes for unrefined Head (CP) rows (C9)', () => {
+    expect(suggestPlane('CP', 'Flexion')).toBe('An');
+    expect(suggestPlane('CP', 'Extension')).toBe('Re');
+    expect(suggestPlane('CP', 'Side flexion')).toBe('La');
+    expect(suggestPlane('CP', 'Rotation')).toBeUndefined();
+  });
 });
 
 describe('session response and pain reference', () => {

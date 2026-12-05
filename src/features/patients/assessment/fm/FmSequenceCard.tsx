@@ -302,6 +302,14 @@ export function FmSequenceCard({
                 {graded ? (
                   <span>
                     <b className="font-num">{p.segment}</b> {sideLetter(p.side)} · {p.plane}
+                    {treated && cell?.post && (
+                      <span
+                        data-testid="fm-seq-post"
+                        className="font-num ml-1.5 text-xs font-semibold text-[var(--teal-strong)]"
+                      >
+                        {cell.grade} → {cell.post}
+                      </span>
+                    )}
                   </span>
                 ) : (
                   <a

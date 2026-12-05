@@ -104,7 +104,7 @@ export function FmSegmentsCard({
   const notifyRemove = useUndoRemove();
   const groups = fmComplaintGroups(payload);
   const fm = readFm(payload);
-  const [adding, setAdding] = useState<'SiPa' | 'PaConc' | null>(null);
+  const [adding, setAdding] = useState<'SiPa' | 'PaConc' | 'Int' | null>(null);
   const [group, setGroup] = useState<ComplaintAreaGroup>('ll');
   const [chosenSegment, setChosenSegment] = useState<FmSegment | null>(null);
   const [blocked, setBlocked] = useState<{ area: ComplaintAreaKey; why: 'cap' | 'chain' } | null>(
@@ -164,6 +164,26 @@ export function FmSegmentsCard({
   }
 
   function pickSegment(segment: FmSegment) {
+    if (adding === 'Int') {
+      const existing = fm?.segments ?? [];
+      if (existing.some((e) => e.segment === segment && e.role === 'Int')) {
+        setNote(`${segment} is already listed under Internal.`);
+        closePicker();
+        return;
+      }
+      const before = fm;
+      updateFm((cur) => ({
+        ...(cur ?? { version: '1.0' as const }),
+        segments: [...(cur?.segments ?? []), { segment, role: 'Int' }],
+      }));
+      notifyRemove(
+        `${segment} (internal)`,
+        () => onChange((prev) => withFm(prev, restoreFmKeys(readFm(prev), before, ['segments']))),
+        'Added'
+      );
+      closePicker();
+      return;
+    }
     const options = segmentAreaOptions(segment);
     if (options.length === 1) applyArea(options[0]);
     else setChosenSegment(segment);
@@ -194,7 +214,7 @@ export function FmSegmentsCard({
     changeComplaint(() => result.chiefComplaint, `${row.segment} from the complaint`, 'Removed');
   }
 
-  const openPicker = (role: 'SiPa' | 'PaConc') => {
+  const openPicker = (role: 'SiPa' | 'PaConc' | 'Int') => {
     setAdding((cur) => (cur === role ? null : role));
     setChosenSegment(null);
     setBlocked(null);
@@ -565,6 +585,18 @@ export function FmSegmentsCard({
           >
             + Concurrent complaint
           </Button>
+          <Button
+            type="button"
+            aria-expanded={adding === 'Int'}
+            onClick={() => openPicker('Int')}
+            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
+              adding === 'Int'
+                ? 'border-[var(--muted)] bg-[var(--paper)] text-[var(--ink)]'
+                : 'border-dashed border-[var(--border)] text-[var(--muted)] hover:border-[var(--muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            + Int
+          </Button>
         </div>
       )}
 
@@ -585,7 +617,7 @@ export function FmSegmentsCard({
             aria-label={`${GROUP_LABEL} picker`}
           >
             <span className="text-xs font-semibold text-[var(--ink)]">
-              Add to {adding === 'SiPa' ? 'primary' : 'concurrent'}:
+              Add to {adding === 'SiPa' ? 'primary' : adding === 'PaConc' ? 'concurrent' : 'internal'}:
             </span>
             {COMPLAINT_AREA_GROUPS.map((g) => (
               <ChipButton

@@ -410,3 +410,23 @@ describe('FM Card 1 — portalled popovers on scroll and resize (F1)', () => {
     expect(screen.queryByRole('group', { name: 'TA painful movements' })).toBeNull();
   });
 });
+
+describe('FM Card 1 — + Int row action (C9)', () => {
+  it('offers + Int regardless of lens and adds an FM-only Internal row with Undo', () => {
+    const p = ankle(); // MSK-only (no Internal lens)
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Int' }));
+    const picker = screen.getByTestId('fm-seg-picker');
+    expect(picker.textContent).toContain('Add to internal:');
+    fireEvent.click(within(picker).getByRole('button', { name: 'Spine & trunk' }));
+    fireEvent.click(within(picker).getByRole('button', { name: /LU Lumbar Spine/ }));
+    expect(readFm(read())?.segments).toEqual([{ segment: 'LU', role: 'Int' }]);
+    const intGroup = screen.getByTestId('fm-group-Int');
+    expect(within(intGroup).getAllByTestId('fm-seg-row')).toHaveLength(1);
+    // Chief complaint is untouched
+    expect(read().chiefComplaint.complaintAreas).toEqual(['ankle', 'knee']);
+    // Undo removes the added Int row
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(readFm(read())?.segments).toBeUndefined();
+  });
+});
