@@ -315,3 +315,98 @@ describe('FM Card 1 — header and phone layout', () => {
     expect(read().chiefComplaint.painProfile?.nrs.current).toBe(3);
   });
 });
+
+describe('FM Card 1 — portalled popovers on scroll and resize (F1)', () => {
+  const mockRect = (el: Element, top: number, bottom: number) => {
+    Object.defineProperty(el, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        top,
+        bottom,
+        left: 40,
+        right: 160,
+        width: 120,
+        height: bottom - top,
+        x: 40,
+        y: top,
+        toJSON: () => ({}),
+      }),
+    });
+  };
+
+  it('Since popover stays open on small scroll and resize, and closes when scrolled above the sticky header or inside a pop-up container', () => {
+    function Wrapped() {
+      const [payload, setPayload] = useState<AssessmentPayloadV14>(() => ankle());
+      return (
+        <div
+          data-testid="scroll-host"
+          style={{ ['--assess-bar-h' as string]: '80px' }}
+        >
+          <AssessmentUndoProvider>
+            <FmWorkspace payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />
+          </AssessmentUndoProvider>
+        </div>
+      );
+    }
+    document.documentElement.style.setProperty('--app-header-h', '56px');
+    try {
+      render(<Wrapped />);
+      const sinceBtn = screen.getByRole('button', { name: 'TA since' });
+      mockRect(sinceBtn, 220, 252);
+      fireEvent.click(sinceBtn);
+      expect(screen.getByRole('group', { name: 'TA duration' })).toBeTruthy();
+
+      // Small scroll keeping button visible below 136px pinned header: stays open.
+      mockRect(sinceBtn, 160, 192);
+      fireEvent(window, new Event('scroll'));
+      expect(screen.getByRole('group', { name: 'TA duration' })).toBeTruthy();
+
+      // Resize (e.g. soft keyboard opening): never closes.
+      fireEvent(window, new Event('resize'));
+      expect(screen.getByRole('group', { name: 'TA duration' })).toBeTruthy();
+
+      // Button scrolls above the sticky header (bottom 120 < 136): closes.
+      mockRect(sinceBtn, 88, 120);
+      fireEvent(window, new Event('scroll'));
+      expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
+
+      // Inside a nested scrolling container (session FM pop-up): closes when button leaves the container band.
+      const host = screen.getByTestId('scroll-host');
+      mockRect(host, 100, 500);
+      mockRect(sinceBtn, 200, 232);
+      fireEvent.click(sinceBtn);
+      expect(screen.getByRole('group', { name: 'TA duration' })).toBeTruthy();
+      mockRect(sinceBtn, 50, 82);
+      fireEvent.scroll(host);
+      expect(screen.queryByRole('group', { name: 'TA duration' })).toBeNull();
+    } finally {
+      document.documentElement.style.removeProperty('--app-header-h');
+    }
+  });
+
+  it('PainfulMovementsCell ignores scrolls inside its list, stays open on resize/small scroll, and closes when scrolled away', () => {
+    render(<Harness initial={ankle()} />);
+    const btn = screen.getByRole('button', { name: 'TA movements' });
+    mockRect(btn, 220, 252);
+    fireEvent.click(btn);
+    const menu = screen.getByRole('group', { name: 'TA painful movements' });
+
+    // Scrolling inside the menu list itself must not close it even if anchor rect were near edge.
+    fireEvent.scroll(menu);
+    expect(screen.getByRole('group', { name: 'TA painful movements' })).toBeTruthy();
+
+    // Small scroll keeping button in view: stays open.
+    mockRect(btn, 180, 212);
+    fireEvent(window, new Event('scroll'));
+    expect(screen.getByRole('group', { name: 'TA painful movements' })).toBeTruthy();
+
+    // Resize: stays open.
+    fireEvent(window, new Event('resize'));
+    expect(screen.getByRole('group', { name: 'TA painful movements' })).toBeTruthy();
+
+    // Scrolled above viewport: closes.
+    mockRect(btn, -50, -18);
+    fireEvent(window, new Event('scroll'));
+    expect(screen.queryByRole('group', { name: 'TA painful movements' })).toBeNull();
+  });
+});

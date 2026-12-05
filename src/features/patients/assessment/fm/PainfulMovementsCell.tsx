@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import type { PainfulGroup } from '@/domain/fm/fmBridge';
+import { popoverScrollAction } from './popoverScroll';
 
 export function PainfulMovementsCell({
   segment,
@@ -55,11 +56,21 @@ export function PainfulMovementsCell({
   useLayoutEffect(() => {
     if (!open) return;
     place();
+    const onScroll = (e: Event) => {
+      const action = popoverScrollAction(
+        e.target,
+        box.current?.querySelector('[data-movements-btn]'),
+        menu.current
+      );
+      if (action === 'ignore') return;
+      if (action === 'close') setOpen(false);
+      else place();
+    };
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, place]);
 

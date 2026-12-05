@@ -11,6 +11,7 @@ import { durationText, type ExactDuration } from '@/domain/assessment/duration';
 import type { SinceBand } from '@/domain/assessment/payload';
 import { sinceText } from '@/domain/assessment/sentences/secondary';
 import { DurationInput, FIRST_STARTED_UNITS } from '../DurationInput';
+import { popoverScrollAction } from './popoverScroll';
 
 export function SinceCell({
   segment,
@@ -57,11 +58,21 @@ export function SinceCell({
   useLayoutEffect(() => {
     if (!open) return;
     place();
+    const onScroll = (e: Event) => {
+      const action = popoverScrollAction(
+        e.target,
+        box.current?.querySelector('[data-since-btn]'),
+        pop.current
+      );
+      if (action === 'ignore') return;
+      if (action === 'close') setOpen(false);
+      else place();
+    };
     window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   }, [open, place]);
 
@@ -131,13 +142,12 @@ export function SinceCell({
         aria-expanded={open}
         aria-label={`${segment} since`}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex min-h-8 max-w-full flex-col items-start justify-center rounded-md border px-2 py-0.5 text-left transition-colors focus-visible:border-[var(--teal)] focus-visible:outline-none ${
-          isEmpty
+        className={`inline-flex min-h-8 max-w-full flex-col items-start justify-center rounded-md border px-2 py-0.5 text-left transition-colors focus-visible:border-[var(--teal)] focus-visible:outline-none ${isEmpty
             ? 'border-dashed border-[var(--amber)] text-xs font-medium text-[var(--amber-strong)] hover:border-[var(--teal)] hover:text-[var(--teal)]'
             : open
               ? 'border-[var(--border)] bg-[var(--surface)]'
               : 'border-transparent hover:border-[var(--border)]'
-        }`}
+          }`}
       >
         {durationDerived ? (
           <>
