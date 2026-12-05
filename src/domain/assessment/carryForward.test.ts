@@ -50,6 +50,31 @@ describe('carryChiefComplaint', () => {
     const prev: ChiefComplaintV14 = { ...base(), sinceExact: { n: 2, unit: 'weeks' } };
     expect(carryChiefComplaint(prev).sinceExact).toEqual({ n: 2, unit: 'weeks' });
   });
+
+  it('preserves firstEpisode and firstEpisodeAsOf on primary and secondary without recalculating or copying injuryDate (C4)', () => {
+    const prev: ChiefComplaintV14 = {
+      ...base(),
+      onset: 'Sudden',
+      injuryDate: '2026-10-01',
+      sinceDerivedFrom: 'injuryDate',
+      episodePattern: 'Recurrent',
+      firstEpisode: { n: 2, unit: 'years' },
+      firstEpisodeAsOf: '2026-03-12',
+      secondaryComplaints: [
+        {
+          id: 's1',
+          region: 'Hip',
+          firstEpisode: { n: 6, unit: 'months' },
+          firstEpisodeAsOf: '2026-03-12',
+        },
+      ],
+    };
+    const out = carryChiefComplaint(prev, new Date(2026, 11, 5));
+    expect(out.firstEpisode).toEqual({ n: 2, unit: 'years' });
+    expect(out.firstEpisodeAsOf).toBe('2026-03-12');
+    expect(out.secondaryComplaints?.[0]?.firstEpisode).toEqual({ n: 6, unit: 'months' });
+    expect(out.secondaryComplaints?.[0]?.firstEpisodeAsOf).toBe('2026-03-12');
+  });
 });
 
 describe('hasCarriableComplaint', () => {

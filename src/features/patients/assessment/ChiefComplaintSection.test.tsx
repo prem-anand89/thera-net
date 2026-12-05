@@ -25,11 +25,13 @@ function Harness({
   previous,
   readOnly = false,
   intakeCondition,
+  today,
 }: {
   initial?: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
   readOnly?: boolean;
   intakeCondition?: string | null;
+  today?: string;
 }) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
@@ -38,6 +40,7 @@ function Harness({
         payload={payload}
         previous={previous}
         intakeCondition={intakeCondition}
+        today={today}
         onChange={(updater) => setPayload(updater)}
         readOnly={readOnly}
       />
@@ -564,5 +567,34 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     initial.chiefComplaint = { ...initial.chiefComplaint, anatomicalRegion: 'Knee', side: 'Right' };
     render(<Harness initial={initial} />);
     expect(screen.getByTestId('cc-legacy-region').textContent).toContain('Knee');
+  });
+
+  it('keeps First started editable beside a date-derived Since when episodePattern !== First, hides it for First, and stamps firstEpisodeAsOf (C4)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint = {
+      ...initial.chiefComplaint,
+      complaintAreas: ['knee'],
+      anatomicalRegion: 'Knee',
+      side: 'Right',
+      onset: 'Sudden',
+      injuryDate: '2026-11-01',
+      since: '1-4 weeks',
+      sinceExact: { n: 4, unit: 'weeks' },
+      sinceDerivedFrom: 'injuryDate',
+      episodePattern: 'Recurrent',
+    };
+    render(<Harness initial={initial} today="2026-03-12" />);
+    // Derived readout is shown AND First started is editable right beside it
+    expect(screen.getByText(/from the date of injury/)).toBeTruthy();
+    const numInput = screen.getByLabelText('First started number');
+    fireEvent.change(numInput, { target: { value: '2' } });
+    expect(read().chiefComplaint.firstEpisode).toEqual({ n: 2, unit: 'years' });
+    expect(read().chiefComplaint.firstEpisodeAsOf).toBe('2026-03-12');
+    expect(screen.getByText('(recorded 12 Mar 2026)')).toBeTruthy();
+
+    // Switching episodePattern to First hides First started
+    fireEvent.click(screen.getByRole('button', { name: 'First' }));
+    expect(screen.queryByLabelText('First started number')).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ first started' })).toBeNull();
   });
 });

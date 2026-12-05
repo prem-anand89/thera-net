@@ -84,6 +84,8 @@ export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   since?: SinceBand;
   sinceExact?: { n: number; unit: SinceUnit; to?: number };
   firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+  /** Clinic date (YYYY-MM-DD) when `firstEpisode` was recorded; preserved on carry-forward. */
+  firstEpisodeAsOf?: string;
   pattern?: 'Constant' | 'Intermittent';
   symptoms?: string[];
   onset?: string;
@@ -113,6 +115,8 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
   since?: SinceBand;
   sinceExact?: { n: number; unit: SinceUnit; to?: number };
   firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+  /** Clinic date (YYYY-MM-DD) when `firstEpisode` was recorded; preserved on carry-forward. */
+  firstEpisodeAsOf?: string;
   sinceDerivedFrom?: 'surgeryDate' | 'injuryDate';
   episodePattern?: 'First' | 'Recurrent' | 'Chronic';
   trend?: 'Improving' | 'Stable' | 'Worsening';

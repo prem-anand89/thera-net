@@ -6,6 +6,7 @@
  */
 import { useState } from 'react';
 import { Button } from '@/components/Button';
+import { clinicToday } from '@/domain/clinicRegion';
 import { SEGMENT_NAMES } from '@/domain/assessment/bodyChartSegments';
 import {
   COMPLAINT_AREA_GROUPS,
@@ -317,11 +318,12 @@ export function FmSegmentsCard({
         durationDerived={row.durationDerived}
         derivedText={row.duration}
         firstEpisode={row.firstEpisode}
+        firstEpisodeAsOf={row.firstEpisodeAsOf}
         hideFirst={hideFirst}
         readOnly={readOnly}
         onDurationChange={(d) => onChange((prev) => unconfirmCarried(setRowDuration(prev, row, d)))}
         onFirstEpisodeChange={(d) =>
-          onChange((prev) => unconfirmCarried(setRowFirstEpisode(prev, row, d)))
+          onChange((prev) => unconfirmCarried(setRowFirstEpisode(prev, row, d, clinicToday({}))))
         }
       />
     );

@@ -49,6 +49,8 @@ export interface FmSegmentRow {
   durationExact?: { n: number; unit: SinceUnit; to?: number };
   /** Optional first-episode duration. */
   firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+  /** Clinic date (YYYY-MM-DD) when `firstEpisode` was recorded. */
+  firstEpisodeAsOf?: string;
   /** Primary complaint's episode pattern (controls First started visibility). */
   episodePattern?: ChiefComplaintV14['episodePattern'];
   /** True when the duration is worked out from the injury / surgery date (edit the date in Core, not here). */
@@ -123,6 +125,7 @@ export function fmSegmentRows(
       ...(source.since ? { sinceBand: source.since } : {}),
       ...(source.sinceExact ? { durationExact: source.sinceExact } : {}),
       ...(source.firstEpisode ? { firstEpisode: source.firstEpisode } : {}),
+      ...(source.firstEpisodeAsOf ? { firstEpisodeAsOf: source.firstEpisodeAsOf } : {}),
       ...(!secondary && cc.episodePattern ? { episodePattern: cc.episodePattern } : {}),
       ...(!secondary && cc.sinceDerivedFrom ? { durationDerived: true } : {}),
       ...(source.onset ? { onset: source.onset } : {}),
@@ -505,6 +508,7 @@ function patchRowComplaint(
       since?: ChiefComplaintV14['since'];
       sinceExact?: { n: number; unit: SinceUnit; to?: number };
       firstEpisode?: { n: number; unit: SinceUnit; to?: number };
+      firstEpisodeAsOf?: string;
     },
   >(c: T) => T
 ): AssessmentPayloadV14 {
@@ -565,16 +569,20 @@ export function setRowDuration(
   return next;
 }
 
-/** Sets or clears the optional first-episode duration on a row's complaint. */
+/** Sets or clears the optional first-episode duration (and its recorded date) on a row's complaint. */
 export function setRowFirstEpisode(
   p: AssessmentPayloadV14,
   row: FmSegmentRow,
-  d: { n: number; unit: SinceUnit; to?: number } | null
+  d: { n: number; unit: SinceUnit; to?: number } | null,
+  asOf?: string
 ): AssessmentPayloadV14 {
   return patchRowComplaint(p, row, (c) => {
-    const { firstEpisode: _f, ...rest } = c;
+    const { firstEpisode: _f, firstEpisodeAsOf: _a, ...rest } = c;
     void _f;
-    return d && d.n > 0 ? ({ ...rest, firstEpisode: d } as typeof c) : (rest as typeof c);
+    void _a;
+    return d && d.n > 0
+      ? ({ ...rest, firstEpisode: d, ...(asOf ? { firstEpisodeAsOf: asOf } : {}) } as typeof c)
+      : (rest as typeof c);
   });
 }
 

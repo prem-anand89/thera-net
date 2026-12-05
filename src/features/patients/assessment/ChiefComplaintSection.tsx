@@ -60,6 +60,7 @@ import { regionLabel } from '@/domain/assessment/regions';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { firstAreaMentioned } from '@/domain/assessment/sentences/complaintSite';
 import { dmy } from '@/domain/assessment/sentences/secondary';
+import { clinicToday } from '@/domain/clinicRegion';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -129,6 +130,7 @@ export function ChiefComplaintSection({
   readOnly,
   previous,
   intakeCondition,
+  today,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -137,7 +139,10 @@ export function ChiefComplaintSection({
   previous?: AssessmentPayloadV14 | null;
   /** The patient's condition from intake; offered as a one-tap suggestion while Presenting problem is empty. */
   intakeCondition?: string | null;
+  /** Clinic date (YYYY-MM-DD) used to stamp `firstEpisodeAsOf` when First started is edited. */
+  today?: string;
 }) {
+  const asOfDate = today ?? clinicToday({});
   const notifyRemove = useUndoRemove();
   const cc = payload.chiefComplaint;
   const prevNrs = previous?.chiefComplaint.painProfile?.nrs;
@@ -1045,16 +1050,16 @@ export function ChiefComplaintSection({
 
             {/* Since (number + unit + optional range, and First started on the same line) */}
             <FieldRow label="Since">
-              {derivedReadout ? (
-                <p className="font-num py-1 text-sm text-[var(--ink)] tabular-nums">
-                  {derivedReadout}{' '}
-                  <span className="text-xs text-[var(--muted)]">
-                    — from the date of{' '}
-                    {cc.sinceDerivedFrom === 'surgeryDate' ? 'surgery' : 'injury'}
-                  </span>
-                </p>
-              ) : (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {derivedReadout ? (
+                  <p className="font-num py-1 text-sm text-[var(--ink)] tabular-nums">
+                    {derivedReadout}{' '}
+                    <span className="text-xs text-[var(--muted)]">
+                      — from the date of{' '}
+                      {cc.sinceDerivedFrom === 'surgeryDate' ? 'surgery' : 'injury'}
+                    </span>
+                  </p>
+                ) : (
                   <DurationInput
                     label="Since"
                     value={cc.sinceExact}
@@ -1069,33 +1074,44 @@ export function ChiefComplaintSection({
                       )
                     }
                   />
-                  {showPrimaryFirstStarted ? (
-                    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
-                      <span>First started</span>
-                      <DurationInput
-                        label="First started"
-                        value={cc.firstEpisode}
-                        units={FIRST_STARTED_UNITS}
-                        defaultUnit="years"
-                        readOnly={readOnly}
-                        onChange={(d) => updateCC({ firstEpisode: d ?? undefined })}
-                      />
-                      <span>ago</span>
-                    </span>
-                  ) : (
-                    !readOnly &&
-                    cc.episodePattern !== 'First' && (
-                      <Button
-                        type="button"
-                        onClick={() => setShowFirstStarted(true)}
-                        className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
-                      >
-                        + first started
-                      </Button>
-                    )
-                  )}
-                </div>
-              )}
+                )}
+                {showPrimaryFirstStarted ? (
+                  <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                    <span>First started</span>
+                    <DurationInput
+                      label="First started"
+                      value={cc.firstEpisode}
+                      units={FIRST_STARTED_UNITS}
+                      defaultUnit="years"
+                      readOnly={readOnly}
+                      onChange={(d) =>
+                        updateCC(
+                          d
+                            ? { firstEpisode: d, firstEpisodeAsOf: asOfDate }
+                            : { firstEpisode: undefined, firstEpisodeAsOf: undefined }
+                        )
+                      }
+                    />
+                    <span>ago</span>
+                    {cc.firstEpisode && cc.firstEpisodeAsOf && (
+                      <span className="text-hint text-[var(--muted)]">
+                        (recorded {dmy(cc.firstEpisodeAsOf)})
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  !readOnly &&
+                  cc.episodePattern !== 'First' && (
+                    <Button
+                      type="button"
+                      onClick={() => setShowFirstStarted(true)}
+                      className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)]"
+                    >
+                      + first started
+                    </Button>
+                  )
+                )}
+              </div>
             </FieldRow>
 
             {/* Course (Episode + Trend) */}
@@ -1870,9 +1886,20 @@ export function ChiefComplaintSection({
                                   units={FIRST_STARTED_UNITS}
                                   defaultUnit="years"
                                   readOnly={readOnly}
-                                  onChange={(d) => patchRow({ firstEpisode: d ?? undefined })}
+                                  onChange={(d) =>
+                                    patchRow(
+                                      d
+                                        ? { firstEpisode: d, firstEpisodeAsOf: asOfDate }
+                                        : { firstEpisode: undefined, firstEpisodeAsOf: undefined }
+                                    )
+                                  }
                                 />
                                 <span>ago</span>
+                                {row.firstEpisode && row.firstEpisodeAsOf && (
+                                  <span className="text-hint text-[var(--muted)]">
+                                    (recorded {dmy(row.firstEpisodeAsOf)})
+                                  </span>
+                                )}
                               </span>
                             ) : (
                               !readOnly && (

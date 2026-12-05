@@ -1919,6 +1919,7 @@ function AssessmentEditorInner() {
                 payload={editor.payload}
                 previous={editor.previous ?? null}
                 intakeCondition={editor.patient.primaryCondition}
+                today={editor.today ?? editor.visitDate ?? undefined}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />

@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import { durationText, type ExactDuration } from '@/domain/assessment/duration';
 import type { SinceBand } from '@/domain/assessment/payload';
-import { sinceText } from '@/domain/assessment/sentences/secondary';
+import { dmy, sinceText } from '@/domain/assessment/sentences/secondary';
 import { DurationInput, FIRST_STARTED_UNITS } from '../DurationInput';
 import { popoverScrollAction } from './popoverScroll';
 
@@ -20,6 +20,7 @@ export function SinceCell({
   durationDerived,
   derivedText,
   firstEpisode,
+  firstEpisodeAsOf,
   hideFirst,
   readOnly,
   onDurationChange,
@@ -31,6 +32,7 @@ export function SinceCell({
   durationDerived?: boolean;
   derivedText?: string;
   firstEpisode?: ExactDuration;
+  firstEpisodeAsOf?: string;
   hideFirst: boolean;
   readOnly: boolean;
   onDurationChange: (d: ExactDuration | null) => void;
@@ -108,7 +110,10 @@ export function SinceCell({
 
   const exactLabel = durationExact ? durationText(durationExact) : '';
   const bandLabel = !exactLabel && sinceBand ? sinceText(sinceBand) : '';
-  const firstLabel = !hideFirst && firstEpisode ? `first ${durationText(firstEpisode)} ago` : '';
+  const firstLabel =
+    !hideFirst && firstEpisode
+      ? `first ${durationText(firstEpisode)} ago${firstEpisodeAsOf ? ` (recorded ${dmy(firstEpisodeAsOf)})` : ''}`
+      : '';
 
   if (readOnly || (durationDerived && hideFirst)) {
     return (

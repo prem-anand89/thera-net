@@ -108,6 +108,19 @@ const SECONDARY_TREND: Readonly<Record<string, string>> = {
   Worsening: 'worsening',
 };
 
+export function firstEpisodePhrase(
+  firstEpisode: { n: number; unit: SinceUnit; to?: number } | undefined,
+  asOf: string | undefined,
+  carriedFrom: string | undefined
+): string {
+  if (!firstEpisode || firstEpisode.n <= 0) return '';
+  const base = `first episode ${sinceExactText(firstEpisode.n, firstEpisode.unit || 'days', firstEpisode.to)} ago`;
+  if (asOf && carriedFrom && asOf <= carriedFrom) {
+    return `${base} (recorded ${dmy(asOf)})`;
+  }
+  return base;
+}
+
 export function secondarySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): string {
   return sentence(secondaryItems(p, mode).map((x) => x.prefix + x.body));
 }
@@ -158,10 +171,11 @@ export function secondaryItems(
           : row.since
             ? `began ${sinceText(row.since)} ago`
             : '';
-      const firstEp =
-        row.firstEpisode && row.firstEpisode.n > 0
-          ? `first episode ${sinceExactText(row.firstEpisode.n, row.firstEpisode.unit || 'days', row.firstEpisode.to)} ago`
-          : '';
+      const firstEp = firstEpisodePhrase(
+        row.firstEpisode,
+        row.firstEpisodeAsOf,
+        p.chiefComplaintCarried?.from
+      );
       const ease = (row.easing ?? []).map((e) => lowerFirst(e.trim())).filter(Boolean);
       const trend = row.trend ? (SECONDARY_TREND[row.trend] ?? '') : '';
 
