@@ -64,8 +64,14 @@ function SheetFrame({
 }) {
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose, () => !busy);
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/40 p-3 sm:p-4">
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/40 p-3 sm:p-4"
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+    >
       <div
+        onClick={(e) => e.stopPropagation()}
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
@@ -74,11 +80,22 @@ function SheetFrame({
           wide ? 'max-w-lg' : 'max-w-md'
         }`}
       >
-        <div className="space-y-1">
-          <h2 id="setup-sheet-title" className="font-display text-base font-semibold text-[var(--ink)]">
-            {title}
-          </h2>
-          {subtitle && <p className="text-xs text-[var(--muted)]">{subtitle}</p>}
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 id="setup-sheet-title" className="font-display text-base font-semibold text-[var(--ink)]">
+              {title}
+            </h2>
+            {subtitle && <p className="text-xs text-[var(--muted)]">{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={busy}
+            onClick={onClose}
+            className="-mr-1 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-50"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </div>
         <div className="mt-4">{children}</div>
       </div>
@@ -191,7 +208,7 @@ function AddressPhoneSheet({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             disabled={busy}
           >
-            Done, back to Workspace
+            Not now, I'll do this later
           </button>
         </div>
       </form>
@@ -259,7 +276,7 @@ function UpiSheet({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             disabled={isBusy}
           >
-            Done, back to Workspace
+            Not now, I'll do this later
           </button>
         </div>
       </form>
@@ -354,7 +371,7 @@ function RegistrationSheet({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             disabled={busy}
           >
-            Done, back to Workspace
+            Not now, I'll do this later
           </button>
         </div>
       </form>
@@ -479,7 +496,7 @@ function BrandingSheet({ onClose }: { onClose: () => void }) {
           onClick={onClose}
           disabled={uploading !== null}
         >
-          Done, back to Workspace
+          Not now, I'll do this later
         </button>
       </div>
     </SheetFrame>
@@ -584,7 +601,7 @@ function ClinicHoursSheet({
             onClick={onClose}
             disabled={isBusy}
           >
-            Done, back to Workspace
+            Not now, I'll do this later
           </button>
         </div>
       </div>

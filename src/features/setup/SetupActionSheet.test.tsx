@@ -193,6 +193,19 @@ describe('SetupActionSheet (F2)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('every sheet can be closed for later without saving or ticking (X, Not now, backdrop)', async () => {
+    const onClose = vi.fn();
+    const onTickHours = vi.fn();
+    const { container } = render(<SetupActionSheet sheet="hours" onClose={onClose} onTickHours={onTickHours} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Not now/ }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.click(container.querySelector('.fixed.inset-0') as HTMLElement);
+    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(onTickHours).not.toHaveBeenCalled();
+  });
+
   it('password sheet renders Set a password dialog', () => {
     render(<SetupActionSheet sheet="password" onClose={vi.fn()} onTickHours={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Set a password' })).toBeInTheDocument();
