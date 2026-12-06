@@ -11,11 +11,28 @@ type PatientCommsFields = Pick<Clinic, 'bookingSlug' | 'onlineBookingEnabled'>;
 // URL segment" shape is actually checked.
 const BOOKING_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
+function suggestBookingSlug(name: string): string | null {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  return slug || null;
+}
+
 /**
  * The public booking page: its own on/off switch and the booking link (slug) patients use to request an appointment,
  * plus the optional WhatsApp Business sub-block. Switching off keeps the link, so switching back on restores it. The feedback switch and Google review link now live in General → After a visit.
  */
-export function PatientCommsSection({ onDirtyChange: _onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+export function PatientCommsSection({
+  onDirtyChange: _onDirtyChange,
+  clinicName,
+}: {
+  onDirtyChange: (dirty: boolean) => void;
+  /** Optional live clinic name when edited alongside this section; defaults to the saved clinic name. */
+  clinicName?: string;
+}) {
   const clinic = useClinic();
   const { form, set, save, cancel, dirty, saved, busy, error, showSaveBar } =
     useClinicSectionForm<PatientCommsFields>(
@@ -58,7 +75,12 @@ export function PatientCommsSection({ onDirtyChange: _onDirtyChange }: { onDirty
             label="Let patients book online"
             hint="Patients can request an appointment from your booking link. You confirm each request."
             checked={bookingOn}
-            onChange={(v) => set({ onlineBookingEnabled: v })}
+            onChange={(v) =>
+              set({
+                onlineBookingEnabled: v,
+                ...(v && !form.bookingSlug ? { bookingSlug: suggestBookingSlug(clinicName ?? clinic.name) } : {}),
+              })
+            }
           />
           {bookingOn && (
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -112,7 +134,15 @@ export function PatientCommsSection({ onDirtyChange: _onDirtyChange }: { onDirty
             onCancel={() => {
               cancel();
             }}
-            error={slugInvalid ? 'Fix the booking link before saving.' : slugMissing ? 'Add a booking link, or turn online booking off.' : error}
+            error={
+              slugInvalid
+                ? 'Fix the booking link before saving.'
+                : slugMissing
+                  ? 'Add a booking link, or turn online booking off.'
+                  : error && /already exists|duplicate|booking_slug|23505/i.test(error)
+                    ? `That booking link is already taken by another clinic. Try another link${form.bookingSlug ? ` (for example, ${form.bookingSlug}-2)` : ''}.`
+                    : error
+            }
             saveDisabled={slugInvalid || slugMissing}
           />
         )}

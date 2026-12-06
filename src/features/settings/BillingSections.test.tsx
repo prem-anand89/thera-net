@@ -96,3 +96,30 @@ describe('BillingSection - IP invoice prefix', () => {
     expect(put.mock.calls[0][0]).toMatchObject({ ipInvoicePrefix: null });
   });
 });
+
+describe('BillingSection - GSTIN validation and banner', () => {
+  it('uppercases GSTIN, warns softly when not 15 characters without blocking Save, and narrows the GST banner to GST edits only', async () => {
+    render(<BillingSection onDirtyChange={vi.fn()} />);
+
+    // Changing Who can issue invoices does NOT show the GST banner
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'billing_staff' } });
+    expect(screen.queryByText(/The GST number applies to invoices issued from now on/i)).toBeNull();
+
+    // Typing a short lowercase GSTIN uppercases it, shows the GST banner and soft 15-char warning, yet keeps Save enabled
+    const gstInput = screen.getByPlaceholderText('e.g. 29ABCDE1234F1Z5');
+    fireEvent.change(gstInput, { target: { value: '29abcde' } });
+    expect(gstInput).toHaveValue('29ABCDE');
+    expect(screen.getByText(/The GST number applies to invoices issued from now on/i)).toBeInTheDocument();
+    expect(screen.getByText(/usually 15 characters/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
+
+    // A 15-character GSTIN clears the soft warning
+    fireEvent.change(gstInput, { target: { value: '29abcde1234f1z5' } });
+    expect(gstInput).toHaveValue('29ABCDE1234F1Z5');
+    expect(screen.queryByText(/usually 15 characters/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ gstNo: '29ABCDE1234F1Z5' });
+  });
+});

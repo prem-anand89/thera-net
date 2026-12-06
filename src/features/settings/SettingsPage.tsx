@@ -490,13 +490,12 @@ export function SettingsPage() {
             <p className="mt-0.5 text-sm text-[var(--muted)]">{SETTINGS_TAB_META[activeTab].description}</p>
           </div>
           {activeTab === 'general' && (
-            <>
-              <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling} />
+            <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling}>
               <ClinicRegionSection onDirtyChange={setClinicRegionDirty} />
               <AfterVisitSection onDirtyChange={setAfterVisitDirty} />
               <CareLocationsSection onDirtyChange={setCareLocationsDirty} />
               <ReferralSourcesCard />
-            </>
+            </ClinicProfileSection>
           )}
           {activeTab === 'team' && (
             <>

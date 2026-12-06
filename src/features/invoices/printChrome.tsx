@@ -12,6 +12,16 @@ import type { Clinic } from '@/domain/types';
  * to build/print rate math. Everything document-specific (title, line
  * items, totals, footer-left text) stays in each page's own component.
  */
+function letterheadNameSizeClass(name: string, compact: boolean): string {
+  const len = name.trim().length;
+  if (compact) {
+    return len > 36 ? 'text-base sm:text-[17px] print:text-[17px]' : 'text-xl';
+  }
+  if (len > 46) return 'text-base sm:text-[18px] print:text-[18px]';
+  if (len > 28) return 'text-lg sm:text-[20px] print:text-[20px]';
+  return 'text-xl sm:text-[24px] print:text-[24px]';
+}
+
 export function PrintLetterhead({
   clinic,
   logoUrl,
@@ -30,13 +40,13 @@ export function PrintLetterhead({
   /** Clinical documents (the Assessment) never print the GSTIN; bills do. */
   hideGst?: boolean;
 }) {
-  const small = compact ? 'text-[9.5px]' : 'text-[10.5px]';
+  const small = compact ? 'text-[9.5px]' : 'text-[11px]';
   // Turning partner mode off keeps the hospital's name in Settings (so turning it back on needs no retyping), so the
   // name alone doesn't mean there is a partner: only a clinic with partner mode on prints it.
   const partnerName = clinic.hasPartner ? clinic.partnerHospitalName : null;
   return (
-    <header className="doc-paper grid grid-cols-1 gap-3 border-b-[1.5px] border-[var(--doc-rule)] pb-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-5 print:grid-cols-[minmax(0,1fr)_auto] print:items-center print:gap-5">
-      <div className="flex min-w-0 items-center gap-3.5">
+    <header className="doc-paper grid grid-cols-1 gap-3 border-b-[1.5px] border-[var(--doc-rule)] pb-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] sm:items-start sm:gap-5 print:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] print:items-start print:gap-5">
+      <div className="flex min-w-0 items-start gap-3.5">
         {logoUrl && (
           <img
             src={logoUrl}
@@ -46,8 +56,10 @@ export function PrintLetterhead({
         )}
         <div className="min-w-0">
           <h1
-            className={`font-display font-bold leading-tight break-words text-[var(--doc-name)] ${compact ? 'text-xl' : 'text-xl sm:text-[26px] print:text-[26px]'
-              }`}
+            className={`font-display font-bold leading-tight break-words [text-wrap:balance] text-[var(--doc-name)] ${letterheadNameSizeClass(
+              clinic.name,
+              compact
+            )}`}
           >
             {clinic.name}
           </h1>
@@ -76,8 +88,8 @@ export function PrintLetterhead({
       </div>
 
       <div
-        className={`${compact ? 'sm:max-w-[170px] print:max-w-[170px]' : 'sm:max-w-[240px] print:max-w-[240px]'
-          } text-left sm:text-right print:text-right leading-relaxed text-[var(--muted)] ${small}`}
+        className={`${compact ? 'sm:max-w-[185px] print:max-w-[185px]' : 'sm:max-w-[280px] print:max-w-[280px]'
+          } space-y-0.5 sm:justify-self-end print:justify-self-end text-left sm:text-right print:text-right leading-snug text-[var(--muted)] ${small}`}
       >
         {clinic.address && <p className="whitespace-pre-line break-words">{clinic.address}</p>}
         {clinic.phone && <p>{clinic.phone}</p>}

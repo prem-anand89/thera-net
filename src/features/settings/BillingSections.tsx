@@ -64,10 +64,16 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
             }
           >
             <input
-              className={inputCls}
+              className={`${inputCls} uppercase`}
+              placeholder="e.g. 29ABCDE1234F1Z5"
               value={form.gstNo ?? ''}
-              onChange={(e) => set({ gstNo: e.target.value || null })}
+              onChange={(e) => set({ gstNo: e.target.value.toUpperCase().trim() || null })}
             />
+            {Boolean(form.gstNo?.trim()) && form.gstNo!.trim().length !== 15 && (
+              <p className="mt-1 text-hint text-[var(--amber-strong)]">
+                A GST number is usually 15 characters — check for a typo before saving.
+              </p>
+            )}
           </Field>
           <Field
             label={
@@ -113,7 +119,7 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
         </div>
 
       </fieldset>
-      {dirty && (
+      {(form.gstNo ?? '') !== (clinic.gstNo ?? '') && (
         <p className="mt-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]">
           The GST number applies to invoices issued from now on. Invoices already issued keep their numbers and rates.
         </p>

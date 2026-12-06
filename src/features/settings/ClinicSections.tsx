@@ -4,7 +4,8 @@ import { COUNTRY_CODES } from '@/domain/countryCodes';
 import { canonicalTimezone, clinicCountryCode, clinicTimezone, regionSummary, timezoneGroups, timezoneHint } from '@/domain/clinicRegion';
 import { MONTH_NAMES } from '@/domain/fiscalYear';
 import { PhoneField } from '@/components/PhoneField';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { canUseStructuredAddress, formatClinicAddress, parseClinicAddress, type StructuredClinicAddress } from '@/domain/clinicAddress';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { type CareLocation, type Clinic } from '@/domain/types';
 import { CARE_LOCATION_LABELS, clinicCareLocations, inpatientAvailableForClinic } from '@/domain/careLocations';
@@ -38,7 +39,15 @@ type ProfileFields = Pick<
   | 'invoiceSignatory'
 >;
 
-export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDirtyChange: (dirty: boolean) => void; invoicing?: boolean }) {
+export function ClinicProfileSection({
+  onDirtyChange,
+  invoicing = true,
+  children,
+}: {
+  onDirtyChange: (dirty: boolean) => void;
+  invoicing?: boolean;
+  children?: ReactNode;
+}) {
   const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, busy, error, setError, showSaveBar } =
     useClinicSectionForm<ProfileFields>(
       (c) => ({
@@ -66,7 +75,31 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
   const [editingProfile, setEditingProfile] = useState(false);
   const showProfileForm = !profileComplete || editingProfile || dirty;
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [expandedPreview, setExpandedPreview] = useState(false);
+  const [confirmRemoveAsset, setConfirmRemoveAsset] = useState<'logo' | 'signature' | null>(null);
+  const initialAddr = useMemo(() => parseClinicAddress(clinic.address), [clinic.address]);
+  const [freeTextAddress, setFreeTextAddress] = useState(!initialAddr.roundTrips);
+  const [addrDraft, setAddrDraft] = useState<StructuredClinicAddress>(initialAddr.structured);
+  const isIndia = clinicCountryCode(clinic) === '+91';
+  const canSwitchToStructured = canUseStructuredAddress(form.address);
   const logoPreviewUrl = publicLogoUrl(form.logoPath);
+
+  function updateStructuredAddress(patch: Partial<StructuredClinicAddress>) {
+    const next = { ...addrDraft, ...patch };
+    setAddrDraft(next);
+    set({ address: formatClinicAddress(next) });
+  }
+
+  function toggleAddressMode() {
+    if (freeTextAddress) {
+      const parsed = parseClinicAddress(form.address);
+      if (!parsed.roundTrips) return;
+      setAddrDraft(parsed.structured);
+      setFreeTextAddress(false);
+    } else {
+      setFreeTextAddress(true);
+    }
+  }
   // Partner name and logo are edited in Payments & billing → Partner revenue share; the letterhead preview shows the saved ones.
   const partnerLogoPreviewUrl = clinic.hasPartner ? publicLogoUrl(clinic.partnerHospitalLogoPath) : null;
   const signaturePreviewUrl = publicLogoUrl(form.signaturePath);
@@ -130,29 +163,65 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
           title="Clinic profile"
           action={
             profileComplete && !dirty ? (
-              <button
-                type="button"
-                aria-expanded={showProfileForm}
-                className="text-sm font-semibold text-[var(--teal)] hover:underline"
-                onClick={() => setEditingProfile((v) => !v)}
-              >
-                {showProfileForm ? 'Hide' : 'Edit'}
-              </button>
+              <div className="flex items-center gap-3">
+                {!showProfileForm && (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)] hover:underline"
+                    onClick={() => setExpandedPreview(true)}
+                  >
+                    Preview invoice
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-expanded={showProfileForm}
+                  className="text-sm font-semibold text-[var(--teal)] hover:underline"
+                  onClick={() => setEditingProfile((v) => !v)}
+                >
+                  {showProfileForm ? 'Hide' : 'Edit'}
+                </button>
+              </div>
             ) : undefined
           }
         >
           {!showProfileForm && (
-            <div className="flex items-center gap-3">
-              {logoPreviewUrl ? (
-                <img src={logoPreviewUrl} alt="Clinic logo" className="h-12 w-12 shrink-0 rounded-lg border border-[var(--border)] bg-white object-contain p-1" />
-              ) : null}
-              <div className="min-w-0 text-sm">
-                <p className="truncate font-medium text-[var(--ink)]">{form.name}</p>
-                <p className="truncate text-[var(--muted)]">{form.address}</p>
-                <p className="truncate text-[var(--muted)]">
-                  {[form.phone, form.email, `Code ${form.invoicePrefix}`].filter(Boolean).join(' · ')}
-                </p>
+            <div className="space-y-3.5">
+              <div className="flex items-start gap-3.5">
+                {logoPreviewUrl ? (
+                  <img src={logoPreviewUrl} alt="Clinic logo" className="h-14 w-14 shrink-0 rounded-lg border border-[var(--border)] bg-white object-contain p-1" />
+                ) : null}
+                <div className="min-w-0">
+                  <p className="font-semibold leading-snug text-[var(--ink)]">{form.name}</p>
+                  {form.tagline && (
+                    <p className="mt-0.5 text-xs text-[var(--muted)]">{form.tagline}</p>
+                  )}
+                </div>
               </div>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 border-t border-[var(--border)] pt-3 text-xs sm:grid-cols-2">
+                <div>
+                  <dt className="font-medium text-[var(--muted)]">Address</dt>
+                  <dd className="mt-0.5 whitespace-pre-line text-[var(--ink)]">{form.address || '—'}</dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-[var(--muted)]">Contact</dt>
+                  <dd className="mt-0.5 space-y-0.5 text-[var(--ink)]">
+                    {form.phone && <p>{form.phone}</p>}
+                    {form.email && <p className="break-all text-[var(--muted)]">{form.email}</p>}
+                    {!form.phone && !form.email && <p>—</p>}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-[var(--muted)]">Bills &amp; Patient IDs</dt>
+                  <dd className="mt-0.5 font-mono text-[var(--ink)]">Code {form.invoicePrefix}</dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-[var(--muted)]">Authorised signatory</dt>
+                  <dd className="mt-0.5 text-[var(--ink)]">
+                    {form.signatoryName?.trim() || (invoiceSignatory === 'partners' ? 'Partners sign their own bills' : 'Blank signature line')}
+                  </dd>
+                </div>
+              </dl>
             </div>
           )}
           {showProfileForm && (
@@ -171,15 +240,26 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
                       <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
                     </div>
                   )}
-                  <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
-                    Upload logo
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => e.target.files?.[0] && void uploadLogo(e.target.files[0])}
-                    />
-                  </label>
+                  <div className="flex items-center gap-3">
+                    <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
+                      {logoPreviewUrl ? 'Change logo' : 'Upload logo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => e.target.files?.[0] && void uploadLogo(e.target.files[0])}
+                      />
+                    </label>
+                    {logoPreviewUrl && (
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-[var(--rust)] hover:underline"
+                        onClick={() => setConfirmRemoveAsset('logo')}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex-1 w-full space-y-4">
@@ -209,17 +289,82 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
                     />
                   </Field>
 
-                  <Field label="Address" htmlFor="clinic-address" hint="Printed on bills and receipts, one line per row.">
-                    <textarea
-                      id="clinic-address"
-                      className={`${inputCls} resize-none min-h-[72px] max-h-48 field-sizing-content`}
-                      rows={3}
-                      autoComplete="street-address"
-                      placeholder={'Street\nCity, State — PIN'}
-                      value={form.address ?? ''}
-                      onChange={(e) => set({ address: e.target.value || null })}
-                    />
-                  </Field>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-label font-medium text-[var(--muted)]">Address</span>
+                      {(!freeTextAddress || canSwitchToStructured) && (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-[var(--teal)] hover:underline"
+                          onClick={toggleAddressMode}
+                        >
+                          {freeTextAddress ? 'Use structured fields' : 'Edit as free text'}
+                        </button>
+                      )}
+                    </div>
+                    {freeTextAddress ? (
+                      <Field label="Address" htmlFor="clinic-address" hint="Printed on bills and receipts, one line per row.">
+                        <textarea
+                          id="clinic-address"
+                          className={`${inputCls} resize-none min-h-[72px] max-h-48 field-sizing-content`}
+                          rows={3}
+                          autoComplete="street-address"
+                          placeholder={isIndia ? 'Street\nCity, State — PIN' : 'Street\nCity, Region — Postal code'}
+                          value={form.address ?? ''}
+                          onChange={(e) => set({ address: e.target.value || null })}
+                        />
+                      </Field>
+                    ) : (
+                      <div className="space-y-3">
+                        <Field label="Street / Building" htmlFor="clinic-address-street">
+                          <input
+                            id="clinic-address-street"
+                            type="text"
+                            className={inputCls}
+                            autoComplete="street-address"
+                            placeholder={isIndia ? 'e.g. Vidyal Commercial Space, Perundurai Road' : 'e.g. 12 High Street, Suite 4'}
+                            value={addrDraft.street}
+                            onChange={(e) => updateStructuredAddress({ street: e.target.value })}
+                          />
+                        </Field>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <Field label="City" htmlFor="clinic-address-city">
+                            <input
+                              id="clinic-address-city"
+                              type="text"
+                              className={inputCls}
+                              autoComplete="address-level2"
+                              placeholder={isIndia ? 'e.g. Erode' : 'City'}
+                              value={addrDraft.city}
+                              onChange={(e) => updateStructuredAddress({ city: e.target.value })}
+                            />
+                          </Field>
+                          <Field label={isIndia ? 'State' : 'State / Region'} htmlFor="clinic-address-state">
+                            <input
+                              id="clinic-address-state"
+                              type="text"
+                              className={inputCls}
+                              autoComplete="address-level1"
+                              placeholder={isIndia ? 'e.g. Tamil Nadu' : 'Region'}
+                              value={addrDraft.state}
+                              onChange={(e) => updateStructuredAddress({ state: e.target.value })}
+                            />
+                          </Field>
+                          <Field label={isIndia ? 'PIN' : 'Postal code'} htmlFor="clinic-address-postal">
+                            <input
+                              id="clinic-address-postal"
+                              type="text"
+                              className={inputCls}
+                              autoComplete="postal-code"
+                              placeholder={isIndia ? 'e.g. 638001' : 'Postal code'}
+                              value={addrDraft.postalCode}
+                              onChange={(e) => updateStructuredAddress({ postalCode: e.target.value })}
+                            />
+                          </Field>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
                   <div className="flex flex-wrap gap-4 pt-1">
                     <div className="flex-1 min-w-[140px]">
@@ -402,15 +547,26 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
                         No signature
                       </div>
                     )}
-                    <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
-                      Upload signature
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => e.target.files?.[0] && void uploadSignature(e.target.files[0])}
-                      />
-                    </label>
+                    <div className="flex items-center gap-3">
+                      <label className="cursor-pointer text-xs font-semibold text-[var(--teal)] hover:underline">
+                        {signaturePreviewUrl ? 'Change signature' : 'Upload signature'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => e.target.files?.[0] && void uploadSignature(e.target.files[0])}
+                        />
+                      </label>
+                      {signaturePreviewUrl && (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-[var(--rust)] hover:underline"
+                          onClick={() => setConfirmRemoveAsset('signature')}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -430,11 +586,33 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
               }
               onCancel={() => {
                 cancel();
+                const reset = parseClinicAddress(clinic.address);
+                setAddrDraft(reset.structured);
+                setFreeTextAddress(!reset.roundTrips);
               }}
               error={error}
             />
           )}
+          <ConfirmDialog
+            open={confirmRemoveAsset !== null}
+            title={confirmRemoveAsset === 'logo' ? 'Remove clinic logo?' : 'Remove authorised signature?'}
+            message={
+              confirmRemoveAsset === 'logo'
+                ? 'Bills, receipts and notes will print without a logo until you upload a new one.'
+                : 'Bills, receipts and session logs will print with a blank signature line until you upload a new one.'
+            }
+            confirmLabel="Remove"
+            destructive
+            onCancel={() => setConfirmRemoveAsset(null)}
+            onConfirm={() => {
+              const target = confirmRemoveAsset;
+              setConfirmRemoveAsset(null);
+              if (target === 'logo') void saveFieldNow({ logoPath: null } as Partial<ProfileFields>);
+              if (target === 'signature') void saveFieldNow({ signaturePath: null } as Partial<ProfileFields>);
+            }}
+          />
         </SectionCard>
+        {children}
       </div>
 
       {/* One mounted instance — stacks inline below the form on mobile,
@@ -465,6 +643,8 @@ export function ClinicProfileSection({ onDirtyChange, invoicing = true }: { onDi
             }}
             logoUrl={logoPreviewUrl}
             partnerLogoUrl={partnerLogoPreviewUrl}
+            expanded={expandedPreview}
+            onExpandedChange={setExpandedPreview}
           />
         </div>
       </div>
@@ -627,20 +807,21 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
               </Field>
             </div>
           )}
-          <div className="mt-4">
+          <div className="mt-4 space-y-2.5 border-t border-[var(--border)] pt-3">
             <SwitchRow
               label="Daily agenda email"
               hint="Each therapist with a login gets tomorrow's appointments in one email, with a calendar file."
               checked={form.agendaEnabled !== false}
               onChange={(v) => set({ agendaEnabled: v })}
             />
-          </div>
-          {form.agendaEnabled !== false && (
-            <div className="mt-3">
-              <Field label="Send at" htmlFor="clinic-agenda-hour">
+            {form.agendaEnabled !== false && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label htmlFor="clinic-agenda-hour" className="text-xs font-medium text-[var(--muted)]">
+                  Send at
+                </label>
                 <select
                   id="clinic-agenda-hour"
-                  className={`${inputCls} sm:max-w-[10rem]`}
+                  className={`${inputCls} w-auto min-w-[7.5rem] py-1.5 text-sm`}
                   value={form.agendaHour ?? 20}
                   onChange={(e) => set({ agendaHour: Number(e.target.value) })}
                 >
@@ -650,9 +831,9 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
                     </option>
                   ))}
                 </select>
-              </Field>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </fieldset>
         {showSaveBar && (
           <SectionSaveBar

@@ -11,6 +11,8 @@ export interface LetterheadPreviewProps {
   draft: Pick<Clinic, 'name' | 'tagline' | 'address' | 'phone' | 'email' | 'gstNo' | 'partnerHospitalName'>;
   logoUrl: string | null;
   partnerLogoUrl: string | null;
+  expanded?: boolean;
+  onExpandedChange?: (open: boolean) => void;
 }
 
 function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clinic, logoUrl: string | null, partnerLogoUrl: string | null }) {
@@ -117,11 +119,16 @@ function InvoiceMockContent({ clinic, logoUrl, partnerLogoUrl }: { clinic: Clini
   );
 }
 
-export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl }: LetterheadPreviewProps) {
+export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl, expanded: expandedProp, onExpandedChange }: LetterheadPreviewProps) {
   const realClinic = useClinic();
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [internalExpanded, setInternalExpanded] = useState(false);
+  const expanded = expandedProp ?? internalExpanded;
+  const setExpanded = (open: boolean) => {
+    setInternalExpanded(open);
+    onExpandedChange?.(open);
+  };
   const dialogRef = useDialogBehavior<HTMLDivElement>(expanded, () => setExpanded(false));
 
   useEffect(() => {
@@ -183,24 +190,30 @@ export function LetterheadPreview({ draft, logoUrl, partnerLogoUrl }: Letterhead
           <div 
             ref={dialogRef} role="dialog"
             aria-modal="true"
-            className="relative bg-[var(--surface)] shadow-2xl rounded-sm max-w-[794px] w-full my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            className="relative bg-[var(--surface)] shadow-2xl rounded-sm max-w-[794px] w-full max-h-[90vh] overflow-y-auto my-auto animate-in fade-in zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
             <button 
               type="button" 
               onClick={() => setExpanded(false)}
-              className="absolute top-4 right-4 z-10 rounded-full bg-[var(--surface)]/80 p-2 hover:bg-[var(--surface)] shadow-sm border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] backdrop-blur-sm transition-colors"
+              className="sticky top-4 float-right mr-4 z-10 rounded-full bg-[var(--surface)]/90 p-2 hover:bg-[var(--surface)] shadow-sm border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] backdrop-blur-sm transition-colors"
               aria-label="Close"
             >
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
-            <div className="w-full aspect-[210/297] relative overflow-hidden" ref={el => {
+            <div className="w-full relative overflow-hidden" ref={el => {
               if (!el) return;
               const updateExpandedScale = () => {
                 const parentWidth = el.offsetWidth;
                 const innerContent = el.firstElementChild as HTMLElement;
-                if (innerContent) {
-                  innerContent.style.transform = `scale(${parentWidth / 794})`;
+                if (!innerContent) return;
+                if (parentWidth >= 794) {
+                  innerContent.style.transform = 'none';
+                  el.style.height = '1123px';
+                } else {
+                  const ratio = parentWidth / 794;
+                  innerContent.style.transform = `scale(${ratio})`;
+                  el.style.height = `${Math.round(1123 * ratio)}px`;
                 }
               };
               updateExpandedScale();

@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+const put = vi.fn(async (_row: unknown) => undefined);
 const mockClinic = vi.hoisted(() => ({
   value: { id: 'c1', name: 'Physio Clinic', address: '1 Main Road', clinicType: 'individual', hasPartner: false, invoicePrefix: 'PC', walkInMrnoPrefix: 'PC', fyStartMonth: 4 } as Record<string, unknown>,
 }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => mockClinic.value }));
-vi.mock('@/services', () => ({ repos: { clinics: { get: () => undefined, put: vi.fn() } } }));
-vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
+vi.mock('@/services', () => ({ repos: { clinics: { get: async () => mockClinic.value, put: (row: unknown) => put(row) } } }));
+vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: (p: string | null | undefined) => (p ? `https://example.com/${p}` : null) }));
 
 import { ClinicProfileSection } from './ClinicSections';
 
@@ -56,9 +57,12 @@ describe('ClinicProfileSection', () => {
     expect(screen.getByRole('button', { name: 'Hide invoice preview' })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('the name, address, phone and email boxes are labelled (tapping the label focuses the box)', () => {
+  it('the name, structured address fields, phone and email boxes are labelled (tapping the label focuses the box)', () => {
     render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
-    for (const name of ['Clinic name', 'Address', 'Email']) expect(screen.getByLabelText(name)).toBeInTheDocument();
+    for (const name of ['Clinic name', 'Street / Building', 'City', 'State', 'PIN', 'Email']) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Edit as free text' }));
     expect(screen.getByLabelText('Address').tagName).toBe('TEXTAREA');
   });
 
@@ -70,7 +74,7 @@ describe('ClinicProfileSection', () => {
     expect(email).toHaveAttribute('autocomplete', 'email');
     expect(email).toHaveAttribute('autocapitalize', 'none');
     expect(email).toHaveAttribute('spellcheck', 'false');
-    expect(screen.getByLabelText('Address')).toHaveAttribute('autocomplete', 'street-address');
+    expect(screen.getByLabelText('Street / Building')).toHaveAttribute('autocomplete', 'street-address');
   });
 
   it('an email that cannot be an address is called out and cannot be saved; a good one (or none) can', () => {
@@ -118,6 +122,77 @@ describe('ClinicProfileSection', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Partners sign their own bills' }));
     expect(screen.getByRole('radio', { name: 'Partners sign their own bills' })).toBeChecked();
     expect(screen.getByText(/Other therapists' bills and shared bills use the clinic signatory\./)).toBeInTheDocument();
+  });
+
+  it('opens 3-line and non-round-tripping addresses in free text without offering "Use structured fields", and preserves them byte-for-byte on save', async () => {
+    const before = mockClinic.value;
+    const raw3Line = '2nd Floor, Vidyal Complex\nPerundurai Road\nErode, TN 638001';
+    mockClinic.value = { ...before, address: raw3Line };
+    put.mockClear();
+    try {
+      render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+      expect(screen.getByLabelText('Address').tagName).toBe('TEXTAREA');
+      expect(screen.queryByRole('button', { name: 'Use structured fields' })).toBeNull();
+
+      // Edit an unrelated field and save: stored address must stay byte-for-byte identical.
+      fireEvent.change(screen.getByLabelText('Clinic name'), { target: { value: 'Physio Clinic Updated' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+      expect(put.mock.calls[0][0]).toMatchObject({ name: 'Physio Clinic Updated', address: raw3Line });
+    } finally {
+      mockClinic.value = before;
+    }
+  });
+
+  it('opens "Erode - Tamil Nadu" in free text without offering "Use structured fields"', () => {
+    const before = mockClinic.value;
+    mockClinic.value = { ...before, address: 'Vidyal Commercial Space\nErode - Tamil Nadu' };
+    try {
+      render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+      expect(screen.getByLabelText('Address').tagName).toBe('TEXTAREA');
+      expect(screen.queryByRole('button', { name: 'Use structured fields' })).toBeNull();
+    } finally {
+      mockClinic.value = before;
+    }
+  });
+
+  it('uses neutral region labels and placeholders outside India (+44)', () => {
+    const before = mockClinic.value;
+    mockClinic.value = { ...before, defaultCountryCode: '+44' };
+    try {
+      render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+      expect(screen.getByLabelText('State / Region')).toBeInTheDocument();
+      expect(screen.getByLabelText('Postal code')).toBeInTheDocument();
+      expect(screen.queryByLabelText('PIN')).toBeNull();
+    } finally {
+      mockClinic.value = before;
+    }
+  });
+
+  it('asks for confirmation before removing an uploaded logo or signature', async () => {
+    const before = mockClinic.value;
+    mockClinic.value = { ...before, logoPath: 'c1/logo.png', signaturePath: 'c1/sig.png' };
+    put.mockClear();
+    try {
+      render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+      const removeBtns = screen.getAllByRole('button', { name: 'Remove' });
+      expect(removeBtns).toHaveLength(2);
+
+      // Click Remove logo -> confirm dialog appears, Cancel does nothing
+      fireEvent.click(removeBtns[0]);
+      const dialog = screen.getByRole('dialog');
+      expect(dialog).toHaveTextContent(/Remove clinic logo/i);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(put).not.toHaveBeenCalled();
+
+      // Confirm removes logoPath
+      fireEvent.click(removeBtns[0]);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+      expect(put.mock.calls[0][0]).toMatchObject({ logoPath: null });
+    } finally {
+      mockClinic.value = before;
+    }
   });
 });
 

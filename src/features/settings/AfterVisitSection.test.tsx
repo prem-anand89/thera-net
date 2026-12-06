@@ -122,5 +122,16 @@ describe('Booking link', () => {
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('suggests a slug from the edited clinic name when turning booking on with no saved slug, and reports a taken slug clearly', async () => {
+    clinicRef.current = { ...clinicRef.current, onlineBookingEnabled: false, bookingSlug: null, name: 'Old Name' };
+    render(<PatientCommsSection onDirtyChange={vi.fn()} clinicName="Sumathi Physio Clinic!" />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Let patients book online' }));
+    expect(linkInput()).toHaveValue('sumathi-physio-clinic');
+
+    put.mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint "clinics_booking_slug_key"' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/already taken by another clinic/i)).toBeInTheDocument();
+  });
 });
 

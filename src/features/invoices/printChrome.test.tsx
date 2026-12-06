@@ -49,8 +49,24 @@ describe('PrintLetterhead', () => {
     const { container } = render(<PrintLetterhead clinic={{ ...clinic, name: 'Beyond Mechanics' }} logoUrl={null} partnerLogoUrl={null} />);
     const header = container.querySelector('header')!;
     expect(header.className).toContain('grid-cols-1');
-    expect(header.className).toContain('sm:grid-cols-[minmax(0,1fr)_auto]');
-    expect(header.className).toContain('print:grid-cols-[minmax(0,1fr)_auto]');
+    expect(header.className).toContain('sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]');
+    expect(header.className).toContain('print:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]');
+  });
+
+  it('steps down the clinic name font size for long names so they balance cleanly', () => {
+    const { rerender } = render(<PrintLetterhead clinic={{ ...clinic, name: 'Beyond Mechanics' }} logoUrl={null} partnerLogoUrl={null} />);
+    expect(screen.getByRole('heading', { level: 1 }).className).toContain('sm:text-[24px]');
+
+    rerender(
+      <PrintLetterhead
+        clinic={{ ...clinic, name: 'Movement Manipulator - Sumathi Advanced Physiotherapy Clinic' }}
+        logoUrl={null}
+        partnerLogoUrl={null}
+      />
+    );
+    const h1 = screen.getByRole('heading', { level: 1 });
+    expect(h1.className).toContain('sm:text-[18px]');
+    expect(h1.className).toContain('[text-wrap:balance]');
   });
 });
 
