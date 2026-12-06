@@ -9,8 +9,12 @@ import type {
 } from '@/domain/assessment/payload';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 import { ImportHomeProgramButton } from './ImportHomeProgramButton';
+import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
+import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
+import type { Exercise } from '@/domain/hep';
+import { fillEmptyDose, libraryDoseFor } from '@/domain/assessment/libraryDose';
 import { CreateHomeProgramButton } from './CreateHomeProgramButton';
-import { normalizeExerciseName } from '@/domain/assessment/patientSummary';
+import { matchLibraryExercise, normalizeExerciseName } from '@/domain/assessment/patientSummary';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -237,6 +241,8 @@ export function PlanSection({
     return base;
   }, [pl.durationWeeks]);
   const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
+  const [library, setLibrary] = useState<Exercise[]>([]);
+  const libraryNames = useMemo(() => library.map((e) => e.title.trim()).filter(Boolean), [library]);
 
   const [showGoalDetail, setShowGoalDetail] = useState(
     () => goals.length > 1 || goals.some(goalHasDetail)
@@ -401,6 +407,7 @@ export function PlanSection({
         if (merged.hold === undefined || !Number.isFinite(merged.hold)) delete merged.hold;
         if (!merged.load?.trim()) delete merged.load;
         if (!merged.frequency) delete merged.frequency;
+        if (!merged.exerciseId) delete merged.exerciseId;
         if (!merged.cue?.trim()) delete merged.cue;
         if (!merged.progression?.trim()) delete merged.progression;
         if (!merged.teachBack) delete merged.teachBack;
@@ -976,6 +983,7 @@ export function PlanSection({
 
       {/* 3. Home exercises */}
       <Block title="Home exercises" testId="plan-block-hep">
+        {clinic && !readOnly && <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setLibrary} />}
         {patientId && clinic && (
           <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />
         )}
@@ -1055,15 +1063,23 @@ export function PlanSection({
                     <div className="grid grid-cols-3 gap-2.5 tab:grid-cols-[1.6fr_repeat(3,minmax(64px,0.5fr))]">
                       <div className="col-span-3 tab:col-span-1">
                         <FieldLabel htmlFor={`hep-name-${idx}`}>Exercise name</FieldLabel>
-                        <input
+                        <ExerciseNameTypeahead
                           id={`hep-name-${idx}`}
-                          type="text"
-                          disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} name`}
+                          ariaLabel={`Exercise ${idx + 1} name`}
                           value={ex.name}
-                          onChange={(e) => patchHepRow(idx, { name: e.target.value })}
+                          disabled={readOnly}
+                          suggestions={libraryNames}
+                          // Typing a different name breaks the link to a library exercise picked earlier.
+                          onChange={(name) => patchHepRow(idx, { name, exerciseId: undefined })}
+                          onPick={(name) => {
+                            // A library exercise brings its saved dose and its library id; numbers already typed stay.
+                            const lib = matchLibraryExercise({ name }, library);
+                            patchHepRow(idx, {
+                              name,
+                              ...(lib ? { exerciseId: lib.id, ...fillEmptyDose(ex, libraryDoseFor(lib), { frequency: true }) } : { exerciseId: undefined }),
+                            });
+                          }}
                           placeholder="e.g. Quad sets"
-                          className={`${assessmentInputCls} text-xs`}
                         />
                       </div>
                       <div>

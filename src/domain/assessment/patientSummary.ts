@@ -94,10 +94,10 @@ export function normalizeExerciseName(name: string): string {
  * The library exercise for a line of the assessment. An id on the line wins (exact); otherwise the typed name must
  * equal a library title or one of its other names. Nothing close-but-different matches, so a wrong picture is never shown.
  */
-export function matchLibraryExercise(
+export function matchLibraryExercise<T extends SummaryLibraryExercise>(
   line: Pick<HepLineV14, 'name'> & { exerciseId?: string },
-  library: readonly SummaryLibraryExercise[],
-): SummaryLibraryExercise | null {
+  library: readonly T[],
+): T | null {
   if (line.exerciseId) {
     const byId = library.find((e) => e.id === line.exerciseId);
     if (byId) return byId;

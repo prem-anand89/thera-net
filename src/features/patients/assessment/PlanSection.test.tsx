@@ -16,10 +16,12 @@ import { PlanSection } from './PlanSection';
 
 let canUseExercises = true;
 const listPatientPrograms = vi.fn().mockResolvedValue([]);
+const listCachedExercises = vi.fn().mockResolvedValue([]);
 
 vi.mock('@/services/hepService', () => ({
   hepService: {
     listPatientPrograms: (...args: unknown[]) => listPatientPrograms(...args),
+    listCachedExercises: (...args: unknown[]) => listCachedExercises(...args),
   },
 }));
 vi.mock('@/app/usePermissions', () => ({
@@ -57,6 +59,7 @@ const testClinic = { id: 'c1', name: 'Test Clinic', timezone: 'UTC' } as unknown
 beforeEach(() => {
   canUseExercises = true;
   listPatientPrograms.mockReset().mockResolvedValue([]);
+  listCachedExercises.mockReset().mockResolvedValue([]);
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 
@@ -592,5 +595,41 @@ describe('PlanSection — carried goals review (A1)', () => {
     unmount();
     render(<Harness initial={carriedPayload()} previous={prev} />);
     expect(screen.queryByRole('button', { name: /Carry forward/ })).toBeNull();
+  });
+});
+
+describe('PlanSection: Home exercises library pick', () => {
+  const lib = (over: Record<string, unknown>) => ({
+    id: 'lib-1', title: 'Bridge', otherNames: [], doseType: 'reps', defaultSets: 3, defaultReps: 12, defaultHoldSeconds: null,
+    defaultDurationSeconds: null, defaultSessionsPerDay: 2, ...over,
+  });
+
+  it('picking a library exercise fills its name, saved dose, frequency and library id', async () => {
+    listCachedExercises.mockResolvedValue([lib({})]);
+    render(<Harness patientId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Home exercises' }));
+    const name = screen.getByLabelText('Exercise 1 name');
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: 'Brid' } });
+    fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises?.[0]).toEqual({ name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 12, frequency: '2x/day' });
+  });
+
+  it('keeps numbers already typed and drops the library link when the name is edited afterwards', async () => {
+    listCachedExercises.mockResolvedValue([lib({})]);
+    render(<Harness patientId="p1" />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Home exercises' }));
+    fireEvent.change(screen.getByLabelText('Exercise 1 sets'), { target: { value: '5' } });
+    const name = screen.getByLabelText('Exercise 1 name');
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: 'Brid' } });
+    fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
+    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises?.[0]).toMatchObject({ name: 'Bridge', exerciseId: 'lib-1', sets: 5, reps: 12 });
+    fireEvent.change(screen.getByLabelText('Exercise 1 name'), { target: { value: 'Bridge on ball' } });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises?.[0].exerciseId).toBeUndefined();
+    expect(p.hep.exercises?.[0].name).toBe('Bridge on ball');
   });
 });

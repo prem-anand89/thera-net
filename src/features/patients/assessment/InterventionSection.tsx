@@ -2,7 +2,6 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { readFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
-import { usePermissions } from '@/app/usePermissions';
 import { Button } from '@/components/Button';
 import type {
   AssessmentPayloadV14,
@@ -51,7 +50,11 @@ import {
   regionGroup,
   type LoadField,
 } from '@/domain/assessment/treatmentFields';
-import { hepService } from '@/services/hepService';
+import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
+import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
+import type { Exercise } from '@/domain/hep';
+import { fillEmptyDose, libraryDoseFor } from '@/domain/assessment/libraryDose';
+import { matchLibraryExercise } from '@/domain/assessment/patientSummary';
 import {
   assessmentInputCls,
   Block,
@@ -258,39 +261,6 @@ function countLoadFields(lm?: TreatmentV14['loadManagement']): number {
   return Object.values(lm).filter((v) => typeof v === 'string' && v.trim().length > 0).length;
 }
 
-/** Loads cached clinic HEP exercise names offline when the user has HEP permission. Mounted only inside ClinicContext. */
-function ClinicExerciseLibraryLoader({
-  clinicId,
-  onLoaded,
-}: {
-  clinicId: string;
-  onLoaded: (names: string[]) => void;
-}) {
-  const { canUseExercises } = usePermissions();
-
-  useEffect(() => {
-    if (!canUseExercises) {
-      onLoaded([]);
-      return;
-    }
-    let live = true;
-    hepService
-      .listCachedExercises(clinicId)
-      .then((list) => {
-        if (!live) return;
-        onLoaded(list.map((e) => e.title.trim()).filter(Boolean));
-      })
-      .catch(() => {
-        if (live) onLoaded([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [clinicId, canUseExercises, onLoaded]);
-
-  return null;
-}
-
 /** Compact region pill trigger; pairs with `RegionChoicesPanel` rendered inline full-width below the row. */
 function RegionPickerTrigger({
   place,
@@ -458,84 +428,6 @@ function RegionChoicesPanel({
   );
 }
 
-/** Exercise name box with inline full-width typeahead suggestions (fills name only). */
-function ExerciseLineNameInput({
-  id,
-  ariaLabel,
-  value,
-  disabled,
-  suggestions,
-  onChange,
-}: {
-  id: string;
-  ariaLabel: string;
-  value: string;
-  disabled: boolean;
-  suggestions: string[];
-  onChange: (name: string) => void;
-}) {
-  const [focused, setFocused] = useState(false);
-
-  const matches = useMemo(() => {
-    if (!focused || disabled || suggestions.length === 0) return [];
-    const q = value.trim().toLowerCase();
-    if (!q) return suggestions.slice(0, 6);
-    return suggestions
-      .filter((s) => {
-        const lower = s.toLowerCase();
-        return lower.includes(q) && lower !== q;
-      })
-      .slice(0, 8);
-  }, [focused, disabled, suggestions, value]);
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <input
-        id={id}
-        type="text"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        value={value}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            setFocused(false);
-          }
-        }}
-        onChange={(e) => {
-          setFocused(true);
-          onChange(e.target.value);
-        }}
-        placeholder="e.g. Bulgarian split squats"
-        className={`${assessmentInputCls} text-xs`}
-      />
-      {matches.length > 0 && (
-        <div
-          data-testid="exercise-name-suggestions"
-          className="w-full divide-y divide-[var(--border)]/70 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
-        >
-          {matches.map((name) => (
-            <Button
-              key={name}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                onChange(name);
-                setFocused(false);
-              }}
-              className="block min-h-8 w-full px-2.5 py-1.5 text-left text-xs text-[var(--ink)] transition-colors hover:bg-[var(--teal-light)]/50"
-            >
-              {name}
-            </Button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** Duration input + tap-to-fill/clear DURATION_PRESETS chips. */
 function DurationField({
   id,
@@ -617,7 +509,11 @@ export function InterventionSection({
   const [openRegionKey, setOpenRegionKey] = useState<string | null>(null);
   const [collapsedDoseTypes, setCollapsedDoseTypes] = useState<Set<string>>(() => new Set());
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
-  const [cachedExerciseNames, setCachedExerciseNames] = useState<string[]>([]);
+  const [clinicLibrary, setClinicLibrary] = useState<Exercise[]>([]);
+  const cachedExerciseNames = useMemo(
+    () => clinicLibrary.map((e) => e.title.trim()).filter(Boolean),
+    [clinicLibrary]
+  );
   const [manualLoadOpen, setManualLoadOpen] = useState<boolean | null>(null);
   const [showAllLoadFields, setShowAllLoadFields] = useState(false);
   const [showNotes, setShowNotes] = useState(() => Boolean(tx.notes?.trim()));
@@ -1008,7 +904,7 @@ export function InterventionSection({
   return (
     <div onKeyDown={handleNumberEnterNav}>
       {clinic && !readOnly && (
-        <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setCachedExerciseNames} />
+        <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setClinicLibrary} />
       )}
 
       {/* Fascial Manipulation is shown here, derived from the FM tab's treated points — never ticked or written into
@@ -1814,13 +1710,21 @@ export function InterventionSection({
                                                 <FieldLabel htmlFor={`dose-ex-${dose.type}-${idx}`}>
                                                   Name
                                                 </FieldLabel>
-                                                <ExerciseLineNameInput
+                                                <ExerciseNameTypeahead
                                                   id={`dose-ex-${dose.type}-${idx}`}
                                                   ariaLabel={`${dose.type} exercise ${idx + 1} name`}
                                                   value={line.name}
                                                   disabled={readOnly}
                                                   suggestions={exerciseNameSuggestions}
                                                   onChange={(name) => patchLine({ name })}
+                                                  onPick={(name) => {
+                                                    // A library exercise brings its saved dose; numbers already typed stay.
+                                                    const lib = matchLibraryExercise({ name }, clinicLibrary);
+                                                    patchLine({
+                                                      name,
+                                                      ...(lib ? fillEmptyDose(line, libraryDoseFor(lib)) : {}),
+                                                    });
+                                                  }}
                                                 />
                                               </div>
 

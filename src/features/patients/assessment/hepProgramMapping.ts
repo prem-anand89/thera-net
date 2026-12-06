@@ -61,7 +61,7 @@ export function programItemsFromHepLines(lines: readonly HepLineV14[], library: 
   const seen = new Set<string>();
   for (const line of lines) {
     if (!line.name?.trim()) continue;
-    const lib = matchLibraryExercise(line, library) as Exercise | null;
+    const lib = matchLibraryExercise(line, library);
     if (!lib) {
       unmatched.push(line);
       continue;
