@@ -17,7 +17,7 @@ import { LetterheadPreview } from './LetterheadPreview';
 import { clampBufferHours } from './shiftUtils';
 import { toFriendlyMessage } from '@/lib/errors';
 import { isValidUpiVpa } from '@/domain/upiPay';
-import { useClinicSectionForm, SectionSaveBar, SwitchRow } from './settingsShared';
+import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
 import { useEntitlements } from '@/app/useEntitlements';
 import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { DEFAULT_PRESET_WARDS } from '@/domain/admissions';
@@ -638,7 +638,7 @@ const AGENDA_HOURS = [16, 17, 18, 19, 20, 21, 22];
 const hourLabel = (hour: number) => `${hour % 12 === 0 ? 12 : hour % 12}:00 ${hour < 12 ? 'am' : 'pm'}`;
 
 export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { clinic, form, set, save, cancel, dirty, saved, busy, error, showSaveBar } = useClinicSectionForm<ClinicRegionFields>(
+  const { clinic, form, saveFieldNow, savedKey, busy, error } = useClinicSectionForm<ClinicRegionFields>(
     (c) => ({
       timezone: clinicTimezone(c),
       defaultCountryCode: clinicCountryCode(c),
@@ -647,24 +647,22 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
     onDirtyChange
   );
   // A new time zone shifts the times on the public booking page and in the emailed agendas, so it asks first.
-  const [confirmingZone, setConfirmingZone] = useState(false);
-  // An old browser name for the same zone ("Asia/Calcutta") is not a change.
-  const zoneChanges = canonicalTimezone(form.timezone ?? 'Asia/Kolkata') !== canonicalTimezone(clinicTimezone(clinic));
+  const [pendingZone, setPendingZone] = useState<string | null>(null);
   const [showAllZones, setShowAllZones] = useState(false);
   const zoneGroups = useMemo(() => timezoneGroups(form.timezone ?? 'Asia/Kolkata', showAllZones), [form.timezone, showAllZones]);
   // The region is one line of text until someone wants to change it. A disclosure, not a lock: nothing is disabled.
   const [open, setOpen] = useState(false);
-  const expanded = open || dirty;
-  // A successful save closes the fields; the summary line above shows the new values.
-  async function saveAndClose() {
-    if (await save()) setOpen(false);
-  }
   const country = COUNTRY_CODES.find((c) => c.code === (form.defaultCountryCode ?? '+91'));
   const summary = regionSummary({
     country: country?.code ? `${country.name} (${country.code})` : 'Other country',
     timezone: form.timezone ?? 'Asia/Kolkata',
     fyStartMonth: form.fyStartMonth,
   });
+
+  function onZoneChange(nextZone: string) {
+    if (canonicalTimezone(nextZone) === canonicalTimezone(form.timezone ?? 'Asia/Kolkata')) return;
+    setPendingZone(nextZone);
+  }
 
   return (
     <div>
@@ -677,33 +675,27 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
             <p className="text-sm text-[var(--ink)]" data-testid="region-summary">
               {summary}
             </p>
-            {/* While the fields are open this is always Cancel: it drops any edit and closes the panel, so there is a way
-                out whether or not anything was changed. Saving also closes it. */}
             <button
               type="button"
               className="min-h-8 shrink-0 rounded-md px-2 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--paper)]"
-              aria-expanded={expanded}
+              aria-expanded={open}
               disabled={busy}
-              onClick={() => {
-                if (expanded) {
-                  cancel();
-                  setOpen(false);
-                } else {
-                  setOpen(true);
-                }
-              }}
+              onClick={() => setOpen((v) => !v)}
             >
-              {expanded ? 'Cancel' : 'Change'}
+              {open ? 'Hide' : 'Change'}
             </button>
           </div>
-          {expanded && (
+          {open && (
             <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field
                 label={
-                  <>
-                    Time zone
-                    <InfoTip text="Emails, push notifications, the daily agenda and your public booking page show times in this zone." />
-                  </>
+                  <span className="inline-flex items-center gap-2">
+                    <span>
+                      Time zone
+                      <InfoTip text="Emails, push notifications, the daily agenda and your public booking page show times in this zone." />
+                    </span>
+                    <SavedIndicator show={savedKey === 'timezone'} />
+                  </span>
                 }
                 htmlFor="clinic-timezone"
               >
@@ -711,7 +703,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
                   id="clinic-timezone"
                   className={inputCls}
                   value={canonicalTimezone(form.timezone ?? 'Asia/Kolkata')}
-                  onChange={(e) => set({ timezone: e.target.value })}
+                  onChange={(e) => onZoneChange(e.target.value)}
                 >
                   {zoneGroups.map((group) => (
                     <optgroup key={group.region} label={group.region}>
@@ -737,10 +729,13 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
               </Field>
               <Field
                 label={
-                  <>
-                    Phone country code
-                    <InfoTip text="New phone numbers start with this code. Each number can still use another." />
-                  </>
+                  <span className="inline-flex items-center gap-2">
+                    <span>
+                      Phone country code
+                      <InfoTip text="New phone numbers start with this code. Each number can still use another." />
+                    </span>
+                    <SavedIndicator show={savedKey === 'defaultCountryCode'} />
+                  </span>
                 }
                 htmlFor="clinic-country-code"
               >
@@ -748,7 +743,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
                   id="clinic-country-code"
                   className={inputCls}
                   value={form.defaultCountryCode ?? '+91'}
-                  onChange={(e) => set({ defaultCountryCode: e.target.value })}
+                  onChange={(e) => void saveFieldNow({ defaultCountryCode: e.target.value }, 'defaultCountryCode')}
                 >
                   {COUNTRY_CODES.filter((c) => c.code).map((c) => (
                     <option key={c.code} value={c.code}>
@@ -759,10 +754,13 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
               </Field>
               <Field
                 label={
-                  <>
-                    Financial year starts in
-                    <InfoTip text="Invoice numbers restart each financial year (for example BM/26-27/0001). April is the usual choice in India." />
-                  </>
+                  <span className="inline-flex items-center gap-2">
+                    <span>
+                      Financial year starts in
+                      <InfoTip text="Invoice numbers restart each financial year (for example BM/26-27/0001). April is the usual choice in India." />
+                    </span>
+                    <SavedIndicator show={savedKey === 'fyStartMonth'} />
+                  </span>
                 }
                 htmlFor="clinic-fy-start"
                 hint={form.fyStartMonth !== clinic.fyStartMonth ? 'Applies to invoices issued from now on. Invoices already issued keep their numbers.' : undefined}
@@ -771,7 +769,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
                   id="clinic-fy-start"
                   className={inputCls}
                   value={form.fyStartMonth}
-                  onChange={(e) => set({ fyStartMonth: Number(e.target.value) })}
+                  onChange={(e) => void saveFieldNow({ fyStartMonth: Number(e.target.value) }, 'fyStartMonth')}
                 >
                   {MONTH_NAMES.map((label, i) => (
                     <option key={label} value={i + 1}>
@@ -783,27 +781,17 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
             </div>
           )}
         </fieldset>
-        {showSaveBar && (
-          <SectionSaveBar
-            dirty={dirty}
-            saved={saved}
-            busy={busy}
-            onSave={() => (zoneChanges ? setConfirmingZone(true) : void saveAndClose())}
-            onCancel={() => {
-              cancel();
-            }}
-            error={error}
-          />
-        )}
+        {error && <p role="alert" className="mt-2 text-xs text-[var(--rust)]">{error}</p>}
         <ConfirmDialog
-          open={confirmingZone}
+          open={pendingZone !== null}
           title="Change the time zone?"
           message="Times patients and staff see in booking pages and emails will change."
           confirmLabel="Change time zone"
-          onCancel={() => setConfirmingZone(false)}
+          onCancel={() => setPendingZone(null)}
           onConfirm={() => {
-            setConfirmingZone(false);
-            void saveAndClose();
+            const next = pendingZone;
+            setPendingZone(null);
+            if (next) void saveFieldNow({ timezone: next }, 'timezone');
           }}
         />
       </SectionCard>
@@ -812,7 +800,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
 }
 
 export function DailyAgendaSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { form, set, save, cancel, dirty, saved, busy, error, showSaveBar } = useClinicSectionForm<DailyAgendaFields>(
+  const { form, saveFieldNow, savedKey, busy, error } = useClinicSectionForm<DailyAgendaFields>(
     (c) => ({
       agendaEnabled: c.agendaEnabled !== false,
       agendaHour: c.agendaHour ?? 20,
@@ -828,7 +816,8 @@ export function DailyAgendaSection({ onDirtyChange }: { onDirtyChange: (dirty: b
             label="Daily agenda email"
             hint="Each therapist with a login gets tomorrow's appointments in one email, with a calendar file."
             checked={form.agendaEnabled !== false}
-            onChange={(v) => set({ agendaEnabled: v })}
+            saved={savedKey === 'agendaEnabled'}
+            onChange={(v) => void saveFieldNow({ agendaEnabled: v }, 'agendaEnabled')}
           />
           {form.agendaEnabled !== false && (
             <div className="flex flex-wrap items-center gap-2.5">
@@ -839,7 +828,7 @@ export function DailyAgendaSection({ onDirtyChange }: { onDirtyChange: (dirty: b
                 id="clinic-agenda-hour"
                 className={`${inputCls} w-auto min-w-[7.5rem] py-1.5 text-sm`}
                 value={form.agendaHour ?? 20}
-                onChange={(e) => set({ agendaHour: Number(e.target.value) })}
+                onChange={(e) => void saveFieldNow({ agendaHour: Number(e.target.value) }, 'agendaHour')}
               >
                 {[...new Set([...AGENDA_HOURS, form.agendaHour ?? 20])].sort((a, b) => a - b).map((hour) => (
                   <option key={hour} value={hour}>
@@ -847,20 +836,12 @@ export function DailyAgendaSection({ onDirtyChange }: { onDirtyChange: (dirty: b
                   </option>
                 ))}
               </select>
+              <SavedIndicator show={savedKey === 'agendaHour'} />
             </div>
           )}
         </div>
       </fieldset>
-      {showSaveBar && (
-        <SectionSaveBar
-          dirty={dirty}
-          saved={saved}
-          busy={busy}
-          onSave={() => void save()}
-          onCancel={() => cancel()}
-          error={error}
-        />
-      )}
+      {error && <p role="alert" className="mt-2 text-xs text-[var(--rust)]">{error}</p>}
     </SectionCard>
   );
 }
@@ -1028,7 +1009,7 @@ type AfterVisitFields = Pick<Clinic, 'clinicalDocsEnabled' | 'enablePatientComms
  * clinic's Google review link). Both sit here, on General, so a plan without invoicing reaches them too.
  */
 export function AfterVisitSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { form, set, save, cancel, dirty, saved, busy, error, showSaveBar } = useClinicSectionForm<AfterVisitFields>(
+  const { form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, showSaveBar } = useClinicSectionForm<AfterVisitFields>(
     (c) => ({
       clinicalDocsEnabled: c.clinicalDocsEnabled ?? false,
       enablePatientComms: c.enablePatientComms ?? false,
@@ -1047,19 +1028,22 @@ export function AfterVisitSection({ onDirtyChange }: { onDirtyChange: (dirty: bo
               label="Ask for a clinical note after each visit"
               hint="When off, therapists can still open a patient's notes from their profile."
               checked={form.clinicalDocsEnabled ?? false}
-              onChange={(v) => set({ clinicalDocsEnabled: v })}
+              saved={savedKey === 'clinicalDocsEnabled'}
+              onChange={(v) => void saveFieldNow({ clinicalDocsEnabled: v }, 'clinicalDocsEnabled')}
             />
             <SwitchRow
               label="Require 4-digit PIN on home exercise links"
               hint="When off, opening the link shows the patient's exercises right away without a PIN."
               checked={form.hepRequirePin ?? true}
-              onChange={(v) => set({ hepRequirePin: v })}
+              saved={savedKey === 'hepRequirePin'}
+              onChange={(v) => void saveFieldNow({ hepRequirePin: v }, 'hepRequirePin')}
             />
             <SwitchRow
               label="Ask patients for feedback"
               hint="Staff can send a one-time feedback link by WhatsApp. No patient login needed."
               checked={form.enablePatientComms ?? false}
-              onChange={(v) => set({ enablePatientComms: v })}
+              saved={savedKey === 'enablePatientComms'}
+              onChange={(v) => void saveFieldNow({ enablePatientComms: v }, 'enablePatientComms')}
             />
             {form.enablePatientComms && (
               <Field
@@ -1098,7 +1082,7 @@ type CareLocationFields = Pick<Clinic, 'careLocations' | 'wards' | 'ipBilledByPa
  * a plan with the `inpatient` feature (Clinic and above); a lower plan sees which plan has it instead of a switch. With one place on, nothing about location is asked anywhere in the app.
  */
 export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { clinic, form, set, save, cancel, dirty, saved, busy, error, showSaveBar } = useClinicSectionForm<CareLocationFields>(
+  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, showSaveBar } = useClinicSectionForm<CareLocationFields>(
     (c) => ({
       careLocations: clinicCareLocations(c),
       wards: c.wards ?? null,
@@ -1113,7 +1097,7 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
     if (loc === 'ward' && next && (!inpatientEnabled || !entitlements.can('inpatient'))) return;
     const list = next ? [...on, loc] : on.filter((l) => l !== loc);
     if (list.length === 0) return;
-    set({ careLocations: clinicCareLocations({ careLocations: list }) });
+    void saveFieldNow({ careLocations: clinicCareLocations({ careLocations: list }) }, `loc-${loc}`);
   };
   const onlyOne = on.length === 1;
 
@@ -1146,6 +1130,7 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
             hint="Patients come to you."
             checked={on.includes('clinic')}
             disabled={onlyOne && on.includes('clinic')}
+            saved={savedKey === 'loc-clinic'}
             onChange={(v) => toggle('clinic', v)}
           />
           <SwitchRow
@@ -1153,6 +1138,7 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
             hint="You go to the patient. Adds an optional address on each patient."
             checked={on.includes('home')}
             disabled={onlyOne && on.includes('home')}
+            saved={savedKey === 'loc-home'}
             onChange={(v) => toggle('home', v)}
           />
           {!inpatientEnabled ? (

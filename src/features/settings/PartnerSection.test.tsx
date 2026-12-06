@@ -81,16 +81,16 @@ describe('PartnerSection on a plan with the partner split', () => {
     expect(screen.queryByLabelText('Partner name')).toBeNull();
   });
 
-  it('turning partner mode on shows every partner setting, and saving re-applies the split', async () => {
+  it('turning partner mode on saves immediately, re-applies the split, and shows every partner setting', async () => {
     render(<PartnerSection onDirtyChange={vi.fn()} allowed />);
     fireEvent.click(screen.getByRole('switch', { name: 'We work with a partner' }));
-    expect(screen.getByLabelText('Partner name')).toBeInTheDocument();
+    await waitFor(() => expect(recompute).toHaveBeenCalledTimes(1));
+    expect(await screen.findByLabelText('Partner name')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'The partner collects patient payments' })).not.toBeChecked();
     expect(screen.getByText(/Your share %/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Partner name'), { target: { value: 'City Hospital' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(recompute).toHaveBeenCalledTimes(1));
-    expect(put.mock.calls[0][0]).toMatchObject({ hasPartner: true, partnerHospitalName: 'City Hospital' });
+    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.objectContaining({ hasPartner: true, partnerHospitalName: 'City Hospital' })));
   });
 
   it('keeps the report column names and the TDS basis under More options, closed unless already customised', () => {
@@ -161,7 +161,6 @@ describe('PartnerSection asks before it rewrites visits not yet invoiced', () =>
     count.mockImplementation(async () => 1);
     render(<PartnerSection onDirtyChange={vi.fn()} allowed />);
     fireEvent.click(screen.getByRole('switch', { name: 'We work with a partner' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('This recalculates 1 visit that has no invoice yet.');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -185,7 +184,6 @@ describe('PartnerSection asks before it rewrites visits not yet invoiced', () =>
     });
     render(<PartnerSection onDirtyChange={vi.fn()} allowed />);
     fireEvent.click(screen.getByRole('switch', { name: 'We work with a partner' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Settings saved, but visits not yet invoiced were not updated/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Update visits again' }));
     await waitFor(() => expect(recompute).toHaveBeenCalledTimes(2));

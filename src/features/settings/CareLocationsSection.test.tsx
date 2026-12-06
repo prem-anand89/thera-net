@@ -39,20 +39,20 @@ describe('Places you see patients', () => {
     expect(sw('Inpatient')).not.toBeChecked();
   });
 
-  it('turning Home on and saving stores clinic and home', async () => {
+  it('turning Home on saves immediately and stores clinic and home', async () => {
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);
     fireEvent.click(sw('Home visit'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(put).toHaveBeenCalled());
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0].careLocations).toEqual(['clinic', 'home']);
   });
 
-  it('the last place that is on cannot be turned off; a home-only clinic can swap by turning Clinic off', () => {
+  it('the last place that is on cannot be turned off; a home-only clinic can swap by turning Clinic off', async () => {
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);
     expect(sw('Clinic')).toBeDisabled();
     fireEvent.click(sw('Home visit'));
+    await waitFor(() => expect(sw('Clinic')).not.toBeDisabled());
     fireEvent.click(sw('Clinic'));
-    expect(sw('Clinic')).not.toBeChecked();
+    await waitFor(() => expect(sw('Clinic')).not.toBeChecked());
     expect(sw('Home visit')).toBeChecked();
     expect(sw('Home visit')).toBeDisabled();
   });
@@ -60,8 +60,7 @@ describe('Places you see patients', () => {
   it('turning Inpatient on stores it with Clinic; a plan without it shows the plan instead of a switch', async () => {
     const { unmount } = render(<CareLocationsSection onDirtyChange={vi.fn()} />);
     fireEvent.click(sw('Inpatient'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(put).toHaveBeenCalled());
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0].careLocations).toEqual(['clinic', 'ward']);
     unmount();
 

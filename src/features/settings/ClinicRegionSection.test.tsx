@@ -64,7 +64,7 @@ describe('Time zone picker', () => {
   });
 });
 
-describe('Region and daily email', () => {
+describe('Region (set automatically)', () => {
   it('reads as one line, with the fields tucked away until Change', () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     expect(screen.getByTestId('region-summary')).toHaveTextContent('India (+91) · India Standard Time (UTC+5:30) · Financial year from April');
@@ -73,50 +73,46 @@ describe('Region and daily email', () => {
     expect(screen.getByRole('combobox', { name: /Time zone/ })).toBeEnabled();
     expect(screen.getByRole('combobox', { name: /Phone country code/ })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: /Financial year starts in/ })).toBeInTheDocument();
-    // Cancel is there from the moment the fields open, whether or not anything was changed.
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(screen.queryByRole('combobox', { name: /Time zone/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument();
   });
 
-  it('the financial year saves from here, with a note that it applies to invoices from now on', async () => {
+  it('the financial year saves immediately from here and updates the summary', async () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.change(screen.getByRole('combobox', { name: /Financial year starts in/ }), { target: { value: '1' } });
-    expect(screen.getByText(/Applies to invoices issued from now on/)).toBeInTheDocument();
-    expect(screen.getByTestId('region-summary')).toHaveTextContent('Financial year from January');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ fyStartMonth: 1 });
+    expect(screen.getByTestId('region-summary')).toHaveTextContent('Financial year from January');
+    expect(screen.getByRole('status')).toHaveTextContent('✓ Saved');
   });
 
-  it('stays open while there are unsaved changes, so they cannot be hidden', () => {
+  it('shows ✓ Saved immediately when changing a dropdown (no Unsaved changes bar)', async () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.change(screen.getByRole('combobox', { name: /Phone country code/ }), { target: { value: '+44' } });
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('combobox', { name: /Phone country code/ })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Unsaved changes');
+    expect(screen.getByRole('status')).toHaveTextContent('✓ Saved');
   });
 
-  it('Cancel at the top drops an edit and closes the fields; nothing is saved', () => {
+  it('Hide closes the fields without saving anything', () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    fireEvent.change(screen.getByRole('combobox', { name: /Time zone/ }), { target: { value: 'Asia/Dubai' } });
-    expect(screen.getByTestId('region-summary')).toHaveTextContent('Gulf Standard Time');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(screen.getByRole('combobox', { name: /Time zone/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(screen.queryByRole('combobox', { name: /Time zone/ })).toBeNull();
-    expect(screen.getByTestId('region-summary')).toHaveTextContent('India Standard Time');
-    expect(screen.queryByTestId('section-save-bar')).toBeNull();
     expect(put).not.toHaveBeenCalled();
   });
 
-  it('saving closes the fields and the summary shows the new value', async () => {
+  it('changing phone country code saves immediately without a Save button and updates the summary', async () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.change(screen.getByRole('combobox', { name: /Phone country code/ }), { target: { value: '+44' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByRole('combobox', { name: /Phone country code/ })).toBeNull());
+    expect(put.mock.calls[0][0]).toMatchObject({ defaultCountryCode: '+44' });
+    expect(screen.getByText('✓ Saved')).toBeInTheDocument();
     expect(screen.getByTestId('region-summary')).toHaveTextContent('UK (+44)');
   });
 
@@ -124,12 +120,11 @@ describe('Region and daily email', () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.change(screen.getByRole('combobox', { name: /Time zone/ }), { target: { value: 'Asia/Dubai' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Times patients and staff see in booking pages and emails will change.');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(put).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(screen.getByRole('combobox', { name: /Time zone/ }), { target: { value: 'Asia/Dubai' } });
     fireEvent.click(screen.getByRole('button', { name: 'Change time zone' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ timezone: 'Asia/Dubai' });
@@ -139,7 +134,6 @@ describe('Region and daily email', () => {
     render(<ClinicRegionSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     fireEvent.change(screen.getByRole('combobox', { name: /Phone country code/ }), { target: { value: '+44' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

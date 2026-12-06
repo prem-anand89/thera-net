@@ -8,7 +8,7 @@ import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
 import { fiscalYearOf } from '@/domain/fiscalYear';
 import { toFriendlyMessage } from '@/lib/errors';
-import { useClinicSectionForm, SectionSaveBar, SwitchRow } from './settingsShared';
+import { useClinicSectionForm, SectionSaveBar, SavedIndicator, SwitchRow } from './settingsShared';
 
 type BillingFields = Pick<
   Clinic,
@@ -17,7 +17,7 @@ type BillingFields = Pick<
 >;
 
 export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
-  const { clinic, form, set, save, cancel, dirty, saved, busy, error, showSaveBar } =
+  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, showSaveBar } =
     useClinicSectionForm<BillingFields>(
       (c) => ({
         gstNo: c.gstNo,
@@ -55,17 +55,20 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
           </Field>
           <Field
             label={
-              <>
-                Who can issue invoices
-                <InfoTip text="Everyone: any team member can bill a visit. Front desk and admins only: therapists log visits and clinical notes; billing happens separately." />
-              </>
+              <span className="inline-flex items-center gap-2">
+                <span>
+                  Who can issue invoices
+                  <InfoTip text="Everyone: any team member can bill a visit. Front desk and admins only: therapists log visits and clinical notes; billing happens separately." />
+                </span>
+                <SavedIndicator show={savedKey === 'invoicingAccess'} />
+              </span>
             }
           >
             <select
               className={inputCls}
               value={form.invoicingAccess}
               onChange={(e) =>
-                set({ invoicingAccess: e.target.value as 'everyone' | 'billing_staff' })
+                void saveFieldNow({ invoicingAccess: e.target.value as 'everyone' | 'billing_staff' }, 'invoicingAccess')
               }
             >
               <option value="everyone">Everyone</option>
@@ -205,7 +208,7 @@ export function partnerSplitChanged(
  * invoiced (invoiced visits keep the rates they were billed under).
  */
 export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dirty: boolean) => void; allowed: boolean }) {
-  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, busy, error, setError, showSaveBar } =
+  const { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, setError, showSaveBar } =
     useClinicSectionForm<PartnerFields>(
       (c) => ({
         hasPartner: c.hasPartner ?? false,
@@ -385,7 +388,14 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
           label="We work with a partner"
           hint="A hospital or centre you share each visit's revenue with."
           checked={Boolean(form.hasPartner)}
-          onChange={(v) => set({ hasPartner: v })}
+          saved={savedKey === 'hasPartner'}
+          onChange={(v) => {
+            const nextSettings: PartnerFields = { ...form, hasPartner: v };
+            void confirmIfVisitsChange(nextSettings, async () => {
+              const ok = await saveFieldNow({ hasPartner: v }, 'hasPartner');
+              if (ok) await recomputeSplits();
+            });
+          }}
         />
 
         {form.hasPartner && (

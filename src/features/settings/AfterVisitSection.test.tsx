@@ -33,27 +33,35 @@ describe('After a visit', () => {
     expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull();
   });
 
-  it('saves both switches and the Google review link, which shows only while feedback is on', async () => {
+  it('saves switches immediately and saves the Google review link on Save, showing it only while feedback is on', async () => {
     render(<AfterVisitSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('switch', { name: 'Ask for a clinical note after each visit' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ clinicalDocsEnabled: true });
+
     fireEvent.click(screen.getByRole('switch', { name: 'Ask patients for feedback' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
+    expect(put.mock.calls[1][0]).toMatchObject({ enablePatientComms: true });
+
     fireEvent.change(screen.getByPlaceholderText('https://g.page/r/…/review'), { target: { value: 'https://g.page/r/abc/review' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    expect(put.mock.calls[0][0]).toMatchObject({
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(3));
+    expect(put.mock.calls[2][0]).toMatchObject({
       clinicalDocsEnabled: true,
       enablePatientComms: true,
       googleReviewUrl: 'https://g.page/r/abc/review',
     });
   });
 
-  it('keeps a saved review link when feedback is switched off, and shows it again when switched back on', () => {
+  it('keeps a saved review link when feedback is switched off, and shows it again when switched back on', async () => {
     clinicRef.current = { ...clinicRef.current, enablePatientComms: true, googleReviewUrl: 'https://g.page/r/abc/review' };
     render(<AfterVisitSection onDirtyChange={vi.fn()} />);
     fireEvent.click(screen.getByRole('switch', { name: 'Ask patients for feedback' }));
-    expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull();
+    await waitFor(() => expect(screen.queryByPlaceholderText('https://g.page/r/…/review')).toBeNull());
     fireEvent.click(screen.getByRole('switch', { name: 'Ask patients for feedback' }));
-    expect(screen.getByPlaceholderText('https://g.page/r/…/review')).toHaveValue('https://g.page/r/abc/review');
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText('https://g.page/r/…/review')).toHaveValue('https://g.page/r/abc/review')
+    );
   });
 });
 

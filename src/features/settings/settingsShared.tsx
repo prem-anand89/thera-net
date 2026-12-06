@@ -39,9 +39,12 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
 ) {
   const clinic = useClinic();
   const initial = useMemo(() => pick(clinic), [clinic]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [savedOverlay, setSavedOverlay] = useState<Partial<F>>({});
+  const effectiveInitial = useMemo(() => ({ ...initial, ...savedOverlay }), [initial, savedOverlay]);
   const [form, setForm] = useState<F>(initial);
   const [saved, setSaved] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [savedKey, setSavedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,10 +58,11 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
     const previous = lastInitial.current;
     lastInitial.current = initial;
     if (sameFields(previous, initial)) return;
+    setSavedOverlay({});
     setForm((current) => (sameFields(current, previous) ? initial : current));
   }, [initial]);
 
-  const dirty = useMemo(() => !sameFields(form, initial), [form, initial]);
+  const dirty = useMemo(() => !sameFields(form, effectiveInitial), [form, effectiveInitial]);
   // Cleanup clears the flag on unmount too — switching tabs away from a
   // dirty section (after confirming the discard) unmounts it, and without
   // this the rail's dot would keep showing dirty for a section that no
@@ -70,10 +74,13 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
 
   // "Saved ✓" stays on screen briefly after a save, then the bar goes away with nothing left to save.
   useEffect(() => {
-    if (!justSaved) return;
-    const timer = setTimeout(() => setJustSaved(false), SAVED_NOTE_MS);
+    if (!justSaved && !savedKey) return;
+    const timer = setTimeout(() => {
+      setJustSaved(false);
+      setSavedKey(null);
+    }, SAVED_NOTE_MS);
     return () => clearTimeout(timer);
-  }, [justSaved]);
+  }, [justSaved, savedKey]);
 
   function set(patch: Partial<F>) {
     setSaved(false);
@@ -88,6 +95,7 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
       const current = await repos.clinics.get(clinic.id);
       if (!current) throw new Error('Clinic not found');
       await repos.clinics.put({ ...current, ...form, updatedAt: new Date().toISOString() });
+      setSavedOverlay(form);
       setSaved(true);
       setJustSaved(true);
       return true;
@@ -100,24 +108,41 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
   }
 
   function cancel() {
-    setForm(initial);
+    setForm(effectiveInitial);
     setError(null);
   }
 
-  /** Writes one field immediately (e.g. after a logo upload finishes) and
+  /** Writes one field immediately (e.g. a switch, dropdown, or asset upload) and
    *  folds it into local state so the dirty check doesn't flag it as an
    *  unsaved edit — it's already persisted. */
-  async function saveFieldNow(patch: Partial<F>) {
-    const current = await repos.clinics.get(clinic.id);
-    if (!current) throw new Error('Clinic not found');
-    await repos.clinics.put({ ...current, ...patch, updatedAt: new Date().toISOString() });
-    setForm((f) => ({ ...f, ...patch }));
+  async function saveFieldNow(patch: Partial<F>, key?: string): Promise<boolean> {
+    setError(null);
+    setBusy(true);
+    try {
+      const current = await repos.clinics.get(clinic.id);
+      if (!current) throw new Error('Clinic not found');
+      await repos.clinics.put({ ...current, ...patch, updatedAt: new Date().toISOString() });
+      setForm((f) => ({ ...f, ...patch }));
+      setSavedOverlay((o) => ({ ...o, ...patch }));
+      if (key) {
+        setSavedKey(key);
+      } else {
+        setSaved(true);
+        setJustSaved(true);
+      }
+      return true;
+    } catch (e) {
+      setError(toFriendlyMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   /** The Save / Cancel bar shows only while there is something to save, a problem to read, or for a moment after saving. */
   const showSaveBar = dirty || justSaved || error !== null;
 
-  return { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, busy, error, setError, showSaveBar };
+  return { clinic, form, set, save, cancel, saveFieldNow, dirty, saved, savedKey, busy, error, setError, showSaveBar };
 }
 
 /**
@@ -210,6 +235,15 @@ export function LockedCard({ id, title, feature }: { id: string; title: string; 
   );
 }
 
+export function SavedIndicator({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <span role="status" className="shrink-0 text-xs font-medium text-[var(--moss-strong)]">
+      ✓ Saved
+    </span>
+  );
+}
+
 /**
  * The one on/off control in Settings: the label and what it does on the left, a real switch (`role="switch"`) on the
  * right, in a 44px row. When the two states mean something specific, say so in the hint.
@@ -221,6 +255,7 @@ export function SwitchRow({
   checked,
   onChange,
   disabled = false,
+  saved = false,
 }: {
   label: string;
   badge?: ReactNode;
@@ -228,6 +263,8 @@ export function SwitchRow({
   checked: boolean;
   onChange: (next: boolean) => void;
   disabled?: boolean;
+  /** Flashes "✓ Saved" next to the switch right after an immediate auto-save (T3). */
+  saved?: boolean;
 }) {
   return (
     <label className={`flex min-h-11 items-center justify-between gap-3 ${disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
@@ -238,22 +275,25 @@ export function SwitchRow({
         </span>
         {hint && <span className="block text-xs text-[var(--muted)]">{hint}</span>}
       </span>
-      {/* The input stays the real control (role="switch", keyboard, screen readers); the track and thumb are its picture. */}
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={label}
-        className="peer sr-only"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => {
-          if (!disabled) onChange(e.target.checked);
-        }}
-      />
-      <span
-        aria-hidden="true"
-        className="relative h-6 w-11 shrink-0 rounded-full bg-[var(--border)] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--teal)] peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--teal)] peer-focus-visible:ring-offset-2"
-      />
+      <span className="flex shrink-0 items-center gap-2">
+        <SavedIndicator show={saved} />
+        {/* The input stays the real control (role="switch", keyboard, screen readers); the track and thumb are its picture. */}
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label={label}
+          className="peer sr-only"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => {
+            if (!disabled) onChange(e.target.checked);
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="relative h-6 w-11 shrink-0 rounded-full bg-[var(--border)] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--teal)] peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--teal)] peer-focus-visible:ring-offset-2"
+        />
+      </span>
     </label>
   );
 }
