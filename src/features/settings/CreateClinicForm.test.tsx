@@ -6,22 +6,29 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const rpc = vi.fn();
 const navigate = vi.fn();
 const putLocal = vi.fn(async (_clinic: unknown) => {});
+const clinicPut = vi.fn(async (_clinic: unknown) => {});
 const therapistPut = vi.fn(async (_t: unknown) => {});
 const addServices = vi.fn(async (_items: unknown) => {});
 const listClinics = vi.fn(async (): Promise<unknown[]> => []);
 const setActiveClinic = vi.fn(async (_id: string) => {});
+const notifyInfo = vi.fn();
 const browserTimezoneMock = vi.fn((): string | null => 'Asia/Kolkata');
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 vi.mock('@/app/useActiveClinic', () => ({ setActiveClinic: (id: string) => setActiveClinic(id) }));
 vi.mock('@/app/signOut', () => ({ signOutSafely: vi.fn() }));
 vi.mock('@/sync/engine', () => ({ syncEngine: { schedule: vi.fn() } }));
+vi.mock('@/lib/notify', () => ({ notify: { info: (m: string) => notifyInfo(m), error: vi.fn() } }));
 vi.mock('@/domain/clinicRegion', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/domain/clinicRegion')>();
   return { ...actual, browserTimezone: () => browserTimezoneMock() };
 });
 vi.mock('@/services', () => ({
   repos: {
-    clinics: { putLocal: (c: unknown) => putLocal(c), list: () => listClinics() },
+    clinics: {
+      putLocal: (c: unknown) => putLocal(c),
+      put: (c: unknown) => clinicPut(c),
+      list: () => listClinics(),
+    },
     therapists: { put: (t: unknown) => therapistPut(t) },
   },
   catalogService: { addServices: (i: unknown) => addServices(i) },
@@ -52,9 +59,11 @@ beforeEach(() => {
   }));
   navigate.mockClear();
   putLocal.mockClear();
+  clinicPut.mockReset().mockResolvedValue(undefined);
   therapistPut.mockClear();
   addServices.mockClear();
   setActiveClinic.mockClear();
+  notifyInfo.mockClear();
   listClinics.mockReset().mockResolvedValue([]);
   browserTimezoneMock.mockReset().mockReturnValue('Asia/Kolkata');
 });
@@ -68,6 +77,7 @@ async function toServices(name = 'Apex Physio') {
   await screen.findByText('Do your patients pay you?');
 }
 const priceBoxes = () => screen.getAllByLabelText('Price in rupees') as HTMLInputElement[];
+const nextAddressBtn = () => screen.getByRole('button', { name: 'Next: your address' });
 const startBtn = () => screen.getByRole('button', { name: 'Start using Thera.Net' });
 
 describe('CreateClinicForm screen 1', () => {
@@ -141,7 +151,7 @@ describe('CreateClinicForm screen 2', () => {
     expect(boxes).toHaveLength(6);
     expect(boxes.map((b) => b.value)).toEqual(['500', '800', '3500', '1000', '700', '400']);
     expect(boxes[0].className).toContain('border-dashed');
-    expect(startBtn()).toBeEnabled();
+    expect(nextAddressBtn()).toBeEnabled();
     expect(screen.getByText(/Prices are suggestions\. Anything you don't change is saved as shown\./)).toBeInTheDocument();
   });
 
@@ -161,7 +171,7 @@ describe('CreateClinicForm screen 2', () => {
     await toServices();
     expect(priceBoxes()).toHaveLength(6);
     for (const b of priceBoxes()) expect(b).toHaveDisplayValue('');
-    expect(startBtn()).toBeDisabled();
+    expect(nextAddressBtn()).toBeDisabled();
     expect(screen.getByText(/Price at least one service to start logging visits\./)).toBeInTheDocument();
   });
 
@@ -170,7 +180,7 @@ describe('CreateClinicForm screen 2', () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await toServices();
     fireEvent.change(priceBoxes()[0], { target: { value: '0' } });
-    expect(startBtn()).toBeDisabled();
+    expect(nextAddressBtn()).toBeDisabled();
   });
 
   it('nothing is created before Start', async () => {
@@ -213,23 +223,23 @@ describe('CreateClinicForm screen 2', () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await toServices();
     fireEvent.change(screen.getAllByLabelText('Service name')[1], { target: { value: 'initial consultation' } });
-    expect(startBtn()).toBeDisabled();
+    expect(nextAddressBtn()).toBeDisabled();
     expect(screen.getByText(/is listed twice\. Give each service its own name\./)).toBeInTheDocument();
   });
 });
 
 describe('CreateClinicForm submit', () => {
-  async function priceOneAndStart() {
+  async function priceOneAndNext() {
     await toServices();
     fireEvent.change(priceBoxes()[1], { target: { value: '900' } });
-    expect(startBtn()).toBeEnabled();
-    fireEvent.click(startBtn());
+    expect(nextAddressBtn()).toBeEnabled();
+    fireEvent.click(nextAddressBtn());
     await waitFor(() => expect(rpc).toHaveBeenCalled());
   }
 
   it('calls the RPC with the new parameters', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
-    await priceOneAndStart();
+    await priceOneAndNext();
     expect(rpc).toHaveBeenCalledWith(
       'create_clinic_with_admin',
       expect.objectContaining({
@@ -245,7 +255,7 @@ describe('CreateClinicForm submit', () => {
 
   it('writes the owner therapist and saves all untouched defaults plus any edited price', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
-    await priceOneAndStart();
+    await priceOneAndNext();
     await waitFor(() => expect(addServices).toHaveBeenCalled());
     expect(therapistPut).toHaveBeenCalledTimes(1);
     expect(therapistPut.mock.calls[0][0]).toMatchObject({ userId: 'u1', name: 'Dr Priya', active: true, clinicId: 'c1' });
@@ -255,38 +265,96 @@ describe('CreateClinicForm submit', () => {
     expect(items.map((i) => i.basePricePaise)).toEqual([50000, 90000, 350000, 100000, 70000, 40000]);
   });
 
-  it('No path saves services at 0 and stores the answer', async () => {
-    render(<CreateClinicForm onSuccess={vi.fn()} />);
+  it('No path saves services at 0, skips screen 3, and opens the clinic immediately', async () => {
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
     await toServices();
     fireEvent.click(screen.getByLabelText('No: I don\'t bill, or the hospital bills'));
     fireEvent.click(startBtn());
-    await waitFor(() => expect(addServices).toHaveBeenCalled());
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_charges_patients: false });
     const items = addServices.mock.calls[0][0] as { basePricePaise: number }[];
     expect(items.length).toBeGreaterThan(0);
     expect(items.every((i) => i.basePricePaise === 0)).toBe(true);
+    expect(screen.queryByText("Your clinic's address")).toBeNull();
   });
 
   it('skips the therapist when unticked', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     fireEvent.click(screen.getByLabelText('I treat patients myself'));
-    await priceOneAndStart();
+    await priceOneAndNext();
     await waitFor(() => expect(addServices).toHaveBeenCalled());
     expect(therapistPut).not.toHaveBeenCalled();
   });
 
-  it('page variant lands on /workspace', async () => {
+  it('page variant shows screen 3, Skip saves nothing, and lands on /workspace (S1)', async () => {
     const onSuccess = vi.fn();
     render(<CreateClinicForm onSuccess={onSuccess} />);
-    await priceOneAndStart();
+    await priceOneAndNext();
+    expect(await screen.findByText("Your clinic's address")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(putLocal).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/workspace' }));
+    expect(clinicPut).not.toHaveBeenCalled();
+    expect(putLocal).toHaveBeenCalledTimes(1);
+    expect(setActiveClinic).toHaveBeenCalledWith('c1');
+    expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it('screen 3 saves structured address and phone, and Start works with blank fields (S1)', async () => {
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
+    await priceOneAndNext();
+    await screen.findByText("Your clinic's address");
+    fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: '12 Gandhi Road' } });
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Erode' } });
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'Tamil Nadu' } });
+    fireEvent.change(screen.getByLabelText('PIN'), { target: { value: '638001' } });
+    fireEvent.change(screen.getByLabelText('Clinic phone'), { target: { value: '9876543210' } });
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(clinicPut).toHaveBeenCalledTimes(1));
+    expect(clinicPut.mock.calls[0][0]).toMatchObject({
+      id: 'c1',
+      address: '12 Gandhi Road\nErode, Tamil Nadu — 638001',
+      phone: '+91 9876543210',
+    });
+    expect(onSuccess).toHaveBeenCalled();
+
+    // Blank fields on Start do not call clinicPut
+    cleanup();
+    clinicPut.mockClear();
+    putLocal.mockClear();
+    const onSuccess2 = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess2} />);
+    await priceOneAndNext();
+    await screen.findByText("Your clinic's address");
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(onSuccess2).toHaveBeenCalled());
+    expect(clinicPut).not.toHaveBeenCalled();
+    expect(putLocal).toHaveBeenCalledTimes(1);
+  });
+
+  it('screen 3 still opens the clinic and shows a notice if saving address fails (S1)', async () => {
+    clinicPut.mockRejectedValueOnce(new Error('disk full'));
+    const onSuccess = vi.fn();
+    render(<CreateClinicForm onSuccess={onSuccess} />);
+    await priceOneAndNext();
+    await screen.findByText("Your clinic's address");
+    fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: '12 Gandhi Road' } });
+    fireEvent.click(startBtn());
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(notifyInfo).toHaveBeenCalledWith("Couldn't save the address. You can add it from Finish setting up.");
+    expect(putLocal).toHaveBeenCalledTimes(1);
     expect(setActiveClinic).toHaveBeenCalledWith('c1');
   });
 
-  it('dialog variant does not navigate', async () => {
+  it('dialog variant shows screen 3 and does not navigate (S1)', async () => {
     const onSuccess = vi.fn();
     render(<CreateClinicForm onSuccess={onSuccess} variant="dialog" />);
-    await priceOneAndStart();
+    await priceOneAndNext();
+    expect(await screen.findByText("Your clinic's address")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -294,7 +362,7 @@ describe('CreateClinicForm submit', () => {
   it('Home visits ticked sends both locations', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     fireEvent.click(screen.getByLabelText('Home visits'));
-    await priceOneAndStart();
+    await priceOneAndNext();
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
   });
 });

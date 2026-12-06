@@ -4,8 +4,10 @@ import { setActiveClinic } from '@/app/useActiveClinic';
 import { signOutSafely } from '@/app/signOut';
 import { catalogService, repos } from '@/services';
 import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote } from '@/components/ui';
+import { PhoneField } from '@/components/PhoneField';
 import { nextUnusedColor } from '@/components/schedule/scheduleColors';
 import { ServiceCatalogTemplateEditor } from '@/features/onboarding/ServiceCatalogTemplateEditor';
+import { formatClinicAddress, type StructuredClinicAddress } from '@/domain/clinicAddress';
 import { cleanClinicCode, clinicCode, isValidClinicCode } from '@/domain/clinicCode';
 import { browserTimezone, countryCodeForTimezone } from '@/domain/clinicRegion';
 import { firstDuplicateName } from '@/domain/nameCheck';
@@ -21,6 +23,7 @@ import { rowToDomain } from '@/repositories/rowMapping';
 import { syncEngine } from '@/sync/engine';
 import { getSupabase } from '@/lib/supabase';
 import { toFriendlyMessage } from '@/lib/errors';
+import { notify } from '@/lib/notify';
 
 interface CreateClinicFormProps {
   onSuccess: () => void;
@@ -41,7 +44,7 @@ interface CreateClinicFormProps {
  */
 export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFormProps) {
   const navigate = useNavigate();
-  const [step, setStep] = useState<'practice' | 'services'>('practice');
+  const [step, setStep] = useState<'practice' | 'services' | 'address'>('practice');
   const [name, setName] = useState('');
   const [yourName, setYourName] = useState('');
   const [iTreat, setITreat] = useState(true);
@@ -58,6 +61,15 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
   const [busy, setBusy] = useState(false);
   /** Set once the clinic exists on the server but a later local write failed: Start becomes Continue. */
   const [created, setCreated] = useState(false);
+  /** Clinic created on screen 2, held until screen 3 finishes or skips so Shell does not unmount us early. */
+  const [pendingClinic, setPendingClinic] = useState<Clinic | null>(null);
+  const [addrDraft, setAddrDraft] = useState<StructuredClinicAddress>({
+    street: '',
+    city: '',
+    state: '',
+    postalCode: '',
+  });
+  const [clinicPhone, setClinicPhone] = useState('');
 
   // Pre-fill "Your name" from the account, never over something already typed.
   useEffect(() => {
@@ -112,11 +124,54 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
     if (variant === 'page') void navigate({ to: '/workspace' });
   }
 
+  async function openPendingClinic(skipSave: boolean) {
+    if (!pendingClinic) {
+      finish();
+      return;
+    }
+    setBusy(true);
+    const formattedAddress = skipSave ? null : formatClinicAddress(addrDraft);
+    const cleanedPhone = skipSave ? null : clinicPhone.trim() || null;
+    const hasDetails = Boolean(formattedAddress || cleanedPhone);
+    try {
+      if (hasDetails) {
+        const updated: Clinic = {
+          ...pendingClinic,
+          ...(formattedAddress ? { address: formattedAddress } : {}),
+          ...(cleanedPhone ? { phone: cleanedPhone } : {}),
+          updatedAt: new Date().toISOString(),
+        };
+        await repos.clinics.put(updated);
+      } else {
+        await repos.clinics.putLocal(pendingClinic);
+      }
+      await setActiveClinic(pendingClinic.id);
+      void syncEngine.schedule(0);
+    } catch (err) {
+      console.error('Could not save clinic address during onboarding:', err);
+      notify.info("Couldn't save the address. You can add it from Finish setting up.");
+      try {
+        await repos.clinics.putLocal(pendingClinic);
+        await setActiveClinic(pendingClinic.id);
+        void syncEngine.schedule(0);
+      } catch (openErr) {
+        console.error('Could not open the new clinic:', openErr);
+      }
+    } finally {
+      setBusy(false);
+    }
+    finish();
+  }
+
   async function handleStart(e: FormEvent) {
     e.preventDefault();
     if (step === 'practice') {
       // Enter in a field on screen 1 does what the Next button does.
       if (practiceOk) setStep('services');
+      return;
+    }
+    if (step === 'address') {
+      await openPendingClinic(false);
       return;
     }
     if (created) {
@@ -169,8 +224,6 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
 
       const mapped = rowToDomain<Clinic>(data as Record<string, unknown>);
       clinic = { ...mapped, starterCurator: mapped.starterCurator === true };
-      // The server already confirmed this row (and added us as admin): cache it without queuing a push of our own.
-      await repos.clinics.putLocal(clinic);
       const now = new Date().toISOString();
       if (iTreat) {
         await repos.therapists.put({
@@ -188,6 +241,15 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         });
       }
       await catalogService.addServices(catalogItemsFromDrafts(clinic.id, drafts, now, chargesPatients));
+      if (chargesPatients) {
+        // Hold putLocal + setActiveClinic until screen 3 finishes/skips so Shell does not unmount this form early.
+        setPendingClinic(clinic);
+        setBusy(false);
+        setStep('address');
+        return;
+      }
+      // The server already confirmed this row (and added us as admin): cache it without queuing a push of our own.
+      await repos.clinics.putLocal(clinic);
       await setActiveClinic(clinic.id);
       void syncEngine.schedule(0);
       setBusy(false);
@@ -200,6 +262,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         // The clinic exists: use it. The setup guide shows whatever is missing (therapist, prices).
         setCreated(true);
         try {
+          await repos.clinics.putLocal(clinic);
           await setActiveClinic(clinic.id);
           void syncEngine.schedule(0);
         } catch (activateErr) {
@@ -324,7 +387,100 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
           </button>
         )}
         <button type="submit" disabled={busy || (!created && !canStart)} className={`${btnPrimary} flex-1`}>
-          {busy ? 'Setting up your practice…' : created ? 'Continue' : 'Start using Thera.Net'}
+          {busy
+            ? 'Setting up your practice…'
+            : created
+              ? 'Continue'
+              : chargesPatients
+                ? 'Next: your address'
+                : 'Start using Thera.Net'}
+        </button>
+      </div>
+    </div>
+  );
+
+  const isIndia = detectedCountryCode === '+91';
+  const addressScreen = (
+    <div className="space-y-4">
+      {variant === 'dialog' && (
+        <div>
+          <h2 className="font-display text-lg font-semibold text-[var(--ink)]">Your clinic&apos;s address</h2>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            Printed at the top of your bills and notes. You can change it any time.
+          </p>
+        </div>
+      )}
+      <Field label="Street / Building" htmlFor="onboarding-address-street">
+        <input
+          id="onboarding-address-street"
+          type="text"
+          className={inputCls}
+          autoComplete="street-address"
+          placeholder={isIndia ? 'e.g. 12 Gandhi Road, Near Bus Stand' : 'e.g. 12 High Street, Suite 4'}
+          value={addrDraft.street}
+          onChange={(e) => setAddrDraft((cur) => ({ ...cur, street: e.target.value }))}
+          disabled={busy}
+        />
+      </Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field label="City" htmlFor="onboarding-address-city">
+          <input
+            id="onboarding-address-city"
+            type="text"
+            className={inputCls}
+            autoComplete="address-level2"
+            placeholder={isIndia ? 'e.g. Erode' : 'City'}
+            value={addrDraft.city}
+            onChange={(e) => setAddrDraft((cur) => ({ ...cur, city: e.target.value }))}
+            disabled={busy}
+          />
+        </Field>
+        <Field label={isIndia ? 'State' : 'State / Region'} htmlFor="onboarding-address-state">
+          <input
+            id="onboarding-address-state"
+            type="text"
+            className={inputCls}
+            autoComplete="address-level1"
+            placeholder={isIndia ? 'e.g. Tamil Nadu' : 'Region'}
+            value={addrDraft.state}
+            onChange={(e) => setAddrDraft((cur) => ({ ...cur, state: e.target.value }))}
+            disabled={busy}
+          />
+        </Field>
+        <Field label={isIndia ? 'PIN' : 'Postal code'} htmlFor="onboarding-address-postal">
+          <input
+            id="onboarding-address-postal"
+            type="text"
+            className={inputCls}
+            autoComplete="postal-code"
+            placeholder={isIndia ? 'e.g. 638001' : 'Postal code'}
+            value={addrDraft.postalCode}
+            onChange={(e) => setAddrDraft((cur) => ({ ...cur, postalCode: e.target.value }))}
+            disabled={busy}
+          />
+        </Field>
+      </div>
+      <Field label="Clinic phone" htmlFor="onboarding-clinic-phone">
+        <PhoneField
+          id="onboarding-clinic-phone"
+          value={clinicPhone}
+          onChange={setClinicPhone}
+          defaultCode={detectedCountryCode ?? undefined}
+          disabled={busy}
+          placeholder="Optional"
+        />
+      </Field>
+      <div className="sticky bottom-0 -mx-1 flex flex-col gap-2 bg-[var(--surface)] px-1 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <button type="submit" disabled={busy} className={`${btnPrimary} w-full`}>
+          {busy ? 'Opening your practice…' : 'Start using Thera.Net'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className={`${btnSecondary} w-full`}
+          onClick={() => void openPendingClinic(true)}
+        >
+          Skip for now
         </button>
       </div>
     </div>
@@ -332,7 +488,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
 
   const formEl = (
     <form onSubmit={handleStart} className="space-y-4">
-      {step === 'practice' ? practiceScreen : servicesScreen}
+      {step === 'practice' ? practiceScreen : step === 'services' ? servicesScreen : addressScreen}
     </form>
   );
 
@@ -342,10 +498,18 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
     <div className="mx-auto max-w-md px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pt-10">
       <div className="rounded-[20px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
         <h1 className="font-display text-2xl font-semibold leading-tight text-[var(--ink)]">
-          {step === 'practice' ? 'Your practice' : 'Your services'}
+          {step === 'practice'
+            ? 'Your practice'
+            : step === 'services'
+              ? 'Your services'
+              : "Your clinic's address"}
         </h1>
         <p className="mb-6 mt-2 text-sm text-[var(--muted)]">
-          {step === 'practice' ? 'Two short steps and you can log your first visit.' : 'These appear when you log a visit.'}
+          {step === 'practice'
+            ? 'A few short steps and you can log your first visit.'
+            : step === 'services'
+              ? 'These appear when you log a visit.'
+              : 'Printed at the top of your bills and notes. You can change it any time.'}
         </p>
         {formEl}
       </div>
