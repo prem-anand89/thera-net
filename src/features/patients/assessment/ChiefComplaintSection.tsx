@@ -109,12 +109,6 @@ function emptyPainProfile(): PainProfileV14 {
   return { nrs: {}, aggravating: [], easing: [] };
 }
 
-const SECONDARY_SEVERITY = [
-  { key: 'Mild' as const, label: 'Mild' },
-  { key: 'Moderate' as const, label: 'Moderate' },
-  { key: 'Severe' as const, label: 'Severe' },
-];
-
 const SECONDARY_RELATION = [
   { key: 'Compensatory' as const, label: 'Compensatory' },
   { key: 'Referred' as const, label: 'Referred' },
@@ -165,6 +159,7 @@ export function ChiefComplaintSection({
   const [surgeryDateOpen, setSurgeryDateOpen] = useState(false);
   const [openSecDateIds, setOpenSecDateIds] = useState<Set<string>>(() => new Set());
   const [openSecFirstIds, setOpenSecFirstIds] = useState<Set<string>>(() => new Set());
+  const [openSecWorstIds, setOpenSecWorstIds] = useState<Set<string>>(() => new Set());
   const [showBestWorst, setShowBestWorst] = useState(false);
   const [showAggOther, setShowAggOther] = useState(false);
   const [showNonMech, setShowNonMech] = useState(false);
@@ -2143,14 +2138,55 @@ export function ChiefComplaintSection({
                                 )}
                               </div>
                               <div>
-                                <FieldLabel>Severity</FieldLabel>
-                                <SegmentedChoice
-                                  ariaLabel={`Secondary complaint ${idx + 1} severity`}
-                                  disabled={readOnly}
-                                  value={row.severity}
-                                  options={SECONDARY_SEVERITY}
-                                  onChange={(severity) => patchRow({ severity })}
-                                />
+                                <FieldLabel>Pain (0–10)</FieldLabel>
+                                <div className="space-y-1.5">
+                                  <NrsStrip
+                                    label={`Secondary complaint ${idx + 1} pain now`}
+                                    value={row.nrs?.current}
+                                    disabled={readOnly}
+                                    onChange={(current) => {
+                                      const nextNrs = { ...(row.nrs ?? {}), current };
+                                      if (current === undefined) delete nextNrs.current;
+                                      patchRow({
+                                        nrs: Object.keys(nextNrs).length ? nextNrs : undefined,
+                                      });
+                                    }}
+                                  />
+                                  {openSecWorstIds.has(row.id) || row.nrs?.worst !== undefined ? (
+                                    <div className="space-y-1">
+                                      <span className="block text-hint font-medium text-[var(--muted)]">
+                                        Worst
+                                      </span>
+                                      <NrsStrip
+                                        label={`Secondary complaint ${idx + 1} pain worst`}
+                                        value={row.nrs?.worst}
+                                        disabled={readOnly}
+                                        onChange={(worst) => {
+                                          const nextNrs = { ...(row.nrs ?? {}), worst };
+                                          if (worst === undefined) delete nextNrs.worst;
+                                          patchRow({
+                                            nrs: Object.keys(nextNrs).length ? nextNrs : undefined,
+                                          });
+                                        }}
+                                      />
+                                    </div>
+                                  ) : (
+                                    !readOnly && (
+                                      <InlinePlusToggle
+                                        open={false}
+                                        label="Worst"
+                                        onToggle={() =>
+                                          setOpenSecWorstIds((prev) => new Set(prev).add(row.id))
+                                        }
+                                      />
+                                    )
+                                  )}
+                                  {row.severity && !row.nrs && (
+                                    <p className="text-hint text-[var(--muted)]">
+                                      Recorded severity: {row.severity}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
                               <div>
                                 <FieldLabel>Relation to primary</FieldLabel>

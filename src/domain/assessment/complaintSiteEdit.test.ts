@@ -98,7 +98,7 @@ describe('promoteAreaToPrimary', () => {
       onset: 'Insidious',
       since: '1-3 months',
       trend: 'Worsening',
-      painProfile: { nrs: { current: 6 }, aggravating: ['Reaching overhead'], easing: ['Rest'] },
+      painProfile: { nrs: { current: 6, worst: 8 }, aggravating: ['Reaching overhead'], easing: ['Rest'] },
       presentingProblem: 'Shoulder and knee pain',
       secondaryComplaints: [{ id: 'old', complaintAreas: ['hand'] }],
     });
@@ -119,7 +119,7 @@ describe('promoteAreaToPrimary', () => {
       onset: 'Insidious',
       since: '1-3 months',
       trend: 'Worsening',
-      severity: 'Moderate',
+      nrs: { current: 6, worst: 8 },
       aggravating: ['Reaching overhead'],
       easing: ['Rest'],
     });

@@ -115,9 +115,14 @@ export function secondaryFromArea(id: string, area: ComplaintAreaKey): Secondary
  */
 export function promoteAreaToPrimary(cc: ChiefComplaintV14, area: ComplaintAreaKey, id: string): ChiefComplaintV14 {
   const oldAreas = cleanAreas(cc.complaintAreas);
-  const nrs = cc.painProfile?.nrs.current;
-  const severity: SecondaryComplaintV14['severity'] =
-    nrs === undefined ? undefined : nrs >= 7 ? 'Severe' : nrs >= 4 ? 'Moderate' : nrs >= 1 ? 'Mild' : undefined;
+  const oldNrs = cc.painProfile?.nrs;
+  const movedNrs: SecondaryComplaintV14['nrs'] =
+    oldNrs && (oldNrs.current !== undefined || oldNrs.worst !== undefined)
+      ? {
+          ...(oldNrs.current !== undefined ? { current: oldNrs.current } : {}),
+          ...(oldNrs.worst !== undefined ? { worst: oldNrs.worst } : {}),
+        }
+      : undefined;
   const trend = cc.trend;
   const moved: SecondaryComplaintV14 = tidyRadiation({
     id,
@@ -136,7 +141,7 @@ export function promoteAreaToPrimary(cc: ChiefComplaintV14, area: ComplaintAreaK
     ...(cc.firstEpisode ? { firstEpisode: cc.firstEpisode } : {}),
     ...(cc.firstEpisodeAsOf ? { firstEpisodeAsOf: cc.firstEpisodeAsOf } : {}),
     ...(trend ? { trend } : {}),
-    ...(severity ? { severity } : {}),
+    ...(movedNrs ? { nrs: movedNrs } : {}),
     ...(cc.painProfile?.aggravating.length ? { aggravating: [...cc.painProfile.aggravating] } : {}),
     ...(cc.painProfile?.aggravatingOther ? { aggravatingOther: cc.painProfile.aggravatingOther } : {}),
     ...(cc.painProfile?.easing.length ? { easing: [...cc.painProfile.easing] } : {}),

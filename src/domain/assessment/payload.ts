@@ -99,6 +99,9 @@ export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   suddenCause?: SuddenCause;
   mechanism?: string;
   injuryDate?: string;
+  /** Numeric pain score (0–10) for this secondary complaint (C11). Replaces `severity` for new entries. */
+  nrs?: { current?: number; worst?: number };
+  /** Legacy Mild / Moderate / Severe rating kept readable/printable for older notes. */
   severity?: 'Mild' | 'Moderate' | 'Severe';
   aggravating?: string[];
   aggravatingOther?: string;

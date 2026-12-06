@@ -174,7 +174,26 @@ export function secondaryItems(
 
       if (!full) return head ? { prefix, body: head } : null;
 
-      const sev = row.severity ? `${row.severity.toLowerCase()} severity` : '';
+      const cur = row.nrs?.current;
+      const worst = row.nrs?.worst;
+      const hasNrs = cur !== undefined || worst !== undefined;
+      const nrsScore =
+        cur !== undefined && worst !== undefined
+          ? `${cur}/10 (worst ${worst}/10)`
+          : cur !== undefined
+            ? `${cur}/10`
+            : worst !== undefined
+              ? `worst ${worst}/10`
+              : '';
+      const headWithPain =
+        hasNrs && head && /\bpain$/i.test(head) ? `${head} ${nrsScore}` : head;
+      const sev = hasNrs
+        ? /\bpain$/i.test(head)
+          ? ''
+          : `pain ${nrsScore}`
+        : row.severity
+          ? `${row.severity.toLowerCase()} severity`
+          : '';
       const on = row.onset ? (SECONDARY_ONSET[row.onset] ?? '') : '';
       const rel = row.relation ? (SECONDARY_RELATION[row.relation] ?? '') : '';
       const other = (row.aggravatingOther ?? '').trim();
@@ -213,8 +232,8 @@ export function secondaryItems(
 
       const bits = (
         withAreas
-          ? [head, desc, sev, secOnset, firstEp, rel]
-          : [head, desc, sev, secOnset, isMedicalSudden ? '' : began, firstEp, rel]
+          ? [headWithPain, desc, sev, secOnset, firstEp, rel]
+          : [headWithPain, desc, sev, secOnset, isMedicalSudden ? '' : began, firstEp, rel]
       )
         .filter(Boolean)
         .join(', ');

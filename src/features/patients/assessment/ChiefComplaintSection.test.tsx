@@ -777,4 +777,53 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
         .getAttribute('aria-pressed')
     ).toBe('false');
   });
+
+  it('secondary complaints record 0–10 NRS with + Worst and print both new NRS and legacy severity (C11)', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Secondary complaint' }));
+    pickArea('Upper limb', 'Shoulder', 'Secondary complaint 1 areas');
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Secondary complaint 1 side' })).getByRole('button', {
+        name: 'Left',
+      })
+    );
+    const painButtons = screen.getAllByRole('button', { name: 'Pain' });
+    fireEvent.click(painButtons[painButtons.length - 1]);
+    fireEvent.click(screen.getByRole('button', { name: '+ More about this complaint' }));
+    expect(screen.queryByRole('group', { name: 'Secondary complaint 1 severity' })).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Secondary complaint 1 pain now' })).getByRole(
+        'button',
+        { name: '4' }
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: '+ Worst' }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Secondary complaint 1 pain worst' })).getByRole(
+        'button',
+        { name: '7' }
+      )
+    );
+    expect(read().chiefComplaint.secondaryComplaints?.[0].nrs).toEqual({ current: 4, worst: 7 });
+    expect(secondarySentence(read(), 'print')).toContain(
+      'left shoulder pain 4/10 (worst 7/10)'
+    );
+
+    // Old note with only severity still shows and prints "moderate severity"
+    cleanup();
+    const old = emptyPayloadV14();
+    old.chiefComplaint.secondaryComplaints = [
+      {
+        id: 's-old',
+        complaintAreas: ['shoulder'],
+        region: 'Shoulder',
+        side: 'Left',
+        symptoms: ['Pain'],
+        severity: 'Moderate',
+      },
+    ];
+    render(<Harness initial={old} />);
+    expect(screen.getByText('Recorded severity: Moderate')).toBeTruthy();
+    expect(secondarySentence(read(), 'print')).toContain('moderate severity');
+  });
 });

@@ -56,10 +56,10 @@ describe('FM Card 1 — segments', () => {
     expect(pri().queryByText(/Chief complaint/)).toBeNull(); // no "↳ Chief complaint" under each segment
     expect(pri().queryByRole('button', { name: '+ Segment' })).toBeNull();
     const vrsHeads = screen.getAllByRole('columnheader', { name: 'VRS (n-M)' });
-    expect(vrsHeads).toHaveLength(1);
+    expect(vrsHeads).toHaveLength(2);
     expect(vrsHeads[0].className).toContain('normal-case');
     expect(vrsHeads[0].className).not.toContain('uppercase');
-    expect(screen.getAllByRole('columnheader', { name: 'Severity' })).toHaveLength(1);
+    expect(screen.queryAllByRole('columnheader', { name: 'Severity' })).toHaveLength(0);
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-h-7');
     expect(pri().getByRole('button', { name: 'Remove TA' }).className).toContain('min-w-6');
     expect(pri().queryByTestId('fm-duration-band')).toBeNull();
@@ -69,7 +69,8 @@ describe('FM Card 1 — segments', () => {
     expect((pri().getByLabelText('TA pain now') as HTMLInputElement).value).toBe('6');
     expect(pri().queryByLabelText('GE pain now')).toBeNull(); // one pain for the complaint
     const con = within(screen.getByTestId('fm-group-PaConc'));
-    expect(con.getByLabelText('LU severity')).toBeTruthy();
+    expect(con.getByLabelText('LU pain now')).toBeTruthy();
+    expect(con.getByLabelText('LU pain max')).toBeTruthy();
     // Painful movements: one line that opens a menu; nothing is listed until it is opened.
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(pri().getByRole('button', { name: 'TA movements' }).textContent).toContain('Stairs ↓');
@@ -189,11 +190,15 @@ describe('FM Card 1 — segments', () => {
     expect(read().chiefComplaint.painProfile?.aggravating).toEqual(['Kneeling']);
   });
 
-  it('a concurrent complaint\'s pain is its severity, shared with Core', () => {
-    open(ankle());
+  it('a concurrent complaint\'s pain is 0–10 NRS shared with Core both ways, while legacy severity stays readable (C11)', () => {
+    const p = ankle();
+    p.chiefComplaint.secondaryComplaints![0].severity = 'Moderate';
+    open(p);
     const con = within(screen.getByTestId('fm-group-PaConc'));
-    fireEvent.change(con.getByLabelText('LU severity'), { target: { value: 'Moderate' } });
-    expect(read().chiefComplaint.secondaryComplaints?.[0].severity).toBe('Moderate');
+    expect(con.getByText('Moderate')).toBeTruthy();
+    fireEvent.change(con.getByLabelText('LU pain now'), { target: { value: '4' } });
+    fireEvent.change(con.getByLabelText('LU pain max'), { target: { value: '7' } });
+    expect(read().chiefComplaint.secondaryComplaints?.[0].nrs).toEqual({ current: 4, worst: 7 });
   });
 
   it('a complaint whose segments are all midline has no side', () => {

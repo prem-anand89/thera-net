@@ -28,7 +28,6 @@ import {
   setGroupPainMax,
   setGroupPainful,
   setGroupRecCon,
-  setGroupSeverity,
   removeSegmentFromComplaint,
   segmentAreaOptions,
   segmentsOfGroup,
@@ -41,7 +40,6 @@ import {
   type FmComplaintGroup,
   type FmRole,
   type FmSegmentRow,
-  type FmSeverity,
 } from '@/domain/fm/fmBridge';
 import {
   readFm,
@@ -79,7 +77,6 @@ const ROLE_HEAD: Readonly<Record<FmRole, { title: string; code: string; stripe: 
   PaConc: { title: 'Concurrent complaint', code: 'PaConc', stripe: 'border-l-[var(--amber)]' },
   Int: { title: 'Internal', code: 'Int', stripe: 'border-l-[var(--muted)]' },
 };
-const SEVERITIES: readonly FmSeverity[] = ['Mild', 'Moderate', 'Severe'];
 /** A quiet choice in a table cell: reads as text with a caret; the border shows on hover and focus. */
 const GHOST =
   'h-8 max-w-full rounded-md border bg-transparent px-1.5 text-label hover:border-[var(--border)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-60';
@@ -360,48 +357,32 @@ export function FmSegmentsCard({
       />
     );
   };
-  /** Pain now / max: primary shows two ScoreInputs; concurrent shows severity; Int keeps its own VRS. */
+  /** Pain now / max: Primary & Concurrent show two ScoreInputs (C11); Int keeps its own VRS. */
   const painCell = (g: FmComplaintGroup) =>
-    g.role === 'PaConc' ? (
-      <select
-        aria-label={`${g.main.segment} severity`}
-        disabled={readOnly}
-        value={g.severity ?? ''}
-        onChange={(e) =>
-          onChange((prev) =>
-            unconfirmCarried(
-              setGroupSeverity(prev, g, (e.target.value || null) as FmSeverity | null)
-            )
-          )
-        }
-        className={ghost(Boolean(g.severity))}
-      >
-        <option value="">Not set</option>
-        {SEVERITIES.map((v) => (
-          <option key={v} value={v}>
-            {v}
-          </option>
-        ))}
-      </select>
-    ) : g.role === 'SiPa' ? (
-      <div className="inline-flex items-center gap-1">
-        <ScoreInput
-          label={`${g.main.segment} pain now`}
-          bare
-          disabled={readOnly}
-          value={g.pain}
-          onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPain(prev, g, v)))}
-        />
-        <span className="text-xs text-[var(--muted)]" aria-hidden="true">
-          –
-        </span>
-        <ScoreInput
-          label={`${g.main.segment} pain max`}
-          bare
-          disabled={readOnly}
-          value={g.painMax}
-          onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPainMax(prev, g, v)))}
-        />
+    g.role === 'SiPa' || g.role === 'PaConc' ? (
+      <div className="space-y-0.5">
+        <div className="inline-flex items-center gap-1">
+          <ScoreInput
+            label={`${g.main.segment} pain now`}
+            bare
+            disabled={readOnly}
+            value={g.pain}
+            onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPain(prev, g, v)))}
+          />
+          <span className="text-xs text-[var(--muted)]" aria-hidden="true">
+            –
+          </span>
+          <ScoreInput
+            label={`${g.main.segment} pain max`}
+            bare
+            disabled={readOnly}
+            value={g.painMax}
+            onValue={(v) => onChange((prev) => unconfirmCarried(setGroupPainMax(prev, g, v)))}
+          />
+        </div>
+        {g.role === 'PaConc' && g.pain === undefined && g.painMax === undefined && g.severity && (
+          <span className="block text-hint text-[var(--muted)]">{g.severity}</span>
+        )}
       </div>
     ) : (
       <ScoreInput
@@ -507,19 +488,16 @@ export function FmSegmentsCard({
             <div className="space-y-3 px-3 pb-3">
               {codesCell(g)}
               <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-                {HEADS.slice(1, 6).map((h, k) => {
-                  const label = h === 'VRS (n-M)' && g.role === 'PaConc' ? 'Severity' : h;
-                  return (
-                    <div key={h} className="min-w-0">
-                      <dt
-                        className={`text-hint font-semibold tracking-wide text-[var(--muted)] ${label === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
-                      >
-                        {label}
-                      </dt>
-                      <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
-                    </div>
-                  );
-                })}
+                {HEADS.slice(1, 6).map((h, k) => (
+                  <div key={h} className="min-w-0">
+                    <dt
+                      className={`text-hint font-semibold tracking-wide text-[var(--muted)] ${h === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
+                    >
+                      {h}
+                    </dt>
+                    <dd className="m-0 text-sm">{cells(g)[k + 1]}</dd>
+                  </div>
+                ))}
               </dl>
               <div>
                 <div className="text-hint font-semibold uppercase tracking-wide text-[var(--muted)]">
@@ -542,18 +520,15 @@ export function FmSegmentsCard({
                 </colgroup>
                 <thead>
                   <tr className="text-left text-hint tracking-wide">
-                    {HEADS.map((h) => {
-                      const label = h === 'VRS (n-M)' && g.role === 'PaConc' ? 'Severity' : h;
-                      return (
-                        <th
-                          key={h}
-                          scope="col"
-                          className={`border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)] ${label === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
-                        >
-                          {label}
-                        </th>
-                      );
-                    })}
+                    {HEADS.map((h) => (
+                      <th
+                        key={h}
+                        scope="col"
+                        className={`border-b border-[var(--border)] px-3 py-1.5 font-semibold text-[var(--muted)] ${h === 'VRS (n-M)' ? 'normal-case' : 'uppercase'}`}
+                      >
+                        {h}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>

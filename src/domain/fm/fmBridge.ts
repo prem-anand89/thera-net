@@ -216,6 +216,8 @@ export function fmComplaintGroups(
     groups.push(
       make(`PaConc|${id}`, 'PaConc', rs, {
         ...(sec ? { complaintId: sec.id } : {}),
+        ...(sec?.nrs?.current !== undefined ? { pain: sec.nrs.current } : {}),
+        ...(sec?.nrs?.worst !== undefined ? { painMax: sec.nrs.worst } : {}),
         ...(sec?.severity ? { severity: sec.severity } : {}),
         painful: [...(sec?.aggravating ?? [])],
       })
@@ -239,10 +241,20 @@ function patchSecondary(
   return { ...p, chiefComplaint: { ...p.chiefComplaint, secondaryComplaints: list } };
 }
 
-/** The complaint's pain now (0–10; `null` clears): the Chief complaint's NRS, or an Int row's own VRS. */
+/** The complaint's pain now (0–10; `null` clears): Primary NRS, Concurrent NRS (C11), or an Int row's own VRS. */
 export function setGroupPain(p: AssessmentPayloadV14, g: FmComplaintGroup, v: number | null): AssessmentPayloadV14 {
   const n = v === null ? undefined : Math.max(0, Math.min(10, Math.round(v)));
   if (g.role === 'Int') return withFm(p, patchSegmentExtra(readFm(p), g.main, { vrs: n ?? null }));
+  if (g.role === 'PaConc') {
+    return patchSecondary(p, g.complaintId, (s) => {
+      const { current: _c, ...restNrs } = s.nrs ?? {};
+      void _c;
+      const nextNrs = n === undefined ? restNrs : { ...restNrs, current: n };
+      const { nrs: _old, ...rest } = s;
+      void _old;
+      return Object.keys(nextNrs).length ? { ...rest, nrs: nextNrs } : rest;
+    });
+  }
   if (g.role !== 'SiPa') return p;
   const pp = p.chiefComplaint.painProfile ?? emptyPain();
   const { current: _c, ...nrs } = pp.nrs;
@@ -250,10 +262,20 @@ export function setGroupPain(p: AssessmentPayloadV14, g: FmComplaintGroup, v: nu
   return { ...p, chiefComplaint: { ...p.chiefComplaint, painProfile: { ...pp, nrs: n === undefined ? nrs : { ...nrs, current: n } } } };
 }
 
-/** The complaint's pain max (0–10; `null` clears): the Chief complaint's NRS worst. */
+/** The complaint's pain max (0–10; `null` clears): Primary or Concurrent NRS worst (C11). */
 export function setGroupPainMax(p: AssessmentPayloadV14, g: FmComplaintGroup, v: number | null): AssessmentPayloadV14 {
-  if (g.role !== 'SiPa') return p;
   const n = v === null ? undefined : Math.max(0, Math.min(10, Math.round(v)));
+  if (g.role === 'PaConc') {
+    return patchSecondary(p, g.complaintId, (s) => {
+      const { worst: _w, ...restNrs } = s.nrs ?? {};
+      void _w;
+      const nextNrs = n === undefined ? restNrs : { ...restNrs, worst: n };
+      const { nrs: _old, ...rest } = s;
+      void _old;
+      return Object.keys(nextNrs).length ? { ...rest, nrs: nextNrs } : rest;
+    });
+  }
+  if (g.role !== 'SiPa') return p;
   const pp = p.chiefComplaint.painProfile ?? emptyPain();
   const { worst: _w, ...nrs } = pp.nrs;
   void _w;
