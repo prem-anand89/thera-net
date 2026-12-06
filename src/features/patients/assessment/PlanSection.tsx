@@ -8,6 +8,7 @@ import type {
   PlanV14,
 } from '@/domain/assessment/payload';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
+import { ImportHomeProgramButton } from './ImportHomeProgramButton';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -975,6 +976,17 @@ export function PlanSection({
       <Block title="Home exercises" testId="plan-block-hep">
         {patientId && clinic && (
           <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />
+        )}
+
+        {!readOnly && patientId && (
+          <ImportHomeProgramButton
+            patientId={patientId}
+            existing={hepExercises}
+            onImport={(lines) => {
+              updateHep(() => lines);
+              setShowHep(true);
+            }}
+          />
         )}
 
         {!readOnly && (

@@ -588,7 +588,7 @@ visit; dates use the one-line picker.
 - **Intervention:** "+ Notes" opens a growing Treatment notes box (`treatment.notes`, printed); each "+ more" category
   has "+ Other treatment" (free text becomes a treatment row; blank and duplicates ignored).
 - **Plan & goals:** only one Goal 1 editor (the quick box hides while Goal detail is open); the digital Home Program
-  doorway (`HomeProgramNoteLine`) sits in Home exercises and reads or writes nothing in the note; on a re-assessment a
+  doorway (`HomeProgramNoteLine`) sits in Home exercises and reads or writes nothing in the note; **Import from home program** (`ImportHomeProgramButton`, `domain/assessment/hepImport.ts`; online, exercise-access roles, editable notes only) copies the patient's current program's exercises (removed ones left out, in program order) into the exercise lines with sets, reps, hold, daily or twice-a-day frequency, the special instruction as the cue and the library id as `exerciseId`, skips any exercise already listed (same id or same name), never edits existing lines, and never changes the program; on a re-assessment a
   read-only "Last plan's memo: …" and **Carry forward N goals** (copied as Active after typed goals, Undo reverses it);
   schedule presets — visits 1× / 2× / 3× / 5× a week, duration 2 / 4 / 6 / 8 weeks, next review +1 / +2 / +4 weeks from
   the later of the visit date and today (a note written days after the visit never offers a date that has passed), plus
