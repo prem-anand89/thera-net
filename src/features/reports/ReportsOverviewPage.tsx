@@ -22,6 +22,7 @@ import { useShowTherapistComparison } from '@/components/useShowTherapistCompari
 import { ClinicUtilisationCard } from '@/components/ClinicUtilisationCard';
 import { SingleVisitPatientsCard } from '@/components/SingleVisitPatientsCard';
 import { SERIES_COLORS } from '@/components/chartColors';
+import { clinicDepartments } from '@/domain/departments';
 import { useDepartment } from '@/app/DepartmentContext';
 import { InsightsTrendPeriodBar } from './InsightsTrendPeriodBar';
 import {
@@ -154,6 +155,7 @@ export function ReportsOverviewPage() {
   const clinic = useClinic();
   const scope = useWorkspaceScope();
   const { department } = useDepartment();
+  const hasDepartmentFilter = clinicDepartments(clinic).length > 1;
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   // A 0% TDS rate leaves the revenue split itself in place, but with
@@ -238,8 +240,8 @@ export function ReportsOverviewPage() {
     [clinic.id, department]
   );
   const referralSources = useLiveQuery(
-    () => dashboardService.referralSourceStats(clinic.id, department),
-    [clinic.id, department]
+    () => dashboardService.referralSourceStats(clinic.id, hasDepartmentFilter ? department : undefined),
+    [clinic.id, hasDepartmentFilter, department]
   );
   const modalityUsage = useLiveQuery(
     () => (clinic.clinicalDocsEnabled ? dashboardService.modalityUsage(clinic.id) : undefined),
@@ -469,9 +471,22 @@ export function ReportsOverviewPage() {
   // source) so the detail panel never goes blank; clicking re-picks which
   // one, but never toggles off to nothing (that's what PieChart's own
   // deselect-to-null would otherwise do on a second click of the same slice).
-  const [referralSelectedIdx, setReferralSelectedIdx] = useState<number | null>(null);
-  const referralActiveIdx = referralSelectedIdx ?? 0;
-  const referralActive = referralSources?.[referralActiveIdx];
+  const [referralSelectedSource, setReferralSelectedSource] = useState<string | null>(null);
+  const referralActive =
+    (referralSelectedSource
+      ? referralSources?.find((r) => r.source === referralSelectedSource)
+      : undefined) ?? referralSources?.[0];
+  const referralPieSources = useMemo(
+    () => (referralSources ?? []).filter((r) => r.count > 0),
+    [referralSources]
+  );
+  const referralPieSelectedIdx = referralActive
+    ? referralPieSources.findIndex((r) => r.source === referralActive.source)
+    : -1;
+  const referralUnvisitedSources = useMemo(
+    () => (referralSources ?? []).filter((r) => r.count === 0 && r.registered > 0),
+    [referralSources]
+  );
   const referralNeedsDetail = referralActive?.detailLabel != null;
   // Doctor / hospital / referring-patient names already merged by the service (spellings that normalise alike are one).
   const referralDetailGroups = useMemo(
@@ -488,8 +503,9 @@ export function ReportsOverviewPage() {
     [referralActive, referralNeedsDetail]
   );
   // Long lists (every patient under one source) collapse to a first page.
-  const referralPatientsList = useShowMore(referralActive?.patients ?? [], referralActiveIdx, 5);
-  const referralGroupsList = useShowMore(referralDetailGroups, referralActiveIdx, 5);
+  const referralResetKey = referralActive?.source ?? '';
+  const referralPatientsList = useShowMore(referralActive?.patients ?? [], referralResetKey, 5);
+  const referralGroupsList = useShowMore(referralDetailGroups, referralResetKey, 5);
 
   // The clinic's own "why didn't they come back" list
   const noReturnReasons = useLiveQuery(
@@ -801,31 +817,71 @@ export function ReportsOverviewPage() {
             </p>
             {referralSources && referralSources.length > 0 && referralActive ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <PieChart
-                  data={referralSources.map((r) => ({ label: r.source, value: r.count }))}
-                  showPercent
-                  selectedIndex={referralActiveIdx}
-                  onSelect={(i) => {
-                    if (i != null) setReferralSelectedIdx(i);
-                  }}
-                />
+                <div className="space-y-3">
+                  {referralPieSources.length > 0 && (
+                    <PieChart
+                      data={referralPieSources.map((r) => ({ label: r.source, value: r.count }))}
+                      showPercent
+                      selectedIndex={referralPieSelectedIdx >= 0 ? referralPieSelectedIdx : null}
+                      onSelect={(i) => {
+                        if (i != null && referralPieSources[i]) {
+                          setReferralSelectedSource(referralPieSources[i].source);
+                        }
+                      }}
+                    />
+                  )}
+                  {referralUnvisitedSources.length > 0 && (
+                    <div className="space-y-1.5" data-testid="referral-unvisited-sources">
+                      <p className="text-xs font-medium text-[var(--muted)]">
+                        Registered, no visits yet
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {referralUnvisitedSources.map((r) => {
+                          const selected = referralActive.source === r.source;
+                          return (
+                            <button
+                              key={r.source}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setReferralSelectedSource(r.source)}
+                              className={`min-h-8 rounded-full border px-2.5 text-xs font-medium transition-colors ${
+                                selected
+                                  ? 'border-[var(--teal)] bg-[var(--teal-mist)] text-[var(--teal-strong)]'
+                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                              }`}
+                            >
+                              {r.source} · {r.registered} registered
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <div>
                   <div className="mb-2 flex items-baseline justify-between gap-2">
                     <h3 className="text-sm font-medium text-[var(--ink)]">
                       {referralActive.source}
                     </h3>
-                    <span className="text-xs text-[var(--muted)]">
-                      {referralActive.patients.length} patient
-                      {referralActive.patients.length === 1 ? '' : 's'}
+                    <span data-testid="referral-active-count" className="text-xs text-[var(--muted)]">
+                      {referralActive.patients.length === 0 && referralActive.registered > 0
+                        ? `${referralActive.registered} registered`
+                        : `${referralActive.patients.length} patient${referralActive.patients.length === 1 ? '' : 's'}`}
                     </span>
                   </div>
-                  {referralActive.registered > 0 && (
+                  {!hasDepartmentFilter && referralActive.registered > 0 && (
                     <p data-testid="referral-conversion" className="mb-2 text-xs text-[var(--muted)]">
                       {referralActive.registered} registered · {referralActive.visited} visited (
                       {Math.round((referralActive.visited / referralActive.registered) * 100)}%) ·{' '}
                       {referralActive.returned} returned
                     </p>
                   )}
+                  {referralActive.patients.length === 0 && referralActive.registered > 0 ? (
+                    <p className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 px-3 py-2.5 text-xs text-[var(--muted)]">
+                      No visits recorded yet.
+                    </p>
+                  ) : (
+                    <>
                   {/* Below tab: — boxed rows instead of a 3-4 column
                         table too tight on a phone. */}
                   <div className="tab:hidden space-y-1.5">
@@ -942,6 +998,8 @@ export function ReportsOverviewPage() {
                     list={referralNeedsDetail ? referralGroupsList : referralPatientsList}
                     noun={referralNeedsDetail ? 'entries' : 'patients'}
                   />
+                    </>
+                  )}
                 </div>
               </div>
             ) : (

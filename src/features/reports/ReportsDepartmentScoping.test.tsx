@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 globalThis.IntersectionObserver = vi.fn(() => ({
   observe: vi.fn(),
@@ -244,6 +244,8 @@ vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: (fn: () => unknown) => fn(),
 }));
 
+let mockReferralStats: unknown[] = [];
+
 vi.mock('@/services', () => ({
   repos: {
     noReturnReasonCatalog: { list: () => [] },
@@ -255,7 +257,7 @@ vi.mock('@/services', () => ({
       mockMonthlyReport(dept === 'home' ? 80000 : dept === 'ward' ? 120000 : 50000),
     ],
     singleVisitPatients: () => [],
-    referralSourceStats: () => [],
+    referralSourceStats: () => mockReferralStats,
     modalityUsage: () => [],
     repeatVisits: () => ({ repeatCount: 0, totalVisits: 1, ratePct: 0 }),
     monthlyNewCounts: () => ({ newPackages: 0, newPatients: 1 }),
@@ -333,5 +335,57 @@ describe('Reports department scoping (G8)', () => {
     // Ward (₹1,200) and Home (₹800) are not shown
     expect(screen.queryByText('₹1,200')).toBeNull();
     expect(screen.queryByText('₹2,500')).toBeNull();
+  });
+
+  it('hides referral conversion under a department filter (RF1) and keeps 0-visit sources out of the pie with "3 registered" (RF2)', () => {
+    mockReferralStats = [
+      {
+        source: 'Doctor referral',
+        count: 2,
+        registered: 4,
+        visited: 2,
+        returned: 1,
+        revenuePaise: 100000,
+        avgRevenuePaise: 50000,
+        detailLabel: 'Referring doctor',
+        groups: [{ name: 'Dr. Mehta', patients: 2, visits: 2, revenuePaise: 100000 }],
+        patients: [
+          { patientId: 'p1', patientName: 'Ananya', mrno: '001', detail: 'Dr. Mehta', visitCount: 2, revenuePaise: 100000 },
+        ],
+      },
+      {
+        source: 'Instagram',
+        count: 0,
+        registered: 3,
+        visited: 0,
+        returned: 0,
+        revenuePaise: 0,
+        avgRevenuePaise: 0,
+        detailLabel: null,
+        groups: [],
+        patients: [],
+      },
+    ];
+
+    // Multi-department clinic: conversion line is hidden (RF1)
+    mockClinic.careLocations = ['clinic', 'home', 'ward'];
+    const { unmount } = render(<ReportsOverviewPage />);
+    expect(screen.queryByTestId('referral-conversion')).toBeNull();
+    unmount();
+
+    // Single-department clinic: conversion line shows, Instagram is outside pie and reads "3 registered" (RF1, RF2)
+    mockClinic.careLocations = ['clinic'];
+    try {
+      render(<ReportsOverviewPage />);
+      expect(screen.getByTestId('referral-conversion').textContent).toContain('4 registered · 2 visited (50%) · 1 returned');
+      const unvisited = screen.getByTestId('referral-unvisited-sources');
+      const igBtn = within(unvisited).getByRole('button', { name: 'Instagram · 3 registered' });
+      fireEvent.click(igBtn);
+      expect(screen.getByTestId('referral-active-count').textContent).toBe('3 registered');
+      expect(screen.getByText('No visits recorded yet.')).toBeTruthy();
+    } finally {
+      mockClinic.careLocations = ['clinic', 'home', 'ward'];
+      mockReferralStats = [];
+    }
   });
 });

@@ -3275,7 +3275,7 @@ created_by, updated_by  uuid (NULLABLE)
 updated_at      timestamptz NOT NULL
 UNIQUE (clinic_id, name)
 ```
-Clinic-editable list of referral channels shown when adding/editing a
+Clinic-editable list of referral channels (with an "A patient referred them" switch in Settings → Referral sources toggling `is_patient_referral`, RF5; `searchReferrers` matches name, Patient ID, phone and alternate phone, RF4; R2 scopes `<datalist>` detail suggestions per source, normalises doctor/hospital names via `normalizeReferrerName`, and reports clinic-wide Option A conversion — registered, visited ≥ 1 visit, returned ≥ 2 visits or a package [RF3] — hidden under a department filter [RF1], with 0-visit sources kept out of the pie and labelled `N registered` [RF2]) shown when adding/editing a
 patient (Settings → General → Referral sources; it used to be a view of the Services tab), same add / hide-not-delete / edit
 pattern as `no_return_reason_catalog`. A source's `detail_label` is its optional follow-up question (the extra box on the patient form). Seeded with the app's original six
 labels (Hospital referral, Doctor referral, Walk-in, Word of mouth, Online,

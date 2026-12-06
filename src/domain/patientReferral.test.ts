@@ -13,7 +13,7 @@ import {
 const mk = (over: Partial<Patient> & { id: string; name: string }): Patient =>
   ({ clinicId: 'c1', mrno: over.id.toUpperCase(), mrnoSource: 'hospital', age: null, sex: null, phone: null, primaryCondition: null, deletedAt: null, updatedAt: '2026-12-01T00:00:00Z', ...over }) as Patient;
 
-const anita = mk({ id: 'a1', name: 'Anita Rao', phone: '+91 98450 11122' });
+const anita = mk({ id: 'a1', name: 'Anita Rao', phone: '+91 98450 11122', altPhone: '+91 91234 56789' });
 const ravi = mk({ id: 'r1', name: 'Ravi Kumar', phone: '+91 99000 22233' });
 const old = mk({ id: 'o1', name: 'Old Rao', deletedAt: '2026-11-01T00:00:00Z' });
 const all = [anita, ravi, old];
@@ -29,10 +29,11 @@ describe('isPatientReferralSource', () => {
 });
 
 describe('searchReferrers', () => {
-  it('finds by name, Patient ID start and phone digits; skips archived patients and the patient being edited', () => {
+  it('finds by name, Patient ID start and phone or alternate phone digits; skips archived patients and the patient being edited', () => {
     expect(searchReferrers(all, 'anit').map((p) => p.id)).toEqual(['a1']);
     expect(searchReferrers(all, 'r1').map((p) => p.id)).toEqual(['r1']);
     expect(searchReferrers(all, '98450').map((p) => p.id)).toEqual(['a1']);
+    expect(searchReferrers(all, '91234').map((p) => p.id)).toEqual(['a1']); // altPhone (RF4)
     expect(searchReferrers(all, 'rao').map((p) => p.id)).toEqual(['a1']); // Old Rao is archived
     expect(searchReferrers(all, 'anita', { excludeId: 'a1' })).toEqual([]);
     expect(searchReferrers(all, '  ')).toEqual([]);

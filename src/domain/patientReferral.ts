@@ -27,7 +27,8 @@ export function searchReferrers(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.mrno.toLowerCase().startsWith(q) ||
-        (digits.length >= 3 && (p.phone ?? '').replace(/\D/g, '').includes(digits))
+        (digits.length >= 3 &&
+          [p.phone, p.altPhone].some((ph) => (ph ?? '').replace(/\D/g, '').includes(digits)))
     )
     .slice(0, opts.limit ?? 8);
 }

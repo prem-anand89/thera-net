@@ -5,6 +5,7 @@ import { repos, catalogService } from '@/services';
 import type { ReferringSourceItem } from '@/domain/types';
 import { btnPrimary, btnSecondary, Field, inputCls, LoadingRows, SectionCard, SheetDialog } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
+import { isPatientReferralSource } from '@/domain/patientReferral';
 import { REFERRALS_CARD_ID } from './sections';
 import { SwitchRow } from './settingsShared';
 import { HiddenItemsFooter, NameCheckNote, saveErrorMessage } from './catalogShared';
@@ -65,6 +66,14 @@ export function ReferralSourcesCard() {
 
 function SourceRow({ item, dim = false, onOpen }: { item: ReferringSourceItem; dim?: boolean; onOpen: () => void }) {
   const question = item.detailLabel?.trim();
+  const isPatientRef = isPatientReferralSource(item);
+  const subtitle = isPatientRef
+    ? question
+      ? `Links a referring patient · Fallback: ${question}`
+      : 'Links a referring patient'
+    : question
+      ? `Then asks: ${question}`
+      : null;
   return (
     <button
       type="button"
@@ -76,7 +85,7 @@ function SourceRow({ item, dim = false, onOpen }: { item: ReferringSourceItem; d
     >
       <span className="min-w-0 flex-1">
         <span className="block break-words text-sm font-medium text-[var(--ink)]">{item.name}</span>
-        {question && <span className="block text-xs text-[var(--muted)]">Then asks: {question}</span>}
+        {subtitle && <span className="block text-xs text-[var(--muted)]">{subtitle}</span>}
       </span>
       <span aria-hidden="true" className="shrink-0 text-lg text-[var(--muted)]">›</span>
     </button>
@@ -88,6 +97,7 @@ function SourceForm({ mode, all, onClose }: { mode: SourceSheet; all: ReferringS
   const clinic = useClinic();
   const editing = mode.kind === 'edit' ? mode.item : null;
   const [name, setName] = useState(editing?.name ?? '');
+  const [isPatientReferral, setIsPatientReferral] = useState(editing ? isPatientReferralSource(editing) : false);
   const [asks, setAsks] = useState(Boolean(editing?.detailLabel?.trim()));
   const [question, setQuestion] = useState(editing?.detailLabel ?? '');
   const [active, setActive] = useState(editing?.active ?? true);
@@ -107,8 +117,26 @@ function SourceForm({ mode, all, onClose }: { mode: SourceSheet; all: ReferringS
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      if (editing) await catalogService.updateReferralSource({ ...editing, name: name.trim(), detailLabel, active, updatedAt: now });
-      else await catalogService.addReferralSource({ id: crypto.randomUUID(), clinicId: clinic.id, name: name.trim(), detailLabel, active: true, updatedAt: now });
+      if (editing) {
+        await catalogService.updateReferralSource({
+          ...editing,
+          name: name.trim(),
+          detailLabel,
+          isPatientReferral,
+          active,
+          updatedAt: now,
+        });
+      } else {
+        await catalogService.addReferralSource({
+          id: crypto.randomUUID(),
+          clinicId: clinic.id,
+          name: name.trim(),
+          detailLabel,
+          isPatientReferral,
+          active: true,
+          updatedAt: now,
+        });
+      }
       onClose();
     } catch (e) {
       setError(saveErrorMessage(e));
@@ -167,6 +195,14 @@ function SourceForm({ mode, all, onClose }: { mode: SourceSheet; all: ReferringS
           onUse={setName}
         />
       </Field>
+      <div className="mt-3 border-t border-[var(--border)] pt-1">
+        <SwitchRow
+          label="A patient referred them"
+          hint="Shows a referring-patient picker on the patient form."
+          checked={isPatientReferral}
+          onChange={setIsPatientReferral}
+        />
+      </div>
       <div className="mt-3 border-t border-[var(--border)] pt-1">
         <SwitchRow label="Ask a follow-up question" hint="Adds one more box on the patient form." checked={asks} onChange={setAsks} />
         {asks && (

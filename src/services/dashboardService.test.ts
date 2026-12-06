@@ -1235,6 +1235,13 @@ describe('dashboardService.referralSourceStats (R2)', () => {
     const byName = Object.fromEntries(wom.groups.map((g) => [g.name, g.patients]));
     expect(byName).toEqual({ 'Anita Rao': 2, 'a friend': 1 });
   });
+
+  it('counts a patient who bought a package (even on visit 1) as returned (RF3)', async () => {
+    fake.patients.set('pkg', pat('pkg', 'Pkg Patient', { referringSourceId: 's-doc' }));
+    fake.visits.set('v-pkg', baseVisit('v-pkg', { patientId: 'pkg', packageGroupId: 'pg-1', packageTotal: 5 }));
+    const [doc] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Doctor referral');
+    expect(doc).toMatchObject({ registered: 1, visited: 1, returned: 1, count: 1 });
+  });
 });
 
 describe('dashboardService.singleVisitPatients', () => {

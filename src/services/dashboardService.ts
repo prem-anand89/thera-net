@@ -1484,9 +1484,15 @@ export function createDashboardService(repos: Repos) {
       }
 
       // Conversion (R2, Option A): every non-deleted patient tagged with the source counts as registered, visited needs
-      // one visit in scope and returned two. A patient with no visit counts as not visited, under a department filter too.
+      // one visit in scope, and returned needs two visits or a package (RF3).
       const visitCountByPatient = new Map<UUID, number>();
-      for (const v of visits) visitCountByPatient.set(v.patientId, (visitCountByPatient.get(v.patientId) ?? 0) + 1);
+      const hasPackageByPatient = new Set<UUID>();
+      for (const v of visits) {
+        visitCountByPatient.set(v.patientId, (visitCountByPatient.get(v.patientId) ?? 0) + 1);
+        if (v.packageGroupId || (v.packageTotal ?? 0) > 1) {
+          hasPackageByPatient.add(v.patientId);
+        }
+      }
       for (const patient of patients) {
         if (patient.deletedAt) continue;
         const { label, detailLabel } = sourceOf(patient);
@@ -1496,7 +1502,7 @@ export function createDashboardService(repos: Repos) {
         const entry = entryFor(label, detailLabel);
         entry.registered += 1;
         if (n >= 1) entry.visited += 1;
-        if (n >= 2) entry.returned += 1;
+        if (n >= 2 || hasPackageByPatient.has(patient.id)) entry.returned += 1;
       }
 
       return Array.from(bySource.entries())

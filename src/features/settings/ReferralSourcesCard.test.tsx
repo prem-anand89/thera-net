@@ -135,4 +135,23 @@ describe('Referral sources — the sheet', () => {
     await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
     expect(put.mock.calls[0][0]).toMatchObject({ id: 'Old ad', active: true });
   });
+
+  it('marks any referral source as "A patient referred them" via the switch (RF5)', async () => {
+    sources = [];
+    render(<ReferralSourcesCard />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Add' }));
+    fireEvent.change(within(dialog()).getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'Friend / Family' },
+    });
+    const sw = within(dialog()).getByRole('switch', { name: 'A patient referred them' });
+    expect(sw).not.toBeChecked();
+    fireEvent.click(sw);
+    expect(sw).toBeChecked();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({
+      name: 'Friend / Family',
+      isPatientReferral: true,
+    });
+  });
 });
