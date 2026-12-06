@@ -76,6 +76,39 @@ export const ONSET_OPTIONS: readonly OptionItem<NonNullable<ChiefComplaintV14['o
   { key: 'Flare-up', label: 'Flare-up' },
 ];
 
+export type OnsetUiKey =
+  | 'Insidious'
+  | 'Sudden:Injury'
+  | 'Sudden:Medical'
+  | 'Post-Surgical'
+  | 'Flare-up';
+
+/** Five-chip onset UI (C3): both Injury and Illness / medical store `onset: 'Sudden'` with optional `suddenCause`. */
+export const ONSET_UI_OPTIONS: readonly OptionItem<OnsetUiKey>[] = [
+  { key: 'Insidious', label: 'Gradual' },
+  { key: 'Sudden:Injury', label: 'Injury' },
+  { key: 'Sudden:Medical', label: 'Illness / medical' },
+  { key: 'Post-Surgical', label: 'After surgery' },
+  { key: 'Flare-up', label: 'Flare-up' },
+];
+
+export function onsetUiKeyOf(
+  onset: string | undefined,
+  suddenCause: 'Injury' | 'Medical' | undefined
+): OnsetUiKey | undefined {
+  if (!onset) return undefined;
+  if (onset === 'Sudden') return suddenCause === 'Medical' ? 'Sudden:Medical' : 'Sudden:Injury';
+  if (onset === 'Insidious' || onset === 'Post-Surgical' || onset === 'Flare-up') return onset;
+  return undefined;
+}
+
+export const MEDICAL_ONSET_QUICK_PICKS = [
+  'Viral illness',
+  'Steroid injection',
+  'Stroke',
+  'Post-partum',
+] as const;
+
 export const SINCE_BANDS: readonly OptionItem<SinceBand>[] = [
   { key: '<1 week', label: '<1 wk' },
   { key: '1-4 weeks', label: '1–4 wks' },

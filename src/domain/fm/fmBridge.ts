@@ -57,6 +57,8 @@ export interface FmSegmentRow {
   durationDerived?: boolean;
   /** The complaint's onset as Core stores it (Insidious = Gradual, Sudden, Post-Surgical, Flare-up). */
   onset?: string;
+  /** Distinguishes Injury (default) vs Medical when `onset === 'Sudden'` (C3). */
+  suddenCause?: 'Injury' | 'Medical';
   trauma?: 'Yes' | 'No';
   /** The chart's Rec / Con: Intermittent pain reads Rec, Constant reads Con. */
   recCon?: 'Rec' | 'Con';
@@ -81,8 +83,15 @@ const durationOf = (c: {
     : sinceText(c.since);
   return text || undefined;
 };
-const traumaOf = (onset: string | undefined): 'Yes' | 'No' | undefined =>
-  !onset ? undefined : onset === 'Sudden' || onset === 'Post-Surgical' ? 'Yes' : 'No';
+const traumaOf = (
+  onset: string | undefined,
+  suddenCause?: 'Injury' | 'Medical'
+): 'Yes' | 'No' | undefined =>
+  !onset
+    ? undefined
+    : onset === 'Post-Surgical' || (onset === 'Sudden' && suddenCause !== 'Medical')
+      ? 'Yes'
+      : 'No';
 
 /** Card 1's rows: the complaint's segments (Primary then Concurrent), then the FM-only Int rows. */
 export function fmSegmentRows(
@@ -129,7 +138,8 @@ export function fmSegmentRows(
       ...(!secondary && cc.episodePattern ? { episodePattern: cc.episodePattern } : {}),
       ...(!secondary && cc.sinceDerivedFrom ? { durationDerived: true } : {}),
       ...(source.onset ? { onset: source.onset } : {}),
-      trauma: traumaOf(source.onset),
+      ...(source.suddenCause ? { suddenCause: source.suddenCause } : {}),
+      trauma: traumaOf(source.onset, source.suddenCause),
       ...(pattern ? { recCon: pattern === 'Constant' ? ('Con' as const) : ('Rec' as const) } : {}),
       painful: [],
     });
@@ -509,6 +519,8 @@ function patchRowComplaint(
   row: FmSegmentRow,
   fn: <
     T extends {
+      onset?: string;
+      suddenCause?: 'Injury' | 'Medical';
       since?: ChiefComplaintV14['since'];
       sinceExact?: { n: number; unit: SinceUnit; to?: number };
       firstEpisode?: { n: number; unit: SinceUnit; to?: number };
@@ -538,12 +550,20 @@ function patchRowComplaint(
 export function setRowOnset(
   p: AssessmentPayloadV14,
   row: FmSegmentRow,
-  onset: NonNullable<ChiefComplaintV14['onset']>
+  onset: NonNullable<ChiefComplaintV14['onset']>,
+  suddenCause?: 'Injury' | 'Medical'
 ): AssessmentPayloadV14 {
-  if (row.onset === onset) return p;
-  const next = patchRowComplaint(p, row, (c) => ({ ...c, onset }));
+  const nextCause = onset === 'Sudden' && suddenCause === 'Medical' ? 'Medical' : undefined;
+  if (row.onset === onset && (row.suddenCause === 'Medical' ? 'Medical' : undefined) === nextCause) {
+    return p;
+  }
+  const next = patchRowComplaint(p, row, (c) => {
+    const { suddenCause: _sc, ...rest } = c;
+    void _sc;
+    return (nextCause ? { ...rest, onset, suddenCause: nextCause } : { ...rest, onset }) as typeof c;
+  });
   const cc = next.chiefComplaint;
-  if (row.role === 'SiPa' && cc.sinceDerivedFrom) {
+  if (row.role === 'SiPa' && cc.sinceDerivedFrom && onset !== row.onset) {
     const { since: _s, sinceExact: _e, sinceDerivedFrom: _d, ...rest } = cc;
     void _s; void _e; void _d;
     return { ...next, chiefComplaint: rest };

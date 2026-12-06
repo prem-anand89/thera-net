@@ -57,6 +57,7 @@ export type HeadFaceProblem =
 export type SinceBand =
   '<1 week' | '1-4 weeks' | '1-3 months' | '3-6 months' | '6+ months' | 'Years';
 export type SinceUnit = 'days' | 'weeks' | 'months' | 'years';
+export type SuddenCause = 'Injury' | 'Medical';
 export type Response3 = 'Better' | 'Same' | 'Worse';
 
 export type NonMechanicalTrigger =
@@ -95,6 +96,9 @@ export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   pattern?: 'Constant' | 'Intermittent';
   symptoms?: string[];
   onset?: string;
+  suddenCause?: SuddenCause;
+  mechanism?: string;
+  injuryDate?: string;
   severity?: 'Mild' | 'Moderate' | 'Severe';
   aggravating?: string[];
   aggravatingOther?: string;
@@ -110,6 +114,8 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
   side?: Side;
   primaryComplaint?: string[];
   onset?: 'Insidious' | 'Sudden' | 'Post-Surgical' | 'Flare-up';
+  /** Distinguishes Injury (default when absent) from Illness / medical when `onset === 'Sudden'` (C3). */
+  suddenCause?: SuddenCause;
   mechanism?: string;
   injuryDate?: string;
   postSurgical?: {

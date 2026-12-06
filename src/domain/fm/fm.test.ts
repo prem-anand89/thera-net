@@ -533,3 +533,28 @@ describe('non-mechanical triggers stay out of FM Card 1 (C1)', () => {
     expect(groups[0].painful).not.toContain('Poor sleep');
   });
 });
+
+describe('FM traumaOf for Sudden Injury vs Medical (C3)', () => {
+  it('returns trauma: No for suddenCause Medical and trauma: Yes for Injury', () => {
+    const med = emptyPayloadV14();
+    med.chiefComplaint = {
+      ...med.chiefComplaint,
+      complaintAreas: ['face'],
+      anatomicalRegion: 'Head / Face',
+      onset: 'Sudden',
+      suddenCause: 'Medical',
+      mechanism: "Bell's palsy",
+    };
+    expect(fmSegmentRows(med)[0].trauma).toBe('No');
+    expect(fmSegmentRows(med)[0].suddenCause).toBe('Medical');
+
+    const inj = emptyPayloadV14();
+    inj.chiefComplaint = {
+      ...inj.chiefComplaint,
+      complaintAreas: ['knee'],
+      anatomicalRegion: 'Knee',
+      onset: 'Sudden',
+    };
+    expect(fmSegmentRows(inj)[0].trauma).toBe('Yes');
+  });
+});

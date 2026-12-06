@@ -75,6 +75,21 @@ describe('carryChiefComplaint', () => {
     expect(out.secondaryComplaints?.[0]?.firstEpisode).toEqual({ n: 6, unit: 'months' });
     expect(out.secondaryComplaints?.[0]?.firstEpisodeAsOf).toBe('2026-03-12');
   });
+
+  it('preserves suddenCause: Medical on carry-forward (C3)', () => {
+    const prev: ChiefComplaintV14 = {
+      ...base(),
+      onset: 'Sudden',
+      suddenCause: 'Medical',
+      mechanism: "Bell's palsy",
+      injuryDate: '2026-11-12',
+      sinceDerivedFrom: 'injuryDate',
+    };
+    const out = carryChiefComplaint(prev, new Date(2026, 11, 5));
+    expect(out.onset).toBe('Sudden');
+    expect(out.suddenCause).toBe('Medical');
+    expect(out.mechanism).toBe("Bell's palsy");
+  });
 });
 
 describe('hasCarriableComplaint', () => {

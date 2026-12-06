@@ -12,9 +12,11 @@ import {
   HEAD_FACE_PROBLEMS,
   INTERNAL_LOCATIONS,
   isSurgeryAtComplaintSite,
+  MEDICAL_ONSET_QUICK_PICKS,
   NON_MECHANICAL_TRIGGERS,
   OCCUPATION_OPTIONS,
-  ONSET_OPTIONS,
+  ONSET_UI_OPTIONS,
+  onsetUiKeyOf,
   parsePresentingProblem,
   PSYCHOSOCIAL_ITEMS,
   sideOptionsFor,
@@ -29,6 +31,7 @@ import {
   TREND_OPTIONS,
   WORSE_TIME_OPTIONS,
   SIDE_OPTIONS,
+  type OnsetUiKey,
   type PresentingSuggestion,
 } from '@/domain/assessment/catalogs';
 import {
@@ -286,7 +289,7 @@ export function ChiefComplaintSection({
     if (s.kind === 'side') {
       updateCC({ side: s.val as Side });
     } else if (s.kind === 'onset') {
-      handleOnsetSelect(s.val as NonNullable<ChiefComplaintV14['onset']>);
+      handleOnsetUiSelect(onsetUiKeyOf(s.val, undefined));
     } else if (s.kind === 'since') {
       if (s.val === 'Years') {
         updateCC({ since: 'Years', sinceExact: undefined, sinceDerivedFrom: undefined });
@@ -355,10 +358,16 @@ export function ChiefComplaintSection({
   // ---- Onset, Injury, Post-Surgical & derived Since ----
   const postOpAtSite = isSurgeryAtComplaintSite(cc);
 
-  function handleOnsetSelect(nextOnset: ChiefComplaintV14['onset']) {
+  function handleOnsetUiSelect(nextKey: OnsetUiKey | undefined) {
+    const nextOnset: ChiefComplaintV14['onset'] =
+      nextKey === 'Sudden:Injury' || nextKey === 'Sudden:Medical' ? 'Sudden' : nextKey;
+    const nextCause: ChiefComplaintV14['suddenCause'] =
+      nextKey === 'Sudden:Medical' ? 'Medical' : undefined;
     onChange((prev) => {
       const curCC = prev.chiefComplaint;
       const nextCC: ChiefComplaintV14 = { ...curCC, onset: nextOnset };
+      if (nextCause) nextCC.suddenCause = nextCause;
+      else delete nextCC.suddenCause;
 
       if (curCC.sinceDerivedFrom && nextOnset !== curCC.onset) {
         delete nextCC.since;
@@ -916,28 +925,51 @@ export function ChiefComplaintSection({
               <SegmentedChoice
                 ariaLabel="Onset"
                 disabled={readOnly}
-                value={cc.onset}
-                options={ONSET_OPTIONS}
-                onChange={handleOnsetSelect}
+                value={onsetUiKeyOf(cc.onset, cc.suddenCause)}
+                options={ONSET_UI_OPTIONS}
+                onChange={handleOnsetUiSelect}
               />
 
-              {/* Sudden / Injury inline reveal */}
+              {/* Sudden / Injury or Illness / medical inline reveal */}
               {cc.onset === 'Sudden' && (
                 <div className="mt-2.5 grid grid-cols-1 gap-3 border-l-2 border-[var(--teal)]/40 pl-3 tab:grid-cols-[1.5fr_1fr]">
                   <div>
-                    <FieldLabel htmlFor="cc-moi">How it happened</FieldLabel>
+                    <FieldLabel htmlFor="cc-moi">
+                      {cc.suddenCause === 'Medical' ? 'Diagnosis / event' : 'How it happened'}
+                    </FieldLabel>
                     <input
                       id="cc-moi"
                       type="text"
                       disabled={readOnly}
                       value={cc.mechanism ?? ''}
                       onChange={(e) => updateCC({ mechanism: e.target.value || undefined })}
-                      placeholder="e.g. twisted knee landing from jump"
+                      placeholder={
+                        cc.suddenCause === 'Medical'
+                          ? "e.g. Bell's palsy"
+                          : 'e.g. twisted knee landing from jump'
+                      }
                       className={assessmentInputCls}
                     />
+                    {cc.suddenCause === 'Medical' && !readOnly && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {MEDICAL_ONSET_QUICK_PICKS.map((pick) => (
+                          <ChipButton
+                            key={pick}
+                            selected={cc.mechanism === pick}
+                            onClick={() =>
+                              updateCC({ mechanism: cc.mechanism === pick ? undefined : pick })
+                            }
+                          >
+                            {pick}
+                          </ChipButton>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div>
-                    <FieldLabel htmlFor="cc-injury-date">Date of injury</FieldLabel>
+                    <FieldLabel htmlFor="cc-injury-date">
+                      {cc.suddenCause === 'Medical' ? 'Date' : 'Date of injury'}
+                    </FieldLabel>
                     <input
                       id="cc-injury-date"
                       type="date"
@@ -1065,7 +1097,11 @@ export function ChiefComplaintSection({
                     {derivedReadout}{' '}
                     <span className="text-xs text-[var(--muted)]">
                       — from the date of{' '}
-                      {cc.sinceDerivedFrom === 'surgeryDate' ? 'surgery' : 'injury'}
+                      {cc.sinceDerivedFrom === 'surgeryDate'
+                        ? 'surgery'
+                        : cc.suddenCause === 'Medical'
+                          ? 'onset'
+                          : 'injury'}
                     </span>
                   </p>
                 ) : (
@@ -2002,10 +2038,43 @@ export function ChiefComplaintSection({
                                 <SegmentedChoice
                                   ariaLabel={`Secondary complaint ${idx + 1} onset`}
                                   disabled={readOnly}
-                                  value={row.onset as ChiefComplaintV14['onset']}
-                                  options={ONSET_OPTIONS}
-                                  onChange={(onset) => patchRow({ onset })}
+                                  value={onsetUiKeyOf(row.onset, row.suddenCause)}
+                                  options={ONSET_UI_OPTIONS}
+                                  onChange={(k) => {
+                                    const onset =
+                                      k === 'Sudden:Injury' || k === 'Sudden:Medical'
+                                        ? 'Sudden'
+                                        : k;
+                                    const suddenCause =
+                                      k === 'Sudden:Medical' ? 'Medical' : undefined;
+                                    patchRow({ onset, suddenCause });
+                                  }}
                                 />
+                                {row.onset === 'Sudden' && row.suddenCause === 'Medical' && (
+                                  <div className="mt-2 grid grid-cols-1 gap-2 border-l-2 border-[var(--teal)]/40 pl-2.5 tab:grid-cols-[1.4fr_1fr]">
+                                    <input
+                                      type="text"
+                                      aria-label={`Secondary complaint ${idx + 1} diagnosis or event`}
+                                      disabled={readOnly}
+                                      value={row.mechanism ?? ''}
+                                      onChange={(e) =>
+                                        patchRow({ mechanism: e.target.value || undefined })
+                                      }
+                                      placeholder="Diagnosis / event"
+                                      className={`${assessmentInputCls} text-xs`}
+                                    />
+                                    <input
+                                      type="date"
+                                      aria-label={`Secondary complaint ${idx + 1} onset date`}
+                                      disabled={readOnly}
+                                      value={row.injuryDate ?? ''}
+                                      onChange={(e) =>
+                                        patchRow({ injuryDate: e.target.value || undefined })
+                                      }
+                                      className={`${assessmentInputCls} font-num text-xs tabular-nums`}
+                                    />
+                                  </div>
+                                )}
                               </div>
                               <div>
                                 <FieldLabel>Severity</FieldLabel>

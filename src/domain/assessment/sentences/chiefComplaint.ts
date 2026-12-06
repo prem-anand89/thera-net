@@ -8,6 +8,7 @@ import {
   dmy,
   firstEpisodePhrase,
   lowerFirst,
+  medicalOnsetPhrase,
   moveWord,
   secondarySentence,
   sentence,
@@ -236,6 +237,8 @@ export function chiefComplaintParts(
     cc.episodePattern !== 'First'
       ? firstEpisodePhrase(cc.firstEpisode, cc.firstEpisodeAsOf, p.chiefComplaintCarried?.from)
       : '';
+  const isMedicalSudden = onsetKey === 'Sudden' && cc.suddenCause === 'Medical';
+  const medicalClause = isMedicalSudden ? medicalOnsetPhrase(cc.mechanism, cc.injuryDate) : '';
   const began =
     onsetKey === 'Insidious'
       ? ['gradually', agoTxt]
@@ -247,7 +250,13 @@ export function chiefComplaintParts(
             ? [agoTxt, 'as a flare-up']
             : [agoTxt];
   const beganTxt = began.filter(Boolean).join(' ');
-  const hpiBase = beganTxt ? `${subject || 'The problem'} began ${beganTxt}` : covered ? '' : subject;
+  const hpiBase = isMedicalSudden
+    ? [covered ? '' : subject, medicalClause].filter(Boolean).join('; ')
+    : beganTxt
+      ? `${subject || 'The problem'} began ${beganTxt}`
+      : covered
+        ? ''
+        : subject;
   const hpi = [hpiBase, firstEpTxt].filter(Boolean).join('; ');
 
   // Course
@@ -368,7 +377,7 @@ export function chiefComplaintParts(
     course,
     headFace: hfP.length ? `head and face problem: ${andList(hfP)}` : '',
     mechanism:
-      moi || tDate
+      !isMedicalSudden && (moi || tDate)
         ? `mechanism of injury: ${[moi, tDate ? `on ${tDate}` : ''].filter(Boolean).join(', ')}`
         : '',
     surgery: sType
@@ -414,7 +423,12 @@ export function chiefComplaintParts(
   return {
     ...base,
     presenting: pp,
-    hpi: [lead, onsetClause(cc.onset, cc.since, cc.sinceExact), firstEpNew, courseClause(cc.episodePattern, cc.trend)]
+    hpi: [
+      lead,
+      isMedicalSudden ? medicalClause : onsetClause(cc.onset, cc.since, cc.sinceExact),
+      firstEpNew,
+      courseClause(cc.episodePattern, cc.trend),
+    ]
       .filter(Boolean)
       .join('; '),
     course: '',

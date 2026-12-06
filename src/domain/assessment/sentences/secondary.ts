@@ -108,6 +108,14 @@ const SECONDARY_TREND: Readonly<Record<string, string>> = {
   Worsening: 'worsening',
 };
 
+/** Sudden medical onset wording (C3): "sudden onset following Bell's palsy (12 Nov 2026)" or "sudden onset following a medical event". */
+export function medicalOnsetPhrase(mechanism?: string, date?: string): string {
+  const ev = (mechanism ?? '').trim();
+  const dt = date ? dmy(date) : '';
+  const body = ev ? `sudden onset following ${ev}` : 'sudden onset following a medical event';
+  return dt ? `${body} (${dt})` : body;
+}
+
 export function firstEpisodePhrase(
   firstEpisode: { n: number; unit: SinceUnit; to?: number } | undefined,
   asOf: string | undefined,
@@ -179,10 +187,26 @@ export function secondaryItems(
       const ease = (row.easing ?? []).map((e) => lowerFirst(e.trim())).filter(Boolean);
       const trend = row.trend ? (SECONDARY_TREND[row.trend] ?? '') : '';
 
+      const isMedicalSudden = row.onset === 'Sudden' && row.suddenCause === 'Medical';
+      const secOnset = isMedicalSudden
+        ? medicalOnsetPhrase(row.mechanism, row.injuryDate)
+        : withAreas
+          ? onsetClause(
+              row.onset === 'Insidious' ||
+                row.onset === 'Sudden' ||
+                row.onset === 'Post-Surgical' ||
+                row.onset === 'Flare-up'
+                ? row.onset
+                : undefined,
+              row.since,
+              row.sinceExact
+            )
+          : on;
+
       const bits = (
         withAreas
-          ? [head, desc, sev, onsetClause(row.onset === 'Insidious' || row.onset === 'Sudden' || row.onset === 'Post-Surgical' || row.onset === 'Flare-up' ? row.onset : undefined, row.since, row.sinceExact), firstEp, rel]
-          : [head, desc, sev, on, began, firstEp, rel]
+          ? [head, desc, sev, secOnset, firstEp, rel]
+          : [head, desc, sev, secOnset, isMedicalSudden ? '' : began, firstEp, rel]
       )
         .filter(Boolean)
         .join(', ');

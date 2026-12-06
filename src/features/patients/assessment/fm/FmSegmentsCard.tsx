@@ -62,12 +62,18 @@ const segmentName = (s: FmSegment): string =>
   SEGMENT_NAMES[s === 'CP1' || s === 'CP2' || s === 'CP3' ? 'CP' : s] ?? s;
 
 /** Onset as Core stores it; the Yes / No in front is what the Trauma column has always meant. */
-const ONSET_CHOICES: readonly { key: NonNullable<ChiefComplaintV14['onset']>; label: string }[] = [
+const ONSET_CHOICES: readonly {
+  key: 'Insidious' | 'Flare-up' | 'Sudden' | 'Sudden:Medical' | 'Post-Surgical';
+  label: string;
+}[] = [
   { key: 'Insidious', label: 'No · gradual' },
   { key: 'Flare-up', label: 'No · flare-up' },
+  { key: 'Sudden:Medical', label: 'No · medical' },
   { key: 'Sudden', label: 'Yes · sudden injury' },
   { key: 'Post-Surgical', label: 'Yes · post-surgical' },
 ];
+const onsetChoiceKey = (row: FmSegmentRow) =>
+  row.onset === 'Sudden' && row.suddenCause === 'Medical' ? 'Sudden:Medical' : (row.onset ?? '');
 const ROLE_HEAD: Readonly<Record<FmRole, { title: string; code: string; stripe: string }>> = {
   SiPa: { title: 'Primary complaint', code: 'SiPa', stripe: 'border-l-[var(--teal)]' },
   PaConc: { title: 'Concurrent complaint', code: 'PaConc', stripe: 'border-l-[var(--amber)]' },
@@ -294,26 +300,32 @@ export function FmSegmentsCard({
   /** Trauma and its onset in one quiet dropdown; it writes the complaint's onset (Gradual / Flare-up / Sudden / Post-surgical). */
   const onsetCell = (g: FmComplaintGroup) => {
     const row = g.main;
+    const choiceKey = onsetChoiceKey(row);
     if (readOnly || !row.fromCore)
       return row.trauma === 'Yes' ? (
         <span className="font-semibold text-[var(--amber-strong)]">
-          {ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? 'Yes'}
+          {ONSET_CHOICES.find((o) => o.key === choiceKey)?.label ?? 'Yes'}
         </span>
       ) : (
         <span className={row.onset ? '' : 'text-[var(--muted)]'}>
-          {ONSET_CHOICES.find((o) => o.key === row.onset)?.label ?? row.trauma ?? '—'}
+          {ONSET_CHOICES.find((o) => o.key === choiceKey)?.label ?? row.trauma ?? '—'}
         </span>
       );
     return (
       <select
         aria-label={`${row.segment} trauma and onset`}
-        value={row.onset ?? ''}
-        onChange={(e) =>
-          e.target.value &&
-          onChange((prev) =>
-            setRowOnset(prev, row, e.target.value as NonNullable<ChiefComplaintV14['onset']>)
-          )
-        }
+        value={choiceKey}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (!v) return;
+          if (v === 'Sudden:Medical') {
+            onChange((prev) => setRowOnset(prev, row, 'Sudden', 'Medical'));
+          } else {
+            onChange((prev) =>
+              setRowOnset(prev, row, v as NonNullable<ChiefComplaintV14['onset']>)
+            );
+          }
+        }}
         className={`${ghost(Boolean(row.onset))} ${row.trauma === 'Yes' ? 'font-semibold text-[var(--amber-strong)]' : ''}`}
       >
         {!row.onset && <option value="">Not set</option>}

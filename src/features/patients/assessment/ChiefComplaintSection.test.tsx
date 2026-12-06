@@ -693,4 +693,67 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     expect(screen.getByRole('button', { name: 'Cold wind on face' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Chewing' })).toBeNull();
   });
+
+  it('supports Sudden -> Injury vs Illness / medical: derives Since, keeps text/date on switch, prints both, and reads legacy Sudden as Injury (C3)', () => {
+    render(<Harness today="2026-12-05" />);
+    pickArea('Head & neck', 'Face / jaw');
+    const onsetGroup = screen.getByRole('group', { name: 'Onset' });
+    fireEvent.click(within(onsetGroup).getByRole('button', { name: 'Illness / medical' }));
+    expect(read().chiefComplaint.onset).toBe('Sudden');
+    expect(read().chiefComplaint.suddenCause).toBe('Medical');
+
+    // Quick picks appear under Diagnosis / event
+    expect(screen.getByLabelText('Diagnosis / event')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Viral illness' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Steroid injection' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stroke' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Post-partum' })).toBeTruthy();
+
+    // Without text: prints "sudden onset following a medical event"
+    expect(screen.getByTestId('cc-print').textContent).toContain(
+      'sudden onset following a medical event'
+    );
+
+    // Type diagnosis and pick date -> derives Since and prints "sudden onset following Bell's palsy (12 Nov 2026)"
+    fireEvent.change(screen.getByLabelText('Diagnosis / event'), {
+      target: { value: "Bell's palsy" },
+    });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-11-12' } });
+    expect(read().chiefComplaint.mechanism).toBe("Bell's palsy");
+    expect(read().chiefComplaint.injuryDate).toBe('2026-11-12');
+    expect(read().chiefComplaint.sinceDerivedFrom).toBe('injuryDate');
+    expect(screen.getByTestId('cc-print').textContent).toContain(
+      "sudden onset following Bell's palsy (12 Nov 2026)"
+    );
+    expect(screen.getByTestId('cc-print').textContent).not.toContain('mechanism of injury');
+
+    // Switching to Injury keeps mechanism and injuryDate
+    fireEvent.click(within(onsetGroup).getByRole('button', { name: 'Injury' }));
+    expect(read().chiefComplaint.onset).toBe('Sudden');
+    expect(read().chiefComplaint.suddenCause).toBeUndefined();
+    expect(read().chiefComplaint.mechanism).toBe("Bell's palsy");
+    expect(read().chiefComplaint.injuryDate).toBe('2026-11-12');
+    expect(screen.getByLabelText('How it happened')).toBeTruthy();
+
+    // Old payload with only onset: 'Sudden' renders as Injury
+    cleanup();
+    const legacy = emptyPayloadV14();
+    legacy.chiefComplaint = {
+      ...legacy.chiefComplaint,
+      complaintAreas: ['knee'],
+      anatomicalRegion: 'Knee',
+      onset: 'Sudden',
+      mechanism: 'Twisted knee',
+    };
+    render(<Harness initial={legacy} />);
+    const legacyOnset = screen.getByRole('group', { name: 'Onset' });
+    expect(
+      within(legacyOnset).getByRole('button', { name: 'Injury' }).getAttribute('aria-pressed')
+    ).toBe('true');
+    expect(
+      within(legacyOnset)
+        .getByRole('button', { name: 'Illness / medical' })
+        .getAttribute('aria-pressed')
+    ).toBe('false');
+  });
 });
