@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import type { SetupSheetId, SetupStep } from '@/domain/setupGuide';
 import type { UUID } from '@/domain/types';
+import { SetupActionSheet } from './SetupActionSheet';
 import { useSetupProgress } from './useSetupProgress';
 
 /**
@@ -17,11 +19,14 @@ export function FinishSettingUpCard({
 }: {
   clinicId: UUID;
   isAdmin: boolean;
-  /** Optional handler wired by F2 to open a focused setting sheet instead of navigating to Settings. */
+  /** Optional override for tests; defaults to opening the built-in focused SetupActionSheet (F2). */
   onOpenSheet?: (sheet: SetupSheetId) => void;
 }) {
   const setup = useSetupProgress(clinicId);
+  const [activeSheet, setActiveSheet] = useState<SetupSheetId | null>(null);
   if (!isAdmin || !setup || setup.cardMode === 'hidden') return null;
+
+  const openSheet = onOpenSheet ?? setActiveSheet;
 
   if (setup.cardMode === 'all-set') {
     return (
@@ -127,7 +132,7 @@ export function FinishSettingUpCard({
                 </p>
                 {!done && <p className="text-xs text-[var(--muted)]">{step.why}</p>}
               </div>
-              {!done && <CardStepAction step={step} primary={isNext} onOpenSheet={onOpenSheet} />}
+              {!done && <CardStepAction step={step} primary={isNext} onOpenSheet={openSheet} />}
             </li>
           );
         })}
@@ -136,6 +141,14 @@ export function FinishSettingUpCard({
       <p className="mt-3 border-t border-[var(--border)]/60 pt-2.5 text-xs text-[var(--muted)]">
         Each item ticks itself when done. Hidden? Reopen it from the account menu.
       </p>
+
+      {activeSheet && (
+        <SetupActionSheet
+          sheet={activeSheet}
+          onClose={() => setActiveSheet(null)}
+          onTickHours={() => setup.setManualDone('clinic-hours', true)}
+        />
+      )}
     </section>
   );
 }
