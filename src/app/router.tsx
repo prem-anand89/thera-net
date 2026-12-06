@@ -91,9 +91,6 @@ const MorePage = lazy(() =>
 const ResetPasswordPage = lazy(() =>
   import('@/features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
 );
-const OnboardingRoute = lazy(() =>
-  import('@/features/onboarding/OnboardingRoute').then((m) => ({ default: m.OnboardingRoute }))
-);
 const TherapistProfileOnboardingPage = lazy(() =>
   import('@/features/onboarding/TherapistProfileOnboardingPage').then((m) => ({
     default: m.TherapistProfileOnboardingPage,
@@ -606,18 +603,13 @@ const resetPasswordRoute = createRoute({
   component: ResetPasswordPage,
 });
 
+// The old setup wizard is gone: anything still linking to /onboarding lands on Workspace.
 const onboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/onboarding',
-  validateSearch: (
-    search: Record<string, unknown>
-  ): { step: 2 | 3 | 'password' | 'done' } => {
-    if (search.step === 3 || search.step === '3') return { step: 3 };
-    if (search.step === 'password') return { step: 'password' };
-    if (search.step === 'done') return { step: 'done' };
-    return { step: 2 };
+  beforeLoad: () => {
+    throw redirect({ to: '/workspace' });
   },
-  component: OnboardingRoute,
 });
 
 const onboardingProfileRoute = createRoute({

@@ -1219,58 +1219,23 @@ One settings tab with two lists, **Services** and **Treatments** (the same words
   - **No:** the same list without price boxes ("Name the services you give. No prices needed."); Start needs one ticked, named row; ticked rows are saved at price 0; `clinics.charges_patients = false`. Switching No back to Yes keeps edited names and restores the `+91` suggested defaults (`restoreStarterDefaultPrices`), or blanks outside `+91`.
   - `servicesReadyToStart` and `catalogItemsFromDrafts` (`onboardingCatalogTemplates.ts`) are the single place that decides what Start allows and what is saved. Students / a free tier are out of scope.
 - **On Start:** `create_clinic_with_admin` (migration `20261113100000`) with `p_name`, `p_invoice_prefix` (the code, else `INV`), `p_walk_in_mrno_prefix`, `p_timezone` (`browserTimezone()`: the browser zone under its current name, `null` for UTC/GMT/`Etc/*` or unknown so the database default applies), `p_default_country_code` (`countryCodeForTimezone`, a small sure table, else `null`), `p_care_locations`, `p_complete_onboarding => true` and `p_charges_patients`. Currency and tax regime are not set (stored-only today). The RPC stamps `onboarding_completed_at`, so Shell never blocks. The client then caches the returned clinic row (`rowToDomain`), writes the owner's therapist row (when "I treat patients myself" is ticked; `userId` = the signed-in user, `profileConfirmedAt` set, `nextUnusedColor([])`) and the services through the normal local-first repos, sets the clinic active and schedules a sync. The page variant lands on `/workspace`; the dialog variant calls `onSuccess` and does not navigate. A failure after the RPC shows the error but still activates the clinic, and Start becomes Continue; the setup guide covers whatever is missing (therapist, prices).
-- **Old wizard:** the `/onboarding` steps below remain only for clinics created before 2026-11-13 that never finished it (`onboarding_completed_at` null). Shell **blocks all in-app routes** for those until done, except `/onboarding`, `/reset-password`, and public `/f/*` / `/book/*`. Existing clinics were backfilled as already complete.
+- **Old wizard (removed 2026-12-06):** the `/onboarding` setup wizard no longer exists; `/onboarding` redirects to Workspace and Shell no longer blocks any route for a clinic with `onboarding_completed_at` null. The column stays (set by `create_clinic_with_admin`, no longer read). The one live legacy clinic with it null was marked complete.
 - **Later prompts** (asked when needed, not at sign-up): the unified **Finish setting up** card on Workspace (`FinishSettingUpCard`, admins only — replaced both `FirstRunCards` and the Workspace `SetupProgressBar`), Schedule's "No therapists yet" (`NoTherapistsNotice`), the card/bar's **Hide** available any time (reopenable from the account menu while unfinished, with `/setup` still reachable), locked invite on one-login plans (Settings → Team), the install-app banner only after the first saved visit, and New Visit's code preloaded while Workspace is idle. No Give bill is offered on a free (price 0) visit unless it is a later session of a paid package.
-- Old wizard details (legacy clinics only): Step 1 clinic, Step 2 team ("I treat patients" self-link, therapist invite), optional password step, Step 3 services (`ServiceCatalogTemplateEditor`, `Finish setup`), Step 4 Done; catalog drafts persist in `localStorage` per clinic; `localStorage` wizard phase `team` → `password` → `catalog`; `/onboarding` is **admin-only**.
 - **Therapist profile** — `/onboarding/profile` for any login linked to a `therapists.user_id` row:
   greets with the clinic name ("Welcome to {clinic.name}"), offers an optional password step via
   `OnboardingPasswordStep` when the therapist lacks a password identity (`!hasPasswordIdentity`),
   and confirms invoice name, registration no., and phone. Completion sets `therapists.profile_confirmed_at` (synced).
   RLS `therapists_update_self` plus trigger `therapists_guard_self_update` limit self-updates to safe
-  columns only. **The clinic creator never sees this page:** the wizard's Team step ("I see
-  patients at this clinic") already asks name on invoices, registration no. and phone, and stamps
-  `profile_confirmed_at` itself, so finishing the wizard lands straight on Workspace (the page
-  remains for invited therapists).
-- **Team step follows the plan** (`OnboardingTeamStep`): on a one-login plan (`maxMembers <= 1`)
-  the email-invite form is replaced by "Add a colleague without a login" (name only; limited by
-  `max_roster_therapists`) with a note on what more logins need, because `invite-therapist`
-  would refuse the invite (the owner already uses the one seat). Plans with several logins keep
-  the invite form. Both cards display a solo practitioner reassurance ("Optional — skip if it's just you. You can invite people later in Settings → Team.").
-  The self-inclusion toggle uses standard terminology ("I treat patients at this clinic").
-  In `OnboardingPage`, Step 2 drops the outer wrapper's border and padding and widens to `tab:max-w-3xl`
-  so the two cards have comfortable column space, and Continue is full-width on phones (`w-full sm:w-auto`).
-- **Clinic address is optional** at creation (`CreateClinicForm`: "Printed on bills and receipts.
-  Add it now or later in Settings"). It is asked for where it matters: the invoice form
-  (`IssueInvoiceDialog` → `ClinicAddressPrompt`) lets an admin add it in place and holds "Review
-  invoice" until it is saved; anyone else sees who to ask and is not held up. In the setup
-  checklist the clinic-profile step is optional on a plan that cannot invoice, and "Invite your
-  team" is optional on a one-login plan; there, "Link every therapist" needs only the owner's
-  own row (`therapistSignals`), so setup can reach 100% with no teammate.
-
-#### Clinic onboarding wizard (new self-service clinics)
-- **Step 1** — Create clinic (`CreateClinicForm`): address optional, progress “1 of 3”, then `/onboarding`. Single bordered card on the page variant (no nested form border); invoice header preview preserves multi-line address rows and displays live derived clinic code format preview (e.g. `Invoices BM/26-27/0001 · Patient IDs BM26-0001`). `Shell` hides phone bottom nav (`shouldShowPhoneBottomNav`) and desktop navigation links (`shouldShowDesktopNav`) across all `/onboarding*` routes.
-- **Step 2** — Team: optional self-link on the service roster (“I treat patients”), therapist invite
-  (same `invite-therapist` edge function as Settings).
-- **Optional** — Google-only sign-in: skippable password step (`/onboarding?step=password`) before catalog.
-- **Step 3** — Services: editable starter templates (`STARTER_CATALOG_TEMPLATE` in
+  columns only. **The clinic creator never sees this page:** sign-up stamps their therapist row's
+  `profile_confirmed_at` itself (their registration number is a Finish setting up item); the page is for invited therapists.
+#### Sign-up service editor (`ServiceCatalogTemplateEditor`)
+- Editable starter templates (`STARTER_CATALOG_TEMPLATE` in
   `onboardingCatalogTemplates.ts`, preserving template and insertion order via `groupCatalogDrafts`) in the Step 11 single-card look (`ServiceCatalogTemplateEditor`):
   column header (`Service name` · `Price (₹)`), small uppercase group headings (CONSULTATION, PHYSIOTHERAPY), single-line horizontal rows with checkbox, editable name input (`inputCls`), and `₹`-prefixed `RupeeInput`,
   no "Single visit" labels on one-visit rows, a compact sub-row on packages only (session stepper `− 5 +` with `5` and `10` presets and "N sessions · ₹700 each" from `perSessionLabel`),
   live per-row duplicate name checks (`nameCheck` across priced enabled rows) that block finish, a dashed "+ Add a service" row
-  at the end (one visit or package choice), and button "Finish setup" (`w-full sm:w-auto`).
-  **Sign-up preview:** the Create your clinic page shows a white, paper-style bill sized to its content (logo, name, address, contact, bill number and Patient ID from the clinic code, sample line and total); blank fields are left out.
-  **Phone layout (360–390px):** the card uses `p-4`; each row is tightened (`px-2.5`, `gap-1.5`, a 5.25rem `₹` price box) so names like "Exercise Therapy Session" fit; package stepper and 5/10 chips are 40px targets, and the "N sessions · ₹ each" pill wraps onto its own line when narrow. The progress bar (`OnboardingProgress`) shows only the current step's name below `sm:` and gives it the wider slot; all four names show from `sm:`. Step 1 shows a one-line "Invoices … · Patient IDs …" under the form on phones (`tab:hidden`, `invoice-code-preview-mobile`) because the full preview sits below the buttons there. Re-entering Step 3 via "← Edit services" from the Done screen updates existing catalog items by ID without self-collision and deactivates any previously saved starter row that was unchecked.
-- **Step 4** — Done: "Go to Workspace" is the primary action (`btnPrimary`), with "First-week checklist"
-  (`/setup`) as secondary (`btnSecondary`), reflecting that Workspace is where day-to-day clinic operations begin.
-- Completion sets `clinics.onboarding_completed_at`; Shell **blocks all in-app routes** except
-  `/onboarding` (wizard only), `/reset-password`, and public `/f/*` / `/book/*` until then.
-  `create_clinic_with_admin` no longer inserts `service_catalog` rows (other catalog
-  seeds unchanged). Existing clinics are backfilled as already complete.
-- **Catalog draft persistence** — step 3 edits are stored in `localStorage` per clinic until finish
-  (one-time migrate from legacy `sessionStorage` keys); catalog row ids reuse template draft keys so
-  retries are idempotent.
-- **Wizard phase** — `localStorage` tracks `team` → `password` (optional) → `catalog`; deep links
-  cannot skip ahead of the phase reached. `/onboarding` is **admin-only** (non-admins redirect to workspace).
+  at the end (one visit or package choice).
+  **Phone layout (360–390px):** the card uses `p-4`; each row is tightened (`px-2.5`, `gap-1.5`, a 5.25rem `₹` price box) so names like "Exercise Therapy Session" fit; package stepper and 5/10 chips are 40px targets, and the "N sessions · ₹ each" pill wraps onto its own line when narrow.
 
 #### Service Catalog (Services tab → "Services and prices")
 Files: `ServicesView.tsx` (list, desktop table, group sheet), `ServiceFormSheet.tsx` (add / edit), `catalogShared.tsx` (name-check note, hidden-items footer, mini switch), `TreatmentsView.tsx`, `ReferralSourcesCard.tsx`; `CatalogSection.tsx` is only the `Services | Treatments` switcher. Display rules live in `domain/catalogDisplay.ts`.
@@ -2186,8 +2151,7 @@ wards                        text[] (NULLABLE) — preset wards/units for inpati
 ip_billed_by_partner         boolean (NULLABLE, default false) — when true, partner hospital bills inpatients directly; TheraNet suppresses per-session collection and stay invoices, logging sessions and amounts for split tracking only
 charges_patients             boolean NOT NULL DEFAULT true — "Do your patients pay you?" (onboarding screen 2). false = the hospital bills the patients or the service is free: services are saved at 0 and the setup guide counts prices as done. Existing clinics read true (migration `20261113100000_one_screen_onboarding_rpc.sql`)
 onboarding_completed_at      timestamptz (NULLABLE) — set when admin finishes
-                             the post–create-clinic wizard; NULL ⇒ Shell keeps
-                             redirecting to `/onboarding`
+                             the post–create-clinic wizard (wizard removed 2026-12-06; no longer read)
 created_by, updated_by       uuid (FOREIGN KEY → auth.users.id, NULLABLE)
 updated_at                  timestamptz NOT NULL
 ```

@@ -29,8 +29,7 @@ import { PAGE_WIDTH_CLS, pageWidthFor } from './pageWidth';
 import { SyncBadge, SyncStatusBanners } from '@/components/SyncBadge';
 import { NotificationBell } from '@/components/NotificationBell';
 import {
-  clinicNeedsOnboarding,
-  isPathAllowedDuringClinicOnboarding,
+  isPathAllowedDuringProfileConfirm,
   therapistNeedsProfileConfirm,
 } from '@/domain/onboarding';
 import { repos } from '@/services';
@@ -85,7 +84,7 @@ export function filterNavItems(role: string) {
 }
 
 /**
- * On desktop the navigation strip is hidden on /onboarding* because clicking app links redirects right back to onboarding.
+ * On desktop the navigation strip is hidden on /onboarding/profile because clicking app links redirects right back to it.
  */
 export function shouldShowDesktopNav(pathname: string): boolean {
   return !pathname.startsWith('/onboarding');
@@ -120,7 +119,7 @@ export function Shell() {
   // down. useClinicRole takes a clinicId directly instead. Nav filtering
   // (not RLS) is display-only, same caveat as everywhere else this role
   // value is read; the real boundary is the settings tables' RLS policies.
-  const { role, displayName, departments: memberDepartments, setDisplayName, loading: roleLoading } = useClinicRole(
+  const { role, displayName, departments: memberDepartments, setDisplayName } = useClinicRole(
     clinic?.id ?? ''
   );
   const therapists = useLiveQuery(
@@ -272,32 +271,9 @@ export function Shell() {
     }
   }, [session, pathname, navigate]);
 
-  // Clinic setup wizard is admin-only (RLS would block writes; redirect avoids confusion).
-  useEffect(() => {
-    if (pathname !== '/onboarding' || !clinic || roleLoading) return;
-    if (role !== 'admin') {
-      void navigate({ to: '/workspace' });
-    }
-  }, [clinic, role, roleLoading, pathname, navigate]);
-
-  // New-clinic admins must finish /onboarding before any other in-app route.
-  useEffect(() => {
-    if (!clinic || role !== 'admin') return;
-    if (!clinicNeedsOnboarding(clinic)) {
-      if (pathname === '/onboarding') {
-        void navigate({ to: '/workspace' });
-      }
-      return;
-    }
-    if (!isPathAllowedDuringClinicOnboarding(pathname)) {
-      void navigate({ to: '/onboarding', search: { step: 2 } });
-    }
-  }, [clinic, role, pathname, navigate]);
-
   // Linked roster members confirm invoice name / registration no. (server-backed).
   useEffect(() => {
     if (!clinic || !session?.user?.id || pathname === '/reset-password') return;
-    if (role === 'admin' && clinicNeedsOnboarding(clinic)) return;
     if (therapists === undefined) return;
     const selfRow = therapists.find((t) => t.userId === session.user.id);
     const needsProfile = therapistNeedsProfileConfirm(selfRow, session.user.id);
@@ -305,7 +281,7 @@ export function Shell() {
       if (!needsProfile) void navigate({ to: '/workspace' });
       return;
     }
-    if (needsProfile && !isPathAllowedDuringClinicOnboarding(pathname)) {
+    if (needsProfile && !isPathAllowedDuringProfileConfirm(pathname)) {
       void navigate({ to: '/onboarding/profile' });
     }
   }, [clinic, session, therapists, pathname, navigate, role]);
