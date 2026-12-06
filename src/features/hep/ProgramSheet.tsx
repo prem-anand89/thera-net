@@ -23,7 +23,7 @@ import { ProgramPreviewDialog } from './PatientPreview';
 import { ProgramItemsEditor } from './ProgramItemsEditor';
 import { ProgramSettingsPanel, settingsSummary } from './ProgramSettingsPanel';
 import { orderBySection, type ItemBlock } from './hepItems';
-import { blankDraft, changeSessionsPerDay, changesFor, createSettings, draftFromBundle, draftFromTemplate, draftProblem, sameDraft, updateSettings, type ProgramDraft } from './programDraft';
+import { blankDraft, changeSessionsPerDay, commonSessionsPerDay, changesFor, createSettings, draftFromBundle, draftFromTemplate, draftProblem, sameDraft, updateSettings, type ProgramDraft } from './programDraft';
 import { clinicToday, useExercises, useOnline } from './useHepData';
 
 export interface ProgramSaved {
@@ -45,10 +45,14 @@ export interface ProgramSheetProps {
   startFrom?: { template?: ExerciseTemplate; program?: ProgramBundle };
   /** The visit's date when prescribing from a visit note: the program starts that day. */
   startDate?: string;
+  /** Exercises to put on the program when the sheet opens (from an assessment's Home exercises). On an edit they are
+   *  added after the rows already there, leaving out any exercise the program has; on a new program they are its rows.
+   *  The sheet then counts as changed, so Save is offered. */
+  addItems?: HepItemInput[];
   onSaved?: (saved: ProgramSaved) => void;
 }
 
-export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom, startDate, onSaved }: ProgramSheetProps) {
+export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom, startDate, addItems, onSaved }: ProgramSheetProps) {
   const clinic = useClinic();
   const online = useOnline();
   const scope = useWorkspaceScope();
@@ -87,7 +91,14 @@ export function ProgramSheet({ open, onClose, mode, patientId, bundle, startFrom
     else if (startFrom?.program) d = { ...draftFromBundle(startFrom.program, 'copy'), therapistId: me };
     else d = blankDraft(me);
     if (d.therapistId == null) d = { ...d, therapistId: me };
-    setHow(mode); setDraft(d); setInitial(d); setTemplateId(tid);
+    const base = d;
+    if (addItems && addItems.length > 0) {
+      const have = new Set(d.items.map((i) => i.sourceExerciseId).filter(Boolean));
+      const extra = addItems.filter((i) => !i.sourceExerciseId || !have.has(i.sourceExerciseId));
+      const items = [...d.items, ...extra];
+      d = mode === 'edit' ? { ...d, items } : { ...d, title: d.title || 'Home program', items, sessionsPerDay: commonSessionsPerDay(items) };
+    }
+    setHow(mode); setDraft(d); setInitial(base); setTemplateId(tid);
     setPicking(null); setPreviewing(false); setConfirmDiscard(false); setBusy(false); setError(null); setHandOver(null); setQuery(''); setMatches([]);
     setPatient(null);
     const known = patientId ?? (mode === 'edit' ? bundle?.program.patientId : undefined);

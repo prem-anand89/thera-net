@@ -478,3 +478,30 @@ describe('ProgramSheet: saving', () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe('ProgramSheet: addItems (from an assessment)', () => {
+  const lib = (id: string, title: string) => exerciseToItem(ex(id, title));
+
+  it('a new program starts with the added exercises, a default title and Save offered', async () => {
+    const user = userEvent.setup();
+    renderSheet({ patientId: 'pt1', addItems: [lib('x', 'Bridge'), lib('y', 'Clamshell')] });
+    expect(screen.getByLabelText(/^Program name/)).toHaveValue('Home program');
+    expect(saveButton()).toBeEnabled();
+    await user.click(saveButton());
+    await waitFor(() => expect(createProgram).toHaveBeenCalled());
+    expect(createProgram.mock.calls[0][0].items.map((i: HepItemInput) => i.title).sort()).toEqual(['Bridge', 'Clamshell']);
+  });
+
+  it('adding to a current program keeps its rows, leaves out an exercise it already has and offers Save', async () => {
+    const user = userEvent.setup();
+    const b = bundle();
+    const first = b.program.items[0];
+    renderSheet({ mode: 'edit', bundle: b, addItems: [lib(first.sourceExerciseId ?? 'zz', 'Duplicate'), lib('new1', 'Bridge')] });
+    expect(saveButton()).toBeEnabled();
+    await user.click(saveButton());
+    await waitFor(() => expect(updateProgram).toHaveBeenCalled());
+    const titles = updateProgram.mock.calls[0][0].items.map((i: HepItemInput) => i.title);
+    expect(titles).toContain('Bridge');
+    expect(titles).toHaveLength(b.program.items.filter((i) => i.removedOn == null).length + 1);
+  });
+});

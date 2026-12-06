@@ -9,6 +9,8 @@ import type {
 } from '@/domain/assessment/payload';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 import { ImportHomeProgramButton } from './ImportHomeProgramButton';
+import { CreateHomeProgramButton } from './CreateHomeProgramButton';
+import { normalizeExerciseName } from '@/domain/assessment/patientSummary';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -976,6 +978,23 @@ export function PlanSection({
       <Block title="Home exercises" testId="plan-block-hep">
         {patientId && clinic && (
           <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />
+        )}
+
+        {patientId && hepExercises.some((l) => l.name.trim()) && (
+          <CreateHomeProgramButton
+            patientId={patientId}
+            lines={hepExercises}
+            startDate={visitDate ?? null}
+            canLink={!readOnly}
+            onLink={(linked) =>
+              updateHep((rows) =>
+                rows.map((r) => {
+                  const id = linked[normalizeExerciseName(r.name)];
+                  return id && !r.exerciseId ? { ...r, exerciseId: id } : r;
+                }),
+              )
+            }
+          />
         )}
 
         {!readOnly && patientId && (
