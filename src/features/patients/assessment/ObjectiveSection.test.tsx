@@ -1118,4 +1118,36 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       rafSpy.mockRestore();
     }
   });
+
+  it('filters Head / Face special tests by headFaceProblems and keeps a recorded test visible after its problem is un-picked (C2)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint = {
+      ...initial.chiefComplaint,
+      complaintAreas: ['head'],
+      anatomicalRegion: 'Head / Face',
+      headFaceProblems: ['Headache'],
+    };
+    render(<Harness initial={initial} />);
+    const stBlock = screen.getByTestId('objective-block-special-tests');
+    expect(within(stBlock).getByRole('button', { name: '+ Cervical Flexion–Rotation Test' })).toBeTruthy();
+    expect(within(stBlock).getByRole('button', { name: '+ Cranial Nerves (Screen)' })).toBeTruthy();
+    expect(within(stBlock).queryByRole('button', { name: '+ TMJ Click/Crepitus (Palpation)' })).toBeNull();
+    expect(within(stBlock).getByRole('button', { name: /\+ More tests/ })).toBeTruthy();
+
+    // Recorded TMJ test stays visible even when only Headache is selected
+    const withRecorded = emptyPayloadV14();
+    withRecorded.chiefComplaint = {
+      ...withRecorded.chiefComplaint,
+      complaintAreas: ['head'],
+      anatomicalRegion: 'Head / Face',
+      headFaceProblems: ['Headache'],
+    };
+    withRecorded.objective.specialTests = [
+      { test: 'TMJ Click/Crepitus (Palpation)', side: 'R', result: 'Positive' },
+    ];
+    cleanup();
+    render(<Harness initial={withRecorded} />);
+    const stBlock2 = screen.getByTestId('objective-block-special-tests');
+    expect(within(stBlock2).getByText('TMJ Click/Crepitus (Palpation)')).toBeTruthy();
+  });
 });

@@ -300,8 +300,15 @@ export function ObjectiveSection({
   const bulkItem = findObs('Muscle bulk');
   const edemaItem = findObs('Pitting edema');
   const scarringItem = findObs('Scarring');
+  const headFaceProblems = payload.chiefComplaint.headFaceProblems;
   const postureOptions = effectiveRegion
-    ? orderByArea(DEFORMITY_BY_REGION[effectiveRegion] ?? [], effectiveRegion, complaintAreas)
+    ? orderByArea(
+        DEFORMITY_BY_REGION[effectiveRegion] ?? [],
+        effectiveRegion,
+        complaintAreas,
+        headFaceProblems,
+        extractPostureFindings(obj)
+      )
     : [];
   const selectedPostures = extractPostureFindings(obj);
   const postureOptionSet = new Set(postureOptions.map((p) => p.toLowerCase()));
@@ -906,6 +913,7 @@ export function ObjectiveSection({
         complaintSide={complaintSide}
         rows={obj.specialTests ?? []}
         retest={retestFor('test')}
+        problems={headFaceProblems}
         onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
         readOnly={readOnly}
         complaintAreas={complaintAreas}
@@ -924,7 +932,9 @@ export function ObjectiveSection({
               ? orderByArea(
                   JOINT_MOBILITY_BY_REGION[effectiveRegion] ?? [],
                   effectiveRegion,
-                  complaintAreas
+                  complaintAreas,
+                  headFaceProblems,
+                  (obj.jointMobility ?? []).map((r) => r.name)
                 )
               : []
           }
@@ -954,7 +964,9 @@ export function ObjectiveSection({
               ? orderByArea(
                   MUSCLE_LENGTH_BY_REGION[effectiveRegion] ?? [],
                   effectiveRegion,
-                  complaintAreas
+                  complaintAreas,
+                  headFaceProblems,
+                  (obj.muscleLength ?? []).map((r) => r.name)
                 )
               : []
           }

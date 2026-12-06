@@ -101,8 +101,27 @@ export const TREND_OPTIONS: readonly OptionItem<NonNullable<ChiefComplaintV14['t
   { key: 'Worsening', label: 'Worsening' },
 ];
 
+/** Movements and positions that aggravate Head / Face complaints, keyed by `headFaceProblems` (C2). */
+export const HEAD_FACE_AGGRAVATING_BY_PROBLEM: Readonly<Record<HeadFaceProblem, readonly string[]>> = {
+  Headache: [
+    'Screen time / reading',
+    'Desk / sustained posture',
+    'Looking down',
+    'Neck movement',
+    'Coughing / straining',
+  ],
+  'Jaw (TMJ)': ['Chewing', 'Talking', 'Yawning / wide opening', 'Clenching / grinding'],
+  'Dizziness / vertigo': ['Rolling in bed', 'Looking up', 'Quick head turns', 'Standing up'],
+  'Facial palsy': ['Eating / drinking', 'Closing eye', 'Smiling / talking', 'Cold wind on face'],
+  'Facial pain / TN': ['Chewing', 'Touching face', 'Cold wind on face', 'Talking'],
+};
+
+const ALL_HEAD_FACE_AGGRAVATING: readonly string[] = Array.from(
+  new Set(HEAD_FACE_PROBLEMS.flatMap((p) => HEAD_FACE_AGGRAVATING_BY_PROBLEM[p]))
+);
+
 export const AGGRAVATING_BY_REGION: Readonly<Record<RegionKey, readonly string[]>> = {
-  'Head / Face': ['Chewing', 'Talking', 'Looking up', 'Looking down', 'Screen time', 'Reading'],
+  'Head / Face': ALL_HEAD_FACE_AGGRAVATING,
   'Cervical Spine': [
     'Flexion',
     'Extension',
@@ -157,6 +176,16 @@ export const AGGRAVATING_BY_REGION: Readonly<Record<RegionKey, readonly string[]
 };
 
 export const EASING_OPTIONS = ['Rest', 'Ice', 'Heat', 'Movement', 'Meds'] as const;
+
+/** Aggravating factor chips for a region; Head / Face filters by `headFaceProblems` (deduped union, all when empty). */
+export function aggravatingOptionsFor(
+  region: RegionKey,
+  headFaceProblems?: readonly HeadFaceProblem[]
+): readonly string[] {
+  if (region !== 'Head / Face') return AGGRAVATING_BY_REGION[region] ?? [];
+  const problems = headFaceProblems?.length ? headFaceProblems : HEAD_FACE_PROBLEMS;
+  return Array.from(new Set(problems.flatMap((p) => HEAD_FACE_AGGRAVATING_BY_PROBLEM[p] ?? [])));
+}
 
 export interface NonMechanicalTriggerOption {
   readonly label: Exclude<NonMechanicalTrigger, 'Stress or long screen time'>;

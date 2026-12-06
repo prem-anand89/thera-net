@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SPECIAL_TESTS_BY_REGION } from '@/features/patients/assessment/objectiveCatalogs';
-import { orderByArea, splitByArea } from './areaExamItems';
+import {
+  JOINT_MOBILITY_BY_REGION,
+  MUSCLE_LENGTH_BY_REGION,
+  SPECIAL_TESTS_BY_REGION,
+} from '@/features/patients/assessment/objectiveCatalogs';
+import { orderByArea, splitByArea, splitExamItems } from './areaExamItems';
 
 describe('splitByArea', () => {
   it('ankle complaint: ankle tests first, Windlass under More; foot complaint the other way round', () => {
@@ -40,5 +44,65 @@ describe('orderByArea', () => {
       'Subtalar',
     ]);
     expect(orderByArea(['Talocrural', 'Midtarsal'], 'Ankle / Foot', undefined)).toEqual(['Talocrural', 'Midtarsal']);
+  });
+});
+
+describe('splitExamItems — problem-aware filtering (C2)', () => {
+  it('Headache only leads with upper-cervical & headache tests and moves TMJ / Masseter to more', () => {
+    const sp = splitExamItems(SPECIAL_TESTS_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Headache'],
+    });
+    expect(sp.first).toEqual(['Cervical Flexion–Rotation Test', 'Cranial Nerves (Screen)']);
+    expect(sp.more).toContain('TMJ Click/Crepitus (Palpation)');
+
+    const jm = splitExamItems(JOINT_MOBILITY_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Headache'],
+    });
+    expect(jm.first).toEqual(['C0-C1 (Occiput)']);
+    expect(jm.more).toEqual(['TMJ Bilateral']);
+
+    const ml = splitExamItems(MUSCLE_LENGTH_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Headache'],
+    });
+    expect(ml.first).toEqual(['Suboccipitals']);
+    expect(ml.more).toEqual(['Masseter', 'Temporalis']);
+  });
+
+  it('TMJ only leads with TMJ/Masseter; Headache + TMJ shows the union; Facial palsy leads with Cranial Nerves', () => {
+    const tmj = splitExamItems(SPECIAL_TESTS_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Jaw (TMJ)'],
+    });
+    expect(tmj.first).toEqual(['TMJ Click/Crepitus (Palpation)']);
+
+    const both = splitExamItems(SPECIAL_TESTS_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Headache', 'Jaw (TMJ)'],
+    });
+    expect(both.first).toEqual([
+      'Cervical Flexion–Rotation Test',
+      'Cranial Nerves (Screen)',
+      'TMJ Click/Crepitus (Palpation)',
+    ]);
+
+    const palsy = splitExamItems(SPECIAL_TESTS_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Facial palsy'],
+    });
+    expect(palsy.first).toEqual(['Cranial Nerves (Screen)']);
+    expect(palsy.more).toContain('TMJ Click/Crepitus (Palpation)');
+  });
+
+  it('never hides a test that already has a recorded result even after its problem is un-picked', () => {
+    const sp = splitExamItems(SPECIAL_TESTS_BY_REGION['Head / Face'], {
+      region: 'Head / Face',
+      problems: ['Headache'],
+      recorded: ['TMJ Click/Crepitus (Palpation)'],
+    });
+    expect(sp.first).toContain('TMJ Click/Crepitus (Palpation)');
+    expect(sp.more).not.toContain('TMJ Click/Crepitus (Palpation)');
   });
 });

@@ -646,4 +646,51 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     expect(legacyChip.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('cc-print').textContent).toContain('stress or long screen time');
   });
+
+  it('drives Head / Face aggravating chips from headFaceProblems: Headache, TMJ, Headache+TMJ, Facial palsy, and no problem (C2)', () => {
+    // Headache only
+    render(<Harness />);
+    pickArea('Head & neck', 'Head');
+    fireEvent.click(screen.getByRole('button', { name: 'Headache' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByRole('button', { name: 'Screen time / reading' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Desk / sustained posture' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Looking down' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Neck movement' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Coughing / straining' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Chewing' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Talking' })).toBeNull();
+
+    // TMJ only
+    cleanup();
+    render(<Harness />);
+    pickArea('Head & neck', 'Face / jaw');
+    fireEvent.click(screen.getByRole('button', { name: 'Jaw (TMJ)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByRole('button', { name: 'Chewing' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clenching / grinding' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Screen time / reading' })).toBeNull();
+
+    // Headache + TMJ -> deduplicated union
+    cleanup();
+    render(<Harness />);
+    pickArea('Head & neck', 'Head');
+    pickArea('Head & neck', 'Face / jaw');
+    fireEvent.click(screen.getByRole('button', { name: 'Headache' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jaw (TMJ)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByRole('button', { name: 'Screen time / reading' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Chewing' })).toBeTruthy();
+
+    // Facial palsy
+    cleanup();
+    render(<Harness />);
+    pickArea('Head & neck', 'Face / jaw');
+    fireEvent.click(screen.getByRole('button', { name: 'Facial palsy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByRole('button', { name: 'Eating / drinking' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Closing eye' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cold wind on face' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Chewing' })).toBeNull();
+  });
 });

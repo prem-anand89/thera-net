@@ -4,7 +4,7 @@
  * FM stores only what is FM-only: Int rows, the head refinement (CP1–3), notes. A complaint's pain and painful
  * movements are the complaint's own (owner, 2026-12-03): one value per complaint, shared with Core in both directions.
  */
-import { AGGRAVATING_BY_REGION, bandFromExact } from '../assessment/catalogs';
+import { AGGRAVATING_BY_REGION, aggravatingOptionsFor, bandFromExact } from '../assessment/catalogs';
 import {
   canAddArea,
   canRemoveArea,
@@ -332,7 +332,11 @@ export function painfulSuggestionGroups(
         ? (sec.region as RegionKey)
         : SEGMENT_TO_REGION[stecOfSeg(g.main.segment)];
   const fromRegion = group(region ? `Common for ${region.toLowerCase()}` : 'Common movements');
-  if (region) (AGGRAVATING_BY_REGION[region] ?? []).forEach(fromRegion.add);
+  if (region) {
+    aggravatingOptionsFor(region, g.role === 'SiPa' ? cc.headFaceProblems : undefined).forEach(
+      fromRegion.add
+    );
+  }
   const segs = new Set(g.rows.map((r) => stecOfSeg(r.segment)));
   const inGroup = (r: string | undefined) =>
     r !== undefined && (REGION_TO_SEGMENTS[r as RegionKey] ?? []).some((s) => segs.has(s as StecSegment));

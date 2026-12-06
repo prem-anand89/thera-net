@@ -168,7 +168,12 @@ export const MMT_BY_REGION: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const SPECIAL_TESTS_BY_REGION: Readonly<Record<string, readonly string[]>> = {
-  'Head / Face': ['TMJ Click/Crepitus (Palpation)', 'Cranial Nerves (Screen)', 'Dix-Hallpike'],
+  'Head / Face': [
+    'Cervical Flexion–Rotation Test',
+    'Cranial Nerves (Screen)',
+    'TMJ Click/Crepitus (Palpation)',
+    'Dix-Hallpike',
+  ],
   'Cervical Spine': [
     "Spurling's",
     'Cervical distraction',

@@ -2,7 +2,7 @@ import type { RetestItem } from '@/domain/assessment/retest';
 import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
-import { splitByArea } from '@/domain/assessment/areaExamItems';
+import { splitExamItems } from '@/domain/assessment/areaExamItems';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import {
   neuroTone,
@@ -84,6 +84,7 @@ export function ObjectiveSpecialTestsCard({
   heading = 'Special tests',
   retest,
   complaintAreas,
+  problems,
 }: {
   region: string;
   primaryRegion?: RegionKey | '';
@@ -98,6 +99,8 @@ export function ObjectiveSpecialTestsCard({
   retest?: readonly RetestItem[];
   /** The chief complaint's areas: tests for them come first, the rest behind "+ More tests". */
   complaintAreas?: readonly string[];
+  /** Problem tags (e.g. headFaceProblems): matching tests come first, the rest behind "+ More tests". */
+  problems?: readonly string[];
 }) {
   const notifyRemove = useUndoRemove();
   const [showMoreTests, setShowMoreTests] = useState(false);
@@ -398,7 +401,13 @@ export function ObjectiveSpecialTestsCard({
   }
 
   const allSuggestions = suggestionRegion ? (SPECIAL_TESTS_BY_REGION[suggestionRegion] ?? []) : [];
-  const split = splitByArea(allSuggestions, suggestionRegion, complaintAreas);
+  const recordedNames = rows.map((r) => splitRegionPrefix(r.test).display);
+  const split = splitExamItems(allSuggestions, {
+    region: suggestionRegion,
+    areas: complaintAreas,
+    problems,
+    recorded: recordedNames,
+  });
   const suggestions = showMoreTests ? [...split.first, ...split.more] : split.first;
   const activeNames = new Set(entries.map((e) => e.test));
 

@@ -3,6 +3,7 @@ import { Button } from '@/components/Button';
 import {
   ACTIVITY_GROUPS,
   AGGRAVATING_BY_REGION,
+  aggravatingOptionsFor,
   bandFromExact,
   CARDIO_SYMPTOM_OPTIONS,
   deriveSinceFromIsoDate,
@@ -1489,7 +1490,10 @@ export function ChiefComplaintSection({
                 {cc.anatomicalRegion ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {/* The region's movements, then any chosen elsewhere (FM Card 1: from the exam or typed) so they can be taken off here. */}
-                    {withChosen(AGGRAVATING_BY_REGION[cc.anatomicalRegion], pain?.aggravating).map(
+                    {withChosen(
+                      aggravatingOptionsFor(cc.anatomicalRegion, cc.headFaceProblems),
+                      pain?.aggravating
+                    ).map(
                       (mov) => (
                         <ChipButton
                           key={mov}
