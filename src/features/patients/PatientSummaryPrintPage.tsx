@@ -337,8 +337,12 @@ export function PatientSummaryPrintPage() {
       const empty = !edits.blocks || Object.keys(edits.blocks).length === 0;
       const nothing = empty && !(edits.excludeExercises?.length) && !edits.showMemo;
       const next = { ...note, updatedAt: new Date().toISOString() };
-      if (nothing) delete next.patientSummary;
-      else next.patientSummary = edits as Record<string, unknown>;
+      // `null` clears a saved value on the server; the key stays out of the row when there never was one (an older
+      // server column list would reject an unknown key, and sync sends every key it is given).
+      if (nothing) {
+        if (note.patientSummary != null) next.patientSummary = null;
+        else delete next.patientSummary;
+      } else next.patientSummary = edits as Record<string, unknown>;
       await repos.consultationNotes.put(next);
       setEdits(null);
     } catch {
