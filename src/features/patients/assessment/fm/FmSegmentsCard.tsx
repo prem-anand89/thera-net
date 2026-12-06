@@ -565,11 +565,10 @@ export function FmSegmentsCard({
             type="button"
             aria-expanded={adding === 'SiPa'}
             onClick={() => openPicker('SiPa')}
-            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
-              adding === 'SiPa'
+            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${adding === 'SiPa'
                 ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
                 : 'border-dashed border-[var(--teal)] text-[var(--teal)] hover:bg-[var(--teal-light)]'
-            }`}
+              }`}
           >
             + Primary segment
           </Button>
@@ -577,11 +576,10 @@ export function FmSegmentsCard({
             type="button"
             aria-expanded={adding === 'PaConc'}
             onClick={() => openPicker('PaConc')}
-            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
-              adding === 'PaConc'
+            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${adding === 'PaConc'
                 ? 'border-[var(--amber)] bg-[var(--amber-light)] text-[var(--amber-strong)]'
                 : 'border-dashed border-[var(--amber)] text-[var(--amber-strong)] hover:bg-[var(--amber-light)]'
-            }`}
+              }`}
           >
             + Concurrent complaint
           </Button>
@@ -589,11 +587,10 @@ export function FmSegmentsCard({
             type="button"
             aria-expanded={adding === 'Int'}
             onClick={() => openPicker('Int')}
-            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${
-              adding === 'Int'
+            className={`min-h-8 rounded-full border px-3 text-xs font-semibold ${adding === 'Int'
                 ? 'border-[var(--muted)] bg-[var(--paper)] text-[var(--ink)]'
                 : 'border-dashed border-[var(--border)] text-[var(--muted)] hover:border-[var(--muted)] hover:text-[var(--ink)]'
-            }`}
+              }`}
           >
             + Int
           </Button>
