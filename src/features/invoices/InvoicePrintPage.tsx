@@ -203,8 +203,15 @@ export function LineItemsTable({
 }
 
 /** Non-printing prompt above the bill when the clinic has not entered an address yet. */
-export function MissingClinicAddressNotice({ address }: { address: string | null | undefined }) {
-  if ((address ?? '').trim()) return null;
+export function MissingClinicAddressNotice({
+  address,
+  canEditSettings = true,
+}: {
+  address: string | null | undefined;
+  /** Only people who can open Settings see the link; for anyone else it would lead nowhere. */
+  canEditSettings?: boolean;
+}) {
+  if (!canEditSettings || (address ?? '').trim()) return null;
   return (
     <div className="no-print print:hidden mx-auto max-w-3xl px-4 pb-2">
       <Link
@@ -220,7 +227,7 @@ export function MissingClinicAddressNotice({ address }: { address: string | null
 
 export function InvoicePrintPage() {
   const clinic = useClinic();
-  const { canBill, invoicingOnPlan, entitlementsLoading, role } = usePermissions();
+  const { canBill, canEditSettings, invoicingOnPlan, entitlementsLoading, role } = usePermissions();
   // Voiding is admin / front desk only on the server (void_invoice()), whatever
   // invoicing access says; a therapist can issue and amend but not void.
   const canVoid = canBill && (role === 'admin' || role === 'front_desk');
@@ -549,7 +556,7 @@ export function InvoicePrintPage() {
         />
       )}
 
-      <MissingClinicAddressNotice address={clinic.address} />
+      <MissingClinicAddressNotice address={clinic.address} canEditSettings={canEditSettings} />
 
       <div
         ref={contentRef}

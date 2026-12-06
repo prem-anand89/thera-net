@@ -33,6 +33,11 @@ describe('MissingClinicAddressNotice (InvoicePrintPage)', () => {
     expect(screen.getByRole('link', { name: /Add your clinic address and logo/ })).toBeInTheDocument();
   });
 
+  it('renders nothing for someone who cannot edit Settings, even with no address', () => {
+    const { container } = render(<MissingClinicAddressNotice address={null} canEditSettings={false} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('renders nothing once clinic.address is set', () => {
     const { container } = render(<MissingClinicAddressNotice address="1 Main Road" />);
     expect(container).toBeEmptyDOMElement();

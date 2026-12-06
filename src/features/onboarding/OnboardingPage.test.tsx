@@ -6,7 +6,7 @@ import type { OnboardingWizardPhase } from '@/domain/onboarding';
 import type { CatalogTemplateDraft } from '@/domain/onboardingCatalogTemplates';
 
 let mockPhase: OnboardingWizardPhase = 'team';
-let mockDrafts: CatalogTemplateDraft[] = [];
+let mockDrafts: CatalogTemplateDraft[] | null = [];
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -46,7 +46,13 @@ vi.mock('./OnboardingPasswordStep', () => ({
 }));
 
 vi.mock('./ServiceCatalogTemplateEditor', () => ({
-  ServiceCatalogTemplateEditor: () => <div data-testid="service-catalog-editor" />,
+  ServiceCatalogTemplateEditor: ({ drafts }: { drafts?: CatalogTemplateDraft[] }) => (
+    <div data-testid="service-catalog-editor">
+      {drafts?.map((d) => (
+        <span key={d.key}>{d.name}</span>
+      ))}
+    </div>
+  ),
 }));
 
 vi.mock('./onboardingDraftStorage', () => ({
@@ -88,6 +94,15 @@ describe('OnboardingPage layout and buttons', () => {
     expect(wrapper).toHaveClass('max-w-xl', 'rounded-2xl', 'border', 'bg-[var(--surface)]', 'p-4', 'sm:p-8');
     expect(wrapper).not.toHaveClass('tab:max-w-3xl');
     expect(screen.getByText('Services you bill for')).toBeInTheDocument();
+  });
+
+  it('opens Step 3 with the starter set when no draft was saved: no Follow-up Consultation, with the Modality session', () => {
+    mockPhase = 'catalog';
+    mockDrafts = null;
+    render(<OnboardingPage step={3} />);
+    expect(screen.getByText('Initial Consultation')).toBeInTheDocument();
+    expect(screen.getByText('Modality Session (ultrasound / TENS / IFT)')).toBeInTheDocument();
+    expect(screen.queryByText('Follow-up Consultation')).toBeNull();
   });
 
   it('reads "Finish setup" on Step 3 button, formatted with w-full sm:w-auto', () => {
