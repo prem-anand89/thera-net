@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
+import type { RetestItem } from '@/domain/assessment/retest';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
 import type { MmtGrade, RegionKey, Side, StrengthRowV14 } from '@/domain/assessment/payload';
 import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
@@ -104,6 +105,7 @@ export function ObjectiveStrengthCard({
   complaintSide,
   rows,
   previousStrength,
+  retest,
   onChangeRows,
   pinnedIds,
   onTogglePin,
@@ -119,6 +121,8 @@ export function ObjectiveStrengthCard({
   rows: readonly StrengthRowV14[];
   /** Read-only strength rows from the latest earlier completed assessment. */
   previousStrength?: readonly StrengthRowV14[];
+  /** "Re-test from last assessment" requests: empty entries are added (local only, nothing is stored until a value is entered). */
+  retest?: readonly RetestItem[];
   onChangeRows: (next: StrengthRowV14[]) => void;
   pinnedIds?: readonly string[];
   onTogglePin?: (pinId: string, hasName: boolean) => void;
@@ -203,6 +207,27 @@ export function ObjectiveStrengthCard({
       return additions.length ? [...prev, ...additions] : prev;
     });
   }, [rows, resolvedPrimary]);
+
+  // Re-test requests become empty entries once each (removing one is not undone by a later "Add all").
+  const retestDoneRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh = (retest ?? []).filter((i) => !retestDoneRef.current.has(i.name));
+    if (!fresh.length) return;
+    for (const i of fresh) retestDoneRef.current.add(i.name);
+    setEntries((prev) => {
+      const existing = new Set(prev.map((e) => e.name));
+      const additions: StrengthEntry[] = fresh
+        .filter((i) => !existing.has(i.name))
+        .map((i) => ({
+          id: `mmt-${nextIdRef.current++}`,
+          name: i.name,
+          sides: i.single ? (['Value'] as const) : (['R', 'L'] as const),
+          fixedHhd: /grip/i.test(splitRegionPrefix(i.name).display),
+          entryRegion: i.region ?? (resolvedPrimary || undefined),
+        }));
+      return additions.length ? [...prev, ...additions] : prev;
+    });
+  }, [retest, resolvedPrimary]);
 
   // Prune entries belonging to a secondary region that was removed
   useEffect(() => {

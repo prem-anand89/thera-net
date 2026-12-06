@@ -117,7 +117,7 @@ function observationCount(obj: ObjectiveV14): number {
   return findingsSummary({ ...obj, palpation: [] }).length;
 }
 
-function romRowHasValue(row: RomRowV14): boolean {
+export function romRowHasValue(row: RomRowV14): boolean {
   return Boolean(
     row.full ||
     (typeof row.active === 'number' && Number.isFinite(row.active)) ||
@@ -127,7 +127,7 @@ function romRowHasValue(row: RomRowV14): boolean {
   );
 }
 
-function strengthRowHasValue(row: StrengthRowV14): boolean {
+export function strengthRowHasValue(row: StrengthRowV14): boolean {
   const hasGrade = !row.gradeHidden && Boolean(row.grade);
   const hasPeak = typeof row.peak === 'number' && Number.isFinite(row.peak) && row.peak > 0;
   const hasTrials = Boolean(

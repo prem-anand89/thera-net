@@ -1,3 +1,4 @@
+import type { RetestItem } from '@/domain/assessment/retest';
 import { useEffect, useRef, useState } from 'react';
 import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
@@ -81,6 +82,7 @@ export function ObjectiveSpecialTestsCard({
   onChangeRows,
   readOnly,
   heading = 'Special tests',
+  retest,
   complaintAreas,
 }: {
   region: string;
@@ -92,6 +94,8 @@ export function ObjectiveSpecialTestsCard({
   onChangeRows: (next: SpecialTestRow[]) => void;
   readOnly: boolean;
   heading?: string;
+  /** "Re-test from last assessment" requests: empty entries are added (local only, nothing is stored until a result is chosen). */
+  retest?: readonly RetestItem[];
   /** The chief complaint's areas: tests for them come first, the rest behind "+ More tests". */
   complaintAreas?: readonly string[];
 }) {
@@ -153,6 +157,25 @@ export function ObjectiveSpecialTestsCard({
       return additions.length ? [...prev, ...additions] : prev;
     });
   }, [rows, resolvedPrimary]);
+
+  // Re-test requests become empty entries once each (removing one is not undone by a later "Add all").
+  const retestDoneRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh = (retest ?? []).filter((i) => !retestDoneRef.current.has(i.name));
+    if (!fresh.length) return;
+    for (const i of fresh) retestDoneRef.current.add(i.name);
+    setEntries((prev) => {
+      const existing = new Set(prev.map((e) => e.test));
+      const additions: SpecialEntry[] = fresh
+        .filter((i) => !existing.has(i.name))
+        .map((i) => ({
+          id: `st-${nextIdRef.current++}`,
+          test: i.name,
+          entryRegion: i.region ?? (resolvedPrimary || undefined),
+        }));
+      return additions.length ? [...prev, ...additions] : prev;
+    });
+  }, [retest, resolvedPrimary]);
 
   useEffect(() => {
     if (!secondaryRegions) return;

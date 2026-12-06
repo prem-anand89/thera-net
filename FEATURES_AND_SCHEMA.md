@@ -572,6 +572,12 @@ visit; dates use the one-line picker.
   copied into the payload). **Keep** writes the text in and the line hides (as it does once the field has text, when there
   was no previous value, or on read-only notes). The precautions line uses the amber warning tokens and is offered even
   while the Precautions toggle is closed (Keep opens it).
+- **Re-test from last assessment (C7, 2026-12-06):** on an editable follow-up, Objective shows a "From last assessment (dd/mm)" strip
+  (`ObjectiveRetestStrip`, items from `retestItems()` in `src/domain/assessment/retest.ts`) offering the ROM movements, strength
+  groups and special tests that HAD data last time, as `+ Add all` and one chip each (hidden once added or already present with
+  data). Adding creates NAME-ONLY local rows in the Objective cards (the previous value shows as "last: 110°"); nothing is written
+  to the payload until a value is entered, so a blank row never prints or counts toward "Objective done". Not offered on initial
+  assessments or read-only notes.
 - **Visit Snapshot** (`AssessmentRightRail`) computes nothing itself: a positive red flag first (rust, short name and
   action), Active precautions from `safetyAlerts`, the working impression with prognosis, key findings (positive tests
   in rust), pinned measures by name with today's values (`pinnedMeasures`), the first goal with "+N more goals" and the

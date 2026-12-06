@@ -12,7 +12,9 @@ import type {
   StrengthRowV14,
 } from '@/domain/assessment/payload';
 import { orderByArea } from '@/domain/assessment/areaExamItems';
+import { retestItems, retestKey, type RetestItem } from '@/domain/assessment/retest';
 import { ExamAreaSelect } from './ExamAreaSelect';
+import { ObjectiveRetestStrip } from './ObjectiveRetestStrip';
 import { cleanAreas, neighbourRegions, regionsForAreas } from '@/domain/assessment/complaintAreas';
 import type { ComplaintAreaKey } from '@/domain/assessment/payload';
 import { alsoAssessChips } from '@/domain/assessment/regionNeighbours';
@@ -108,16 +110,30 @@ export function ObjectiveSection({
   onChange,
   readOnly,
   previous,
+  previousDate,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Latest earlier completed assessment (read-only reference for ROM & strength "last: …"). */
   previous?: AssessmentPayloadV14 | null;
+  /** YYYY-MM-DD the previous assessment was saved, for the "From last assessment (dd/mm)" strip. */
+  previousDate?: string | null;
 }) {
   const primaryRegion = payload.chiefComplaint.anatomicalRegion || '';
   const complaintSide = payload.chiefComplaint.side;
   const obj = payload.objective;
+
+  // "Re-test from last assessment": names added this session (the cards turn them into empty local rows).
+  const [retestAdded, setRetestAdded] = useState<RetestItem[]>([]);
+  const retestOffer = useMemo(
+    () =>
+      readOnly || payload.noteMode !== 'followup'
+        ? []
+        : retestItems(previous, obj).filter((i) => !retestAdded.some((a) => retestKey(a) === retestKey(i))),
+    [readOnly, payload.noteMode, previous, obj, retestAdded]
+  );
+  const retestFor = (kind: RetestItem['kind']) => retestAdded.filter((i) => i.kind === kind);
 
   // Shared region preview when Chief Complaint region is unset (never mutates Chief Complaint)
   const [previewRegion, setPreviewRegion] = useState<string>('');
@@ -807,6 +823,14 @@ export function ObjectiveSection({
         </FieldRow>
       </Block>
 
+      {!readOnly && (
+        <ObjectiveRetestStrip
+          items={retestOffer}
+          previousDate={previousDate}
+          onAdd={(added) => setRetestAdded((cur) => [...cur, ...added])}
+        />
+      )}
+
       {/* Which region new rows go to: sits right above the cards it controls (only when another region is examined). */}
       {secondaryRegions.length > 0 && (
         <div
@@ -847,6 +871,7 @@ export function ObjectiveSection({
         complaintSide={complaintSide}
         rows={obj.rom ?? []}
         previousRom={previous?.objective.rom}
+        retest={retestFor('rom')}
         onChangeRows={(next: RomRowV14[]) => patchObjective((cur) => ({ ...cur, rom: next }))}
         pinnedIds={pinnedIds}
         onTogglePin={handleTogglePin}
@@ -863,6 +888,7 @@ export function ObjectiveSection({
         complaintSide={complaintSide}
         rows={obj.strength ?? []}
         previousStrength={previous?.objective.strength}
+        retest={retestFor('strength')}
         onChangeRows={(next: StrengthRowV14[]) =>
           patchObjective((cur) => ({ ...cur, strength: next }))
         }
@@ -879,6 +905,7 @@ export function ObjectiveSection({
         secondaryRegions={secondaryRegions}
         complaintSide={complaintSide}
         rows={obj.specialTests ?? []}
+        retest={retestFor('test')}
         onChangeRows={(next) => patchObjective((cur) => ({ ...cur, specialTests: next }))}
         readOnly={readOnly}
         complaintAreas={complaintAreas}
