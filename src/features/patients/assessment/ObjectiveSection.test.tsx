@@ -1176,4 +1176,20 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       incisionStatus: 'Clean & dry',
     });
   });
+
+  it('keeps a blank "+ Custom level" row and the spaces typed in the incision note (C8 fix)', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Swelling / girth & incision' }));
+    const block = screen.getByTestId('objective-block-swelling');
+    fireEvent.click(within(block).getByRole('button', { name: /Custom level/ }));
+    expect(within(block).getByLabelText('Girth L 1')).toBeTruthy();
+
+    const note = within(block).getByLabelText('Incision or scar note') as HTMLInputElement;
+    fireEvent.change(note, { target: { value: 'staples ' } });
+    expect(note.value).toBe('staples ');
+    fireEvent.change(note, { target: { value: 'staples intact' } });
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.swellingIncision?.incisionNote).toBe('staples intact');
+    expect(p.objective.swellingIncision?.girth).toHaveLength(1);
+  });
 });

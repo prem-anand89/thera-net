@@ -139,19 +139,20 @@ function hasSwellingData(sw: SwellingIncisionV14 | undefined): boolean {
   );
 }
 
+/**
+ * Keeps the card's state as typed: a just-added (blank) girth row must stay so it can be filled in, and the incision note
+ * keeps its spaces while the therapist types. Blank rows and padding are dropped where the data is read (print, counts).
+ */
 function cleanSwelling(sw: SwellingIncisionV14): SwellingIncisionV14 | undefined {
-  const girth = (sw.girth ?? []).filter(
-    (g) => g.level.trim() || g.left !== undefined || g.right !== undefined
-  );
-  const note = sw.incisionNote?.trim() || undefined;
   const out: SwellingIncisionV14 = {
-    ...(girth.length ? { girth } : {}),
+    ...(sw.girth?.length ? { girth: sw.girth } : {}),
     ...(sw.sweepTest ? { sweepTest: sw.sweepTest } : {}),
     ...(sw.incisionStatus ? { incisionStatus: sw.incisionStatus } : {}),
-    ...(note ? { incisionNote: note } : {}),
+    ...(sw.incisionNote ? { incisionNote: sw.incisionNote } : {}),
   };
   return hasSwellingData(out) ? out : undefined;
 }
+
 export function ObjectiveSection({
   payload,
   onChange,
