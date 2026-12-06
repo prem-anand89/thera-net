@@ -524,6 +524,10 @@ describe('Notes tab and visit rows (no sidebar)', () => {
   });
 
   it('opens the Notes tab with all notes, session log / insurer packet links, and the batch link', () => {
+    // The batch link only covers recent visits, so pin "today" next to the fixed visit dates (it broke once the
+    // calendar moved past them). The suite's afterEach restores real timers.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-10T12:00:00Z'));
     liveVisits = [visit('v1', { clinicalStatus: 'pending', visitDate: '2026-11-08' }), visit('v2', { clinicalStatus: 'pending', visitDate: '2026-11-07' })];
     liveNotes = [nt('n1')];
     searchState = { view: 'notes' };

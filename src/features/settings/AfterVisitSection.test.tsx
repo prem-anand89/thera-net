@@ -13,6 +13,8 @@ vi.mock('@/services', () => ({
   repos: { clinics: { get: async () => clinicRef.current, put: (row: Partial<Clinic>) => put(row) } },
   visitService: { recomputeUninvoicedSplits: async () => ({ updated: 0 }) },
 }));
+// Without Supabase env (CI has no .env) toFriendlyMessage answers every error with the offline message.
+vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
 
 import { AfterVisitSection } from './ClinicSections';
@@ -139,7 +141,7 @@ describe('Booking link', () => {
 
     put.mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint "clinics_booking_slug_key"' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/already taken by another clinic/i, undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText(/already taken by another clinic/i)).toBeInTheDocument();
   });
 });
 
