@@ -4464,6 +4464,31 @@ Attribution Audit tab (`/insights?tab=audit`). Only `MonthlyStatementPage`
 passes it — the print surfaces (`MonthlyLedgerPrintPage`,
 `MonthlyPerformanceReportPage`) have no in-app navigation to link to.
 
+### 11. Assessment layers and the method-module contract (decided 2026-12-06; read before adding VM, CST or Neuro)
+
+**Three layers.**
+1. **Core:** the seven sections, always present. The only place complaint, history and safety facts are stored.
+2. **Focus lenses** (MSK, Neuro, Cardio, Internal; later Vestibular, Pelvic, Paediatric): change what shows *inside* Core (Objective blocks, scales, wording, hints). They never add tabs and are carried on re-assessment (`buildFreshAssessment`).
+3. **Method modules** (FM now; VM and CST later): tabs with their own cards, added per note, optionally gated by the `advancedModules` plan feature.
+
+**Every method module must:**
+1. **Store** its data under `payload.modules.<id>` (assessment) and `payload.<id>` (session), through `read<Id>` / `with<Id>` / `clean<Id>` helpers. FM's legacy `payload.fm` is the only exception and stays readable. Session-level fields (`sessionResponse`, `sinceLast`) belong to `SessionNotePayload`, mapped by adapters (like `RESPONSE_TO_SESSION`); a module never duplicates them or writes them back to the assessment.
+2. **Read Core facts through a bridge** (as `fmBridge` does); never copy them.
+3. **Count treated work as treatment everywhere it is checked:** completion (`hasIntervention`), the session log, the note summary, `SessionContextCard`, via an `<id>TreatmentLine()` helper.
+4. **Session pop-up:** work inside the session-note pop-up, saying which assessment and date its facts come from, or that the assessment is still a draft.
+5. **Print:** a print block and a one-line summary.
+6. **Re-assessment:** carry structure, never scores (FM keeps rows and drops `vrs`).
+7. **Earlier visits:** read by clinical date, not save time. The same applies to historical grids and logs and to "last score" lookups (`latestEpisodePain`, tracked symptoms).
+8. **Remove:** offer Undo and make the removal stick. FM uses `fmDismissed?: boolean`; the convention for future modules is `dismissedModules?: string[]` (`fmDismissed` is not migrated until a second module needs it). Undo is granular: removing a module or sub-item restores only what was removed (`restoreCells`, `restoreFmKeys`), never edits made since.
+9. **Pure domain boundary:** `src/domain/<id>/` never imports Dexie, Supabase or service hooks.
+10. **Read-only and non-mutating Core links:** a completed note never mutates on open; a module never auto-ticks Core treatments or Impression (derived read-only lines only).
+11. **Print audience:** each module's print block declares whether it prints in `insurer` packets or clinical-only (`PrintContext.audience`).
+12. **Tests** covering each item above.
+
+**Objective item metadata** (`areaExamItems.ts`, `splitExamItems`): every exam item may declare `regions`, `areas?` (`EXAM_ITEM_AREAS`), `problems?` (`EXAM_ITEM_PROBLEMS`), `lenses?`, `ages?` (`child | adult | older`, read from `Patient.age`) and `settings?` (`clinic | home | ipd | tele`, read from `Episode.careSetting`). One filter decides what shows. An untagged dimension matches everything (narrowing is opt-in), and an item with a recorded result is never hidden. Today `regions`, `areas` and `problems` are implemented; `lenses`, `ages` and `settings` are the agreed shape for later.
+
+**Deferred, made possible by this structure:** age-aware scales and a falls screen over 65; care-setting wording (IPD and home levels, telehealth "not tested (remote)"); an optional ICD-10 code on the working diagnosis (needs a code list first).
+
 ---
 
 ## Deferred Ideas
