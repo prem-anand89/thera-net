@@ -601,4 +601,36 @@ describe('SessionNoteEditor — Fascial Manipulation block', () => {
       { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 4, previousValue: 7 },
     ]);
   });
+
+  it("a reopened draft keeps its own previous → value trend even when later sessions recorded another value (C10 fix)", async () => {
+    const a = mockNotes[0].assessmentPayload as Record<string, unknown>;
+    a.chiefComplaint = {
+      ...(a.chiefComplaint as Record<string, unknown>),
+      trackedSymptoms: [{ id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 7 }],
+    };
+    // A completed session recorded 2 after this visit's snapshot was taken: the episode-latest value is 2.
+    (mockNotes[1].assessmentPayload as Record<string, unknown>).trackedSymptoms = [
+      { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 2 },
+    ];
+    mockOpenDraft = {
+      ...mockNotes[1],
+      id: 'd-ts',
+      visitId: 'v1',
+      status: 'draft',
+      assessmentPayload: {
+        version: '1.1',
+        kind: 'session',
+        enrollmentId: 'enr-1',
+        noteDepth: 'visit',
+        subjective: { painNrs: null, oneLiner: '' },
+        intervention: { treatments: [] },
+        trackedSymptoms: [
+          { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 4, previousValue: 7 },
+        ],
+      },
+    } as ConsultationNote;
+    render(<SessionNoteEditorPage />);
+    const box = await screen.findByTestId('session-tracked-symptoms');
+    expect(within(box).getByTestId('session-tracked-trend').textContent).toBe('7 → 4');
+  });
 });

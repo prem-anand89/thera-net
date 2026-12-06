@@ -76,6 +76,19 @@ export function sessionDetailLine(payload: SessionNotePayload): string {
         .join('; ')}`
     );
   }
+  const tracked = (payload.trackedSymptoms ?? []).filter(
+    (t) => t.label?.trim() && typeof t.value === 'number'
+  );
+  if (tracked.length > 0) {
+    parts.push(
+      `Symptoms: ${tracked
+        .map((t) => {
+          const unit = t.measure === 'per-week' ? '/wk' : '(0–10)';
+          return `${t.label} ${typeof t.previousValue === 'number' ? `${t.previousValue} → ` : ''}${t.value} ${unit}`;
+        })
+        .join('; ')}`
+    );
+  }
   if (payload.sessionResponse) parts.push(`Response: ${RESPONSE_LABEL.get(payload.sessionResponse)}`);
   if (payload.intervention.progression) parts.push(`Progression: ${PROGRESSION_LABEL.get(payload.intervention.progression)}`);
   if (payload.hepAdherence) parts.push(`HEP: ${HEP_LABEL.get(payload.hepAdherence)}`);

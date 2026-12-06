@@ -109,6 +109,24 @@ describe('SessionLogContent', () => {
   });
 });
 
+describe('tracked symptoms in the session log (C10)', () => {
+  it('prints each recorded symptom as previous → value, and nothing for an unrecorded one', () => {
+    const p = {
+      ...emptySessionPayload('enr-1'),
+      trackedSymptoms: [
+        { id: 'a', label: 'Bloating after meals', measure: '0-10', value: 4, previousValue: 7 },
+        { id: 'b', label: 'Night waking', measure: 'per-week', value: 2 },
+        { id: 'c', label: 'Not recorded today', measure: '0-10' },
+      ],
+    };
+    const line = sessionDetailLine(p as never);
+    expect(line).toContain('Symptoms: Bloating after meals 7 → 4 (0–10); Night waking 2 /wk');
+    expect(line).not.toContain('Not recorded today');
+    renderLog([sessionNote('s1', '2026-11-10T09:00:00Z', p)]);
+    expect(screen.getByText('Session details')).toBeInTheDocument();
+  });
+});
+
 describe('buildSessionLog dates (A5, A8)', () => {
   it('orders and dates by the visit date, and reads an unlinked note in the clinic zone', () => {
     const early = sessionNote('s-late-edit', '2026-12-01T08:00:00Z', visitPayload, { visitId: 'v1' });

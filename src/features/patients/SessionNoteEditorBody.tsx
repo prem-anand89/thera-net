@@ -650,7 +650,8 @@ export function SessionNoteEditorView({
                       {items.map((item) => {
                         const cur = recorded.find((r) => r.id === item.id);
                         const todayVal = cur?.value;
-                        const prevVal = item.lastValue ?? cur?.previousValue;
+                        // This visit's own saved snapshot wins, so a completed or older note keeps its true previous → value trend.
+                        const prevVal = cur?.previousValue ?? item.lastValue;
                         const unit = item.measure === 'per-week' ? '/wk' : '(0–10)';
                         const trend =
                           typeof todayVal === 'number' && typeof prevVal === 'number'
