@@ -2000,6 +2000,7 @@ function AssessmentEditorInner() {
               <ImpressionSection
                 payload={editor.payload}
                 previous={editor.previous ?? null}
+                previousDate={editor.previousDate ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
                 onJump={jumpTo}

@@ -20,11 +20,13 @@ afterEach(cleanup);
 function Harness({
   initial,
   previous,
+  previousDate,
   readOnly = false,
   onJump,
 }: {
   initial?: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
+  previousDate?: string | null;
   readOnly?: boolean;
   onJump?: (key: string) => void;
 }) {
@@ -35,6 +37,7 @@ function Harness({
         <ImpressionSection
           payload={payload}
           previous={previous}
+          previousDate={previousDate}
           onChange={(updater) => setPayload(updater)}
           readOnly={readOnly}
           onJump={onJump}
@@ -526,5 +529,43 @@ describe('ImpressionSection — Fascial Manipulation line', () => {
     };
     render(<Harness initial={p} />);
     expect(screen.getByTestId('impression-fm').textContent).toBe('Fascial ManipulationLa sequence · R — 2 points, 1 treated');
+  });
+});
+
+describe('ImpressionSection — "last:" lines (A2)', () => {
+  const prev = emptyPayloadV14();
+  prev.impression = { workingDiagnosis: 'Lateral elbow tendinopathy', precautions: 'No HVLA, osteoporosis' };
+
+  it('shows last diagnosis and precautions with the date under empty fields, without copying them', () => {
+    render(<Harness previous={prev} previousDate="2026-10-12" />);
+    expect(screen.getByTestId('impression-last-diagnosis').textContent).toContain('Lateral elbow tendinopathy');
+    expect(screen.getByTestId('impression-last-diagnosis').textContent).toContain('last (');
+    expect(screen.getByTestId('impression-last-precautions').textContent).toContain('No HVLA, osteoporosis');
+    const json = JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}') as AssessmentPayloadV14;
+    expect(json.impression).toBeUndefined();
+  });
+
+  it('Keep copies the text in and the line hides', () => {
+    render(<Harness previous={prev} previousDate="2026-10-12" />);
+    fireEvent.click(within(screen.getByTestId('impression-last-diagnosis')).getByRole('button', { name: 'Keep' }));
+    fireEvent.click(within(screen.getByTestId('impression-last-precautions')).getByRole('button', { name: 'Keep' }));
+    const json = JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}') as AssessmentPayloadV14;
+    expect(json.impression).toEqual({ workingDiagnosis: 'Lateral elbow tendinopathy', precautions: 'No HVLA, osteoporosis' });
+    expect(screen.queryByTestId('impression-last-diagnosis')).toBeNull();
+    expect(screen.queryByTestId('impression-last-precautions')).toBeNull();
+  });
+
+  it('hides when the field has text, there is no previous value, or the note is read-only', () => {
+    const typed = emptyPayloadV14();
+    typed.impression = { workingDiagnosis: 'Something', precautions: 'Careful' };
+    const { unmount } = render(<Harness initial={typed} previous={prev} />);
+    expect(screen.queryByTestId('impression-last-diagnosis')).toBeNull();
+    expect(screen.queryByTestId('impression-last-precautions')).toBeNull();
+    unmount();
+    const { unmount: u2 } = render(<Harness previous={emptyPayloadV14()} />);
+    expect(screen.queryByTestId('impression-last-diagnosis')).toBeNull();
+    u2();
+    render(<Harness previous={prev} readOnly />);
+    expect(screen.queryByTestId('impression-last-diagnosis')).toBeNull();
   });
 });

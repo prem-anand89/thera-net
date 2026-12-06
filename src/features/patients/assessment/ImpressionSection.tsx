@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { diagnosisChips } from '@/domain/assessment/diagnosisSuggestions';
 import { keyFindings } from '@/domain/assessment/keyFindings';
+import { formatDateDM } from '@/domain/fiscalYear';
 import { readFm } from '@/domain/fm/fmPayload';
 import { fmSummaryLine } from '@/domain/fm/fmPrint';
 import type { AssessmentPayloadV14, ImpressionV14, RegionKey } from '@/domain/assessment/payload';
@@ -66,12 +67,15 @@ function hasAnyImpressionData(imp?: ImpressionV14): boolean {
 export function ImpressionSection({
   payload,
   previous,
+  previousDate,
   onChange,
   readOnly,
   onJump,
 }: {
   payload: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
+  /** YYYY-MM-DD the previous assessment was saved; shown in the "last (12 Oct):" lines. */
+  previousDate?: string | null;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   onJump?: (key: AssessmentSectionKey) => void;
@@ -142,6 +146,13 @@ export function ImpressionSection({
     // to the old exam, so neither is copied (Claude review, 2026-11-26).
     return patch;
   }, [prevImp, imp]);
+
+  // "last:" lines: last time's value shown under an EMPTY field, never copied in until Keep is tapped.
+  const lastWhen = previousDate ? ` (${formatDateDM(previousDate)})` : '';
+  const lastDiagnosis =
+    !readOnly && !imp?.workingDiagnosis?.trim() ? (prevImp?.workingDiagnosis?.trim() ?? '') : '';
+  const lastPrecautions =
+    !readOnly && !imp?.precautions?.trim() ? (prevImp?.precautions?.trim() ?? '') : '';
 
   const canCarryForward = Object.keys(carryPatch).length > 0;
 
@@ -307,6 +318,23 @@ export function ImpressionSection({
               placeholder={diagnosisPlaceholder}
               className={assessmentInputCls}
             />
+            {lastDiagnosis && (
+              <p
+                data-testid="impression-last-diagnosis"
+                className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]"
+              >
+                <span>
+                  last{lastWhen}: {lastDiagnosis}
+                </span>
+                <Button
+                  type="button"
+                  onClick={() => patchImpression({ workingDiagnosis: lastDiagnosis })}
+                  className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--teal-strong)] hover:border-[var(--teal)]"
+                >
+                  Keep
+                </Button>
+              </p>
+            )}
             {!readOnly && templateLabel && !imp?.workingDiagnosis?.trim() && (
               <div>
                 <ChipButton
@@ -397,6 +425,26 @@ export function ImpressionSection({
                   {safetyReminderItems.join(' · ')}
                 </p>
               )}
+              {lastPrecautions && (
+                <p
+                  data-testid="impression-last-precautions"
+                  className="flex flex-wrap items-center gap-1.5 border-l-2 border-[var(--amber)] pl-2.5 text-xs font-semibold text-[var(--amber-strong)]"
+                >
+                  <span>
+                    last{lastWhen}: {lastPrecautions}
+                  </span>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      patchImpression({ precautions: lastPrecautions });
+                      setShowPrecautions(true);
+                    }}
+                    className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--amber-strong)] hover:bg-[var(--amber-light)]"
+                  >
+                    Keep
+                  </Button>
+                </p>
+              )}
               <textarea
                 ref={precautionsRef}
                 id="imp-precautions"
@@ -412,12 +460,34 @@ export function ImpressionSection({
         ) : (
           <FieldRow label="Precautions / contraindications">
             {!readOnly ? (
-              <InlinePlusToggle
-                open={false}
-                label="Precautions"
-                count={imp?.precautions?.trim() ? 1 : 0}
-                onToggle={() => setShowPrecautions(true)}
-              />
+              <div className="flex flex-col gap-1.5">
+                <InlinePlusToggle
+                  open={false}
+                  label="Precautions"
+                  count={imp?.precautions?.trim() ? 1 : 0}
+                  onToggle={() => setShowPrecautions(true)}
+                />
+                {lastPrecautions && (
+                  <p
+                    data-testid="impression-last-precautions"
+                    className="flex flex-wrap items-center gap-1.5 border-l-2 border-[var(--amber)] pl-2.5 text-xs font-semibold text-[var(--amber-strong)]"
+                  >
+                    <span>
+                      last{lastWhen}: {lastPrecautions}
+                    </span>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        patchImpression({ precautions: lastPrecautions });
+                        setShowPrecautions(true);
+                      }}
+                      className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--amber-strong)] hover:bg-[var(--amber-light)]"
+                    >
+                      Keep
+                    </Button>
+                  </p>
+                )}
+              </div>
             ) : (
               <span className="text-xs text-[var(--muted)]">None recorded</span>
             )}

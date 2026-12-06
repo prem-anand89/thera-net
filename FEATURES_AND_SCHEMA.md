@@ -562,6 +562,11 @@ visit; dates use the one-line picker.
   rust. On a re-assessment "Previous: diagnosis · irritability · prognosis" with **Carry forward**, which fills only
   those three fields when empty — never precautions (often time-limited) or reasoning — and Undo reverses it (the
   Undo toast takes a verb: "Carried forward …").
+- **"last:" lines (A2, 2026-12-06):** on a re-assessment, under an EMPTY Working diagnosis and an empty Precautions
+  field, Impression shows `last (dd/mm): <text>  [Keep]` from `FreshAssessment.previous` / `previousDate` (nothing is
+  copied into the payload). **Keep** writes the text in and the line hides (as it does once the field has text, when there
+  was no previous value, or on read-only notes). The precautions line uses the amber warning tokens and is offered even
+  while the Precautions toggle is closed (Keep opens it).
 - **Visit Snapshot** (`AssessmentRightRail`) computes nothing itself: a positive red flag first (rust, short name and
   action), Active precautions from `safetyAlerts`, the working impression with prognosis, key findings (positive tests
   in rust), pinned measures by name with today's values (`pinnedMeasures`), the first goal with "+N more goals" and the
