@@ -18,7 +18,7 @@ const signals: SetupSignals = {
   hasTherapist: true,
   teamInvited: true,
   therapistsLinked: true,
-  visitLogged: true,
+  visitLogged: false,
   backedUp: false,
   unlinkedTherapistCount: 0,
   catalogEmpty: false,
@@ -44,8 +44,8 @@ afterEach(() => {
 describe('SetupPage', () => {
   it('shows progress and marks the first unfinished step as next', () => {
     render(<SetupPage />);
-    expect(screen.getByText(/6 of 9 done/)).toBeInTheDocument();
-    expect(screen.getByText('Next: Wait for Synced before invoicing')).toBeInTheDocument();
+    expect(screen.getByText(/5 of 6 done/)).toBeInTheDocument();
+    expect(screen.getByText('Next: Log your first real visit')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Essentials' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Your first week' })).toBeInTheDocument();
   });

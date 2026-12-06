@@ -96,22 +96,41 @@ describe('summarizeSetup', () => {
   it('starts a fresh clinic at 0 with the profile as next', () => {
     const p = summarizeSetup(steps, none, new Set());
     expect(p.done).toBe(0);
-    expect(p.total).toBe(9);
+    expect(p.total).toBe(6);
     expect(p.next?.id).toBe('clinic-profile');
     expect(p.steps.filter((s) => s.status === 'next')).toHaveLength(1);
   });
 
-  it('counts auto steps from signals and manual steps from stored ticks', () => {
-    const p = summarizeSetup(steps, established, new Set(['wait-synced']));
-    expect(p.done).toBe(8);
-    expect(p.next?.id).toBe('clinical-notes');
-    const all = summarizeSetup(steps, established, new Set(['wait-synced', 'clinical-notes']));
-    expect(all.allDone).toBe(true);
-    expect(all.next).toBeNull();
+  it('moves wait-synced, clinical-notes and backup to optional while preserving stored ticks for existing clinics', () => {
+    for (const id of ['wait-synced', 'clinical-notes', 'backup']) {
+      expect(steps.find((s) => s.id === id)?.group).toBe('optional');
+    }
+    // An existing clinic with all required signals finishes setup even without ticking manual optional steps
+    const p = summarizeSetup(steps, { ...established, backedUp: false }, new Set());
+    expect(p.allDone).toBe(true);
+    expect(p.done).toBe(6);
+    expect(p.total).toBe(6);
+    expect(p.next).toBeNull();
+    // Existing stored manual ticks are preserved (never reset)
+    const ticked = summarizeSetup(steps, established, new Set(['wait-synced', 'clinical-notes']));
+    expect(ticked.steps.find((s) => s.id === 'wait-synced')?.status).toBe('done');
+    expect(ticked.steps.find((s) => s.id === 'clinical-notes')?.status).toBe('done');
+    expect(ticked.steps.find((s) => s.id === 'backup')?.status).toBe('done');
+  });
+
+  it('required step totals per plan reflect only essentials + log-visit', () => {
+    // Clinic / Clinic+ (multi-login, invoicing)
+    expect(summarizeSetup(buildSetupSteps(false, true, false), none, new Set()).total).toBe(6);
+    // Clinic / Clinic+ at login cap
+    expect(summarizeSetup(buildSetupSteps(false, true, true), none, new Set()).total).toBe(4);
+    // Solo (one-login, invoicing)
+    expect(summarizeSetup(buildSetupSteps(true, true, false), none, new Set()).total).toBe(5);
+    // Lite (one-login, no invoicing)
+    expect(summarizeSetup(buildSetupSteps(true, false, false), none, new Set()).total).toBe(4);
   });
 
   it('does not let optional steps block completion or become next', () => {
-    const p = summarizeSetup(steps, established, new Set(['wait-synced', 'clinical-notes']));
+    const p = summarizeSetup(steps, established, new Set());
     expect(p.steps.find((s) => s.id === 'billing')?.status).toBe('pending');
     expect(p.done).toBe(p.total);
   });
@@ -262,7 +281,7 @@ describe('set-password step', () => {
     const step = steps.find((s) => s.id === 'set-password')!;
     expect(step.group).toBe('optional');
     expect(step.why).toContain('My account');
-    expect(summarizeSetup(steps, established, new Set(['wait-synced', 'clinical-notes'])).allDone).toBe(true);
-    expect(summarizeSetup(steps, none, new Set()).total).toBe(9);
+    expect(summarizeSetup(steps, established, new Set()).allDone).toBe(true);
+    expect(summarizeSetup(steps, none, new Set()).total).toBe(6);
   });
 });

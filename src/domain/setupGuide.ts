@@ -143,7 +143,7 @@ export function buildSetupSteps(seatLimited: boolean, canInvoice: boolean, login
     },
     {
       id: 'wait-synced',
-      group: 'first-week',
+      group: 'optional',
       title: 'Wait for Synced before invoicing',
       why: canInvoice
         ? 'Visits save offline, but invoice numbers need a connection. Issue invoices only when the badge reads Synced.'
@@ -151,7 +151,7 @@ export function buildSetupSteps(seatLimited: boolean, canInvoice: boolean, login
     },
     {
       id: 'clinical-notes',
-      group: 'first-week',
+      group: 'optional',
       title: 'Decide on clinical notes',
       why: 'Start with one willing therapist rather than the whole team.',
       link: { kind: 'settings', tab: 'general', card: 'after-visit' },
@@ -159,7 +159,7 @@ export function buildSetupSteps(seatLimited: boolean, canInvoice: boolean, login
     },
     {
       id: 'backup',
-      group: 'first-week',
+      group: 'optional',
       title: 'Take a backup',
       why: 'Export once after your first real day, so you know the restore path.',
       link: { kind: 'settings', tab: 'account' },
