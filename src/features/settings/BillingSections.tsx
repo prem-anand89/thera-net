@@ -14,7 +14,6 @@ type BillingFields = Pick<
   Clinic,
   | 'gstNo'
   | 'invoicingAccess'
-  | 'ipInvoicePrefix'
 >;
 
 export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
@@ -23,30 +22,9 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
       (c) => ({
         gstNo: c.gstNo,
         invoicingAccess: c.invoicingAccess ?? 'everyone',
-        ipInvoicePrefix: c.ipInvoicePrefix ?? null,
       }),
       onDirtyChange
     );
-
-  const hasIp = clinicDepartments(clinic).includes('ward');
-  const prefix = clinic.invoicePrefix ?? '';
-  const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
-
-  const rawIpPrefix = form.ipInvoicePrefix ?? '';
-  const trimmedIpPrefix = rawIpPrefix.trim().toUpperCase();
-  let ipPrefixError: string | null = null;
-  if (hasIp && trimmedIpPrefix !== '') {
-    if (!/^[A-Z0-9]{2,10}$/.test(trimmedIpPrefix)) {
-      ipPrefixError = 'Use 2–10 letters or digits (no spaces or slashes)';
-    } else if (trimmedIpPrefix === prefix.trim().toUpperCase()) {
-      ipPrefixError = 'IP invoice prefix must differ from the main invoice prefix';
-    }
-  }
-
-  async function saveBilling() {
-    if (ipPrefixError) return;
-    await save();
-  }
 
   return (
     <SectionCard
@@ -54,7 +32,7 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
       title="Invoicing"
     >
       <fieldset disabled={busy} className="contents">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field
             label={
               <>
@@ -94,28 +72,6 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
               <option value="billing_staff">Front desk and admins only</option>
             </select>
           </Field>
-          {hasIp && (
-            <Field
-              label="IP invoice prefix (optional)"
-              hint={`Sample IP invoice number: ${effectiveIpInvoicePrefix({ invoicePrefix: prefix, ipInvoicePrefix: trimmedIpPrefix })}/${currentFy.label}/0001. Leave blank to use ${prefix}IP.`}
-            >
-              <input
-                className={inputCls}
-                maxLength={10}
-                placeholder={`${prefix}IP`}
-                value={form.ipInvoicePrefix ?? ''}
-                onChange={(e) => {
-                  const val = e.target.value.toUpperCase().trim();
-                  set({ ipInvoicePrefix: val === '' ? null : val });
-                }}
-              />
-              {ipPrefixError && (
-                <p role="alert" className="mt-1 text-hint text-[var(--rust)]">
-                  {ipPrefixError}
-                </p>
-              )}
-            </Field>
-          )}
         </div>
 
       </fieldset>
@@ -129,11 +85,80 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
           dirty={dirty}
           saved={saved}
           busy={busy}
-          onSave={() => void saveBilling()}
-          saveDisabled={Boolean(ipPrefixError)}
+          onSave={() => void save()}
           onCancel={() => {
             cancel();
           }}
+          error={error}
+        />
+      )}
+    </SectionCard>
+  );
+}
+
+type IpInvoicePrefixFields = Pick<Clinic, 'ipInvoicePrefix'>;
+
+/** Inpatient invoice prefix — lives under Payments & billing → Advanced, shown only when the clinic has the ward department. */
+export function IpInvoicePrefixSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+  const { clinic, form, set, save, cancel, dirty, saved, busy, error, showSaveBar } =
+    useClinicSectionForm<IpInvoicePrefixFields>(
+      (c) => ({ ipInvoicePrefix: c.ipInvoicePrefix ?? null }),
+      onDirtyChange
+    );
+
+  const hasIp = clinicDepartments(clinic).includes('ward');
+  if (!hasIp) return null;
+
+  const prefix = clinic.invoicePrefix ?? '';
+  const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
+  const rawIpPrefix = form.ipInvoicePrefix ?? '';
+  const trimmedIpPrefix = rawIpPrefix.trim().toUpperCase();
+  let ipPrefixError: string | null = null;
+  if (trimmedIpPrefix !== '') {
+    if (!/^[A-Z0-9]{2,10}$/.test(trimmedIpPrefix)) {
+      ipPrefixError = 'Use 2–10 letters or digits (no spaces or slashes)';
+    } else if (trimmedIpPrefix === prefix.trim().toUpperCase()) {
+      ipPrefixError = 'IP invoice prefix must differ from the main invoice prefix';
+    }
+  }
+
+  async function saveIpPrefix() {
+    if (ipPrefixError) return;
+    await save();
+  }
+
+  return (
+    <SectionCard id="settings-card-billing-ip-prefix" title="Inpatient invoice prefix">
+      <fieldset disabled={busy} className="contents">
+        <Field
+          label="IP invoice prefix (optional)"
+          hint={`Sample IP invoice number: ${effectiveIpInvoicePrefix({ invoicePrefix: prefix, ipInvoicePrefix: trimmedIpPrefix })}/${currentFy.label}/0001. Leave blank to use ${prefix}IP.`}
+        >
+          <input
+            className={inputCls}
+            maxLength={10}
+            placeholder={`${prefix}IP`}
+            value={form.ipInvoicePrefix ?? ''}
+            onChange={(e) => {
+              const val = e.target.value.toUpperCase().trim();
+              set({ ipInvoicePrefix: val === '' ? null : val });
+            }}
+          />
+          {ipPrefixError && (
+            <p role="alert" className="mt-1 text-hint text-[var(--rust)]">
+              {ipPrefixError}
+            </p>
+          )}
+        </Field>
+      </fieldset>
+      {showSaveBar && (
+        <SectionSaveBar
+          dirty={dirty}
+          saved={saved}
+          busy={busy}
+          onSave={() => void saveIpPrefix()}
+          saveDisabled={Boolean(ipPrefixError)}
+          onCancel={() => cancel()}
           error={error}
         />
       )}

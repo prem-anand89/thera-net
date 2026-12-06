@@ -16,7 +16,7 @@ vi.mock('@/services', () => ({
 }));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicLogoUrl: () => null }));
 
-import { BillingSection } from './BillingSections';
+import { BillingSection, IpInvoicePrefixSection } from './BillingSections';
 
 beforeEach(() => {
   clinicRef.current = {
@@ -31,13 +31,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('BillingSection - IP invoice prefix', () => {
+describe('IpInvoicePrefixSection - IP invoice prefix (Payments & billing → Advanced)', () => {
   it('does NOT render IP invoice prefix when clinic does not have ward (IP)', () => {
     clinicRef.current = {
       ...clinicRef.current,
       careLocations: ['clinic', 'home'],
     };
-    render(<BillingSection onDirtyChange={vi.fn()} />);
+    render(<IpInvoicePrefixSection onDirtyChange={vi.fn()} />);
     expect(screen.queryByLabelText(/IP invoice prefix/i)).not.toBeInTheDocument();
   });
 
@@ -47,7 +47,7 @@ describe('BillingSection - IP invoice prefix', () => {
       careLocations: ['clinic', 'ward'],
       invoicePrefix: 'BM',
     };
-    render(<BillingSection onDirtyChange={vi.fn()} />);
+    render(<IpInvoicePrefixSection onDirtyChange={vi.fn()} />);
 
     // Should render the field
     const input = screen.getByLabelText(/IP invoice prefix/i);
@@ -83,7 +83,7 @@ describe('BillingSection - IP invoice prefix', () => {
       invoicePrefix: 'BM',
       ipInvoicePrefix: 'BMIP2',
     };
-    render(<BillingSection onDirtyChange={vi.fn()} />);
+    render(<IpInvoicePrefixSection onDirtyChange={vi.fn()} />);
 
     const input = screen.getByLabelText(/IP invoice prefix/i);
     expect(input).toHaveValue('BMIP2');

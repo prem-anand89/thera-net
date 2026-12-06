@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SETTINGS_CARDS, SETTINGS_TAB_META, matchSettingsCards, parseSettingsSearch } from './sections';
 
 describe('parseSettingsSearch', () => {
-  it('accepts the six current tabs', () => {
-    for (const tab of ['general', 'team', 'services', 'booking', 'billing', 'account']) {
+  it('accepts the seven current tabs', () => {
+    for (const tab of ['general', 'notes', 'team', 'services', 'booking', 'billing', 'account']) {
       expect(parseSettingsSearch({ tab })).toEqual({ tab });
     }
   });
@@ -26,17 +26,18 @@ describe('parseSettingsSearch', () => {
     expect(parseSettingsSearch({ tab: 'services' })).toEqual({ tab: 'services' });
   });
 
-  it('sends every old referral-sources link to the General tab, at the card', () => {
-    const landing = { tab: 'general', card: 'referrals' };
+  it('sends every old referral-sources link to the Notes & referrals tab, at the card', () => {
+    const landing = { tab: 'notes', card: 'referrals' };
     expect(parseSettingsSearch({ tab: 'catalog', catalogView: 'referrals' })).toEqual(landing);
     expect(parseSettingsSearch({ tab: 'services', catalogView: 'referrals' })).toEqual(landing);
     expect(parseSettingsSearch({ tab: 'referrals' })).toEqual(landing);
     expect(parseSettingsSearch({ catalogView: 'referrals' })).toEqual(landing);
+    expect(parseSettingsSearch({ tab: 'general', card: 'referrals' })).toEqual(landing);
     expect(parseSettingsSearch({ tab: 'services', catalogView: 'referrals', fromSetup: true })).toEqual({ ...landing, fromSetup: true });
   });
 
-  it('sends card=after-visit to the General tab, at the after-visit card', () => {
-    const landing = { tab: 'general', card: 'after-visit' };
+  it('sends card=after-visit to the Notes & referrals tab, at the after-visit card', () => {
+    const landing = { tab: 'notes', card: 'after-visit' };
     expect(parseSettingsSearch({ card: 'after-visit' })).toEqual(landing);
     expect(parseSettingsSearch({ tab: 'general', card: 'after-visit' })).toEqual(landing);
     expect(parseSettingsSearch({ tab: 'general', card: 'after-visit', fromSetup: true })).toEqual({ ...landing, fromSetup: true });
@@ -61,15 +62,18 @@ describe('parseSettingsSearch', () => {
   });
 });
 
-describe('Schedule & Booking tab', () => {
-  it('holds the clinic hours and closures card next to the booking page', () => {
+describe('Hours & booking tab', () => {
+  it('holds the clinic hours, daily agenda email, online booking page and department hours', () => {
     const owner = (id: string) => SETTINGS_CARDS.find((c) => c.id === id)?.tab;
     expect(owner('settings-card-booking-hours')).toBe('booking');
+    expect(owner('settings-card-daily-agenda')).toBe('booking');
     expect(owner('settings-card-booking-online')).toBe('booking');
+    expect(owner('settings-card-department-hours')).toBe('booking');
     // Payments moved to the Billing tab, which is never hidden, so every plan still reaches it
     expect(owner('settings-card-payments')).toBe('billing');
-    expect(SETTINGS_TAB_META.booking.label).toBe('Schedule & Booking');
+    expect(SETTINGS_TAB_META.booking.label).toBe('Hours & booking');
     expect(SETTINGS_TAB_META.billing.label).toBe('Payments & billing');
+    expect(SETTINGS_TAB_META.notes.label).toBe('Notes & referrals');
   });
 
   it('finds the hours card by what people type', () => {
@@ -96,7 +100,7 @@ describe('matchSettingsCards', () => {
     const first = (q: string) => matchSettingsCards(q)[0]?.id;
     expect(first('timezone')).toBe('settings-card-region');
     expect(first('time zone')).toBe('settings-card-region');
-    expect(first('agenda')).toBe('settings-card-region');
+    expect(first('agenda')).toBe('settings-card-daily-agenda');
     expect(first('financial year')).toBe('settings-card-region');
     expect(first('shift')).toBe('settings-card-team-shifts');
     expect(matchSettingsCards('signature').map((c) => c.id)).toEqual(['settings-card-general-profile']);
@@ -116,17 +120,27 @@ describe('matchSettingsCards', () => {
 
   it('lists cards in the order they appear on the page', () => {
     const tabsInOrder = SETTINGS_CARDS.map((c) => c.tab).filter((t, i, all) => all.indexOf(t) === i);
-    expect(tabsInOrder).toEqual(['general', 'team', 'services', 'booking', 'billing', 'account']);
+    expect(tabsInOrder).toEqual(['general', 'notes', 'team', 'services', 'booking', 'billing', 'account']);
     const booking = SETTINGS_CARDS.filter((c) => c.tab === 'booking').map((c) => c.id);
-    expect(booking).toEqual(['settings-card-booking-hours', 'settings-card-booking-online']);
+    expect(booking).toEqual([
+      'settings-card-booking-hours',
+      'settings-card-daily-agenda',
+      'settings-card-booking-online',
+      'settings-card-department-hours',
+    ]);
+    const account = SETTINGS_CARDS.filter((c) => c.tab === 'account').map((c) => c.id);
+    expect(account.indexOf('settings-card-account-backup')).toBeLessThan(
+      account.indexOf('settings-card-account-historical')
+    );
   });
 
-  it('names the tab "Services & treatments" and keeps the referral card "Referral sources" on General', () => {
+  it('names the tab "Services & treatments" and keeps Referral sources on Notes & referrals', () => {
     expect(SETTINGS_TAB_META.services.label).toBe('Services & treatments');
     const card = SETTINGS_CARDS.find((c) => c.id === 'settings-card-general-referrals');
-    expect(card).toMatchObject({ title: 'Referral sources', tab: 'general' });
-    expect(matchSettingsCards('referral').map((c) => c.id)).toEqual(['settings-card-general-referrals']);
-    expect(matchSettingsCards('referred by').map((c) => c.tab)).toEqual(['general']);
+    expect(card).toMatchObject({ title: 'Referral sources', tab: 'notes' });
+    expect(matchSettingsCards('referral').map((c) => c.id)).toContain('settings-card-general-referrals');
+    expect(matchSettingsCards('referral sources').map((c) => c.id)).toEqual(['settings-card-general-referrals']);
+    expect(matchSettingsCards('referred by').map((c) => c.tab)).toEqual(['notes']);
   });
 
   it('finds the services and treatments cards by the words people use', () => {

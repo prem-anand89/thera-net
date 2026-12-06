@@ -628,7 +628,8 @@ export function ClinicProfileSection({
   );
 }
 
-type ClinicRegionFields = Pick<Clinic, 'timezone' | 'defaultCountryCode' | 'fyStartMonth' | 'agendaEnabled' | 'agendaHour'>;
+type ClinicRegionFields = Pick<Clinic, 'timezone' | 'defaultCountryCode' | 'fyStartMonth'>;
+type DailyAgendaFields = Pick<Clinic, 'agendaEnabled' | 'agendaHour'>;
 
 /** Time zone and phone country code: what every server-sent time and every new phone number starts from. */
 /** Evening hours offered for the agenda email (clinic time). */
@@ -642,8 +643,6 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
       timezone: clinicTimezone(c),
       defaultCountryCode: clinicCountryCode(c),
       fyStartMonth: c.fyStartMonth,
-      agendaEnabled: c.agendaEnabled !== false,
-      agendaHour: c.agendaHour ?? 20,
     }),
     onDirtyChange
   );
@@ -671,7 +670,7 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
     <div>
       <SectionCard
         id="settings-card-region"
-        title="Region and daily email"
+        title="Region (set automatically)"
       >
         <fieldset disabled={busy} className="contents">
           <div className="flex items-start justify-between gap-3">
@@ -783,33 +782,6 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
               </Field>
             </div>
           )}
-          <div className="mt-4 space-y-2.5 border-t border-[var(--border)] pt-3">
-            <SwitchRow
-              label="Daily agenda email"
-              hint="Each therapist with a login gets tomorrow's appointments in one email, with a calendar file."
-              checked={form.agendaEnabled !== false}
-              onChange={(v) => set({ agendaEnabled: v })}
-            />
-            {form.agendaEnabled !== false && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <label htmlFor="clinic-agenda-hour" className="text-xs font-medium text-[var(--muted)]">
-                  Send at
-                </label>
-                <select
-                  id="clinic-agenda-hour"
-                  className={`${inputCls} w-auto min-w-[7.5rem] py-1.5 text-sm`}
-                  value={form.agendaHour ?? 20}
-                  onChange={(e) => set({ agendaHour: Number(e.target.value) })}
-                >
-                  {[...new Set([...AGENDA_HOURS, form.agendaHour ?? 20])].sort((a, b) => a - b).map((hour) => (
-                    <option key={hour} value={hour}>
-                      {hourLabel(hour)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
         </fieldset>
         {showSaveBar && (
           <SectionSaveBar
@@ -836,6 +808,60 @@ export function ClinicRegionSection({ onDirtyChange }: { onDirtyChange: (dirty: 
         />
       </SectionCard>
     </div>
+  );
+}
+
+export function DailyAgendaSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+  const { form, set, save, cancel, dirty, saved, busy, error, showSaveBar } = useClinicSectionForm<DailyAgendaFields>(
+    (c) => ({
+      agendaEnabled: c.agendaEnabled !== false,
+      agendaHour: c.agendaHour ?? 20,
+    }),
+    onDirtyChange
+  );
+
+  return (
+    <SectionCard id="settings-card-daily-agenda" title="Daily agenda email">
+      <fieldset disabled={busy} className="contents">
+        <div className="space-y-2.5">
+          <SwitchRow
+            label="Daily agenda email"
+            hint="Each therapist with a login gets tomorrow's appointments in one email, with a calendar file."
+            checked={form.agendaEnabled !== false}
+            onChange={(v) => set({ agendaEnabled: v })}
+          />
+          {form.agendaEnabled !== false && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label htmlFor="clinic-agenda-hour" className="text-xs font-medium text-[var(--muted)]">
+                Send at
+              </label>
+              <select
+                id="clinic-agenda-hour"
+                className={`${inputCls} w-auto min-w-[7.5rem] py-1.5 text-sm`}
+                value={form.agendaHour ?? 20}
+                onChange={(e) => set({ agendaHour: Number(e.target.value) })}
+              >
+                {[...new Set([...AGENDA_HOURS, form.agendaHour ?? 20])].sort((a, b) => a - b).map((hour) => (
+                  <option key={hour} value={hour}>
+                    {hourLabel(hour)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </fieldset>
+      {showSaveBar && (
+        <SectionSaveBar
+          dirty={dirty}
+          saved={saved}
+          busy={busy}
+          onSave={() => void save()}
+          onCancel={() => cancel()}
+          error={error}
+        />
+      )}
+    </SectionCard>
   );
 }
 

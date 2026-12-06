@@ -257,3 +257,53 @@ export function SwitchRow({
     </label>
   );
 }
+
+/**
+ * Collapsible "Advanced" fold in Settings (T1). Starts closed by default and
+ * opens on its own when `defaultOpen` is true (holding a non-default value) or
+ * when `forceOpen` is set (e.g. jumping to a card inside it via search).
+ */
+export function AdvancedFold({
+  id,
+  title,
+  summary,
+  defaultOpen = false,
+  forceOpen = false,
+  children,
+}: {
+  id?: string;
+  title: string;
+  summary?: string;
+  defaultOpen?: boolean;
+  forceOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen || forceOpen);
+
+  useEffect(() => {
+    if (defaultOpen || forceOpen) setOpen(true);
+  }, [defaultOpen, forceOpen]);
+
+  return (
+    <div id={id} className="space-y-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left transition-colors hover:border-[var(--teal)]/40"
+      >
+        <span className="min-w-0">
+          <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+            <span aria-hidden="true" className="text-xs text-[var(--muted)]">
+              {open ? '▾' : '▸'}
+            </span>
+            <span>{title}</span>
+          </span>
+          {summary && <span className="mt-0.5 block pl-5 text-xs text-[var(--muted)]">{summary}</span>}
+        </span>
+        <span className="shrink-0 text-xs font-medium text-[var(--teal)]">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && <div className="space-y-4">{children}</div>}
+    </div>
+  );
+}

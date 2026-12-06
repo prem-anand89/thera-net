@@ -8,6 +8,8 @@
  * renaming either would make finished steps look unfinished again.
  */
 
+import type { SettingsCardKey, SettingsTab, TeamViewKey } from '@/features/settings/sections';
+
 /** `db.meta` is one global table shared by every clinic on the device, so
  *  every key is scoped by clinic id. */
 export function setupDismissedKey(clinicId: string): string {
@@ -57,9 +59,9 @@ export interface SetupSignals {
 export type SetupStepLink =
   | {
       kind: 'settings';
-      tab: 'general' | 'team' | 'services' | 'account' | 'billing' | 'booking';
-      card?: 'referrals' | 'after-visit';
-      teamView?: 'members' | 'shifts';
+      tab: SettingsTab;
+      card?: SettingsCardKey;
+      teamView?: TeamViewKey;
     }
   | { kind: 'new-visit' };
 
@@ -265,7 +267,7 @@ export function buildSetupSteps(
       group: 'optional',
       title: 'Decide on clinical notes',
       why: 'Start with one willing therapist rather than the whole team.',
-      link: { kind: 'settings', tab: 'general', card: 'after-visit' },
+      link: { kind: 'settings', tab: 'notes', card: 'after-visit' },
       action: 'Open After a visit',
     },
     {

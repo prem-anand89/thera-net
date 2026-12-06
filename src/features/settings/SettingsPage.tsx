@@ -12,34 +12,38 @@ import { ShiftTemplatesSection } from './ShiftTemplatesSection';
 import { ShiftAssignmentsSection } from './ShiftAssignmentsSection';
 import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, matchSettingsCards, type SettingsCard, type SettingsTab, type TeamViewKey } from './sections';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
-import { LockedCard } from './settingsShared';
+import { AdvancedFold, LockedCard } from './settingsShared';
 import { PlanSection } from './PlanSection';
-import { ClinicProfileSection, ClinicRegionSection, ClinicHoursSection, AfterVisitSection, PaymentsSection, CareLocationsSection } from './ClinicSections';
-import { BillingSection, PartnerSection } from './BillingSections';
+import { ClinicProfileSection, ClinicRegionSection, DailyAgendaSection, ClinicHoursSection, AfterVisitSection, PaymentsSection, CareLocationsSection } from './ClinicSections';
+import { BillingSection, IpInvoicePrefixSection, PartnerSection } from './BillingSections';
 import { PatientCommsSection } from './BookingSections';
-import { DepartmentHoursSection } from './DepartmentHoursSection';
+import { cleanDepartmentHours, DepartmentHoursSection } from './DepartmentHoursSection';
+import { clinicDepartments } from '@/domain/departments';
 import { HistoricalData, DataBackup, DangerZone } from './DataSections';
 import { Therapists } from './TeamSection';
 
 /** Sections that edit a slice of the clinic row and report unsaved edits.
  *  A tab can hold more than one (Payments & billing holds payments, invoicing and partner). */
-type FormKey = 'profile' | 'clinicHours' | 'departmentHours' | 'clinicRegion' | 'afterVisit' | 'careLocations' | 'payments' | 'billing' | 'partner' | 'patientComms';
+type FormKey = 'profile' | 'clinicHours' | 'dailyAgenda' | 'departmentHours' | 'clinicRegion' | 'afterVisit' | 'careLocations' | 'payments' | 'billing' | 'ipPrefix' | 'partner' | 'patientComms';
 
 const FORM_TAB: Record<FormKey, SettingsTab> = {
   profile: 'general',
   clinicHours: 'booking',
+  dailyAgenda: 'booking',
   departmentHours: 'booking',
   clinicRegion: 'general',
-  afterVisit: 'general',
+  afterVisit: 'notes',
   careLocations: 'general',
   payments: 'billing',
   billing: 'billing',
+  ipPrefix: 'billing',
   partner: 'billing',
   patientComms: 'booking',
 };
 
 const TAB_ICON_PATHS: Record<SettingsTab, string> = {
   general: 'M2.5 3h11v10h-11zM5.5 6h5M5.5 8.3h5M5.5 10.6h3',
+  notes: 'M3.5 2.5h9a1 1 0 011 1v9a1 1 0 01-1 1h-9a1 1 0 01-1-1v-9a1 1 0 011-1zM5.5 6h5M5.5 8.5h5M5.5 11h3',
   team: 'M2.3 13c.4-2.5 2-3.9 3.9-3.9s3.5 1.4 3.9 3.9M9.9 9.5c1.6.2 2.8 1.4 3.1 3.5',
   services: 'M3 4h10M3 8h10M3 12h6',
   booking: 'M2.5 4.5h11v6.5h-6.2L4.5 13.5V11h-2zM5 7h6M5 9h4',
@@ -371,17 +375,24 @@ export function SettingsPage() {
   // and Account act immediately per row or button and never report dirty.
   const setProfileDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'profile', d)), []);
   const setClinicHoursDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'clinicHours', d)), []);
+  const setDailyAgendaDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'dailyAgenda', d)), []);
   const setDepartmentHoursDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'departmentHours', d)), []);
   const setClinicRegionDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'clinicRegion', d)), []);
   const setAfterVisitDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'afterVisit', d)), []);
   const setCareLocationsDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'careLocations', d)), []);
   const setPaymentsDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'payments', d)), []);
   const setBillingDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'billing', d)), []);
+  const setIpPrefixDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'ipPrefix', d)), []);
   const setPartnerDirty = useCallback((d: boolean) => setDirtyForms((s) => toggleSet(s, 'partner', d)), []);
   const setPatientCommsDirty = useCallback(
     (d: boolean) => setDirtyForms((s) => toggleSet(s, 'patientComms', d)),
     []
   );
+  const depts = clinicDepartments(clinic);
+  const hasMultipleDepts = depts.length > 1;
+  const hasIp = depts.includes('ward');
+  const hasDepartmentHoursOverride = cleanDepartmentHours(clinic.departmentHours) !== null;
+  const hasAdvancedBillingValues = Boolean(clinic.hasPartner || clinic.ipInvoicePrefix?.trim());
 
   function selectTab(tab: SettingsTab) {
     if (tab === activeTab) return;
@@ -491,11 +502,15 @@ export function SettingsPage() {
           </div>
           {activeTab === 'general' && (
             <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling}>
-              <ClinicRegionSection onDirtyChange={setClinicRegionDirty} />
-              <AfterVisitSection onDirtyChange={setAfterVisitDirty} />
               <CareLocationsSection onDirtyChange={setCareLocationsDirty} />
-              <ReferralSourcesCard />
+              <ClinicRegionSection onDirtyChange={setClinicRegionDirty} />
             </ClinicProfileSection>
+          )}
+          {activeTab === 'notes' && (
+            <>
+              <AfterVisitSection onDirtyChange={setAfterVisitDirty} />
+              <ReferralSourcesCard />
+            </>
           )}
           {activeTab === 'team' && (
             <>
@@ -522,8 +537,19 @@ export function SettingsPage() {
           {activeTab === 'booking' && (
             <>
               <ClinicHoursSection onDirtyChange={setClinicHoursDirty} />
-              <DepartmentHoursSection onDirtyChange={setDepartmentHoursDirty} />
+              <DailyAgendaSection onDirtyChange={setDailyAgendaDirty} />
               <PatientCommsSection onDirtyChange={setPatientCommsDirty} />
+              {hasMultipleDepts && (
+                <AdvancedFold
+                  id="settings-fold-department-hours"
+                  title="Advanced: department hours"
+                  summary="Separate booking hours for Home care or Inpatient"
+                  defaultOpen={hasDepartmentHoursOverride}
+                  forceOpen={anchor === 'settings-card-department-hours'}
+                >
+                  <DepartmentHoursSection onDirtyChange={setDepartmentHoursDirty} />
+                </AdvancedFold>
+              )}
             </>
           )}
           {activeTab === 'billing' && (
@@ -538,7 +564,18 @@ export function SettingsPage() {
                   ) : (
                     <LockedCard id="settings-card-billing-invoicing" title="Invoicing" feature="invoicing" />
                   )}
-                  <PartnerSection onDirtyChange={setPartnerDirty} allowed={canSeePartner} />
+                  <AdvancedFold
+                    id="settings-fold-billing-advanced"
+                    title="Advanced"
+                    summary={hasIp ? 'Partner revenue share and inpatient invoice prefix' : 'Partner revenue share'}
+                    defaultOpen={hasAdvancedBillingValues}
+                    forceOpen={
+                      anchor === 'settings-card-billing-partner' || anchor === 'settings-card-billing-ip-prefix'
+                    }
+                  >
+                    <PartnerSection onDirtyChange={setPartnerDirty} allowed={canSeePartner} />
+                    {canSeeBilling && hasIp && <IpInvoicePrefixSection onDirtyChange={setIpPrefixDirty} />}
+                  </AdvancedFold>
                 </>
               )}
             </>
@@ -546,8 +583,8 @@ export function SettingsPage() {
           {activeTab === 'account' && (
             <>
               <PlanSection />
-              <HistoricalData />
               <DataBackup />
+              <HistoricalData />
               <DangerZone />
             </>
           )}
