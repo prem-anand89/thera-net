@@ -550,7 +550,7 @@ only Active / Progressing goals, so session notes keep "Active goals" after a re
 Chief complaint and History screens (P3 slice 13): Chief complaint is four `Block`s — Problem & region (Presenting
 problem beside Most limited activity, region, Side), Symptoms & onset (symptoms, onset, Since as `DurationInput` number + unit (saved "to" ranges still show) with "First started … ago" on the same line, Course,
 systemic line), Pain (only with Pain; NRS with "last: N/10" from the previous assessment beside Pain now, Best and
-Worst, Aggravating, "+ Easing", "+ Pattern, sleep & triggers"), More (Secondary complaint, Psychosocial, Work & sport,
+Worst, Aggravating factors, "+ Non-mechanical triggers" [auto-opens on Headache, Abdomen, Internal lens, or saved values; includes `testable?: true` flags for Deep breathing & Lying flat, plus Stress / Poor sleep / Skipped meals / dehydration / Weather / cold / AC while preserving legacy `Stress or long screen time`; kept strictly separate from FM painful movements], "+ Easing", "+ Pattern & sleep"), More (Secondary complaint, Psychosocial, Work & sport,
 Subjective notes). No bordered or tinted boxes inside a section. On a re-assessment the carried complaint shows as one
 line with "From the last assessment, <date>" / "Unchanged since <date>", a "Today" row (Pain now with last value,
 Course) that is always shown, "Still the same" until confirmed, and "Edit" / "Done" at any time. History has no blocks

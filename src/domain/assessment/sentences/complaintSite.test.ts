@@ -154,6 +154,38 @@ describe('chief complaint sentence with areas', () => {
     const text = (row?.lines ?? []).flat().map((sp) => (sp as { text: string }).text).join('');
     expect(text).toBe('5/10 now · 8/10 worst · intermittent');
   });
+  it('prints new non-mechanical triggers and keeps legacy "Stress or long screen time" (C1)', () => {
+    const p = cc({
+      anatomicalRegion: 'Head / Face',
+      complaintAreas: ['head'],
+      headFaceProblems: ['Headache'],
+      primaryComplaint: ['Pain'],
+      painProfile: {
+        nrs: { current: 6 },
+        aggravating: [],
+        easing: [],
+        aggravatingNonMechanical: ['Stress', 'Poor sleep', 'Skipped meals / dehydration', 'Weather / cold / AC'],
+      },
+    });
+    const out = chiefComplaintSentence(p, 'print');
+    expect(out).toContain('stress');
+    expect(out).toContain('poor sleep');
+    expect(out).toContain('skipped meals / dehydration');
+    expect(out).toContain('weather / cold / AC');
+
+    const legacy = cc({
+      anatomicalRegion: 'Head / Face',
+      complaintAreas: ['head'],
+      primaryComplaint: ['Pain'],
+      painProfile: {
+        nrs: { current: 5 },
+        aggravating: [],
+        easing: [],
+        aggravatingNonMechanical: ['Stress or long screen time'],
+      },
+    });
+    expect(chiefComplaintSentence(legacy, 'print')).toContain('stress or long screen time');
+  });
 });
 
 describe('secondary complaint with areas', () => {

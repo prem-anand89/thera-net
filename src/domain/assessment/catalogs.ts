@@ -11,6 +11,7 @@ import {
   type AssessmentPayloadV14,
   type ChiefComplaintV14,
   type HeadFaceProblem,
+  type NonMechanicalTrigger,
   type RegionKey,
   type Side,
   type SinceBand,
@@ -157,13 +158,25 @@ export const AGGRAVATING_BY_REGION: Readonly<Record<RegionKey, readonly string[]
 
 export const EASING_OPTIONS = ['Rest', 'Ice', 'Heat', 'Movement', 'Meds'] as const;
 
-export const NON_MECHANICAL_TRIGGERS = [
-  'After meals',
-  'Deep breathing',
-  'Stress or long screen time',
-  'Lying flat',
-  'Around menstruation',
-] as const;
+export interface NonMechanicalTriggerOption {
+  readonly label: Exclude<NonMechanicalTrigger, 'Stress or long screen time'>;
+  /** True when the trigger can be reproduced and scored 0–10 in the room (used by FM Card 6 symptom tests). */
+  readonly testable?: true;
+}
+
+export const NON_MECHANICAL_TRIGGER_OPTIONS: readonly NonMechanicalTriggerOption[] = [
+  { label: 'After meals' },
+  { label: 'Deep breathing', testable: true },
+  { label: 'Lying flat', testable: true },
+  { label: 'Around menstruation' },
+  { label: 'Stress' },
+  { label: 'Poor sleep' },
+  { label: 'Skipped meals / dehydration' },
+  { label: 'Weather / cold / AC' },
+];
+
+export const NON_MECHANICAL_TRIGGERS: readonly NonMechanicalTriggerOption['label'][] =
+  NON_MECHANICAL_TRIGGER_OPTIONS.map((t) => t.label);
 
 export const WORSE_TIME_OPTIONS = ['AM', 'PM', 'Night'] as const;
 

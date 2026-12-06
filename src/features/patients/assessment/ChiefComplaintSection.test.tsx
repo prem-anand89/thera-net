@@ -597,4 +597,53 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     expect(screen.queryByLabelText('First started number')).toBeNull();
     expect(screen.queryByRole('button', { name: '+ first started' })).toBeNull();
   });
+
+  it('uses "Aggravating factors" label, moves Non-mechanical triggers under it with auto-open rules, adds new triggers, and keeps legacy value (C1)', () => {
+    render(<Harness />);
+    pickArea('Lower limb', 'Knee');
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByText('Aggravating factors')).toBeTruthy();
+    expect(screen.queryByText('Aggravating movements')).toBeNull();
+    // Collapsed by default for a knee complaint; sits behind "+ Non-mechanical triggers"
+    expect(screen.getByRole('button', { name: '+ Non-mechanical triggers' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stress' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Non-mechanical triggers' }));
+    expect(screen.getByRole('button', { name: 'Stress' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Poor sleep' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Skipped meals / dehydration' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Weather / cold / AC' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Stress' }));
+    expect(read().chiefComplaint.painProfile?.aggravatingNonMechanical).toEqual(['Stress']);
+    // Pattern & sleep drawer no longer repeats triggers
+    expect(screen.getByRole('button', { name: '+ Pattern & sleep' })).toBeTruthy();
+
+    // Auto-opens when Headache is picked
+    cleanup();
+    render(<Harness />);
+    pickArea('Head & neck', 'Head');
+    fireEvent.click(screen.getByRole('button', { name: 'Headache' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pain' }));
+    expect(screen.getByRole('button', { name: 'Poor sleep' })).toBeTruthy();
+
+    // Auto-opens when Internal lens is on, and preserves legacy 'Stress or long screen time'
+    cleanup();
+    const legacy = emptyPayloadV14();
+    legacy.lenses = { msk: true, neuro: false, cardio: false, internal: true };
+    legacy.chiefComplaint = {
+      ...legacy.chiefComplaint,
+      complaintAreas: ['lowBack'],
+      anatomicalRegion: 'Lumbar Spine',
+      primaryComplaint: ['Pain'],
+      painProfile: {
+        nrs: { current: 5 },
+        aggravating: [],
+        easing: [],
+        aggravatingNonMechanical: ['Stress or long screen time'],
+      },
+    };
+    render(<Harness initial={legacy} />);
+    const legacyChip = screen.getByRole('button', { name: 'Stress or long screen time' });
+    expect(legacyChip.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('cc-print').textContent).toContain('stress or long screen time');
+  });
 });

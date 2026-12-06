@@ -49,6 +49,7 @@ import type {
   ChiefComplaintV14,
   ComplaintAreaKey,
   HeadFaceProblem,
+  NonMechanicalTrigger,
   PainProfileV14,
   RegionKey,
   SecondaryComplaintV14,
@@ -158,6 +159,7 @@ export function ChiefComplaintSection({
   const [openSecFirstIds, setOpenSecFirstIds] = useState<Set<string>>(() => new Set());
   const [showBestWorst, setShowBestWorst] = useState(false);
   const [showAggOther, setShowAggOther] = useState(false);
+  const [showNonMech, setShowNonMech] = useState(false);
   const [showEasing, setShowEasing] = useState(false);
   const [showPainMore, setShowPainMore] = useState(false);
   const [sysOpenManual, setSysOpenManual] = useState(false);
@@ -503,14 +505,20 @@ export function ChiefComplaintSection({
   const bestWorstOpen =
     showBestWorst || pain?.nrs.best !== undefined || pain?.nrs.worst !== undefined;
   const aggOtherOpen = showAggOther || Boolean(pain?.aggravatingOther?.trim());
+  const nonMechCount = pain?.aggravatingNonMechanical?.length ?? 0;
+  const nonMechOpen =
+    showNonMech ||
+    nonMechCount > 0 ||
+    internalOn ||
+    areas.includes('abdomen') ||
+    Boolean(cc.headFaceProblems?.includes('Headache'));
   const easingCount = pain?.easing?.length ?? 0;
   const easingOpen = showEasing || easingCount > 0;
   const painMoreOpen =
     showPainMore ||
     Boolean(pain?.pattern) ||
     Boolean(pain?.worseTimeOfDay?.length) ||
-    pain?.sleepDisturbed !== undefined ||
-    Boolean(pain?.aggravatingNonMechanical?.length);
+    pain?.sleepDisturbed !== undefined;
 
   // ---- First started visibility ----
   const showPrimaryFirstStarted =
@@ -1476,8 +1484,8 @@ export function ChiefComplaintSection({
                 )}
               </FieldRow>
 
-              {/* Aggravating movements */}
-              <FieldRow label="Aggravating movements">
+              {/* Aggravating factors */}
+              <FieldRow label="Aggravating factors">
                 {cc.anatomicalRegion ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {/* The region's movements, then any chosen elsewhere (FM Card 1: from the exam or typed) so they can be taken off here. */}
@@ -1518,7 +1526,7 @@ export function ChiefComplaintSection({
                   )
                 ) : (
                   <p className="text-xs text-[var(--muted)]">
-                    Select a complaint area above to see area-specific movements.
+                    Select a complaint area above to see area-specific factors.
                   </p>
                 )}
                 {aggOtherOpen && (
@@ -1536,6 +1544,50 @@ export function ChiefComplaintSection({
                     className={`${assessmentInputCls} mt-2`}
                   />
                 )}
+                <div className="mt-2">
+                  {!readOnly ? (
+                    <InlinePlusToggle
+                      open={nonMechOpen}
+                      label="Non-mechanical triggers"
+                      count={nonMechCount}
+                      onToggle={() => setShowNonMech((v) => !v)}
+                    />
+                  ) : (
+                    nonMechCount > 0 && <FieldLabel>Non-mechanical triggers</FieldLabel>
+                  )}
+                  {nonMechOpen && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {withChosen(NON_MECHANICAL_TRIGGERS, pain?.aggravatingNonMechanical).map(
+                        (tr) => (
+                          <ChipButton
+                            key={tr}
+                            tone="concern"
+                            selected={Boolean(
+                              pain?.aggravatingNonMechanical?.includes(
+                                tr as NonMechanicalTrigger
+                              )
+                            )}
+                            disabled={readOnly}
+                            onClick={() =>
+                              updatePain((pp) => {
+                                const next = toggleInList(
+                                  pp.aggravatingNonMechanical,
+                                  tr as NonMechanicalTrigger
+                                );
+                                return {
+                                  ...pp,
+                                  aggravatingNonMechanical: next.length ? next : undefined,
+                                };
+                              })
+                            }
+                          >
+                            {tr}
+                          </ChipButton>
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
               </FieldRow>
 
               {/* Easing factors behind "+ Easing" (open by default when items exist) */}
@@ -1569,12 +1621,12 @@ export function ChiefComplaintSection({
                 )}
               </div>
 
-              {/* Optional Pattern / 24h / Sleep / Non-mechanical */}
+              {/* Optional Pattern / 24h / Sleep */}
               <div>
                 {!readOnly && (
                   <InlinePlusToggle
                     open={painMoreOpen}
-                    label="Pattern, sleep & triggers"
+                    label="Pattern & sleep"
                     onToggle={() => setShowPainMore((v) => !v)}
                   />
                 )}
@@ -1637,31 +1689,6 @@ export function ChiefComplaintSection({
                             }))
                           }
                         />
-                      </div>
-                    </div>
-
-                    <div>
-                      <FieldLabel>Non-mechanical triggers</FieldLabel>
-                      <div className="flex flex-wrap gap-1.5">
-                        {NON_MECHANICAL_TRIGGERS.map((tr) => (
-                          <ChipButton
-                            key={tr}
-                            tone="concern"
-                            selected={Boolean(pain?.aggravatingNonMechanical?.includes(tr))}
-                            disabled={readOnly}
-                            onClick={() =>
-                              updatePain((pp) => {
-                                const next = toggleInList(pp.aggravatingNonMechanical, tr);
-                                return {
-                                  ...pp,
-                                  aggravatingNonMechanical: next.length ? next : undefined,
-                                };
-                              })
-                            }
-                          >
-                            {tr}
-                          </ChipButton>
-                        ))}
                       </div>
                     </div>
                   </div>

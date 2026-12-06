@@ -510,3 +510,26 @@ describe('fmShowsAutomatically (C6)', () => {
     expect(fmShowsAutomatically({ ...base, fmDismissed: true })).toBe(false);
   });
 });
+
+describe('non-mechanical triggers stay out of FM Card 1 (C1)', () => {
+  it('fmComplaintGroups reads aggravating only and never leaks aggravatingNonMechanical into painful movements', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      complaintAreas: ['head'],
+      anatomicalRegion: 'Head / Face',
+      headFaceProblems: ['Headache'],
+      primaryComplaint: ['Pain'],
+      painProfile: {
+        nrs: { current: 6 },
+        aggravating: ['Looking down'],
+        easing: [],
+        aggravatingNonMechanical: ['Stress', 'Poor sleep', 'Weather / cold / AC'],
+      },
+    };
+    const groups = fmComplaintGroups(p);
+    expect(groups[0].painful).toEqual(['Looking down']);
+    expect(groups[0].painful).not.toContain('Stress');
+    expect(groups[0].painful).not.toContain('Poor sleep');
+  });
+});

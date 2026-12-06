@@ -59,6 +59,18 @@ export type SinceBand =
 export type SinceUnit = 'days' | 'weeks' | 'months' | 'years';
 export type Response3 = 'Better' | 'Same' | 'Worse';
 
+export type NonMechanicalTrigger =
+  | 'After meals'
+  | 'Deep breathing'
+  | 'Lying flat'
+  | 'Around menstruation'
+  | 'Stress'
+  | 'Poor sleep'
+  | 'Skipped meals / dehydration'
+  | 'Weather / cold / AC'
+  /** Legacy value kept readable/printable for older notes. */
+  | 'Stress or long screen time';
+
 export interface PainProfileV14 {
   nrs: { current?: number; best?: number; worst?: number };
   aggravating: string[];
@@ -67,13 +79,7 @@ export interface PainProfileV14 {
   pattern?: 'Constant' | 'Intermittent';
   worseTimeOfDay?: ('AM' | 'PM' | 'Night')[];
   sleepDisturbed?: boolean;
-  aggravatingNonMechanical?: (
-    | 'After meals'
-    | 'Deep breathing'
-    | 'Stress or long screen time'
-    | 'Lying flat'
-    | 'Around menstruation'
-  )[];
+  aggravatingNonMechanical?: NonMechanicalTrigger[];
 }
 
 export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
