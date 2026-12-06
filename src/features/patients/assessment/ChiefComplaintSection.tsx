@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import {
+  activitiesOf,
   ACTIVITY_GROUPS,
   AGGRAVATING_BY_REGION,
   aggravatingOptionsFor,
@@ -20,6 +21,7 @@ import {
   parsePresentingProblem,
   PSYCHOSOCIAL_ITEMS,
   sideOptionsFor,
+  SPORT_LEVEL_OPTIONS,
   SURG_CATS,
   surgCategoryForRegion,
   SURGERY_TO_TEMPLATE,
@@ -29,6 +31,7 @@ import {
   SYSTEMIC_GROUPS,
   TEMPLATE_LABELS,
   TREND_OPTIONS,
+  withActivities,
   WORSE_TIME_OPTIONS,
   SIDE_OPTIONS,
   type OnsetUiKey,
@@ -561,7 +564,11 @@ export function ChiefComplaintSection({
     Boolean(cc.psychosocial?.length) ||
     Boolean(payload.statements?.noPsychosocialConcerns);
   const workOpen =
-    showWork || Boolean(cc.occupation) || Boolean(cc.activity) || Boolean(cc.specificDemands);
+    showWork ||
+    Boolean(cc.occupation) ||
+    activitiesOf(cc).length > 0 ||
+    Boolean(cc.sportLevel) ||
+    Boolean(cc.specificDemands);
   const subjNotesOpen = showSubjNotes || Boolean(payload.notes?.subjective?.trim());
 
   // ---- Surgery category visibility ----
@@ -2596,26 +2603,100 @@ export function ChiefComplaintSection({
                 <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
                   <div>
                     <FieldLabel htmlFor="cc-activity">Activity / sport</FieldLabel>
-                    <select
-                      id="cc-activity"
-                      disabled={readOnly}
-                      value={cc.activity ?? ''}
-                      onChange={(e) => updateCC({ activity: e.target.value || undefined })}
-                      className={`${assessmentSelectCls} w-full`}
-                    >
-                      <option value="">Select…</option>
-                      <option value="None / not active">None / not active</option>
-                      {ACTIVITY_GROUPS.map((g) => (
-                        <optgroup key={g.label} label={g.label}>
-                          {g.options.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                      <option value="Other">Other</option>
-                    </select>
+                    {(() => {
+                      const chosen = activitiesOf(cc);
+                      const hasSport = chosen.some((a) => a !== 'None / not active');
+                      return (
+                        <div className="space-y-2">
+                          {chosen.length > 0 && (
+                            <div
+                              data-testid="cc-activities-chips"
+                              className="flex flex-wrap gap-1.5"
+                            >
+                              {chosen.map((act) => (
+                                <span
+                                  key={act}
+                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--teal)] bg-[var(--teal-mist)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal-strong)]"
+                                >
+                                  <span>{act}</span>
+                                  {!readOnly && (
+                                    <Button
+                                      type="button"
+                                      aria-label={`Remove ${act}`}
+                                      onClick={() => {
+                                        const next = chosen.filter((x) => x !== act);
+                                        updateCC({
+                                          ...withActivities(next),
+                                          ...(next.some((a) => a !== 'None / not active')
+                                            ? {}
+                                            : { sportLevel: undefined }),
+                                        });
+                                      }}
+                                      className="text-[var(--teal-strong)] hover:text-[var(--rust)]"
+                                    >
+                                      ×
+                                    </Button>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {!readOnly && (
+                            <select
+                              id="cc-activity"
+                              disabled={readOnly}
+                              value=""
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (!val) return;
+                                if (val === 'None / not active') {
+                                  updateCC({
+                                    ...withActivities(['None / not active']),
+                                    sportLevel: undefined,
+                                  });
+                                } else {
+                                  const next = [
+                                    ...chosen.filter((x) => x !== 'None / not active' && x !== val),
+                                    val,
+                                  ];
+                                  updateCC(withActivities(next));
+                                }
+                              }}
+                              className={`${assessmentSelectCls} w-full`}
+                            >
+                              <option value="">
+                                {chosen.length > 0 ? '+ Add another activity…' : 'Select…'}
+                              </option>
+                              <option value="None / not active">None / not active</option>
+                              {ACTIVITY_GROUPS.map((g) => (
+                                <optgroup key={g.label} label={g.label}>
+                                  {g.options
+                                    .filter((opt) => !chosen.includes(opt))
+                                    .map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                </optgroup>
+                              ))}
+                              {!chosen.includes('Other') && <option value="Other">Other</option>}
+                            </select>
+                          )}
+                          {(hasSport || Boolean(cc.sportLevel)) && (
+                            <div className="pt-0.5">
+                              <FieldLabel>Sport level</FieldLabel>
+                              <SegmentedChoice
+                                ariaLabel="Sport level"
+                                disabled={readOnly}
+                                value={cc.sportLevel}
+                                options={SPORT_LEVEL_OPTIONS}
+                                onChange={(sportLevel) => updateCC({ sportLevel })}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                   <div>
                     <FieldLabel htmlFor="cc-demands">Specific demands</FieldLabel>

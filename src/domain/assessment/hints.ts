@@ -9,6 +9,7 @@
  * - Head / Face additions (`hf-facial`, `hf-vest`, lines 17483–17489)
  * - `window.surgeryAtComplaintSite` (lines 17135–17140)
  */
+import { activitiesOf } from './catalogs';
 import type { AssessmentPayloadV14 } from './payload';
 
 export type SchoolKey = 'fm' | 'vm' | 'cst' | 'nkt' | 'dns';
@@ -241,9 +242,9 @@ export function hintItems(
     });
   }
 
-  // Sports profile trigger (lines 5710–5724)
-  const act = (cc.activity ?? '').trim();
-  if (act && act !== 'None / not active' && !NON_SPORT_ACTIVITIES.has(act)) {
+  // Sports profile trigger (lines 5710–5724) — reads through activitiesOf (C5)
+  const acts = activitiesOf(cc);
+  if (acts.some((a) => a !== 'None / not active' && !NON_SPORT_ACTIVITIES.has(a))) {
     items.push({
       key: 'sports-profile',
       label: 'Added: Sports Profile',

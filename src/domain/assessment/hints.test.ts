@@ -56,4 +56,11 @@ describe('hints (hintItems & hintLine)', () => {
     expect(hintItems(p, SCHOOLS_OFF)).toEqual([]);
     expect(hintLine(p, SCHOOLS_OFF)).toBe('');
   });
+
+  it('triggers Sports Profile from multi-select activities[] even when first item is non-sport (C5)', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.activities = ['Yoga', 'Pickleball'];
+    p.chiefComplaint.activity = 'Yoga';
+    expect(hintItems(p, SCHOOLS_OFF).map((i) => i.key)).toContain('sports-profile');
+  });
 });

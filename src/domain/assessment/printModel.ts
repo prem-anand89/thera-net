@@ -8,6 +8,7 @@
  * A therapist's edited wording (`narrativeOverrides`) wins: the section prints that text as its lead and drops the
  * generated rows it replaces.
  */
+import { activitiesOf } from './catalogs';
 import { outcomeLine } from './outcomes';
 import { jointMobilityText, mobilityTone, type FindingTone } from './jointMobilityScale';
 import { neuroTone, isBeightonScore, UMN_SIGNS } from './neuroScreen';
@@ -328,9 +329,15 @@ function chiefComplaintSection(p: AssessmentPayloadV14, ctx: PrintContext): Prin
       lines: secondaryList.map((x) => [t(asValue(x.body))]),
     });
   }
+  const acts = activitiesOf(p.chiefComplaint);
+  const actText = acts.length
+    ? p.chiefComplaint.sportLevel
+      ? `${acts.join(', ')} (${p.chiefComplaint.sportLevel})`
+      : acts.join(', ')
+    : '';
   const work = [
     trimmed(p.chiefComplaint.occupation),
-    trimmed(p.chiefComplaint.activity),
+    actText,
     trimmed(p.chiefComplaint.specificDemands),
   ].filter(Boolean);
   if (work.length) rows.push({ label: 'Work & sport', lines: one(t(asValue(work.join(' · ')))) });

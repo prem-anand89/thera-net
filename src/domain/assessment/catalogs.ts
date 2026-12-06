@@ -335,9 +335,18 @@ export const OCCUPATION_OPTIONS: readonly OptionItem[] = [
   { key: 'Manual / Trade', label: 'Manual / trade' },
   { key: 'Driving / Transport', label: 'Driving' },
   { key: 'Healthcare', label: 'Healthcare' },
+  { key: 'Homemaker', label: 'Homemaker' },
+  { key: 'Teaching / Standing', label: 'Teaching / standing' },
+  { key: 'Retail / Business', label: 'Retail / business' },
+  { key: 'Athlete / Coach', label: 'Athlete / coach' },
   { key: 'Student', label: 'Student' },
   { key: 'Retired', label: 'Retired' },
   { key: 'Other', label: 'Other' },
+];
+
+export const SPORT_LEVEL_OPTIONS: readonly { key: 'Recreational' | 'Competitive'; label: string }[] = [
+  { key: 'Recreational', label: 'Recreational' },
+  { key: 'Competitive', label: 'Competitive' },
 ];
 
 export const ACTIVITY_GROUPS: readonly { label: string; options: readonly string[] }[] = [
@@ -352,16 +361,30 @@ export const ACTIVITY_GROUPS: readonly { label: string; options: readonly string
       'Kho Kho',
       'Table Tennis',
       'Tennis',
+      'Pickleball',
+      'Padel',
+      'Squash',
       'Volleyball',
+      'Throwball',
+      'Handball',
       'Basketball',
+      'Ultimate Frisbee',
       'Running / Athletics',
       'Swimming',
       'Cycling',
       'Wrestling',
       'Boxing',
-      'Squash',
+      'Martial arts (MMA / Karate / Taekwondo / Kalaripayattu)',
       'Gym / Weight Training',
+      'CrossFit / Functional / HIIT',
+      'Powerlifting / Weightlifting',
+      'Pilates / Calisthenics',
+      'Golf',
+      'Skating',
+      'Trekking / Hiking',
+      'Archery / Shooting',
       'Chess',
+      'Esports / Gaming',
     ],
   },
   {
@@ -371,9 +394,39 @@ export const ACTIVITY_GROUPS: readonly { label: string; options: readonly string
       'Yoga',
       'Gardening / Heavy Yardwork',
       'Dance / Performing Arts',
+      'Classical / Folk dance',
     ],
   },
 ];
+
+/** Canonical activity list for a chief complaint: prefers `activities`, falls back to legacy `activity` (C5). */
+export function activitiesOf(
+  cc: Pick<ChiefComplaintV14, 'activity' | 'activities'> | undefined
+): string[] {
+  if (!cc) return [];
+  const raw = cc.activities?.length ? cc.activities : cc.activity ? [cc.activity] : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = item.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+/** Keeps `activities` and legacy `activity` (first item) in step on save (C5). */
+export function withActivities(list: readonly string[]): {
+  activities?: string[];
+  activity?: string;
+} {
+  const clean = activitiesOf({ activities: [...list] });
+  if (!clean.length) return { activities: undefined, activity: undefined };
+  return { activities: clean, activity: clean[0] };
+}
 
 export interface SurgeryCategory {
   readonly key: string;

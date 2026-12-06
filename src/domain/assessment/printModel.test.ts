@@ -876,4 +876,25 @@ describe('print — Fascial Manipulation block', () => {
       'Deep breathing 6 → 3',
     ]);
   });
+
+  it('prints multiple sports with sportLevel, and still prints old single-activity payloads (C5)', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.presentingProblem = 'Shoulder pain';
+    p.chiefComplaint.occupation = 'Athlete / Coach';
+    p.chiefComplaint.activities = ['Cricket', 'Pickleball'];
+    p.chiefComplaint.activity = 'Cricket';
+    p.chiefComplaint.sportLevel = 'Competitive';
+    const cc = assessmentPrintModel(p, { noteId: 'n1' }).sections.find((s) => s.id === 'chief-complaint')!;
+    const row = cc.rows.find((r) => r.label === 'Work & sport')!;
+    expect(row.lines[0].map((x) => x.text).join('')).toBe(
+      'Athlete / Coach · Cricket, Pickleball (Competitive)'
+    );
+
+    const old = emptyPayloadV14();
+    old.chiefComplaint.presentingProblem = 'Knee pain';
+    old.chiefComplaint.activity = 'Badminton';
+    const oldCc = assessmentPrintModel(old, { noteId: 'n2' }).sections.find((s) => s.id === 'chief-complaint')!;
+    const oldRow = oldCc.rows.find((r) => r.label === 'Work & sport')!;
+    expect(oldRow.lines[0].map((x) => x.text).join('')).toBe('Badminton');
+  });
 });

@@ -858,4 +858,36 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
       { label: 'Headache days', measure: 'per-week', value: 3 },
     ]);
   });
+
+  it('supports Indian clinic occupations, multi-select activities synced with activity, and sportLevel (C5)', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Work & sport' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Homemaker' }));
+    expect(read().chiefComplaint.occupation).toBe('Homemaker');
+
+    const sel = screen.getByLabelText('Activity / sport');
+    fireEvent.change(sel, { target: { value: 'Pickleball' } });
+    fireEvent.change(sel, { target: { value: 'Classical / Folk dance' } });
+    expect(read().chiefComplaint.activities).toEqual(['Pickleball', 'Classical / Folk dance']);
+    expect(read().chiefComplaint.activity).toBe('Pickleball');
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sport level' })).getByRole('button', {
+        name: 'Competitive',
+      })
+    );
+    expect(read().chiefComplaint.sportLevel).toBe('Competitive');
+
+    // Removing the first activity advances legacy `activity` to the next one
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Pickleball' }));
+    expect(read().chiefComplaint.activities).toEqual(['Classical / Folk dance']);
+    expect(read().chiefComplaint.activity).toBe('Classical / Folk dance');
+
+    // Legacy payload with only `activity` opens Work & sport and shows it as a chip
+    cleanup();
+    const old = emptyPayloadV14();
+    old.chiefComplaint.activity = 'Badminton';
+    render(<Harness initial={old} />);
+    expect(screen.getByTestId('cc-activities-chips').textContent).toContain('Badminton');
+  });
 });

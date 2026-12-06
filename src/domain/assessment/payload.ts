@@ -161,7 +161,12 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
   secondaryComplaints?: SecondaryComplaintV14[];
   psychosocial?: { label: string; level: 'Some concern' | 'Significant' }[];
   occupation?: string;
+  /** Legacy single activity; kept in sync as the first item of `activities` on save (C5). */
   activity?: string;
+  /** Multi-select sports / physical activities (C5). Read via `activitiesOf(cc)`. */
+  activities?: string[];
+  /** Optional sport intensity level (C5); distinct from History's `activityLevel`. */
+  sportLevel?: 'Recreational' | 'Competitive';
   specificDemands?: string;
   neuro?: { affectedSide?: string; howStarted?: string; symptoms?: string[] };
 }
