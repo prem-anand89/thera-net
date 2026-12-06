@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createConsultationNoteService } from './consultationNoteService';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConsultationNoteService, isNoteReopened } from './consultationNoteService';
+import { domainToRow, rowToDomain } from '@/repositories/rowMapping';
 import type { ConsultationNote, PatientModuleEnrollment, Visit } from '@/domain/types';
 import type { Repos } from '@/repositories/types';
 import type { CoreAssessmentPayload } from '@/domain/coreAssessment';
@@ -490,6 +491,294 @@ describe('consultationNoteService', () => {
       expect(done.status).toBe('completed');
       expect(fake.visits.get('visit-v14')?.clinicalStatus).toBe('documented');
       expect(fake.visits.get('visit-v14')?.consultationNoteId).toBe(done.id);
+    });
+  });
+
+  describe('reopen completed notes & finishEditing (Part 2)', () => {
+    let svc: ReturnType<typeof createConsultationNoteService>;
+    beforeEach(() => {
+      svc = createConsultationNoteService(fake.repos);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reopen sets reopenedAt, bumps updatedAt, and keeps status completed for author and admin', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-06-15T09:00:00.000Z'));
+      const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
+      const done = await svc.saveAssessmentV14(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayloadV14(),
+        'completed',
+      );
+      expect(done.reopenedAt).toBeNull();
+      expect(isNoteReopened(done)).toBe(false);
+
+      vi.setSystemTime(new Date('2026-06-15T10:30:00.000Z'));
+      const reopenedByAuthor = await svc.reopen(done.id, { isAdmin: false, therapistId: 'ther-1' });
+      expect(reopenedByAuthor.status).toBe('completed');
+      expect(reopenedByAuthor.reopenedAt).toBe('2026-06-15T10:30:00.000Z');
+      expect(reopenedByAuthor.updatedAt).toBe('2026-06-15T10:30:00.000Z');
+      expect(isNoteReopened(reopenedByAuthor)).toBe(true);
+
+      vi.setSystemTime(new Date('2026-06-15T11:00:00.000Z'));
+      const reopenedByAdmin = await svc.reopen(done.id, { isAdmin: true, therapistId: 'ther-other' });
+      expect(reopenedByAdmin.status).toBe('completed');
+      expect(reopenedByAdmin.reopenedAt).toBe('2026-06-15T11:00:00.000Z');
+      expect(reopenedByAdmin.updatedAt).toBe('2026-06-15T11:00:00.000Z');
+    });
+
+    it('autosaving a reopened note keeps reopenedAt and editedAfterCompletionAt across all three save functions and sync push', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-06-15T09:00:00.000Z'));
+      const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
+
+      // 1. saveAssessmentV14: explicit and omitted reopenedAt both preserve it
+      const v14 = await svc.saveAssessmentV14(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayloadV14(),
+        'completed',
+      );
+      vi.setSystemTime(new Date('2026-06-15T09:15:00.000Z'));
+      const v14Open = await svc.reopen(v14.id, { isAdmin: false, therapistId: 'ther-1' });
+      // Simulate server stamp already present on local row
+      fake.notes.set(v14.id, { ...v14Open, editedAfterCompletionAt: '2026-06-15T09:20:00.000Z' });
+
+      // Autosave omitting reopenedAt & editedAfterCompletionAt must NOT close the reopen
+      const v14Autosaved = await svc.saveAssessmentV14(
+        {
+          id: v14.id,
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayloadV14(),
+        'completed',
+      );
+      expect(v14Autosaved.reopenedAt).toBe('2026-06-15T09:15:00.000Z');
+      expect(v14Autosaved.editedAfterCompletionAt).toBe('2026-06-15T09:20:00.000Z');
+      expect(domainToRow(v14Autosaved as unknown as Record<string, unknown>).reopened_at).toBe('2026-06-15T09:15:00.000Z');
+
+      // 2. saveAssessment (v1.3) preserves reopenedAt
+      const v13 = await svc.saveAssessment(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayload(),
+        'completed',
+      );
+      const v13Open = await svc.reopen(v13.id, { isAdmin: true });
+      const v13Autosaved = await svc.saveAssessment(
+        {
+          id: v13.id,
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+          reopenedAt: v13Open.reopenedAt,
+        },
+        emptyPayload(),
+        'completed',
+      );
+      expect(v13Autosaved.reopenedAt).toBe(v13Open.reopenedAt);
+
+      // 3. saveSessionNote preserves reopenedAt
+      const sess = await svc.saveSessionNote(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          authorizedSessionCount: null,
+        },
+        emptySessionPayload(enrollment.id),
+        'completed',
+      );
+      const sessOpen = await svc.reopen(sess.id, { isAdmin: false, therapistId: 'ther-1' });
+      const sessAutosaved = await svc.saveSessionNote(
+        {
+          id: sess.id,
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          authorizedSessionCount: null,
+        },
+        emptySessionPayload(enrollment.id),
+        'completed',
+      );
+      expect(sessAutosaved.reopenedAt).toBe(sessOpen.reopenedAt);
+    });
+
+    it('a save with finishEditing: true clears reopenedAt to null (and sends reopened_at: null on push)', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-06-15T09:00:00.000Z'));
+      const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
+      const v14 = await svc.saveAssessmentV14(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayloadV14(),
+        'completed',
+      );
+      const opened = await svc.reopen(v14.id, { isAdmin: false, therapistId: 'ther-1' });
+      expect(opened.reopenedAt).not.toBeNull();
+
+      const finished = await svc.saveAssessmentV14(
+        {
+          id: v14.id,
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+          reopenedAt: opened.reopenedAt,
+          editedAfterCompletionAt: '2026-06-15T09:05:00.000Z',
+        },
+        emptyPayloadV14(),
+        'completed',
+        { finishEditing: true },
+      );
+      expect(finished.reopenedAt).toBeNull();
+      expect(finished.editedAfterCompletionAt).toBe('2026-06-15T09:05:00.000Z');
+      expect(isNoteReopened(finished)).toBe(false);
+
+      const pushRow = domainToRow(finished as unknown as Record<string, unknown>);
+      expect(pushRow).toHaveProperty('reopened_at', null);
+      expect(pushRow).toHaveProperty('edited_after_completion_at', '2026-06-15T09:05:00.000Z');
+    });
+
+    it('reopen refuses a colleague’s note and refuses a draft note', async () => {
+      const enrollment = await svc.getOrCreateActiveEnrollment('clinic-1', 'pat-1');
+      const draft = await svc.saveAssessmentV14(
+        {
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayloadV14(),
+        'draft',
+      );
+      await expect(svc.reopen(draft.id, { isAdmin: true, therapistId: 'ther-1' })).rejects.toThrow(
+        /Only completed notes can be reopened/i,
+      );
+
+      const completed = await svc.saveAssessmentV14(
+        {
+          id: draft.id,
+          clinicId: 'clinic-1',
+          patientId: 'pat-1',
+          therapistId: 'ther-1',
+          visitId: null,
+          enrollmentId: enrollment.id,
+          noteMode: 'initial',
+          authorizedSessionCount: null,
+        },
+        emptyPayloadV14(),
+        'completed',
+      );
+      await expect(svc.reopen(completed.id, { isAdmin: false, therapistId: 'ther-2' })).rejects.toThrow(
+        /author or a clinic admin/i,
+      );
+      await expect(svc.reopen(completed.id, { isAdmin: false, therapistId: null })).rejects.toThrow(
+        /author or a clinic admin/i,
+      );
+      await expect(svc.reopen('missing-id', { isAdmin: true })).rejects.toThrow(/not found/i);
+    });
+
+    it('round-trips snake_case sync columns and treats older rows without either field as locked', () => {
+      const pulled = rowToDomain<ConsultationNote>({
+        id: 'n-sync',
+        clinic_id: 'clinic-1',
+        patient_id: 'pat-1',
+        therapist_id: 'ther-1',
+        visit_id: null,
+        enrollment_id: null,
+        authorized_session_count: null,
+        notes_text: null,
+        assessment_payload: null,
+        note_mode: 'initial',
+        nrs_score: null,
+        psfs_mean: null,
+        red_flag_count: 0,
+        status: 'completed',
+        reopened_at: '2026-06-15T10:00:00.000Z',
+        edited_after_completion_at: '2026-06-15T10:05:00.000Z',
+        updated_at: '2026-06-15T10:05:00.000Z',
+      });
+      expect(pulled.reopenedAt).toBe('2026-06-15T10:00:00.000Z');
+      expect(pulled.editedAfterCompletionAt).toBe('2026-06-15T10:05:00.000Z');
+      expect(isNoteReopened(pulled)).toBe(true);
+
+      const pushed = domainToRow(pulled as unknown as Record<string, unknown>);
+      expect(pushed.reopened_at).toBe('2026-06-15T10:00:00.000Z');
+      expect(pushed.edited_after_completion_at).toBe('2026-06-15T10:05:00.000Z');
+
+      // Older cached row without reopenedAt or editedAfterCompletionAt reads as locked (null/falsy)
+      const legacyRow = rowToDomain<ConsultationNote>({
+        id: 'n-old',
+        clinic_id: 'clinic-1',
+        patient_id: 'pat-1',
+        therapist_id: 'ther-1',
+        visit_id: null,
+        enrollment_id: null,
+        authorized_session_count: null,
+        notes_text: null,
+        assessment_payload: null,
+        note_mode: 'initial',
+        nrs_score: null,
+        psfs_mean: null,
+        red_flag_count: 0,
+        status: 'completed',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      });
+      expect(legacyRow.reopenedAt ?? null).toBeNull();
+      expect(legacyRow.editedAfterCompletionAt ?? null).toBeNull();
+      expect(isNoteReopened(legacyRow)).toBe(false);
     });
   });
 });

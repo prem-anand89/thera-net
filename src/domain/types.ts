@@ -1278,17 +1278,21 @@ export interface ConsultationNote {
   psfsMean: number | null;
   redFlagCount: number;
   status: ConsultationNoteStatus;
+  /** Set while a completed note is reopened for editing; null/omitted means locked. */
+  reopenedAt?: string | null;
+  /** Server-stamped when content of a completed note is changed after completion. */
+  editedAfterCompletionAt?: string | null;
   updatedAt: string;
   /** Auth user who created/last touched this row. Optional: older cached rows lack the key. */
   createdBy?: UUID | null;
   updatedBy?: UUID | null;
+  /** The therapist's edits to the patient's Visit Summary (see `PatientSummaryEdits`). Kept apart from the clinical
+   *  record so it stays editable after the note is completed. Sent to the server only when set. */
+  patientSummary?: Record<string, unknown> | null;
 }
 
 /** One department's booking hours; any field left out follows OP. Stored in `clinics.department_hours`. */
 export interface DepartmentHoursOverride {
-  /** The therapist's edits to the patient's Visit Summary (see `PatientSummaryEdits`). Kept apart from the clinical
-   *  record so it stays editable after the note is completed. Sent to the server only when set. */
-  patientSummary?: Record<string, unknown> | null;
   startHour?: number;
   endHour?: number;
   /** Real open intervals per weekday (lunch break), same shape as a therapist's working hours. */

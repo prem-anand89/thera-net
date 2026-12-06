@@ -2845,6 +2845,12 @@ note_mode                 text (NULLABLE) — 'initial' | 'followup' | 'session'
                            the heavy Core Assessment editor; null = legacy
                            row predating this field, treated as heavy)
 status                    text NOT NULL — 'draft' | 'completed' | 'archived'
+reopened_at               timestamptz (NULLABLE) — set while a completed note is
+                           reopened for editing (`consultationNoteService.reopen`);
+                           cleared to null on Finish editing (`finishEditing: true`)
+edited_after_completion_at timestamptz (NULLABLE) — server-stamped by
+                           `consultation_notes_completed_lock` when content of a
+                           completed note changes after completion (client value ignored)
 patient_summary           jsonb (NULLABLE) — the therapist's edits to the patient's
                            Visit Summary (`PatientSummaryEdits`: per-block text and
                            hidden flags, removed exercise names, show-memo flag).

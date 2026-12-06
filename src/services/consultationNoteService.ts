@@ -17,6 +17,24 @@ import { computeSessionDerivedFields } from '@/domain/sessionNote';
 // introducing a new module key — see docs/CORE-ASSESSMENT-PORT-PLAN.md §3.
 const CONSULTATION_NOTES_MODULE: PatientModuleEnrollment['moduleType'] = 'consultation_notes';
 
+/** Caller identity for permission checks in `reopen` (matches RLS: author or clinic admin). */
+export interface ReopenCaller {
+  isAdmin: boolean;
+  therapistId?: UUID | null;
+}
+
+export interface SaveNoteOptions {
+  /** Explicitly closes a reopened completed note by writing `reopenedAt: null`. */
+  finishEditing?: boolean;
+}
+
+/** True only when a completed note is currently reopened for editing. Older rows lacking `reopenedAt` read as locked. */
+export function isNoteReopened(
+  note: Pick<ConsultationNote, 'status' | 'reopenedAt'> | null | undefined
+): boolean {
+  return Boolean(note && note.status === 'completed' && note.reopenedAt);
+}
+
 /**
  * Core Assessment note read/write, keyed off the patient's active
  * enrollment (episode of care) rather than a freestanding draft — see
@@ -110,6 +128,32 @@ export function createConsultationNoteService(repos: Repos) {
       return notes.length;
     },
 
+    /**
+     * Reopens a completed note for editing without changing its status (stays `'completed'`).
+     * Refuses drafts/archived notes and callers who are neither the note's author nor a clinic admin.
+     */
+    async reopen(noteId: UUID, caller: ReopenCaller): Promise<ConsultationNote> {
+      const existing = await repos.consultationNotes.get(noteId);
+      if (!existing) {
+        throw new Error('Clinical note not found.');
+      }
+      if (existing.status !== 'completed') {
+        throw new Error('Only completed notes can be reopened.');
+      }
+      const isOwnTherapist = Boolean(caller.therapistId) && caller.therapistId === existing.therapistId;
+      if (!caller.isAdmin && !isOwnTherapist) {
+        throw new Error('Only the note’s author or a clinic admin can reopen a completed note.');
+      }
+      const now = new Date().toISOString();
+      const updated: ConsultationNote = {
+        ...existing,
+        reopenedAt: now,
+        updatedAt: now,
+      };
+      await repos.consultationNotes.put(updated);
+      return updated;
+    },
+
     /** Payload-aware save for a Core Assessment note — draft or completed. */
     async saveAssessment(
       note: {
@@ -123,10 +167,23 @@ export function createConsultationNoteService(repos: Repos) {
         enrollmentId: UUID;
         noteMode: 'initial' | 'followup';
         authorizedSessionCount: number | null;
+        reopenedAt?: string | null;
+        editedAfterCompletionAt?: string | null;
       },
       payload: CoreAssessmentPayload,
-      status: ConsultationNoteStatus
+      status: ConsultationNoteStatus,
+      options?: SaveNoteOptions
     ): Promise<ConsultationNote> {
+      const existing = note.id ? await repos.consultationNotes.get(note.id) : undefined;
+      const reopenedAt = options?.finishEditing
+        ? null
+        : note.reopenedAt !== undefined
+          ? note.reopenedAt
+          : (existing?.reopenedAt ?? null);
+      const editedAfterCompletionAt =
+        note.editedAfterCompletionAt !== undefined
+          ? note.editedAfterCompletionAt
+          : (existing?.editedAfterCompletionAt ?? null);
       const derived = computeDerivedFields(payload);
       const full: ConsultationNote = {
         id: note.id ?? crypto.randomUUID(),
@@ -144,6 +201,8 @@ export function createConsultationNoteService(repos: Repos) {
         psfsMean: derived.psfsMean,
         redFlagCount: derived.redFlagCount,
         status,
+        reopenedAt,
+        editedAfterCompletionAt,
         updatedAt: new Date().toISOString(),
       };
       await repos.consultationNotes.put(full);
@@ -182,10 +241,23 @@ export function createConsultationNoteService(repos: Repos) {
         enrollmentId: UUID;
         noteMode: 'initial' | 'followup';
         authorizedSessionCount: number | null;
+        reopenedAt?: string | null;
+        editedAfterCompletionAt?: string | null;
       },
       payload: AssessmentPayloadV14,
-      status: ConsultationNoteStatus
+      status: ConsultationNoteStatus,
+      options?: SaveNoteOptions
     ): Promise<ConsultationNote> {
+      const existing = note.id ? await repos.consultationNotes.get(note.id) : undefined;
+      const reopenedAt = options?.finishEditing
+        ? null
+        : note.reopenedAt !== undefined
+          ? note.reopenedAt
+          : (existing?.reopenedAt ?? null);
+      const editedAfterCompletionAt =
+        note.editedAfterCompletionAt !== undefined
+          ? note.editedAfterCompletionAt
+          : (existing?.editedAfterCompletionAt ?? null);
       const derived = computeDerivedFieldsV14(payload);
       const summary =
         payload.chiefComplaint.presentingProblem?.trim() ||
@@ -207,6 +279,8 @@ export function createConsultationNoteService(repos: Repos) {
         psfsMean: derived.psfsMean,
         redFlagCount: derived.redFlagCount,
         status,
+        reopenedAt,
+        editedAfterCompletionAt,
         updatedAt: new Date().toISOString(),
       };
       await repos.consultationNotes.put(full);
@@ -246,10 +320,23 @@ export function createConsultationNoteService(repos: Repos) {
         appointmentId?: UUID | null;
         enrollmentId: UUID;
         authorizedSessionCount: number | null;
+        reopenedAt?: string | null;
+        editedAfterCompletionAt?: string | null;
       },
       payload: SessionNotePayload,
-      status: ConsultationNoteStatus
+      status: ConsultationNoteStatus,
+      options?: SaveNoteOptions
     ): Promise<ConsultationNote> {
+      const existing = note.id ? await repos.consultationNotes.get(note.id) : undefined;
+      const reopenedAt = options?.finishEditing
+        ? null
+        : note.reopenedAt !== undefined
+          ? note.reopenedAt
+          : (existing?.reopenedAt ?? null);
+      const editedAfterCompletionAt =
+        note.editedAfterCompletionAt !== undefined
+          ? note.editedAfterCompletionAt
+          : (existing?.editedAfterCompletionAt ?? null);
       const derived = computeSessionDerivedFields(payload);
       const full: ConsultationNote = {
         id: note.id ?? crypto.randomUUID(),
@@ -270,6 +357,8 @@ export function createConsultationNoteService(repos: Repos) {
         psfsMean: null,
         redFlagCount: 0,
         status,
+        reopenedAt,
+        editedAfterCompletionAt,
         updatedAt: new Date().toISOString(),
       };
       await repos.consultationNotes.put(full);
