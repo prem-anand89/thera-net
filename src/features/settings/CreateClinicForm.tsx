@@ -149,7 +149,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
       void syncEngine.schedule(0);
     } catch (err) {
       console.error('Could not save clinic address during onboarding:', err);
-      notify.info("Couldn't save the address. You can add it from Finish setting up.");
+      notify.info("Couldn't save the address. You can add it in Settings → General.");
       try {
         await repos.clinics.putLocal(pendingClinic);
         await setActiveClinic(pendingClinic.id);
@@ -389,11 +389,9 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         <button type="submit" disabled={busy || (!created && !canStart)} className={`${btnPrimary} flex-1`}>
           {busy
             ? 'Setting up your practice…'
-            : created
+            : created || chargesPatients
               ? 'Continue'
-              : chargesPatients
-                ? 'Next: your address'
-                : 'Start using Thera.Net'}
+              : 'Start using Thera.Net'}
         </button>
       </div>
     </div>

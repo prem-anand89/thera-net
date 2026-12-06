@@ -77,7 +77,7 @@ async function toServices(name = 'Apex Physio') {
   await screen.findByText('Do your patients pay you?');
 }
 const priceBoxes = () => screen.getAllByLabelText('Price in rupees') as HTMLInputElement[];
-const nextAddressBtn = () => screen.getByRole('button', { name: 'Next: your address' });
+const nextAddressBtn = () => screen.getByRole('button', { name: 'Continue' });
 const startBtn = () => screen.getByRole('button', { name: 'Start using Thera.Net' });
 
 describe('CreateClinicForm screen 1', () => {
@@ -344,7 +344,7 @@ describe('CreateClinicForm submit', () => {
     fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: '12 Gandhi Road' } });
     fireEvent.click(startBtn());
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
-    expect(notifyInfo).toHaveBeenCalledWith("Couldn't save the address. You can add it from Finish setting up.");
+    expect(notifyInfo).toHaveBeenCalledWith("Couldn't save the address. You can add it in Settings → General.");
     expect(putLocal).toHaveBeenCalledTimes(1);
     expect(setActiveClinic).toHaveBeenCalledWith('c1');
   });
