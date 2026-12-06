@@ -7,6 +7,7 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
+import { dmy } from '@/domain/assessment/sentences/secondary';
 import { publicLogoUrl } from '@/lib/supabase';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
@@ -218,7 +219,7 @@ export function NoteContent({
               label="Onset"
               value={
                 cc.onset === 'post-surgical' && cc.postSurgical
-                  ? `Post-surgical — ${cc.postSurgical.surgeryType || 'surgery'}${cc.postSurgical.surgeryDate ? ` on ${formatDateDMY(cc.postSurgical.surgeryDate)}` : ''}${cc.postSurgical.postOpWeek != null ? ` (post-op week ${cc.postSurgical.postOpWeek})` : ''}`
+                  ? `Post-surgical — ${cc.postSurgical.surgeryType || 'surgery'}${cc.postSurgical.surgeryDate ? ` on ${dmy(cc.postSurgical.surgeryDate)}` : ''}${cc.postSurgical.postOpWeek != null && /^\d{4}-\d{2}-\d{2}$/.test(cc.postSurgical.surgeryDate ?? '') ? ` (post-op week ${cc.postSurgical.postOpWeek})` : ''}`
                   : cc.onset || null
               }
             />

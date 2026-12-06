@@ -82,6 +82,7 @@ import {
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
 import { DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
+import { PartialDateLine } from './PartialDateLine';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
 
 /** Side choices: a midline main area (spine, head, trunk) also offers Central. */
@@ -160,6 +161,9 @@ export function ChiefComplaintSection({
   const [surgElsewhere, setSurgElsewhere] = useState(false);
   const [dismissedTemplates, setDismissedTemplates] = useState<Set<TemplateIdV14>>(() => new Set());
   const [showFirstStarted, setShowFirstStarted] = useState(false);
+  const [injuryDateOpen, setInjuryDateOpen] = useState(false);
+  const [surgeryDateOpen, setSurgeryDateOpen] = useState(false);
+  const [openSecDateIds, setOpenSecDateIds] = useState<Set<string>>(() => new Set());
   const [openSecFirstIds, setOpenSecFirstIds] = useState<Set<string>>(() => new Set());
   const [showBestWorst, setShowBestWorst] = useState(false);
   const [showAggOther, setShowAggOther] = useState(false);
@@ -444,7 +448,7 @@ export function ChiefComplaintSection({
   }
 
   function handleDateDerive(field: 'injuryDate' | 'surgeryDate', iso: string) {
-    const derived = iso ? deriveSinceFromIsoDate(iso) : null;
+    const derived = iso ? deriveSinceFromIsoDate(iso, asOfDate) : null;
     onChange((prev) => {
       const curCC = prev.chiefComplaint;
       const nextCC: ChiefComplaintV14 = { ...curCC };
@@ -573,9 +577,9 @@ export function ChiefComplaintSection({
 
   const derivedReadout =
     cc.sinceDerivedFrom === 'surgeryDate' && cc.postSurgical?.surgeryDate
-      ? deriveSinceFromIsoDate(cc.postSurgical.surgeryDate)?.readout
+      ? deriveSinceFromIsoDate(cc.postSurgical.surgeryDate, asOfDate)?.readout
       : cc.sinceDerivedFrom === 'injuryDate' && cc.injuryDate
-        ? deriveSinceFromIsoDate(cc.injuryDate)?.readout
+        ? deriveSinceFromIsoDate(cc.injuryDate, asOfDate)?.readout
         : null;
 
   return (
@@ -970,15 +974,32 @@ export function ChiefComplaintSection({
                     <FieldLabel htmlFor="cc-injury-date">
                       {cc.suddenCause === 'Medical' ? 'Date' : 'Date of injury'}
                     </FieldLabel>
-                    <input
+                    <Button
                       id="cc-injury-date"
-                      type="date"
+                      type="button"
                       disabled={readOnly}
-                      value={cc.injuryDate ?? ''}
-                      onChange={(e) => handleDateDerive('injuryDate', e.target.value)}
-                      className={`${assessmentInputCls} font-num tabular-nums`}
-                    />
+                      aria-expanded={injuryDateOpen}
+                      onClick={() => setInjuryDateOpen((v) => !v)}
+                      className={`font-num min-h-9 w-full rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                        injuryDateOpen
+                          ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                      }`}
+                    >
+                      {cc.injuryDate ? dmy(cc.injuryDate) : 'Date…'}
+                    </Button>
                   </div>
+                  {injuryDateOpen && !readOnly && (
+                    <div className="tab:col-span-2">
+                      <PartialDateLine
+                        value={cc.injuryDate}
+                        today={asOfDate}
+                        ariaLabel={cc.suddenCause === 'Medical' ? 'Date' : 'Date of injury'}
+                        onChange={(next) => handleDateDerive('injuryDate', next ?? '')}
+                        onClose={() => setInjuryDateOpen(false)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1074,16 +1095,33 @@ export function ChiefComplaintSection({
                     </div>
                   )}
 
-                  <div className="max-w-xs">
-                    <FieldLabel htmlFor="cc-surgery-date">Date of surgery</FieldLabel>
-                    <input
-                      id="cc-surgery-date"
-                      type="date"
-                      disabled={readOnly}
-                      value={cc.postSurgical?.surgeryDate ?? ''}
-                      onChange={(e) => handleDateDerive('surgeryDate', e.target.value)}
-                      className={`${assessmentInputCls} font-num tabular-nums`}
-                    />
+                  <div className="space-y-1.5">
+                    <div className="max-w-xs">
+                      <FieldLabel htmlFor="cc-surgery-date">Date of surgery</FieldLabel>
+                      <Button
+                        id="cc-surgery-date"
+                        type="button"
+                        disabled={readOnly}
+                        aria-expanded={surgeryDateOpen}
+                        onClick={() => setSurgeryDateOpen((v) => !v)}
+                        className={`font-num min-h-9 w-full rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                          surgeryDateOpen
+                            ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                        }`}
+                      >
+                        {cc.postSurgical?.surgeryDate ? dmy(cc.postSurgical.surgeryDate) : 'Date…'}
+                      </Button>
+                    </div>
+                    {surgeryDateOpen && !readOnly && (
+                      <PartialDateLine
+                        value={cc.postSurgical?.surgeryDate}
+                        today={asOfDate}
+                        ariaLabel="Date of surgery"
+                        onChange={(next) => handleDateDerive('surgeryDate', next ?? '')}
+                        onClose={() => setSurgeryDateOpen(false)}
+                      />
+                    )}
                   </div>
                 </div>
               )}
@@ -2063,16 +2101,44 @@ export function ChiefComplaintSection({
                                       placeholder="Diagnosis / event"
                                       className={`${assessmentInputCls} text-xs`}
                                     />
-                                    <input
-                                      type="date"
+                                    <Button
+                                      type="button"
                                       aria-label={`Secondary complaint ${idx + 1} onset date`}
+                                      aria-expanded={openSecDateIds.has(row.id)}
                                       disabled={readOnly}
-                                      value={row.injuryDate ?? ''}
-                                      onChange={(e) =>
-                                        patchRow({ injuryDate: e.target.value || undefined })
+                                      onClick={() =>
+                                        setOpenSecDateIds((prev) => {
+                                          const next = new Set(prev);
+                                          if (next.has(row.id)) next.delete(row.id);
+                                          else next.add(row.id);
+                                          return next;
+                                        })
                                       }
-                                      className={`${assessmentInputCls} font-num text-xs tabular-nums`}
-                                    />
+                                      className={`font-num min-h-8 rounded-lg border px-2.5 py-1 text-left text-xs font-medium tabular-nums transition-colors disabled:opacity-60 ${
+                                        openSecDateIds.has(row.id)
+                                          ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]'
+                                      }`}
+                                    >
+                                      {row.injuryDate ? dmy(row.injuryDate) : 'Date…'}
+                                    </Button>
+                                    {openSecDateIds.has(row.id) && !readOnly && (
+                                      <div className="tab:col-span-2">
+                                        <PartialDateLine
+                                          value={row.injuryDate}
+                                          today={asOfDate}
+                                          ariaLabel={`Secondary complaint ${idx + 1} onset date`}
+                                          onChange={(next) => patchRow({ injuryDate: next })}
+                                          onClose={() =>
+                                            setOpenSecDateIds((prev) => {
+                                              const next = new Set(prev);
+                                              next.delete(row.id);
+                                              return next;
+                                            })
+                                          }
+                                        />
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>

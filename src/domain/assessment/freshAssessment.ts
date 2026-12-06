@@ -36,8 +36,10 @@ export function buildFreshAssessment(opts: {
   enrollmentId: string;
   mode: 'initial' | 'followup';
   latestSigned: ConsultationNote | undefined;
+  /** Clinic today (YYYY-MM-DD) used when re-deriving Since on carry-forward (C12). */
+  today?: string;
 }): FreshAssessment {
-  const { enrollmentId, mode, latestSigned } = opts;
+  const { enrollmentId, mode, latestSigned, today } = opts;
   const payload = emptyPayloadV14(enrollmentId, mode);
   const previous = latestSigned?.assessmentPayload ? upcastToV14(latestSigned.assessmentPayload) : null;
   if (latestSigned && previous) {
@@ -59,7 +61,7 @@ export function buildFreshAssessment(opts: {
       const carried = carryOutcomes(previous.outcomes);
       if (carried.length) payload.outcomes = carried;
       if (hasCarriableComplaint(previous.chiefComplaint)) {
-        payload.chiefComplaint = carryChiefComplaint(previous.chiefComplaint);
+        payload.chiefComplaint = carryChiefComplaint(previous.chiefComplaint, today);
         payload.chiefComplaintCarried = { from, confirmed: false };
       }
       // Goals ride along with their status so a re-assessment saved without retyping them does not wipe "Active goals" from

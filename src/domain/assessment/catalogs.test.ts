@@ -59,6 +59,27 @@ describe('bandFromExact and deriveSinceFromIsoDate', () => {
     // Future date returns null
     expect(deriveSinceFromIsoDate('2026-12-01', today)).toBeNull();
   });
+
+  it('accepts partial dates (YYYY-MM and YYYY) and clinic YYYY-MM-DD today strings, marking approx and skipping current-year-only (C12)', () => {
+    // Full date with string clinic today -> exact, includes post-op week when < 180d
+    const full = deriveSinceFromIsoDate('2026-11-12', '2026-12-05');
+    expect(full?.sinceExact).toEqual({ n: 3, unit: 'weeks' });
+    expect(full?.readout).toContain('week 4');
+
+    // Year + month -> mid-month, approx: true, no post-op week
+    const ym = deriveSinceFromIsoDate('2026-06', '2026-12-05');
+    expect(ym?.sinceExact).toEqual({ n: 6, unit: 'months', approx: true });
+    expect(ym?.readout).toBe('≈ 6 months ago');
+    expect(ym?.readout).not.toContain('week');
+
+    // Year only (past year) -> mid-year, approx: true, no post-op week
+    const yr = deriveSinceFromIsoDate('2019', '2026-12-05');
+    expect(yr?.sinceExact).toEqual({ n: 7, unit: 'years', approx: true });
+    expect(yr?.readout).toBe('≈ 7 years ago');
+
+    // Year only in the current year -> does not derive
+    expect(deriveSinceFromIsoDate('2026', '2026-12-05')).toBeNull();
+  });
 });
 
 describe('isSurgeryAtComplaintSite', () => {

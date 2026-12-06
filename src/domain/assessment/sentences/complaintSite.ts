@@ -156,11 +156,11 @@ export function siteCoveredBy(text: string, site: ComplaintSiteV14 & { side?: st
 export function onsetClause(
   onset: string | undefined,
   since: SinceBand | undefined,
-  sinceExact: { n: number; unit: SinceUnit; to?: number } | undefined,
+  sinceExact: { n: number; unit: SinceUnit; to?: number; approx?: true } | undefined,
 ): string {
   const dur =
     sinceExact && sinceExact.n > 0
-      ? sinceExactText(sinceExact.n, sinceExact.unit || 'days', sinceExact.to)
+      ? sinceExactText(sinceExact.n, sinceExact.unit || 'days', sinceExact.to, sinceExact.approx)
       : since === 'Years'
         ? 'several years'
         : sinceText(since);

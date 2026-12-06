@@ -229,7 +229,7 @@ export function chiefComplaintParts(
   const onsetKey = cc.onset ?? '';
   const ago =
     cc.sinceExact && cc.sinceExact.n > 0
-      ? sinceExactText(cc.sinceExact.n, cc.sinceExact.unit || 'days', cc.sinceExact.to)
+      ? sinceExactText(cc.sinceExact.n, cc.sinceExact.unit || 'days', cc.sinceExact.to, cc.sinceExact.approx)
       : sinceText(cc.since);
   const agoTxt = ago ? `${ago} ago` : '';
   const firstEpTxt =

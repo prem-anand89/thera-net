@@ -89,7 +89,7 @@ export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   region?: string;
   side?: Side;
   since?: SinceBand;
-  sinceExact?: { n: number; unit: SinceUnit; to?: number };
+  sinceExact?: { n: number; unit: SinceUnit; to?: number; approx?: true };
   firstEpisode?: { n: number; unit: SinceUnit; to?: number };
   /** Clinic date (YYYY-MM-DD) when `firstEpisode` was recorded; preserved on carry-forward. */
   firstEpisodeAsOf?: string;
@@ -125,7 +125,7 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
     surgeryDate?: string;
   };
   since?: SinceBand;
-  sinceExact?: { n: number; unit: SinceUnit; to?: number };
+  sinceExact?: { n: number; unit: SinceUnit; to?: number; approx?: true };
   firstEpisode?: { n: number; unit: SinceUnit; to?: number };
   /** Clinic date (YYYY-MM-DD) when `firstEpisode` was recorded; preserved on carry-forward. */
   firstEpisodeAsOf?: string;

@@ -551,19 +551,53 @@ export function bandFromExact(n: number, unit: SinceUnit): SinceBand {
 
 export interface DerivedSince {
   since: SinceBand;
-  sinceExact: { n: number; unit: SinceUnit };
+  sinceExact: { n: number; unit: SinceUnit; approx?: true };
   readout: string;
 }
 
-/** Derives natural-unit `sinceExact` + `since` band from an ISO YYYY-MM-DD date relative to `today`. */
+function toLocalMidnight(today: Date | string): Date {
+  if (typeof today === 'string') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(today.trim());
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  const d = today instanceof Date ? today : new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/**
+ * Derives natural-unit `sinceExact` + `since` band from a full (`YYYY-MM-DD`) or partial (`YYYY-MM`, `YYYY`)
+ * date relative to `today` (Date or clinic YYYY-MM-DD string) (C12).
+ * - Full date: exact day; includes ` · week N` when < 180 days.
+ * - Year + month: mid-month (day 15, clamped to day 1 if same month); `approx: true`, no post-op week.
+ * - Year only: mid-year (Jul 1), `approx: true`; returns null in the current year so Since is typed instead.
+ */
 export function deriveSinceFromIsoDate(
   isoDate: string,
-  today: Date = new Date()
+  today: Date | string = new Date()
 ): DerivedSince | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(isoDate.trim());
   if (!m) return null;
-  const start = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const year = Number(m[1]);
+  const month = m[2] ? Number(m[2]) : null;
+  const day = m[3] ? Number(m[3]) : null;
+  const end = toLocalMidnight(today);
+
+  let start: Date;
+  let approx = false;
+  if (month !== null && day !== null) {
+    start = new Date(year, month - 1, day);
+  } else if (month !== null) {
+    approx = true;
+    start = new Date(year, month - 1, 15);
+    if (start > end && year === end.getFullYear() && month - 1 === end.getMonth()) {
+      start = new Date(year, month - 1, 1);
+    }
+  } else {
+    if (year >= end.getFullYear()) return null;
+    approx = true;
+    start = new Date(year, 6, 1); // July 1 (mid-year)
+  }
+
   const diffDays = Math.floor((end.getTime() - start.getTime()) / 86_400_000);
   if (diffDays < 0 || !Number.isFinite(diffDays)) return null;
 
@@ -585,11 +619,13 @@ export function deriveSinceFromIsoDate(
 
   const labelUnit = n === 1 ? unit.replace(/s$/, '') : unit;
   const postOpWeek =
-    diffDays >= 0 && diffDays < 180 ? ` · week ${Math.max(1, Math.ceil((diffDays + 1) / 7))}` : '';
+    !approx && diffDays >= 0 && diffDays < 180
+      ? ` · week ${Math.max(1, Math.ceil((diffDays + 1) / 7))}`
+      : '';
   return {
     since: bandFromExact(n, unit),
-    sinceExact: { n, unit },
-    readout: `${n} ${labelUnit} ago${postOpWeek}`,
+    sinceExact: approx ? { n, unit, approx: true } : { n, unit },
+    readout: `${approx ? '≈ ' : ''}${n} ${labelUnit} ago${postOpWeek}`,
   };
 }
 

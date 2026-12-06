@@ -577,7 +577,7 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
       anatomicalRegion: 'Knee',
       side: 'Right',
       onset: 'Sudden',
-      injuryDate: '2026-11-01',
+      injuryDate: '2026-02-12',
       since: '1-4 weeks',
       sinceExact: { n: 4, unit: 'weeks' },
       sinceDerivedFrom: 'injuryDate',
@@ -714,11 +714,14 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
       'sudden onset following a medical event'
     );
 
-    // Type diagnosis and pick date -> derives Since and prints "sudden onset following Bell's palsy (12 Nov 2026)"
+    // Type diagnosis and pick full date via PartialDateLine -> derives Since and prints "sudden onset following Bell's palsy (12 Nov 2026)"
     fireEvent.change(screen.getByLabelText('Diagnosis / event'), {
       target: { value: "Bell's palsy" },
     });
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-11-12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Date' }));
+    fireEvent.change(screen.getByLabelText('Date year'), { target: { value: '2026' } });
+    fireEvent.change(screen.getByLabelText('Date month'), { target: { value: '11' } });
+    fireEvent.change(screen.getByLabelText('Date day'), { target: { value: '12' } });
     expect(read().chiefComplaint.mechanism).toBe("Bell's palsy");
     expect(read().chiefComplaint.injuryDate).toBe('2026-11-12');
     expect(read().chiefComplaint.sinceDerivedFrom).toBe('injuryDate');
@@ -726,6 +729,24 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
       "sudden onset following Bell's palsy (12 Nov 2026)"
     );
     expect(screen.getByTestId('cc-print').textContent).not.toContain('mechanism of injury');
+
+    // Partial year-only date (2019) derives approximate Since ("≈ 7 years") and prints "2019" (C12)
+    fireEvent.change(screen.getByLabelText('Date month'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Date year'), { target: { value: '2019' } });
+    expect(read().chiefComplaint.injuryDate).toBe('2019');
+    expect(read().chiefComplaint.sinceExact).toEqual({ n: 7, unit: 'years', approx: true });
+    expect(screen.getByTestId('cc-print').textContent).toContain(
+      "sudden onset following Bell's palsy (2019)"
+    );
+
+    // Year-only in current year (2026) does not derive Since (C12)
+    fireEvent.change(screen.getByLabelText('Date year'), { target: { value: '2026' } });
+    expect(read().chiefComplaint.injuryDate).toBe('2026');
+    expect(read().chiefComplaint.sinceDerivedFrom).toBeUndefined();
+
+    // Restore 2026-11-12 before checking Injury switch
+    fireEvent.change(screen.getByLabelText('Date month'), { target: { value: '11' } });
+    fireEvent.change(screen.getByLabelText('Date day'), { target: { value: '12' } });
 
     // Switching to Injury keeps mechanism and injuryDate
     fireEvent.click(within(onsetGroup).getByRole('button', { name: 'Injury' }));

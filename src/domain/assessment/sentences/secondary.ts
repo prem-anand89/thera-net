@@ -81,12 +81,20 @@ export function sinceText(t?: string): string {
     .replace('-', '–');
 }
 
-export function sinceExactText(n?: number, unit: SinceUnit | string = 'days', to?: number): string {
+export function sinceExactText(
+  n?: number,
+  unit: SinceUnit | string = 'days',
+  to?: number,
+  approx?: boolean
+): string {
   const num = Number(n);
   if (!(num > 0)) return '';
   const upper = Number(to);
-  if (upper > num) return `${num}–${upper} ${unit}`;
-  return `${num} ${num === 1 ? String(unit).replace(/s$/, '') : unit}`;
+  const base =
+    upper > num
+      ? `${num}–${upper} ${unit}`
+      : `${num} ${num === 1 ? String(unit).replace(/s$/, '') : unit}`;
+  return approx ? `≈ ${base}` : base;
 }
 
 const SECONDARY_ONSET: Readonly<Record<string, string>> = {
@@ -175,7 +183,7 @@ export function secondaryItems(
         .concat(other ? [other] : []);
       const began =
         row.sinceExact && row.sinceExact.n > 0
-          ? `began ${sinceExactText(row.sinceExact.n, row.sinceExact.unit || 'days', row.sinceExact.to)} ago`
+          ? `began ${sinceExactText(row.sinceExact.n, row.sinceExact.unit || 'days', row.sinceExact.to, row.sinceExact.approx)} ago`
           : row.since
             ? `began ${sinceText(row.since)} ago`
             : '';

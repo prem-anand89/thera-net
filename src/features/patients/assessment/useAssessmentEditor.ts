@@ -411,6 +411,7 @@ export function useAssessmentEditor({
         enrollmentId: enrollment.id,
         mode,
         latestSigned,
+        today: clinicToday({ timezone: clinic.timezone }),
       });
       if (cancelled) return;
       setPrevious(prevPayload);
@@ -428,7 +429,7 @@ export function useAssessmentEditor({
     return () => {
       cancelled = true;
     };
-  }, [noteId, existingNote, clinic.id, patientId, notifyNoteId, isAdmin, myTherapistId, hydrateFromNote, findOpenDraft]);
+  }, [noteId, existingNote, clinic.id, clinic.timezone, patientId, notifyNoteId, isAdmin, myTherapistId, hydrateFromNote, findOpenDraft]);
 
   const startOwnDraft = useCallback(async () => {
     if (!myTherapistId) return;
@@ -466,6 +467,7 @@ export function useAssessmentEditor({
       enrollmentId: enrollment.id,
       mode,
       latestSigned: latestCompletedAssessment(priorAll),
+      today: clinicToday({ timezone: clinic.timezone }),
     });
     setEnrollmentId(enrollment.id);
     setNoteMode(mode);
@@ -477,7 +479,7 @@ export function useAssessmentEditor({
     setLastSavedAt(null);
     setSaveIndicator('saved');
     setReady(true);
-  }, [clinic.id, patientId, myTherapistId, hydrateFromNote, notifyNoteId]);
+  }, [clinic.id, clinic.timezone, patientId, myTherapistId, hydrateFromNote, notifyNoteId]);
 
   useEffect(() => {
     if (!therapistId) {

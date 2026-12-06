@@ -90,6 +90,18 @@ describe('carryChiefComplaint', () => {
     expect(out.suddenCause).toBe('Medical');
     expect(out.mechanism).toBe("Bell's palsy");
   });
+
+  it('recomputes approximate Since from a partial onset date using the clinic date string (C12)', () => {
+    const prev: ChiefComplaintV14 = {
+      ...base(),
+      onset: 'Post-Surgical',
+      postSurgical: { surgeryDate: '2026-06' },
+      sinceDerivedFrom: 'surgeryDate',
+    };
+    const out = carryChiefComplaint(prev, '2026-12-05');
+    expect(out.sinceExact).toEqual({ n: 6, unit: 'months', approx: true });
+    expect(out.since).toBe('3-6 months');
+  });
 });
 
 describe('hasCarriableComplaint', () => {

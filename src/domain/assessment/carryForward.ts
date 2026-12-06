@@ -14,7 +14,10 @@
 import { deriveSinceFromIsoDate } from './catalogs';
 import type { ChiefComplaintV14 } from './payload';
 
-export function carryChiefComplaint(prev: ChiefComplaintV14, today: Date = new Date()): ChiefComplaintV14 {
+export function carryChiefComplaint(
+  prev: ChiefComplaintV14,
+  today: Date | string = new Date()
+): ChiefComplaintV14 {
   const next: ChiefComplaintV14 = structuredClone(prev);
   delete next.trend;
   if (next.painProfile?.nrs) {

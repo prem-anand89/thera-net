@@ -76,10 +76,10 @@ const rowSide = (s: string): FmRowSide | undefined =>
 
 const durationOf = (c: {
   since?: string;
-  sinceExact?: { n: number; unit: string; to?: number };
+  sinceExact?: { n: number; unit: string; to?: number; approx?: true };
 }): string | undefined => {
   const text = c.sinceExact
-    ? sinceExactText(c.sinceExact.n, c.sinceExact.unit, c.sinceExact.to)
+    ? sinceExactText(c.sinceExact.n, c.sinceExact.unit, c.sinceExact.to, c.sinceExact.approx)
     : sinceText(c.since);
   return text || undefined;
 };
