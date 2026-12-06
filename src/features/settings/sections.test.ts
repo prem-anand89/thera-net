@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_CARDS, SETTINGS_TAB_META, matchSettingsCards, parseSettingsSearch } from './sections';
+import {
+  SETTINGS_CARDS,
+  SETTINGS_TAB_META,
+  hasCustomShifts,
+  matchSettingsCards,
+  parseSettingsSearch,
+  shouldShowWorkingHours,
+} from './sections';
 
 describe('parseSettingsSearch', () => {
   it('accepts the seven current tabs', () => {
@@ -161,5 +168,42 @@ describe('matchSettingsCards', () => {
       expect(ids.has(card.id)).toBe(false);
       ids.add(card.id);
     }
+  });
+});
+
+describe('Working hours visibility (T2)', () => {
+  it('hides Team → Working hours for a solo clinic without custom shifts', () => {
+    const custom = hasCustomShifts({
+      therapists: [{ active: true, workingHours: null }],
+      shiftAssignments: [],
+      shiftTemplates: [],
+    });
+    expect(custom).toBe(false);
+    expect(shouldShowWorkingHours(1, custom)).toBe(false);
+  });
+
+  it('keeps Team → Working hours visible for a solo clinic that already has custom shifts or own hours', () => {
+    expect(
+      shouldShowWorkingHours(
+        1,
+        hasCustomShifts({ therapists: [{ active: true, workingHours: { mon: [{ start: 9, end: 17 }] } }] })
+      )
+    ).toBe(true);
+    expect(
+      shouldShowWorkingHours(
+        1,
+        hasCustomShifts({ shiftAssignments: [{ status: 'approved' }] })
+      )
+    ).toBe(true);
+    expect(
+      shouldShowWorkingHours(
+        1,
+        hasCustomShifts({ shiftTemplates: [{ active: true }] })
+      )
+    ).toBe(true);
+  });
+
+  it('always shows Team → Working hours when there are 2+ active therapists', () => {
+    expect(shouldShowWorkingHours(2, false)).toBe(true);
   });
 });

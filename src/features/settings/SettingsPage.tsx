@@ -10,7 +10,7 @@ import { ConfirmDialog, LoadingRows, Segmented } from '@/components/ui';
 import { CatalogSection, ReferralSourcesCard, type CatalogView } from './CatalogSection';
 import { ShiftTemplatesSection } from './ShiftTemplatesSection';
 import { ShiftAssignmentsSection } from './ShiftAssignmentsSection';
-import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, matchSettingsCards, type SettingsCard, type SettingsTab, type TeamViewKey } from './sections';
+import { AFTER_VISIT_CARD_ID, REFERRALS_CARD_ID, SETTINGS_TABS, SETTINGS_TAB_META, hasCustomShifts, matchSettingsCards, shouldShowWorkingHours, type SettingsCard, type SettingsTab, type TeamViewKey } from './sections';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
 import { AdvancedFold, LockedCard } from './settingsShared';
 import { PlanSection } from './PlanSection';
@@ -248,9 +248,19 @@ export function SettingsPage() {
   const [query, setQuery] = useState('');
   const mobileNavRef = useRef<HTMLDivElement>(null);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const unlinkedCount = (therapists ?? []).filter((t) => t.active && !t.userId).length;
+  const activeTherapists = (therapists ?? []).filter((t) => t.active !== false);
+  const unlinkedCount = activeTherapists.filter((t) => !t.userId).length;
   const shiftAssignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
+  const shiftTemplates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const pendingShiftCount = (shiftAssignments ?? []).filter((a) => a.status === 'pending').length;
+  const showWorkingHours = shouldShowWorkingHours(
+    activeTherapists.length,
+    hasCustomShifts({
+      therapists: activeTherapists,
+      shiftAssignments: shiftAssignments ?? [],
+      shiftTemplates: shiftTemplates ?? [],
+    })
+  );
   const catalog = useLiveQuery(() => repos.catalog.list(clinic.id), [clinic.id]);
   const catalogEmpty = catalog !== undefined && catalog.length === 0;
   const entitlements = useEntitlements(clinic.id);
@@ -514,20 +524,22 @@ export function SettingsPage() {
           )}
           {activeTab === 'team' && (
             <>
-              <Segmented
-                label="Team view"
-                options={[
-                  { value: 'members', label: 'Team members' },
-                  { value: 'shifts', label: 'Working hours', badge: pendingShiftCount },
-                ]}
-                value={teamView}
-                onChange={setTeamView}
-              />
-              {teamView === 'members' ? (
+              {showWorkingHours && (
+                <Segmented
+                  label="Team view"
+                  options={[
+                    { value: 'members', label: 'Team members' },
+                    { value: 'shifts', label: 'Working hours', badge: pendingShiftCount },
+                  ]}
+                  value={teamView}
+                  onChange={setTeamView}
+                />
+              )}
+              {!showWorkingHours || teamView === 'members' ? (
                 <Therapists />
               ) : (
                 <>
-                  <ShiftAssignmentsSection />
+                  <ShiftAssignmentsSection onOpenClinicHours={() => goTo({ tab: 'booking' })} />
                   <ShiftTemplatesSection />
                 </>
               )}
@@ -536,7 +548,10 @@ export function SettingsPage() {
           {activeTab === 'services' && <CatalogSection view={catalogView} onViewChange={setCatalogView} />}
           {activeTab === 'booking' && (
             <>
-              <ClinicHoursSection onDirtyChange={setClinicHoursDirty} />
+              <ClinicHoursSection
+                onDirtyChange={setClinicHoursDirty}
+                onOpenWorkingHours={showWorkingHours ? () => goTo({ tab: 'team', teamView: 'shifts' }) : undefined}
+              />
               <DailyAgendaSection onDirtyChange={setDailyAgendaDirty} />
               <PatientCommsSection onDirtyChange={setPatientCommsDirty} />
               {hasMultipleDepts && (

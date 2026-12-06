@@ -136,3 +136,27 @@ export function matchSettingsCards(query: string): SettingsCard[] {
     return haystack.includes(q);
   });
 }
+
+/**
+ * T2: True when the clinic already has custom shifts or per-therapist working hours,
+ * so hiding Team → Working hours on solo clinics never locks anyone out of hours they set.
+ */
+export function hasCustomShifts(opts: {
+  therapists?: readonly { active?: boolean; workingHours?: Record<string, unknown> | null }[];
+  shiftAssignments?: readonly { status?: string }[];
+  shiftTemplates?: readonly { active?: boolean }[];
+}): boolean {
+  const hasOwnHours = (opts.therapists ?? []).some(
+    (t) => t.active !== false && t.workingHours != null && Object.keys(t.workingHours).length > 0
+  );
+  const hasAssignment = (opts.shiftAssignments ?? []).some(
+    (a) => a.status !== 'rejected' && a.status !== 'cancelled'
+  );
+  const hasTemplate = (opts.shiftTemplates ?? []).some((t) => t.active !== false);
+  return hasOwnHours || hasAssignment || hasTemplate;
+}
+
+/** T2: Team → Working hours shows when there are 2+ active therapists or custom shifts already exist. */
+export function shouldShowWorkingHours(activeTherapistCount: number, customShifts: boolean): boolean {
+  return activeTherapistCount >= 2 || customShifts;
+}

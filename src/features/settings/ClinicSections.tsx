@@ -875,7 +875,13 @@ type ClinicHoursFields = Pick<
   | 'slotDurationMinutes'
 >;
 
-export function ClinicHoursSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+export function ClinicHoursSection({
+  onDirtyChange,
+  onOpenWorkingHours,
+}: {
+  onDirtyChange: (dirty: boolean) => void;
+  onOpenWorkingHours?: () => void;
+}) {
   const { form, set, save, cancel, dirty, saved, busy, error, setError, showSaveBar } =
     useClinicSectionForm<ClinicHoursFields>(
       (c) => ({
@@ -981,8 +987,21 @@ export function ClinicHoursSection({ onDirtyChange }: { onDirtyChange: (dirty: b
           </div>
         </fieldset>
         <p className="mt-3 text-xs text-[var(--muted)]">
-          Holidays, one-off closures and a therapist's own hours are set on the{' '}
+          Holidays and one-off closures are set on the{' '}
           <span className="font-medium text-[var(--ink)]">Schedule</span>.
+          {onOpenWorkingHours && (
+            <>
+              {' '}Your own working hours are in{' '}
+              <button
+                type="button"
+                onClick={onOpenWorkingHours}
+                className="font-medium text-[var(--teal)] hover:underline"
+              >
+                Team → Working hours
+              </button>
+              .
+            </>
+          )}
         </p>
         {showSaveBar && (
           <SectionSaveBar

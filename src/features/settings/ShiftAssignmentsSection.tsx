@@ -7,7 +7,7 @@ import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftCoverageGrid } from './ShiftCoverageGrid';
 import { SoloWorkingHours } from './SoloWorkingHours';
 
-export function ShiftAssignmentsSection() {
+export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHours?: () => void } = {}) {
   const clinic = useClinic();
   const { isAdmin } = usePermissions();
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
@@ -61,6 +61,22 @@ export function ShiftAssignmentsSection() {
           clinic={clinic}
         />
       )}
+
+      <p className="text-xs text-[var(--muted)]">
+        Clinic opening hours and closed days are in{' '}
+        {onOpenClinicHours ? (
+          <button
+            type="button"
+            onClick={onOpenClinicHours}
+            className="font-medium text-[var(--teal)] hover:underline"
+          >
+            Hours &amp; booking → Hours &amp; closures
+          </button>
+        ) : (
+          <span className="font-medium text-[var(--ink)]">Hours &amp; booking → Hours &amp; closures</span>
+        )}
+        .
+      </p>
     </div>
   );
 }
