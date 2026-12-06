@@ -49,6 +49,7 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
     primaryCondition: '',
     referringSourceId: '',
     referringSourceDetail: '',
+    referredByPatientId: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +110,7 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
         primaryCondition: newPatient.primaryCondition || null,
         referringSourceId: newPatient.referringSourceId || null,
         referringSourceDetail: newPatient.referringSourceDetail || null,
+        referredByPatientId: newPatient.referredByPatientId || null,
       });
       onCreated(created, { startVisit: false });
     } catch (e) {

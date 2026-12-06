@@ -17,6 +17,8 @@ export interface NewPatientInput {
   primaryCondition?: string | null;
   referringSourceId?: UUID | null;
   referringSourceDetail?: string | null;
+  /** The registered patient who referred this one (word-of-mouth sources). */
+  referredByPatientId?: UUID | null;
 }
 
 export interface UpdatePatientInput {
@@ -31,6 +33,8 @@ export interface UpdatePatientInput {
   primaryCondition?: string | null;
   referringSourceId?: UUID | null;
   referringSourceDetail?: string | null;
+  /** A patient id links; null clears an existing link; omitted leaves it as is. */
+  referredByPatientId?: UUID | null;
 }
 
 /**
@@ -112,6 +116,8 @@ export function createPatientService(repos: Repos) {
         primaryCondition: input.primaryCondition?.trim() || null,
         referringSourceId: input.referringSourceId ?? null,
         referringSourceDetail: input.referringSourceDetail?.trim() || null,
+        // Left off the row when unset: a write that names the column before a database has it is rejected.
+        ...(input.referredByPatientId ? { referredByPatientId: input.referredByPatientId } : {}),
         deletedAt: null,
         updatedAt: new Date().toISOString(),
       };
@@ -143,8 +149,31 @@ export function createPatientService(repos: Repos) {
         }
       }
 
+      // Referrer link: a patient id links, null clears, omitted leaves it. Never the patient themselves; a referrer
+      // from another clinic is refused here as well as by the database trigger. One not on this device yet is allowed.
+      let referredByPatientId = patient.referredByPatientId ?? null;
+      if (patch.referredByPatientId !== undefined) {
+        const next = patch.referredByPatientId || null;
+        if (next === id) throw new Error('A patient cannot be their own referrer.');
+        if (next) {
+          const referrer = await repos.patients.get(next);
+          if (referrer && referrer.clinicId !== patient.clinicId) {
+            throw new Error('The referring patient must belong to this clinic.');
+          }
+        }
+        referredByPatientId = next;
+      }
+
+      const { referredByPatientId: _previousLink, ...patientRest } = patient;
+      void _previousLink;
       const updated: Patient = {
-        ...patient,
+        ...patientRest,
+        // On the row only when linked, or null when an earlier link is being cleared (so the clear reaches the server).
+        ...(referredByPatientId
+          ? { referredByPatientId }
+          : patient.referredByPatientId
+            ? { referredByPatientId: null }
+            : {}),
         mrno,
         name: patch.name !== undefined ? patch.name.trim() : patient.name,
         age: patch.age !== undefined ? patch.age : patient.age,

@@ -977,7 +977,7 @@ read-only with Remove for admins.
 
 #### Analytics Capabilities
 - Condition pie chart (grouped raw text)
-- Referral source breakdown (doctor/hospital detail-name)
+- Referral source breakdown (doctor/hospital detail-name; names that normalise alike — "Dr. Mehta", "Dr Mehta" — are one group, shown as their most common spelling via `normalizeReferrerName`). Per source, **conversion** (R2, 2026-12-06): *registered* (every non-deleted patient tagged with the source, including those with no visit), *visited* (1+ visit in the department scope) and *returned* (2+); a patient with no visit counts as not visited under a department filter too. A source nobody has visited yet still lists (0 visits) clinic-wide. `patients` has no `created_at`, so there is deliberately no date-window rule. A word-of-mouth patient linked to a registered referrer is grouped under the referrer's name.
 - Visit count aggregation
 - **Revenue trends** (Reports → Trends): unified **trend period** bar (**MoM** | 6m | YTD | FY) on URL (`?period=&year=&month=`) drives the **revenue trend** block and **therapist comparison** together; KPI strip above stays **current calendar month** only. **MoM** picks a focus month and loads that month plus the prior month for waterfall/MoM charts. **revenue ₹ waterfall**; dual visits + revenue bars; scrollable month table. Therapist scope uses `netPostTaxPaise`; clinic-wide uses post-tax or billed total per split settings.
 
@@ -2361,6 +2361,11 @@ referring_source      text (NULLABLE) — legacy fixed enum, kept only so
 referring_source_id   uuid (FOREIGN KEY → referring_source_catalog.id, NULLABLE)
                        — current source of truth for new/edited patients
 referring_source_detail text (NULLABLE)
+referred_by_patient_id uuid (NULLABLE, FOREIGN KEY → patients.id ON DELETE SET NULL) — the registered patient who referred this one
+                       (R1, 2026-12-06). CHECK ≠ id; trigger `patients_referrer_same_clinic` rejects a referrer from another clinic (23514).
+                       Set → `referring_source_detail` is left empty (store the id only, so renames never go stale). Partial index
+                       `idx_patients_referred_by_patient (clinic_id, referred_by_patient_id)`. The app leaves the key off the row when unset
+                       (never writes null except to clear an existing link) so a write never names the column before a database has it.
 no_return_reason_id   uuid (FOREIGN KEY → no_return_reason_catalog.id, NULLABLE)
 follow_up_on          date (NULLABLE) — a review the patient was asked to come back for: a target date, not a held slot
 follow_up_note        text (NULLABLE, ≤ 200 chars)
@@ -3262,6 +3267,9 @@ clinic_id       uuid NOT NULL (FOREIGN KEY → clinics.id)
 name            text NOT NULL
 detail_label    text (NULLABLE) — label for the follow-up detail field this
                 source needs (e.g. "Referring doctor"), null if it needs none
+is_patient_referral boolean NOT NULL (default false) — the source whose form offers a registered-patient picker
+                (R1). A per-row flag, not a name match (admins can rename). Backfilled for "Word of mouth"; trigger
+                `referring_source_catalog_patient_referral` sets it on any new row named "Word of mouth" (covers every seeding path).
 active          boolean NOT NULL (default true)
 created_by, updated_by  uuid (NULLABLE)
 updated_at      timestamptz NOT NULL
@@ -3277,6 +3285,8 @@ for patients tagged after this catalog existed; the legacy
 `patients.referring_source` enum column is kept (not backfilled) so older
 patients keep displaying via the old `REFERRING_SOURCE_LABELS` fallback —
 see `dashboardService.referralSourceStats` for how both are reconciled.
+
+**Patient-to-patient referrals (R1/R2, 2026-12-06; migration `20261206120000_patient_referred_by_patient`).** When the chosen source has `isPatientReferral` (fallback for rows cached before the column: the name "Word of mouth"), Add/Edit Patient shows a **Referring patient** search (`ReferringPatientPicker`: name, Patient ID start or phone digits; never the patient being edited; archived patients not offered) and keeps the typed name only as the fallback ("Or type the name if not registered"). Picking stores only `referredByPatientId`; switching the source clears it. Profile header: "Referred by <link>", `Name (archived)` for a soft-deleted referrer, `Referred by a patient (not found)` for a missing one, and a quiet "Referred N patients" list (non-deleted) on the referrer's profile (`src/domain/patientReferral.ts`). Other sources' detail field suggests names already saved for that source (native datalist, spellings merged). `patientService.update` refuses a self-referral and a referrer from another clinic. `push()` upload order is not changed: a referred patient can reach the server before its referrer (FK `23503`, not a permanent failure) and simply retries.
 
 #### `treatment_catalog`
 ```sql

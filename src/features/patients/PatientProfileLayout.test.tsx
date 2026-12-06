@@ -61,6 +61,8 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
   };
 });
 
+let patientOverride: Partial<Patient> = {};
+let clinicPatients: Patient[] = [];
 const patient = {
   id: 'p1', clinicId: 'c1', mrno: '001', mrnoSource: 'manual', name: 'Kavita Sharma', phone: '9876543210', age: 45, sex: 'F',
   primaryCondition: 'Right ankle sprain', referringSource: null, referringSourceDetail: null, referringSourceId: null,
@@ -113,7 +115,7 @@ vi.mock('@/components/VisitCard', async (importOriginal) => {
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (fn: () => unknown) => fn() }));
 vi.mock('@/services', () => ({
   repos: {
-    patients: { get: () => patient },
+    patients: { get: () => ({ ...patient, ...patientOverride }), list: () => clinicPatients },
     visits: { list: () => liveVisits, get: () => undefined, softDelete: vi.fn() },
     visitItems: { listByVisitIds: () => [] },
     visitCredits: { listByVisitIds: () => [] },
@@ -150,6 +152,8 @@ beforeEach(() => {
     isClinicWideView: true,
     scopeTherapistId: null,
   });
+  patientOverride = {};
+  clinicPatients = [];
   currentDept = 'clinic';
   deptList = ['clinic', 'ward'];
   dot = false;
@@ -170,6 +174,47 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('Patient profile referrals (R1)', () => {
+  const mk = (id: string, name: string, over: Partial<Patient> = {}) =>
+    ({ ...patient, id, name, mrno: id, referredByPatientId: null, deletedAt: null, ...over }) as Patient;
+
+  it('shows the referring patient as a link, "(archived)" for a soft-deleted one, and "not found" for a missing one', () => {
+    clinicPatients = [mk('r1', 'Anita Rao'), mk('r2', 'Old Rao', { deletedAt: '2026-11-01T00:00:00Z' })];
+    patientOverride = { referredByPatientId: 'r1' };
+    const { unmount } = render(<PatientProfilePage />);
+    const ref = within(screen.getByTestId('patient-header-referrer'));
+    expect(ref.getByText('Anita Rao').closest('a')).not.toBeNull();
+    unmount();
+
+    patientOverride = { referredByPatientId: 'r2' };
+    const archived = render(<PatientProfilePage />);
+    expect(screen.getByTestId('patient-header-referrer')).toHaveTextContent('Old Rao (archived)');
+    archived.unmount();
+
+    patientOverride = { referredByPatientId: 'gone' };
+    render(<PatientProfilePage />);
+    const missing = screen.getByTestId('patient-header-referrer');
+    expect(missing).toHaveTextContent('Referred by a patient (not found)');
+    expect(missing.querySelector('a')).toBeNull();
+  });
+
+  it('lists the patients this one referred, leaving out soft-deleted ones, and hides the list when there are none', () => {
+    const { unmount } = render(<PatientProfilePage />);
+    expect(screen.queryByTestId('referred-patients')).toBeNull();
+    unmount();
+    clinicPatients = [
+      mk('c1x', 'Bea', { referredByPatientId: 'p1' }),
+      mk('c2x', 'Zed', { referredByPatientId: 'p1' }),
+      mk('c3x', 'Gone', { referredByPatientId: 'p1', deletedAt: '2026-11-01T00:00:00Z' }),
+    ];
+    render(<PatientProfilePage />);
+    const box = screen.getByTestId('referred-patients');
+    expect(box).toHaveTextContent('Referred 2 patients');
+    expect(box).toHaveTextContent('Bea');
+    expect(box).not.toHaveTextContent('Gone');
+  });
 });
 
 describe('Patient profile header card', () => {

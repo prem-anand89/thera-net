@@ -2,7 +2,11 @@ import { useId, type KeyboardEvent, type ReactNode } from 'react';
 import { PhoneField } from '@/components/PhoneField';
 import { Field, inputCls } from '@/components/ui';
 import { homeCareOn } from '@/domain/careLocations';
+import { isPatientReferralSource, referralDetailSuggestions } from '@/domain/patientReferral';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { repos } from '@/services';
 import type { Clinic, ReferringSourceItem } from '@/domain/types';
+import { ReferringPatientPicker } from './ReferringPatientPicker';
 
 export interface PatientFormValue {
   name: string;
@@ -12,6 +16,8 @@ export interface PatientFormValue {
   primaryCondition: string;
   referringSourceId: string;
   referringSourceDetail: string;
+  /** The registered referring patient's id, '' for none (a source flagged as patient-referral). */
+  referredByPatientId: string;
   email: string;
   altPhone: string;
   address: string;
@@ -32,6 +38,7 @@ export function PatientFormFields({
   clinic,
   referringSources,
   mode,
+  editingPatientId,
   afterPhone,
   onEnterSubmit,
 }: {
@@ -41,6 +48,8 @@ export function PatientFormFields({
   clinic: Clinic;
   referringSources: readonly ReferringSourceItem[];
   mode: 'add' | 'edit';
+  /** The patient being edited, so they are never offered as their own referrer. */
+  editingPatientId?: string | null;
   /** Slot directly under Phone for look-alike notices / phone hints. */
   afterPhone?: ReactNode;
   /** Optional Enter-to-submit handler for single-line text inputs. */
@@ -59,6 +68,9 @@ export function PatientFormFields({
   };
 
   const selectedSource = referringSources.find((s) => s.id === value.referringSourceId);
+  // Names already typed for this source in the clinic (doctors, hospitals, channels), for the detail field's datalist.
+  const clinicPatients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
+  const detailSuggestions = referralDetailSuggestions(clinicPatients ?? [], value.referringSourceId);
   const showHomeAddress = homeCareOn(clinic);
   const moreDetailsDefaultOpen = Boolean(
     value.email ||
@@ -161,6 +173,8 @@ export function PatientFormFields({
             patch({
               referringSourceId: e.target.value,
               referringSourceDetail: '',
+              // Switching the source (e.g. Word of mouth to Online) must not leave a dangling patient link.
+              referredByPatientId: '',
             })
           }
           disabled={disabled}
@@ -174,8 +188,35 @@ export function PatientFormFields({
         </select>
       </Field>
 
-      {selectedSource?.detailLabel && (
-        <Field label={selectedSource.detailLabel} htmlFor={id('referral-detail')}>
+      {isPatientReferralSource(selectedSource) && (
+        <Field label="Referring patient" htmlFor={id('referrer')}>
+          <ReferringPatientPicker
+            inputId={id('referrer')}
+            clinicId={clinic.id}
+            selectedId={value.referredByPatientId}
+            excludeId={editingPatientId}
+            onChange={(referredByPatientId) =>
+              // A registered patient is stored by id only; the typed name is the fallback, so clear it when one is picked.
+              patch(
+                referredByPatientId
+                  ? { referredByPatientId, referringSourceDetail: '' }
+                  : { referredByPatientId }
+              )
+            }
+            disabled={disabled}
+          />
+        </Field>
+      )}
+
+      {selectedSource?.detailLabel && !value.referredByPatientId && (
+        <Field
+          label={
+            isPatientReferralSource(selectedSource)
+              ? 'Or type the name if not registered'
+              : selectedSource.detailLabel
+          }
+          htmlFor={id('referral-detail')}
+        >
           <input
             id={id('referral-detail')}
             type="text"
@@ -184,7 +225,16 @@ export function PatientFormFields({
             onChange={(e) => patch({ referringSourceDetail: e.target.value })}
             onKeyDown={handleKeyDown}
             disabled={disabled}
+            list={detailSuggestions.length ? id('referral-suggest') : undefined}
+            autoComplete="off"
           />
+          {detailSuggestions.length > 0 && (
+            <datalist id={id('referral-suggest')} data-testid="referral-detail-suggestions">
+              {detailSuggestions.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          )}
         </Field>
       )}
 

@@ -2,6 +2,7 @@ import { confirmAndDeleteVisit } from '@/features/visits/confirmDeleteVisit';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { BackLink } from '@/components/BackLink';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { patientsReferredBy, referrerLabel, referrerState } from '@/domain/patientReferral';
 import { patientsBackLink, type PatientProfileBackTarget } from '@/app/router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -134,6 +135,21 @@ export function PatientProfilePage() {
   const { department, departments, setDepartment } = useDepartment();
   const entitlements = useEntitlements(clinic.id);
   const patient = useLiveQuery(() => repos.patients.get(patientId), [patientId]);
+  // Referrals (R1): who referred this patient, and whom this patient referred (this clinic's registered patients).
+  const clinicPatients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
+  const referrer = useMemo(() => {
+    const state = referrerState(patient?.referredByPatientId, (id) => clinicPatients?.find((p) => p.id === id));
+    const text = referrerLabel(state);
+    if (!text) return null;
+    return {
+      text,
+      ...(state.kind === 'found' || state.kind === 'archived' ? { patientId: state.patient.id } : {}),
+    };
+  }, [patient?.referredByPatientId, clinicPatients]);
+  const referredPatients = useMemo(
+    () => (clinicPatients ? patientsReferredBy(clinicPatients, patientId) : []),
+    [clinicPatients, patientId]
+  );
   // Billing & Notes Rebuild Phase 1, 1.6 — total open-advance balance for
   // this patient, re-runs on any local write (a new advance, a draw-down
   // payment) via the same live-query mechanism every other count here uses.
@@ -744,6 +760,7 @@ export function PatientProfilePage() {
         referral={referral}
         referralSource={matchedReferralName}
         referralDetail={patient.referringSourceDetail}
+        referrer={referrer}
         admittedLabel={admittedLabel}
         painReported={homeProgramDot}
         canRecordAdvance={canCollectPayment && department !== 'ward'}
@@ -759,6 +776,27 @@ export function PatientProfilePage() {
             : undefined
         }
       />
+
+      {referredPatients.length > 0 && (
+        <details data-testid="referred-patients" className="px-1 text-sm text-[var(--muted)]">
+          <summary className="cursor-pointer">
+            Referred {referredPatients.length} {referredPatients.length === 1 ? 'patient' : 'patients'}
+          </summary>
+          <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+            {referredPatients.map((p) => (
+              <li key={p.id}>
+                <Link
+                  to="/patients/$patientId"
+                  params={{ patientId: p.id }}
+                  className="text-[var(--teal-strong)] hover:underline"
+                >
+                  {p.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       {canViewClinicalNotes && picture && (
         <PatientClinicalPicture

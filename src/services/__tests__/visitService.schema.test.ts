@@ -91,6 +91,7 @@ const EXPECTED_PATIENT_COLUMNS = new Set([
   'primary_condition',
   'referring_source',
   'referring_source_detail',
+  'referred_by_patient_id',
   'no_return_reason_id',
   'deleted',
   'updated_at',

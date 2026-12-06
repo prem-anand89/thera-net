@@ -185,6 +185,57 @@ describe('patientService.update', () => {
   });
 });
 
+describe('patientService referring patient (R1)', () => {
+  it('leaves the field off the row when no referrer is given (an older database would reject the column)', async () => {
+    const fake = makeFakeRepos();
+    const created = await createPatientService(fake.repos).create({ clinicId: 'clinic-1', name: 'New' });
+    expect('referredByPatientId' in created).toBe(false);
+    const linked = await createPatientService(fake.repos).create({
+      clinicId: 'clinic-1',
+      name: 'Referred',
+      referredByPatientId: 'pat-ref',
+    });
+    expect(linked.referredByPatientId).toBe('pat-ref');
+  });
+
+  it('links on update, and an update that does not mention it keeps the link', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    seedPatient(fake.patients, { id: 'pat-ref', mrno: 'H-200', name: 'Referrer' });
+    const svc = createPatientService(fake.repos);
+    expect((await svc.update('pat-1', { referredByPatientId: 'pat-ref' })).referredByPatientId).toBe('pat-ref');
+    expect((await svc.update('pat-1', { name: 'Anita R' })).referredByPatientId).toBe('pat-ref');
+  });
+
+  it('clears an existing link with null, but never writes null on a row that had none', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients, { referredByPatientId: 'pat-ref' });
+    const svc = createPatientService(fake.repos);
+    expect((await svc.update('pat-1', { referredByPatientId: null })).referredByPatientId).toBeNull();
+
+    const fake2 = makeFakeRepos();
+    seedPatient(fake2.patients);
+    const none = await createPatientService(fake2.repos).update('pat-1', { referredByPatientId: null });
+    expect('referredByPatientId' in none).toBe(false);
+  });
+
+  it('refuses a self-referral and a referrer from another clinic', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    seedPatient(fake.patients, { id: 'pat-x', clinicId: 'clinic-2', mrno: 'X-1', name: 'Elsewhere' });
+    const svc = createPatientService(fake.repos);
+    await expect(svc.update('pat-1', { referredByPatientId: 'pat-1' })).rejects.toThrow(/own referrer/);
+    await expect(svc.update('pat-1', { referredByPatientId: 'pat-x' })).rejects.toThrow(/this clinic/);
+  });
+
+  it('accepts a referrer that has not synced to this device yet', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    const updated = await createPatientService(fake.repos).update('pat-1', { referredByPatientId: 'not-here-yet' });
+    expect(updated.referredByPatientId).toBe('not-here-yet');
+  });
+});
+
 describe('patientService.create walk-in IDs from the server', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

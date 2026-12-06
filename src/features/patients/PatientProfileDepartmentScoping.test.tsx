@@ -231,7 +231,7 @@ vi.mock('dexie-react-hooks', () => ({
 
 vi.mock('@/services', () => ({
   repos: {
-    patients: { get: () => testPatient },
+    patients: { get: () => testPatient, list: () => [] },
     visits: {
       list: () => liveVisits,
       listByPatient: () => liveVisits,

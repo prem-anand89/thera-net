@@ -60,6 +60,7 @@ export function PatientHeaderCard({
   referral,
   referralSource,
   referralDetail,
+  referrer,
   admittedLabel,
   painReported,
   canRecordAdvance,
@@ -75,6 +76,8 @@ export function PatientHeaderCard({
   referral?: string | null;
   referralSource?: string | null;
   referralDetail?: string | null;
+  /** The referring registered patient (R1): a link when they resolve, plain text when missing. Replaces the typed detail. */
+  referrer?: { patientId?: string; text: string } | null;
   /** "Admitted · Ortho, bed 2 · day 8" while a stay is open, else null. */
   admittedLabel: string | null;
   painReported: boolean;
@@ -347,13 +350,32 @@ export function PatientHeaderCard({
             </div>
 
             {/* Line 3 (care): current condition · referral */}
-            {(patient.primaryCondition || referralText) && (
+            {(patient.primaryCondition || referralText || referrer) && (
               <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-care">
                 {patient.primaryCondition && (
                   <span className="font-medium text-[var(--teal)]">{patient.primaryCondition}</span>
                 )}
-                {patient.primaryCondition && referralText && <span aria-hidden="true">·</span>}
-                {referralText && <span>{referralText}</span>}
+                {patient.primaryCondition && (referralText || referrer) && <span aria-hidden="true">·</span>}
+                {referrer ? (
+                  <span data-testid="patient-header-referrer">
+                    {referrer.patientId ? (
+                      <>
+                        Referred by{' '}
+                        <Link
+                          to="/patients/$patientId"
+                          params={{ patientId: referrer.patientId }}
+                          className="text-[var(--teal-strong)] hover:underline"
+                        >
+                          {referrer.text}
+                        </Link>
+                      </>
+                    ) : (
+                      referrer.text
+                    )}
+                  </span>
+                ) : (
+                  referralText && <span>{referralText}</span>
+                )}
               </div>
             )}
 

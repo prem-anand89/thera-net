@@ -489,6 +489,9 @@ export interface ReferringSourceItem {
   clinicId: UUID;
   name: string;
   detailLabel: string | null;
+  /** True for the "Word of mouth" kind of source: the form then offers a registered-patient picker. A per-row flag, not
+   *  a name match, because an admin can rename the item. Optional: rows cached before the column existed lack it. */
+  isPatientReferral?: boolean;
   active: boolean;
   updatedAt: string;
 }
@@ -585,6 +588,10 @@ export interface Patient {
   /** Free text alongside referringSourceId/referringSource — which doctor,
    *  who referred them, which online channel. */
   referringSourceDetail?: string | null;
+  /** The registered patient who referred this one (a "word of mouth" source flagged `isPatientReferral`). Same clinic only
+   *  (database trigger). Absent, not null, when unset, so a write never names a column an older database lacks. When set,
+   *  `referringSourceDetail` is left empty so a rename never leaves a stale name. Optional: older cached rows lack the key. */
+  referredByPatientId?: UUID | null;
   /** Why a single-visit patient hasn't come back — set from the Trends
    *  dashboard once known. References NoReturnReasonItem, the clinic's own
    *  editable list. Optional: older cached rows lack the key. */

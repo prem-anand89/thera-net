@@ -40,6 +40,7 @@ function snapshotFor(patient: Patient, referringSources: readonly ReferringSourc
     primaryCondition: patient.primaryCondition ?? '',
     referringSourceId: matchedLegacyId,
     referringSourceDetail: patient.referringSourceDetail ?? '',
+    referredByPatientId: patient.referredByPatientId ?? '',
   };
 }
 
@@ -120,6 +121,7 @@ export function EditPatientModal({ patient, open, onClose, onSave }: EditPatient
         primaryCondition: formData.primaryCondition.trim() || null,
         referringSourceId: formData.referringSourceId || null,
         referringSourceDetail: formData.referringSourceDetail || null,
+        referredByPatientId: formData.referredByPatientId || null,
       });
       onSave?.();
       onClose();
@@ -159,6 +161,7 @@ export function EditPatientModal({ patient, open, onClose, onSave }: EditPatient
         clinic={clinic}
         referringSources={referringSources}
         mode="edit"
+        editingPatientId={patient.id}
         onEnterSubmit={() => void handleSave()}
         afterPhone={
           phoneMatches.length > 0 ? (
