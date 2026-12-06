@@ -90,6 +90,21 @@ export function SessionContextCard({
         <p className="text-[var(--muted)]">No completed assessment on file yet.</p>
       )}
 
+      {picture?.loadStatus && (
+        <div
+          data-testid="session-load-status"
+          className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/70 p-2.5 text-[var(--ink)]"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Load status</p>
+          <p className="mt-0.5 font-medium">
+            {picture.loadStatus.text}{' '}
+            <span className="font-normal text-[var(--muted)]">
+              ({formatDateDM(picture.loadStatus.date)})
+            </span>
+          </p>
+        </div>
+      )}
+
       {alerts.length > 0 && (
         <div className="rounded-lg border border-[var(--amber)]/35 bg-[var(--amber-light)]/70 p-2.5 text-[var(--amber-strong)]">
           <p className="text-[10px] font-bold uppercase tracking-wider">Precautions &amp; alerts</p>

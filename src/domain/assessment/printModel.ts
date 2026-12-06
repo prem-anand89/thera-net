@@ -892,6 +892,56 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
 
   rows.push(...neuroScreenRows(obj.neuroScreen));
 
+  // Swelling / girth & incision (C8)
+  const sw = obj.swellingIncision;
+  if (sw) {
+    const swLines: Span[][] = [];
+    for (const g of sw.girth ?? []) {
+      const level = trimmed(g.level);
+      const hasL = typeof g.left === 'number' && Number.isFinite(g.left);
+      const hasR = typeof g.right === 'number' && Number.isFinite(g.right);
+      if (!level && !hasL && !hasR) continue;
+      const method = g.method === 'figure-of-8' ? ' (figure-of-8)' : '';
+      const sides = [hasL ? `L ${g.left} cm` : '', hasR ? `R ${g.right} cm` : '']
+        .filter(Boolean)
+        .join(', ');
+      let diff = '';
+      if (hasL && hasR) {
+        const d = Math.round((g.right! - g.left!) * 10) / 10;
+        if (d !== 0) diff = ` (${d > 0 ? `+${d} cm R` : `+${Math.abs(d)} cm L`})`;
+      }
+      const prefix = level ? `${level}${method}: ` : method ? `Figure-of-8: ` : '';
+      swLines.push([t(`${prefix}${sides}${diff}`.trim())]);
+    }
+    if (sw.sweepTest) {
+      const flagged = sw.sweepTest === '2+' || sw.sweepTest === '3+';
+      swLines.push([
+        t('Sweep test effusion: '),
+        t(sw.sweepTest, flagged ? { flag: 'caution', strong: true } : {}),
+      ]);
+    }
+    if (sw.incisionStatus || trimmed(sw.incisionNote)) {
+      const concern =
+        sw.incisionStatus === 'Erythema / warmth' ||
+        sw.incisionStatus === 'Drainage / dehiscence';
+      const spans: Span[] = [t('Incision / scar: ')];
+      if (sw.incisionStatus) {
+        spans.push(t(sw.incisionStatus, concern ? { flag: 'concern', strong: true } : {}));
+      }
+      if (trimmed(sw.incisionNote)) {
+        spans.push(t(sw.incisionStatus ? ` — ${trimmed(sw.incisionNote)}` : trimmed(sw.incisionNote)));
+      }
+      swLines.push(spans);
+    }
+    if (swLines.length) {
+      rows.push({
+        label: 'Swelling / girth & incision',
+        lines: swLines,
+        ...(swLines.length > 1 ? { list: 'bullet' as const } : {}),
+      });
+    }
+  }
+
   // "Screened — no other deficits" is a quiet closing line, like "✓ No red flags" (print review, 2026-11-27).
   const closing: Span[] | undefined = p.statements?.screenedNoOtherDeficits
     ? [t('✓ Screened', { flag: 'clear', strong: true }), t(' — no other deficits')]

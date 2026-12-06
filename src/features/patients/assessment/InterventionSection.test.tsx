@@ -1015,4 +1015,32 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(screen.getByTestId('tx-fm-derived').textContent).toContain('2 points treated today (from the FM tab)');
     expect(JSON.parse(screen.getByTestId('payload-json').textContent!).treatment.interventionDosage ?? []).toEqual([]);
   });
+
+  it('shows last load management rules with Keep on post-op re-assessment (C8)', () => {
+    const prev = emptyPayloadV14();
+    prev.chiefComplaint.onset = 'Post-Surgical';
+    prev.chiefComplaint.anatomicalRegion = 'Knee';
+    prev.treatment.loadManagement = {
+      weightBearing: 'PWB',
+      brace: 'hinged brace',
+      romLimit: '0–90°',
+    };
+
+    const current = emptyPayloadV14();
+    current.chiefComplaint.onset = 'Post-Surgical';
+    current.chiefComplaint.anatomicalRegion = 'Knee';
+
+    render(<Harness initial={current} previous={prev} />);
+    const lastBar = screen.getByTestId('load-management-last');
+    expect(lastBar.textContent).toContain('last: PWB · hinged brace · 0–90°');
+
+    fireEvent.click(within(lastBar).getByRole('button', { name: 'Keep' }));
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.loadManagement).toEqual({
+      weightBearing: 'PWB',
+      brace: 'hinged brace',
+      romLimit: '0–90°',
+    });
+    expect(screen.queryByTestId('load-management-last')).toBeNull();
+  });
 });

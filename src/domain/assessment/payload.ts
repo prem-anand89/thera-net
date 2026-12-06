@@ -291,6 +291,33 @@ export interface ObjectiveV14 {
   };
   /** Generalised joint hypermobility, Beighton 0–9 — separate from focal joint mobility (owner, 2026-11-28). */
   beighton?: number;
+  /** Optional post-op / acute swelling, girth and incision findings (C8). */
+  swellingIncision?: SwellingIncisionV14;
+}
+
+export interface GirthMeasurementV14 {
+  /** Named anatomical level, e.g. "Joint line", "10 cm above patella", "Ankle". */
+  level: string;
+  method?: 'circumference' | 'figure-of-8';
+  left?: number;
+  right?: number;
+}
+
+export type SweepTestGrade = '0' | 'Trace' | '1+' | '2+' | '3+';
+
+export type IncisionStatus =
+  | 'Clean & dry'
+  | 'Healing well'
+  | 'Erythema / warmth'
+  | 'Drainage / dehiscence'
+  | 'Healed scar'
+  | 'Adherent scar';
+
+export interface SwellingIncisionV14 {
+  girth?: GirthMeasurementV14[];
+  sweepTest?: SweepTestGrade;
+  incisionStatus?: IncisionStatus;
+  incisionNote?: string;
 }
 
 export interface ImpressionV14 {

@@ -14,7 +14,7 @@ import {
   type SessionPlan,
   type SessionSinceLast,
 } from '../sessionNote';
-import type { AssessmentPayloadV14, GoalV14 } from './payload';
+import type { AssessmentPayloadV14, GoalV14, TreatmentV14 } from './payload';
 import { pinnedMeasures, type PinnedMeasure } from './pins';
 import { regionLabel } from './regions';
 import { upcastToV14 } from './upcast';
@@ -81,6 +81,8 @@ export interface ClinicalPicture {
   pins: PicturePin[];
   /** Tracked symptoms from the latest completed assessment, updated with the latest completed session value/date (C10). */
   trackedSymptoms?: PictureTrackedSymptom[];
+  /** Latest assessment's load management rules (weight-bearing, brace, ROM limit…) with its clinical date (C8). */
+  loadStatus?: { text: string; date: string };
   /** Active or progressing goals, at most `PICTURE_MAX_GOALS`. */
   goals: GoalV14[];
   moreGoals: number;
@@ -136,6 +138,25 @@ function isStrictlyNewerClinical(
   timeZone?: string
 ): boolean {
   return compareNotesByClinicalDateDesc(a, b, visitDates, timeZone) < 0;
+}
+
+/** Formats `treatment.loadManagement` as one compact line, e.g. "PWB · hinged brace · 0–90°" (C8). */
+export function formatLoadStatus(lm: TreatmentV14['loadManagement'] | undefined): string {
+  if (!lm) return '';
+  return [
+    lm.weightBearing,
+    lm.brace,
+    lm.romLimit,
+    lm.sling,
+    lm.motionPermission,
+    lm.liftCap,
+    lm.restrictions,
+    lm.painCeiling,
+    lm.volumeCap,
+  ]
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function regionWithSide(p: AssessmentPayloadV14): string {
@@ -315,6 +336,7 @@ export function clinicalPicture(
   const asOf = clinicalDateFor(latest, visitDates, timeZone);
   const impression = (p.impression?.workingDiagnosis ?? '').trim() || (p.chiefComplaint.presentingProblem ?? '').trim();
   const precautions = (p.impression?.precautions ?? '').trim();
+  const loadText = formatLoadStatus(p.treatment?.loadManagement);
   return {
     noteId: latest.id,
     therapistId: latest.therapistId,
@@ -327,6 +349,7 @@ export function clinicalPicture(
     ...(precautions ? { precautions } : {}),
     pins,
     ...(trackedSymptoms.length ? { trackedSymptoms } : {}),
+    ...(loadText ? { loadStatus: { text: loadText, date: asOf } } : {}),
     goals: active.slice(0, PICTURE_MAX_GOALS),
     moreGoals: Math.max(0, active.length - PICTURE_MAX_GOALS),
     ...(p.plan?.nextReview ? { nextReview: p.plan.nextReview } : {}),

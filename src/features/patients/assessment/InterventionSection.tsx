@@ -13,6 +13,7 @@ import type {
   TreatmentSide,
   TreatmentV14,
 } from '@/domain/assessment/payload';
+import { formatLoadStatus } from '@/domain/assessment/clinicalPicture';
 import { safetyAlerts, type SafetyAlert } from '@/domain/assessment/safetyAlerts';
 import {
   findTreatment,
@@ -693,9 +694,13 @@ export function InterventionSection({
   const isPostOpTemplate = Boolean(payload.template?.id?.startsWith('postop-'));
   const isPostSurg = payload.chiefComplaint.onset === 'Post-Surgical';
   const loadCount = countLoadFields(tx.loadManagement);
+  const prevLoad = previous?.treatment?.loadManagement;
+  const prevLoadText = formatLoadStatus(prevLoad);
   // Shown open automatically for post-op templates / post-surgical onset (without auto-filling data)
   const loadOpen =
-    manualLoadOpen !== null ? manualLoadOpen : isPostOpTemplate || isPostSurg || loadCount > 0;
+    manualLoadOpen !== null
+      ? manualLoadOpen
+      : isPostOpTemplate || isPostSurg || loadCount > 0 || Boolean(prevLoadText);
 
   const region = payload.chiefComplaint.anatomicalRegion;
   const tplId = payload.template?.id;
@@ -2134,6 +2139,23 @@ export function InterventionSection({
 
           {loadOpen && (
             <div data-testid="load-management-panel">
+              {!readOnly && prevLoadText && loadCount === 0 && prevLoad && (
+                <div
+                  data-testid="load-management-last"
+                  className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--paper)]/70 px-3 py-2 text-xs text-[var(--muted)]"
+                >
+                  <span>
+                    <strong className="font-semibold text-[var(--ink)]">last:</strong> {prevLoadText}
+                  </span>
+                  <Button
+                    type="button"
+                    onClick={() => patchLoad({ ...prevLoad })}
+                    className="rounded-full border border-[var(--teal)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-semibold text-[var(--teal)] hover:bg-[var(--teal-mist)]"
+                  >
+                    Keep
+                  </Button>
+                </div>
+              )}
               {showLoad('weightBearing') && (
                 <FieldRow label="Weight-bearing status">
                   <div

@@ -897,4 +897,26 @@ describe('print — Fascial Manipulation block', () => {
     const oldRow = oldCc.rows.find((r) => r.label === 'Work & sport')!;
     expect(oldRow.lines[0].map((x) => x.text).join('')).toBe('Badminton');
   });
+
+  it('prints Swelling / girth & incision card in Objective (C8)', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.objective.swellingIncision = {
+      girth: [
+        { level: 'Joint line', method: 'circumference', left: 38.5, right: 40 },
+        { level: 'Ankle', method: 'figure-of-8', left: 52, right: 54 },
+      ],
+      sweepTest: '2+',
+      incisionStatus: 'Clean & dry',
+      incisionNote: 'staples intact',
+    };
+    const obj = assessmentPrintModel(p, { noteId: 'n3' }).sections.find((s) => s.id === 'objective')!;
+    const row = obj.rows.find((r) => r.label === 'Swelling / girth & incision')!;
+    expect(row.lines.map((l) => l.map((x) => x.text).join(''))).toEqual([
+      'Joint line: L 38.5 cm, R 40 cm (+1.5 cm R)',
+      'Ankle (figure-of-8): L 52 cm, R 54 cm (+2 cm R)',
+      'Sweep test effusion: 2+',
+      'Incision / scar: Clean & dry — staples intact',
+    ]);
+  });
 });

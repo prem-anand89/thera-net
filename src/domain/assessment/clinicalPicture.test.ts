@@ -318,6 +318,31 @@ describe('reassessmentDue', () => {
       { id: 'ts-2', label: 'Headache days', measure: 'per-week', lastValue: 4, lastDate: '2026-11-01' },
     ]);
   });
+
+  it('surfaces latest assessment loadManagement as loadStatus with its clinical date (C8)', () => {
+    const assess = note(
+      'a-load',
+      '2026-11-12T10:00:00Z',
+      {
+        version: '1.4',
+        chiefComplaint: { presentingProblem: 'Post-op ACL', anatomicalRegion: 'Knee', onset: 'Post-Surgical' },
+        treatment: {
+          loadManagement: {
+            weightBearing: 'PWB',
+            brace: 'hinged brace',
+            romLimit: '0–90°',
+          },
+        },
+        plan: { goals: [] },
+      },
+      { visitId: 'v-load' }
+    );
+    const pic = clinicalPicture([assess], '2026-11-20', undefined, new Map([['v-load', '2026-11-12']]));
+    expect(pic?.loadStatus).toEqual({
+      text: 'PWB · hinged brace · 0–90°',
+      date: '2026-11-12',
+    });
+  });
 });
 
 describe('progressReviewStatus: only a progress review anchors the cadence (A1)', () => {

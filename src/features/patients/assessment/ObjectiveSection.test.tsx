@@ -1150,4 +1150,30 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const stBlock2 = screen.getByTestId('objective-block-special-tests');
     expect(within(stBlock2).getByText('TMJ Click/Crepitus (Palpation)')).toBeTruthy();
   });
+
+  it('reveals Swelling / girth & incision card and records girth, sweep test, and incision status (C8)', () => {
+    render(<Harness />);
+    expect(screen.queryByTestId('objective-block-swelling')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Swelling / girth & incision' }));
+    const block = screen.getByTestId('objective-block-swelling');
+    fireEvent.click(within(block).getByRole('button', { name: '+ Joint line' }));
+    fireEvent.change(within(block).getByLabelText('Girth L 1'), { target: { value: '38.5' } });
+    fireEvent.change(within(block).getByLabelText('Girth R 1'), { target: { value: '40' } });
+    expect(block.textContent).toContain('+1.5 cm R');
+
+    fireEvent.click(
+      within(within(block).getByRole('group', { name: 'Sweep test effusion grade' })).getByRole(
+        'button',
+        { name: '2+' }
+      )
+    );
+    fireEvent.click(within(block).getByRole('button', { name: 'Clean & dry' }));
+
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.swellingIncision).toEqual({
+      girth: [{ level: 'Joint line', method: 'circumference', left: 38.5, right: 40 }],
+      sweepTest: '2+',
+      incisionStatus: 'Clean & dry',
+    });
+  });
 });

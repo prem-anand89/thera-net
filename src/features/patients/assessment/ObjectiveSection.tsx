@@ -5,11 +5,15 @@ import { isLegacyMobilityGrade, mobilityTone } from '@/domain/assessment/jointMo
 import { BEIGHTON_KEY, isBeightonScore } from '@/domain/assessment/neuroScreen';
 import type {
   AssessmentPayloadV14,
+  GirthMeasurementV14,
+  IncisionStatus,
   NamedFindingV14,
   ObjectiveV14,
   RegionKey,
   RomRowV14,
   StrengthRowV14,
+  SweepTestGrade,
+  SwellingIncisionV14,
 } from '@/domain/assessment/payload';
 import { orderByArea } from '@/domain/assessment/areaExamItems';
 import { retestItems, retestKey, type RetestItem } from '@/domain/assessment/retest';
@@ -105,6 +109,49 @@ function hasNeuroScreenData(ns: ObjectiveV14['neuroScreen']): boolean {
 
 /** Hidden until P4 modules ship. */
 const UNBUILT_HINTS: ReadonlySet<string> = new Set(['sports-profile', 'hf-facial', 'hf-vest']);
+
+const SWEEP_GRADES: readonly { key: SweepTestGrade; label: string }[] = [
+  { key: '0', label: '0' },
+  { key: 'Trace', label: 'Trace' },
+  { key: '1+', label: '1+' },
+  { key: '2+', label: '2+' },
+  { key: '3+', label: '3+' },
+];
+
+const INCISION_STATUSES: readonly IncisionStatus[] = [
+  'Clean & dry',
+  'Healing well',
+  'Erythema / warmth',
+  'Drainage / dehiscence',
+  'Healed scar',
+  'Adherent scar',
+];
+
+const GIRTH_PRESETS = ['Joint line', '10 cm above patella', 'Mid-calf', 'Ankle (figure-of-8)'] as const;
+
+function hasSwellingData(sw: SwellingIncisionV14 | undefined): boolean {
+  if (!sw) return false;
+  return Boolean(
+    (sw.girth?.length ?? 0) > 0 ||
+      sw.sweepTest ||
+      sw.incisionStatus ||
+      (sw.incisionNote ?? '').trim()
+  );
+}
+
+function cleanSwelling(sw: SwellingIncisionV14): SwellingIncisionV14 | undefined {
+  const girth = (sw.girth ?? []).filter(
+    (g) => g.level.trim() || g.left !== undefined || g.right !== undefined
+  );
+  const note = sw.incisionNote?.trim() || undefined;
+  const out: SwellingIncisionV14 = {
+    ...(girth.length ? { girth } : {}),
+    ...(sw.sweepTest ? { sweepTest: sw.sweepTest } : {}),
+    ...(sw.incisionStatus ? { incisionStatus: sw.incisionStatus } : {}),
+    ...(note ? { incisionNote: note } : {}),
+  };
+  return hasSwellingData(out) ? out : undefined;
+}
 export function ObjectiveSection({
   payload,
   onChange,
@@ -155,6 +202,7 @@ export function ObjectiveSection({
   const [openNeurodyn, setOpenNeurodyn] = useState(() => Boolean(obj.neurodynamics?.length));
   const [openNeuroScreen, setOpenNeuroScreen] = useState(() => hasNeuroScreenData(obj.neuroScreen));
   const [openBeighton, setOpenBeighton] = useState(() => isBeightonScore(obj.beighton));
+  const [openSwelling, setOpenSwelling] = useState(() => hasSwellingData(obj.swellingIncision));
   const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
 
   // Secondary assessed regions (e.g. ['Hip'])
@@ -1083,6 +1131,197 @@ export function ObjectiveSection({
         </Block>
       )}
 
+      {openSwelling && (() => {
+        const sw = obj.swellingIncision ?? {};
+        const girthRows = sw.girth ?? [];
+        const updateSwelling = (patch: Partial<SwellingIncisionV14>) =>
+          patchObjective((cur) => {
+            const nextSw = cleanSwelling({ ...(cur.swellingIncision ?? {}), ...patch });
+            const next = { ...cur };
+            if (nextSw) next.swellingIncision = nextSw;
+            else delete next.swellingIncision;
+            return next;
+          });
+        const updateGirthAt = (idx: number, patch: Partial<GirthMeasurementV14>) => {
+          const next = girthRows.map((row, i) => (i === idx ? { ...row, ...patch } : row));
+          updateSwelling({ girth: next });
+        };
+        const addGirthRow = (preset?: string) => {
+          const isFig8 = preset?.toLowerCase().includes('figure-of-8');
+          const level = preset ? preset.replace(/\s*\(figure-of-8\)/i, '') : '';
+          updateSwelling({
+            girth: [
+              ...girthRows,
+              { level, method: isFig8 ? 'figure-of-8' : 'circumference' },
+            ],
+          });
+        };
+        const parseCm = (raw: string): number | undefined => {
+          const t = raw.trim();
+          if (!t) return undefined;
+          const n = Number(t);
+          return Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : undefined;
+        };
+        return (
+          <Block
+            title="Swelling / girth & incision"
+            testId="objective-block-swelling"
+            highlighted={isHighlighted('objective-block-swelling')}
+          >
+            <FieldRow label="Girth (cm)">
+              <div className="space-y-2">
+                {girthRows.map((row, idx) => {
+                  const diff =
+                    typeof row.left === 'number' && typeof row.right === 'number'
+                      ? Math.round((row.right - row.left) * 10) / 10
+                      : undefined;
+                  return (
+                    <div
+                      key={idx}
+                      data-testid="swelling-girth-row"
+                      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 px-2.5 py-2 text-xs"
+                    >
+                      <input
+                        type="text"
+                        aria-label={`Girth level ${idx + 1}`}
+                        disabled={readOnly}
+                        value={row.level}
+                        onChange={(e) => updateGirthAt(idx, { level: e.target.value })}
+                        placeholder="Level (e.g. Joint line)"
+                        className={`${assessmentInputCls} min-w-[10rem] flex-1 !py-1 text-xs`}
+                      />
+                      <SegmentedChoice
+                        ariaLabel={`Girth method ${idx + 1}`}
+                        disabled={readOnly}
+                        value={row.method ?? 'circumference'}
+                        options={[
+                          { key: 'circumference' as const, label: 'Circ.' },
+                          { key: 'figure-of-8' as const, label: 'Fig-of-8' },
+                        ]}
+                        onChange={(method) =>
+                          method && updateGirthAt(idx, { method })
+                        }
+                      />
+                      <label className="inline-flex items-center gap-1 text-[var(--muted)]">
+                        <span>L</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          aria-label={`Girth L ${idx + 1}`}
+                          disabled={readOnly}
+                          value={row.left ?? ''}
+                          onChange={(e) => updateGirthAt(idx, { left: parseCm(e.target.value) })}
+                          className="font-num w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums text-[var(--ink)] [appearance:textfield]"
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-[var(--muted)]">
+                        <span>R</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          aria-label={`Girth R ${idx + 1}`}
+                          disabled={readOnly}
+                          value={row.right ?? ''}
+                          onChange={(e) => updateGirthAt(idx, { right: parseCm(e.target.value) })}
+                          className="font-num w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums text-[var(--ink)] [appearance:textfield]"
+                        />
+                      </label>
+                      {diff !== undefined && diff !== 0 && (
+                        <span className="font-num text-xs font-semibold tabular-nums text-[var(--amber-strong)]">
+                          {diff > 0 ? `+${diff} cm R` : `+${Math.abs(diff)} cm L`}
+                        </span>
+                      )}
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          aria-label={`Remove girth row ${idx + 1}`}
+                          onClick={() =>
+                            updateSwelling({ girth: girthRows.filter((_, i) => i !== idx) })
+                          }
+                          className="text-[var(--muted)] hover:text-[var(--rust)]"
+                        >
+                          ×
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+                {!readOnly && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {GIRTH_PRESETS.map((preset) => (
+                      <Button
+                        key={preset}
+                        type="button"
+                        onClick={() => addGirthRow(preset)}
+                        className={revealChipSmCls}
+                      >
+                        + {preset}
+                      </Button>
+                    ))}
+                    <Button
+                      type="button"
+                      onClick={() => addGirthRow()}
+                      className={revealChipSmCls}
+                    >
+                      + Custom level
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </FieldRow>
+
+            <FieldRow label="Effusion (sweep test)">
+              <SegmentedChoice
+                ariaLabel="Sweep test effusion grade"
+                disabled={readOnly}
+                value={sw.sweepTest}
+                options={SWEEP_GRADES}
+                onChange={(sweepTest) => updateSwelling({ sweepTest })}
+              />
+            </FieldRow>
+
+            <FieldRow label="Incision / scar">
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {INCISION_STATUSES.map((st) => (
+                    <ChipButton
+                      key={st}
+                      tone={
+                        st === 'Erythema / warmth' || st === 'Drainage / dehiscence'
+                          ? 'concern'
+                          : st === 'Clean & dry' || st === 'Healing well' || st === 'Healed scar'
+                            ? 'clear'
+                            : undefined
+                      }
+                      selected={sw.incisionStatus === st}
+                      disabled={readOnly}
+                      onClick={() =>
+                        updateSwelling({
+                          incisionStatus: sw.incisionStatus === st ? undefined : st,
+                        })
+                      }
+                    >
+                      {st}
+                    </ChipButton>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  aria-label="Incision or scar note"
+                  disabled={readOnly}
+                  value={sw.incisionNote ?? ''}
+                  onChange={(e) => updateSwelling({ incisionNote: e.target.value })}
+                  placeholder="Optional incision / scar note (e.g. staples intact, mild medial warmth)"
+                  className={`${assessmentInputCls} max-w-[60ch] text-xs`}
+                />
+              </div>
+            </FieldRow>
+          </Block>
+        );
+      })()}
+
       {(openAnotherRegion || secondaryRegions.length > 0) && (
         <Block
           title="Examined regions"
@@ -1198,6 +1437,20 @@ export function ObjectiveSection({
               onToggle={() => {
                 if (!openBeighton) reveal('objective-block-beighton');
                 setOpenBeighton((v) => !v);
+              }}
+              disabled={readOnly}
+            />
+            <InlinePlusToggle
+              open={openSwelling}
+              label="Swelling / girth & incision"
+              count={
+                (obj.swellingIncision?.girth?.length ?? 0) +
+                (obj.swellingIncision?.sweepTest ? 1 : 0) +
+                (obj.swellingIncision?.incisionStatus ? 1 : 0)
+              }
+              onToggle={() => {
+                if (!openSwelling) reveal('objective-block-swelling');
+                setOpenSwelling((v) => !v);
               }}
               disabled={readOnly}
             />
