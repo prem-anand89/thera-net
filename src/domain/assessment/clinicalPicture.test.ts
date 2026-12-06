@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConsultationNote } from '../types';
 import { emptySessionPayload } from '../sessionNote';
 import { emptyPayloadV14 } from './catalogs';
+import { buildFreshAssessment } from './freshAssessment';
 import { makePinId } from './pins';
 import {
   clinicalDateFor,
@@ -308,5 +309,25 @@ describe('clinic time zone for note dates (A8)', () => {
     expect(clinicalDateFor({ visitId: null, updatedAt: '2026-11-29T23:30:00Z' })).toBe('2026-11-29');
     expect(clinicalDateFor({ visitId: null, updatedAt: '2026-11-29T23:30:00Z' }, undefined, 'Asia/Kolkata')).toBe('2026-11-30');
     expect(dateInZone('2026-11-29T23:30:00Z', 'Asia/Kolkata')).toBe('2026-11-30');
+  });
+});
+
+describe('clinicalPicture — carried goals (A1)', () => {
+  it('a re-assessment saved with carried goals still shows Active goals; Met and Dropped stay out of the picture', () => {
+    const first = emptyPayloadV14();
+    first.plan.goals = [
+      { description: 'Walk 1 km', term: 'Short-term', status: 'Active' },
+      { description: 'Stairs', term: 'Short-term', status: 'Progressing' },
+    ];
+    const fresh = buildFreshAssessment({
+      enrollmentId: 'e',
+      mode: 'followup',
+      latestSigned: note('a', '2026-11-01T09:00:00Z', first),
+    });
+    const reassessment = fresh.payload;
+    reassessment.plan.goals = reassessment.plan.goals?.map((g) => (g.description === 'Stairs' ? { ...g, status: 'Met' as const } : g));
+    const pic = clinicalPicture([note('b', '2026-11-20T09:00:00Z', reassessment, { noteMode: 'followup' })], TODAY);
+    expect(pic?.goals.map((g) => g.description)).toEqual(['Walk 1 km']);
+    expect(reassessment.plan.goals).toHaveLength(2);
   });
 });

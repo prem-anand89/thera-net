@@ -71,3 +71,41 @@ describe('buildFreshAssessment', () => {
     expect(JSON.stringify(r.payload.screening)).toBe(JSON.stringify(emptyPayloadV14('enr', 'followup').screening));
   });
 });
+
+describe('buildFreshAssessment — goals (A1)', () => {
+  function withGoals(): AssessmentPayloadV14 {
+    const p = withHistory();
+    p.plan = {
+      goals: [
+        { description: 'Climb stairs', term: 'Short-term', status: 'Progressing', targetDate: '2026-12-20' },
+        { description: 'Run 5 km', term: 'Long-term', status: 'Met' },
+        { description: '   ', term: 'Short-term', status: 'Active' },
+      ],
+      phase: 'Subacute',
+      frequencyPerWeek: 2,
+      durationWeeks: 6,
+      nextReview: '2026-11-15',
+      dischargeReason: 'Plateau',
+      nextVisitMemo: 'Check hip',
+    };
+    return p;
+  }
+
+  it('carries goals with their status on a re-assessment, marked unconfirmed, and nothing else from the plan', () => {
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', withGoals()) });
+    expect(r.payload.plan.goals).toEqual([
+      { description: 'Climb stairs', term: 'Short-term', status: 'Progressing', targetDate: '2026-12-20' },
+      { description: 'Run 5 km', term: 'Long-term', status: 'Met' },
+    ]);
+    expect(r.payload.planGoalsCarried).toEqual({ from: '2026-11-01', confirmed: false });
+    expect({ ...r.payload.plan, goals: undefined }).toEqual({ goals: undefined });
+  });
+
+  it('does not carry goals on an initial assessment or when there are none', () => {
+    const initial = buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: note('a', '2026-11-01T09:00:00Z', withGoals()) });
+    expect(initial.payload.plan.goals).toBeUndefined();
+    expect(initial.payload.planGoalsCarried).toBeUndefined();
+    const none = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', withHistory()) });
+    expect(none.payload.planGoalsCarried).toBeUndefined();
+  });
+});

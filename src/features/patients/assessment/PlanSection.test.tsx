@@ -528,3 +528,69 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     expect(dischargeBtn.getAttribute('aria-pressed')).toBe('false');
   });
 });
+
+describe('PlanSection — carried goals review (A1)', () => {
+  function carriedPayload(): AssessmentPayloadV14 {
+    const p = emptyPayloadV14('e', 'followup');
+    p.plan.goals = [
+      { description: 'Climb stairs pain-free', term: 'Short-term', status: 'Active', targetDate: '2027-01-15' },
+      { description: 'Run 5 km', term: 'Long-term', status: 'Progressing' },
+    ];
+    p.planGoalsCarried = { from: '2026-11-01', confirmed: false };
+    return p;
+  }
+  const readJson = () => JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}') as AssessmentPayloadV14;
+
+  it('shows a review strip with status pills for each carried goal', () => {
+    render(<Harness initial={carriedPayload()} previous={emptyPayloadV14()} />);
+    const strip = screen.getByTestId('plan-goals-carried');
+    expect(strip.textContent).toContain('Goals from last assessment (01/11): review each');
+    const row0 = screen.getByTestId('plan-goal-review-0');
+    expect(within(row0).getByRole('button', { name: 'Met' })).toBeTruthy();
+    expect(within(row0).getByRole('button', { name: 'Progressing' })).toBeTruthy();
+    expect(within(row0).getByRole('button', { name: 'Dropped' })).toBeTruthy();
+    expect(within(screen.getByTestId('plan-goal-review-1')).getByRole('button', { name: 'Progressing' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('tapping a status pill sets the status and confirms the carry', () => {
+    render(<Harness initial={carriedPayload()} previous={emptyPayloadV14()} />);
+    fireEvent.click(within(screen.getByTestId('plan-goal-review-0')).getByRole('button', { name: 'Met' }));
+    const after = readJson();
+    expect(after.plan.goals?.[0].status).toBe('Met');
+    expect(after.plan.goals?.[0].description).toBe('Climb stairs pain-free');
+    expect(after.planGoalsCarried).toEqual({ from: '2026-11-01', confirmed: true });
+    expect(screen.queryByTestId('plan-goals-carried')).toBeNull();
+  });
+
+  it('Dropped is stored as Discontinued, and Met / Dropped goals stay in the payload', () => {
+    render(<Harness initial={carriedPayload()} previous={emptyPayloadV14()} />);
+    fireEvent.click(within(screen.getByTestId('plan-goal-review-1')).getByRole('button', { name: 'Dropped' }));
+    const after = readJson();
+    expect(after.plan.goals).toHaveLength(2);
+    expect(after.plan.goals?.[1].status).toBe('Discontinued');
+  });
+
+  it('editing a goal confirms the carry, and Keep all as is confirms without changing goals', () => {
+    const { unmount } = render(<Harness initial={carriedPayload()} previous={emptyPayloadV14()} />);
+    fireEvent.change(screen.getByLabelText('Goal 1 description'), { target: { value: 'Climb two flights' } });
+    expect(readJson().planGoalsCarried?.confirmed).toBe(true);
+    unmount();
+    render(<Harness initial={carriedPayload()} previous={emptyPayloadV14()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep all as is' }));
+    const after = readJson();
+    expect(after.planGoalsCarried?.confirmed).toBe(true);
+    expect(after.plan.goals?.map((g) => g.status)).toEqual(['Active', 'Progressing']);
+  });
+
+  it('no strip without the marker, and no duplicate manual carry button once goals were auto-carried', () => {
+    const plain = carriedPayload();
+    delete plain.planGoalsCarried;
+    const prev = emptyPayloadV14();
+    prev.plan.goals = [{ description: 'Old goal', term: 'Short-term', status: 'Active' }];
+    const { unmount } = render(<Harness initial={plain} previous={prev} />);
+    expect(screen.queryByTestId('plan-goals-carried')).toBeNull();
+    unmount();
+    render(<Harness initial={carriedPayload()} previous={prev} />);
+    expect(screen.queryByRole('button', { name: /Carry forward/ })).toBeNull();
+  });
+});

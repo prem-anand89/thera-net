@@ -534,6 +534,14 @@ by `carryChiefComplaint` — except pain now (`painProfile.nrs.current`) and cou
 `chiefComplaintCarried: { from, confirmed }` (JSON only, like `historyCarried`). The editor shows it as last time's
 summary with "Still the same" and "Edit" (P3 slice 13, built). Red flags are never carried.
 
+Re-assessment carry-forward of **goals** (A1, 2026-12-06): `buildFreshAssessment` on `followup` copies the last completed
+assessment's `plan.goals` (every goal with a description, status kept: Met and Dropped ('Discontinued') stay in the payload)
+and records `planGoalsCarried: { from, confirmed: false }` (optional, JSON only). Phase, schedule, review date, discharge
+reason and next-visit memo are NOT carried. Plan & goals shows a "Goals from last assessment (dd/mm): review each" strip
+with Met / Progressing / Dropped pills per goal and **Keep all as is**; any goal edit or pill tap sets `confirmed: true`.
+The old manual **Carry forward N goals** button hides once goals were carried automatically. `clinicalPicture` still lists
+only Active / Progressing goals, so session notes keep "Active goals" after a re-assessment.
+
 Chief complaint and History screens (P3 slice 13): Chief complaint is four `Block`s — Problem & region (Presenting
 problem beside Most limited activity, region, Side), Symptoms & onset (symptoms, onset, Since as `DurationInput` number + unit (saved "to" ranges still show) with "First started … ago" on the same line, Course,
 systemic line), Pain (only with Pain; NRS with "last: N/10" from the previous assessment beside Pain now, Best and

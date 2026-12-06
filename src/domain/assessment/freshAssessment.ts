@@ -3,7 +3,7 @@
  * starting one (opening /notes/new, and "Start my own assessment" after a colleague's draft) behaves identically.
  *  - History is carried forward from the patient's latest completed assessment, marked unconfirmed (red flags are never carried).
  *  - A re-assessment ('followup') also starts from last time's complaint (pain now and course asked fresh) and empty outcome
- *    rows with "last:" beside them.
+ *    rows with "last:" beside them, plus last time's goals (each with its status) marked unconfirmed.
  * Pure. (Claude, 2026-11-30)
  */
 import { readFm, withFm } from '../fm/fmPayload';
@@ -61,6 +61,13 @@ export function buildFreshAssessment(opts: {
       if (hasCarriableComplaint(previous.chiefComplaint)) {
         payload.chiefComplaint = carryChiefComplaint(previous.chiefComplaint);
         payload.chiefComplaintCarried = { from, confirmed: false };
+      }
+      // Goals ride along with their status so a re-assessment saved without retyping them does not wipe "Active goals" from
+      // later session notes. Phase, schedule, review date, discharge reason and the next-visit memo are decided fresh.
+      const goals = (previous.plan.goals ?? []).filter((g) => g.description.trim()).map((g) => ({ ...g }));
+      if (goals.length) {
+        payload.plan = { ...payload.plan, goals };
+        payload.planGoalsCarried = { from, confirmed: false };
       }
       const segments = (readFm(previous)?.segments ?? [])
         .filter((e) => e.role === 'Int' || e.segment === 'CP1' || e.segment === 'CP2' || e.segment === 'CP3')

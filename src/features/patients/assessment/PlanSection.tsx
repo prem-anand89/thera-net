@@ -21,6 +21,7 @@ import {
   SegmentedChoice,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { formatDateDM } from '@/domain/fiscalYear';
 import { toLocalDateStr } from '@/domain/schedule';
 import { clinicToday } from '@/features/hep/useHepData';
 
@@ -56,6 +57,13 @@ const EDUCATION_TOPICS = [
   'Ergonomics',
   'Activity modification',
   'Load progression',
+] as const;
+
+/** One-tap review pills on goals carried from the last assessment. "Dropped" is stored as 'Discontinued'. */
+const GOAL_REVIEW_PILLS = [
+  { status: 'Met' as const, label: 'Met', tone: 'clear' as const },
+  { status: 'Progressing' as const, label: 'Progressing', tone: 'neutral' as const },
+  { status: 'Discontinued' as const, label: 'Dropped', tone: 'caution' as const },
 ] as const;
 
 const GOAL_TERMS = ['Short-term', 'Long-term'] as const;
@@ -281,11 +289,24 @@ export function PlanSection({
     return payload.chiefComplaint.since ? SINCE_TO_PHASE[payload.chiefComplaint.since] : undefined;
   }, [pl.phase, payload.chiefComplaint.episodePattern, payload.chiefComplaint.since]);
 
+  // Any edit to the plan's goals (a status pill, a typed word, a removal) counts as reviewing the carried goals.
+  const carriedGoalsMark = !readOnly ? payload.planGoalsCarried : undefined;
   function updatePlan(updater: (cur: PlanV14) => PlanV14) {
     onChange((prev) => ({
       ...prev,
       plan: updater(prev.plan),
+      ...(prev.planGoalsCarried && !prev.planGoalsCarried.confirmed
+        ? { planGoalsCarried: { ...prev.planGoalsCarried, confirmed: true } }
+        : {}),
     }));
+  }
+
+  function confirmCarriedGoals() {
+    onChange((prev) =>
+      prev.planGoalsCarried
+        ? { ...prev, planGoalsCarried: { ...prev.planGoalsCarried, confirmed: true } }
+        : prev
+    );
   }
 
   function updateHep(updater: (rows: HepLineV14[]) => HepLineV14[]) {
@@ -446,6 +467,53 @@ export function PlanSection({
           </div>
         )}
 
+        {/* Goals copied from the last assessment: review each with one tap (confirms the carry). */}
+        {carriedGoalsMark && !carriedGoalsMark.confirmed && goals.length > 0 && (
+          <div
+            data-testid="plan-goals-carried"
+            className="flex flex-col gap-2 rounded-lg border border-[var(--teal)]/35 bg-[var(--teal-light)] px-3 py-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[var(--teal-strong)]">
+                Goals from last assessment ({formatDateDM(carriedGoalsMark.from)}): review each
+              </p>
+              <Button
+                type="button"
+                onClick={confirmCarriedGoals}
+                className="min-h-8 rounded-full bg-[var(--teal)] px-3 py-1 text-xs font-semibold text-white transition-colors hover:bg-[var(--teal-strong)]"
+              >
+                Keep all as is
+              </Button>
+            </div>
+            <ul className="flex flex-col gap-1.5">
+              {goals.map((g, idx) => (
+                <li
+                  key={idx}
+                  data-testid={`plan-goal-review-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="min-w-0 flex-1 text-xs text-[var(--ink)]">
+                    {g.description}
+                    {g.targetDate ? ` · by ${formatDateDM(g.targetDate)}` : ''}
+                  </span>
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {GOAL_REVIEW_PILLS.map((pill) => (
+                      <ChipButton
+                        key={pill.status}
+                        selected={g.status === pill.status}
+                        tone={pill.tone}
+                        onClick={() => patchGoal(idx, { status: pill.status })}
+                      >
+                        {pill.label}
+                      </ChipButton>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Fast Goal 1 box */}
         {!goalDetailOpen && (
           <FieldRow label="Goal" htmlFor="plan-fast-goal">
@@ -493,7 +561,7 @@ export function PlanSection({
                       setShowGoalDetail(true);
                     }}
                   />
-                  {prevGoals.length > 0 && !goalsCarried && (
+                  {prevGoals.length > 0 && !goalsCarried && !payload.planGoalsCarried && (
                     <Button
                       type="button"
                       onClick={handleCarryForwardGoals}
@@ -519,7 +587,7 @@ export function PlanSection({
                   count={goals.length > 1 || goals.some(goalHasDetail) ? goals.length : 0}
                   onToggle={() => setShowGoalDetail(false)}
                 />
-                {prevGoals.length > 0 && !goalsCarried && (
+                {prevGoals.length > 0 && !goalsCarried && !payload.planGoalsCarried && (
                   <Button
                     type="button"
                     onClick={handleCarryForwardGoals}
