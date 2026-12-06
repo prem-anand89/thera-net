@@ -132,6 +132,31 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     expect(read().chiefComplaint.secondaryComplaints?.[0].sinceExact).toBeUndefined();
   });
 
+  it('a secondary complaint saved with only a 0–10 score or a medical onset reopens with "More about this complaint" open (C11 fix)', () => {
+    const mk = (extra: Record<string, unknown>) => {
+      const p = emptyPayloadV14();
+      p.chiefComplaint = {
+        ...p.chiefComplaint,
+        anatomicalRegion: 'Knee',
+        complaintAreas: ['knee'],
+        side: 'Right',
+        primaryComplaint: ['Pain'],
+        secondaryComplaints: [
+          { id: 's1', complaintAreas: ['heel'], region: 'Ankle / Foot', side: 'Left', symptoms: ['Pain'], ...extra },
+        ],
+      };
+      return p;
+    };
+    const { unmount } = render(<Harness initial={mk({})} />);
+    expect(screen.queryByLabelText('Secondary complaint 1 onset')).toBeNull();
+    unmount();
+    const nrsOnly = render(<Harness initial={mk({ nrs: { current: 6 } })} />);
+    expect(screen.getByLabelText('Secondary complaint 1 onset')).toBeTruthy();
+    nrsOnly.unmount();
+    render(<Harness initial={mk({ onset: 'Sudden', suddenCause: 'Medical' })} />);
+    expect(screen.getByLabelText('Secondary complaint 1 onset')).toBeTruthy();
+  });
+
   it('applies post-op template on procedure tap, hides Episode, and allows removing the template', () => {
     render(<Harness />);
 

@@ -2084,7 +2084,12 @@ export function ChiefComplaintSection({
                       row.aggravating?.length ||
                       row.aggravatingOther ||
                       row.easing?.length ||
-                      row.trend
+                      row.trend ||
+                      row.nrs?.current !== undefined ||
+                      row.nrs?.worst !== undefined ||
+                      row.suddenCause ||
+                      row.mechanism ||
+                      row.injuryDate
                     );
                   const rowAreas = cleanAreas(row.complaintAreas);
                   const patchRow = (patch: Partial<SecondaryComplaintV14>) => {
