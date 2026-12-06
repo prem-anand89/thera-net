@@ -1286,6 +1286,9 @@ export interface ConsultationNote {
 
 /** One department's booking hours; any field left out follows OP. Stored in `clinics.department_hours`. */
 export interface DepartmentHoursOverride {
+  /** The therapist's edits to the patient's Visit Summary (see `PatientSummaryEdits`). Kept apart from the clinical
+   *  record so it stays editable after the note is completed. Sent to the server only when set. */
+  patientSummary?: Record<string, unknown> | null;
   startHour?: number;
   endHour?: number;
   /** Real open intervals per weekday (lunch break), same shape as a therapist's working hours. */

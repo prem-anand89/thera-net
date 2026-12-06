@@ -730,6 +730,20 @@ function AssessmentEditorInner() {
     });
   }
 
+  async function handlePatientSummary() {
+    if (!editor.persistedNoteId) return;
+    if (!editor.readOnly && editor.isDirty) {
+      const ok = await editor.save('draft', { stay: true });
+      if (!ok) return;
+    }
+    setOverflowMenuOpen(false);
+    void navigate({
+      to: '/patients/$patientId/notes/$noteId/summary',
+      params: { patientId, noteId: editor.persistedNoteId },
+      search: backTo ? { from: backTo } : {},
+    });
+  }
+
   async function handleExit() {
     if (!editor.readOnly && editor.isDirty && !editor.isEmpty) {
       const ok = await editor.save('draft', { stay: true });
@@ -1586,6 +1600,17 @@ function AssessmentEditorInner() {
                 </Button>
               )}
 
+              {editor.persistedNoteId && editor.canPrintNotes && (
+                <Button
+                  type="button"
+                  disabled={editor.busy}
+                  onClick={() => void handlePatientSummary()}
+                  className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)] disabled:opacity-50"
+                >
+                  Patient summary
+                </Button>
+              )}
+
               {canRemoveFm && (
                 <div ref={desktopMenuRef} className="relative shrink-0">
                   <Button
@@ -1765,6 +1790,18 @@ function AssessmentEditorInner() {
                   className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--muted)] opacity-50"
                 >
                   Print
+                </Button>
+              )}
+
+              {editor.persistedNoteId && editor.canPrintNotes && (
+                <Button
+                  type="button"
+                  role="menuitem"
+                  disabled={editor.busy}
+                  onClick={() => void handlePatientSummary()}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-50"
+                >
+                  Patient summary
                 </Button>
               )}
 

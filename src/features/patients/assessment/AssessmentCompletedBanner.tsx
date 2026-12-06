@@ -61,6 +61,16 @@ export function AssessmentCompletedBanner({
             Print / Save PDF
           </Link>
         )}
+        {canPrint && noteId && (
+          <Link
+            to="/patients/$patientId/notes/$noteId/summary"
+            params={{ patientId, noteId }}
+            search={backTo ? { from: backTo } : {}}
+            className={pillSmAccent}
+          >
+            Patient summary
+          </Link>
+        )}
         {showHomeProgram && (
           <Link
             to="/patients/$patientId"

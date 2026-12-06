@@ -386,6 +386,8 @@ export interface TreatmentV14 {
 
 export interface HepLineV14 {
   name: string;
+  /** The HEP library exercise this line came from, when it was imported from the patient's home program. Absent on typed lines. */
+  exerciseId?: string;
   sets?: number;
   reps?: number;
   hold?: number;

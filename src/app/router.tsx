@@ -76,6 +76,9 @@ const AdvanceReceiptPrintPage = lazy(() =>
 const NotePrintPage = lazy(() =>
   import('@/features/patients/NotePrintPage').then((m) => ({ default: m.NotePrintPage }))
 );
+const PatientSummaryPrintPage = lazy(() =>
+  import('@/features/patients/PatientSummaryPrintPage').then((m) => ({ default: m.PatientSummaryPrintPage }))
+);
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -355,6 +358,14 @@ const notePrintRoute = createRoute({
   path: '/patients/$patientId/notes/$noteId/print',
   validateSearch: validateNotePrintSearch,
   component: NotePrintPage,
+});
+
+// The patient's Visit Summary for one assessment (print / save as PDF).
+const patientSummaryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/patients/$patientId/notes/$noteId/summary',
+  validateSearch: validateNotePrintSearch,
+  component: PatientSummaryPrintPage,
 });
 
 // Multi-visit session log (C6) — one enrollment's completed session notes,
@@ -654,6 +665,7 @@ const routeTree = rootRoute.addChildren([
   sessionNoteBatchRoute,
   noteEditorRoute,
   notePrintRoute,
+  patientSummaryRoute,
   sessionLogPrintRoute,
   insurerPacketRoute,
   advanceReceiptPrintRoute,

@@ -615,6 +615,8 @@ from the sentence writers' named parts (`chiefComplaintParts`, `safetyParts`), s
 cannot drift; a section with the therapist's edited wording (`narrativeOverrides`) prints that text instead of its
 generated rows. Approved design: `Clinical-Note/mockups/assessment-print.html`.
 
+**Visit Summary for the patient** (`domain/assessment/patientSummary.ts`, `features/patients/PatientSummaryPrintPage.tsx`, route `/patients/$patientId/notes/$noteId/summary`): a one-page handout from a v1.4 assessment, opened from **Patient summary** in the editor's top bar or ⋯ menu and from the "Assessment completed" banner (therapists and admins with note printing). Blocks, in order and with these exact headings: **Findings** (the working diagnosis, in plain words, editable), **Goals** (active goals, short-term first, with target dates), **Exercises** (the assessment's home exercises: one library picture each — the End position for stills, the still frame for GIFs — when the line's `exerciseId`, or else its typed name matched exactly to a library title or other name, finds a library exercise with a picture; every other exercise, and any picture that cannot load or is offline, prints as a text line with sets × reps, hold, load and frequency), **Do's and Don'ts** (Do's = the plan's education items, Don'ts = the Impression precautions), **Treatment Plan** (visits a week × weeks, next review date, and the next-visit memo only when ticked) and **When to Contact the Clinic** (one default line plus the clinic phone). Empty or hidden blocks are left out. It never prints red-flag answers, psychosocial notes, scores, the differential or fees. The therapist can reword any block, hide it, drop single exercises and tick the memo from an **Edit text** panel; those edits go to `consultation_notes.patient_summary`, not the clinical payload, so they save on a completed note. Print waits for the pictures (a broken one is dropped after 5 s). Letterhead and the treating therapist's own signature as on the assessment print; English only.
+
 `src/features/patients/assessment/print/AssessmentPrintDocument.tsx` lays the model out (it computes no clinical text):
 a 6 px teal band, the shared letterhead (`hideGst`, the clinic registration number when `registration_print = 'both'`),
 a title line ("INITIAL ASSESSMENT (Ref. A-…)", a DRAFT badge on drafts, the date in the clinic's time zone), a patient
@@ -2843,6 +2845,13 @@ note_mode                 text (NULLABLE) — 'initial' | 'followup' | 'session'
                            the heavy Core Assessment editor; null = legacy
                            row predating this field, treated as heavy)
 status                    text NOT NULL — 'draft' | 'completed' | 'archived'
+patient_summary           jsonb (NULLABLE) — the therapist's edits to the patient's
+                           Visit Summary (`PatientSummaryEdits`: per-block text and
+                           hidden flags, removed exercise names, show-memo flag).
+                           Not in the completed-note lock's column list, so it stays
+                           editable on a completed note without a reopen and without
+                           the "Edited after completion" stamp; sent to the server only
+                           when set (migration 20261207140000)
 assessment_payload        jsonb (NULLABLE) — either the whole Core Assessment
                            form (history, pain, PSFS, body chart, objective
                            exam, treatment/HEP) or, when note_mode='session',
