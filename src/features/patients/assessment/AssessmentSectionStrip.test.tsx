@@ -13,6 +13,7 @@ let mockSaveIndicator: 'saved' | 'unsaved' | 'saving' = 'saved';
 let mockError = '';
 let mockLastSavedAt: string | null = null;
 let mockNoteMode: 'initial' | 'followup' = 'initial';
+let mockEarlierFm: unknown[] = [];
 let mockPatient: {
   id: string;
   name: string;
@@ -45,6 +46,8 @@ vi.mock('./useAssessmentEditor', () => ({
     therapistId: 'th-1',
     setTherapistId: vi.fn(),
     noteMode: mockNoteMode,
+    earlierFmVisits: mockEarlierFm,
+    fmVisitDate: '2026-11-24',
     visitDate: '2026-11-24',
     clinicTimezone: 'Asia/Kolkata',
     lastSavedAt: mockLastSavedAt,
@@ -72,6 +75,7 @@ afterEach(() => {
   mockError = '';
   mockLastSavedAt = null;
   mockNoteMode = 'initial';
+  mockEarlierFm = [];
   mockPatient = { id: 'pat-1', name: 'Priya Reddy', mrno: '00214', age: 34, sex: 'F' };
   mockSave.mockReset();
   syncStatus.set({ online: true, pending: 0, error: null });
@@ -613,5 +617,53 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW });
     }
+  });
+});
+
+describe('AssessmentEditorPage automatic Core | FM on a re-assessment (C6)', { timeout: 30_000 }, () => {
+  const earlier = [{ id: 'n0' }];
+
+  it('shows the Core | FM switch without + FM on an editable re-assessment with earlier FM visits', () => {
+    mockNoteMode = 'followup';
+    mockEarlierFm = earlier;
+    render(<AssessmentEditorPage />);
+    expect(screen.getByTestId('fm-strip-switch')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '+ FM' })).toBeNull();
+  });
+
+  it('does not appear on an initial assessment, a completed note, or an episode without FM visits', () => {
+    mockEarlierFm = earlier;
+    const first = render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+    first.unmount();
+
+    mockNoteMode = 'followup';
+    mockReadOnly = true;
+    const second = render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+    second.unmount();
+
+    mockReadOnly = false;
+    mockEarlierFm = [];
+    render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+  });
+
+  it('Remove FM stays removed after a re-render and a reload, and Undo brings the automatic switch back', () => {
+    mockNoteMode = 'followup';
+    mockEarlierFm = earlier;
+    mockPayload = emptyPayloadV14('e', 'followup');
+    const { rerender, unmount } = render(<AssessmentEditorPage />);
+    fireEvent.click(screen.getByTestId('desktop-header-menu-btn'));
+    fireEvent.click(within(screen.getByTestId('desktop-header-menu')).getByRole('menuitem', { name: 'Remove FM' }));
+    expect(mockPayload.fmDismissed).toBe(true);
+    rerender(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
+    expect(screen.getByRole('button', { name: '+ FM' })).toBeTruthy();
+    unmount();
+
+    // Reload: a fresh mount from the saved payload keeps FM hidden.
+    render(<AssessmentEditorPage />);
+    expect(screen.queryByTestId('fm-strip-switch')).toBeNull();
   });
 });

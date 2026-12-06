@@ -232,6 +232,20 @@ export function hasFmData(p: Pick<AssessmentPayloadV14, 'modules'>): boolean {
   return Boolean(fm && Object.keys(fm).length > 1);
 }
 
+/**
+ * True when an editable re-assessment of an episode that already has FM visits should show the Core | FM switch without
+ * pressing `+ FM`. Initial assessments and read-only (completed) notes keep the manual behaviour, and a therapist who
+ * removed FM on this note (`fmDismissed`) is never shown it again.
+ */
+export function fmShowsAutomatically(opts: {
+  noteMode: 'initial' | 'followup';
+  readOnly: boolean;
+  earlierFmVisitCount: number;
+  fmDismissed?: boolean;
+}): boolean {
+  return opts.noteMode === 'followup' && !opts.readOnly && opts.earlierFmVisitCount > 0 && !opts.fmDismissed;
+}
+
 /** The payload with `fm` stored as `modules.fm`; `undefined` removes it (and `modules` when it becomes empty). */
 export function withFm<T extends Pick<AssessmentPayloadV14, 'modules'>>(p: T, fm: FmModuleV1 | undefined): T {
   const { fm: _old, ...rest } = p.modules ?? {};

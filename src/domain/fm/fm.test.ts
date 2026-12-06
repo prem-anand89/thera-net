@@ -21,7 +21,7 @@ import {
 } from './fmBridge';
 import { fmHistoryRows } from './fmHistory';
 import { detectPairs, detectPatterns, hypothesisLabel, sequenceOnOneSegment, strongestCandidate, topFindings } from './fmPatterns';
-import { cleanFm, hasFmData, readFm, restoreFmKeys, withFm, type FmCell, type FmModuleV1 } from './fmPayload';
+import { cleanFm, fmShowsAutomatically, hasFmData, readFm, restoreFmKeys, withFm, type FmCell, type FmModuleV1 } from './fmPayload';
 import { cellText, fmPrintBlock, fmSummaryLine } from './fmPrint';
 import { fmCounts, isCleared, remainingPoints } from './fmRemaining';
 
@@ -497,5 +497,16 @@ describe('A / D, Rec / Con and MoVe planes', () => {
     expect(next.chiefComplaint.painProfile?.nrs.worst).toBe(8);
     next = setGroupPainMax(next, pri, null);
     expect(next.chiefComplaint.painProfile?.nrs.worst).toBeUndefined();
+  });
+});
+
+describe('fmShowsAutomatically (C6)', () => {
+  const base = { noteMode: 'followup' as const, readOnly: false, earlierFmVisitCount: 1 };
+  it('is true only for an editable re-assessment with earlier FM visits and no dismissal', () => {
+    expect(fmShowsAutomatically(base)).toBe(true);
+    expect(fmShowsAutomatically({ ...base, noteMode: 'initial' })).toBe(false);
+    expect(fmShowsAutomatically({ ...base, readOnly: true })).toBe(false);
+    expect(fmShowsAutomatically({ ...base, earlierFmVisitCount: 0 })).toBe(false);
+    expect(fmShowsAutomatically({ ...base, fmDismissed: true })).toBe(false);
   });
 });

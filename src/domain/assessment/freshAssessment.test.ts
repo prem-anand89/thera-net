@@ -109,3 +109,22 @@ describe('buildFreshAssessment — goals (A1)', () => {
     expect(none.payload.planGoalsCarried).toBeUndefined();
   });
 });
+
+describe('buildFreshAssessment — lenses (C6)', () => {
+  it('carries the previous Focus lenses on a re-assessment, not on an initial', () => {
+    const prev = withHistory();
+    prev.lenses = { msk: true, neuro: true, cardio: false, internal: false };
+    const re = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(re.payload.lenses).toEqual({ msk: true, neuro: true, cardio: false, internal: false });
+    expect(re.payload.lenses).not.toBe(prev.lenses);
+    const initial = buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(initial.payload.lenses).toEqual({ msk: true, neuro: false, cardio: false, internal: false });
+  });
+
+  it('keeps the MSK-only default when the previous note had no lenses saved', () => {
+    const prev = withHistory();
+    delete prev.lenses;
+    const re = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(re.payload.lenses).toEqual({ msk: true, neuro: false, cardio: false, internal: false });
+  });
+});

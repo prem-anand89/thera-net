@@ -431,6 +431,8 @@ export interface AssessmentPayloadV14 {
   historyCarried?: { from: string; confirmed: boolean };
   /** Re-assessment only: the Chief complaint was copied from the last assessment of `from` (see carryForward.ts). */
   chiefComplaintCarried?: { from: string; confirmed: boolean };
+  /** Re-assessment only: the therapist removed FM, so Core | FM is not shown automatically again (see `fmShowsAutomatically`). */
+  fmDismissed?: boolean;
   /** Re-assessment only: the Plan goals were copied from the last assessment of `from`; confirmed once the therapist reviews or edits any goal. */
   planGoalsCarried?: { from: string; confirmed: boolean };
   narrativeOverrides?: Partial<Record<NarrativeSectionId, { text: string; base: string }>>;

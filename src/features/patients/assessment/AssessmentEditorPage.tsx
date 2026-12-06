@@ -36,7 +36,7 @@ import {
 import { FmWorkspace } from './fm/FmWorkspace';
 import { fmSegmentRows } from '@/domain/fm/fmBridge';
 import { FM_CARDS, fmCardHasData, type EditorView, type FmCardId } from '@/domain/fm/fmCards';
-import { hasFmData, readFm, withFm } from '@/domain/fm/fmPayload';
+import { fmShowsAutomatically, hasFmData, readFm, withFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
 import { HistorySection } from './HistorySection';
 import { ImpressionSection } from './ImpressionSection';
@@ -305,7 +305,14 @@ function AssessmentEditorInner() {
   // Core | FM switch (N1): lives in the pinned section strip once FM is added or holds data.
   const [editorView, setEditorView] = useState<EditorView>('core');
   const [fmAdded, setFmAdded] = useState(false);
-  const hasFm = fmAdded || hasFmData(editor.payload);
+  // An editable re-assessment of an episode with FM visits shows Core | FM by itself, unless FM was removed on this note.
+  const fmAuto = fmShowsAutomatically({
+    noteMode: editor.noteMode,
+    readOnly: editor.readOnly,
+    earlierFmVisitCount: editor.earlierFmVisits?.length ?? 0,
+    fmDismissed: editor.payload.fmDismissed,
+  });
+  const hasFm = fmAdded || hasFmData(editor.payload) || fmAuto;
   const fmWithData = hasFmData(editor.payload);
   const canRemoveFm = hasFm && !editor.readOnly;
   const inFm = editorView === 'fm' && hasFm;
@@ -769,13 +776,20 @@ function AssessmentEditorInner() {
 
   function removeFmNow() {
     const before = readFm(editor.payload);
-    editor.updatePayload((prev) => withFm(prev, undefined));
+    editor.updatePayload((prev) => ({
+      ...withFm(prev, undefined),
+      ...(prev.noteMode === 'followup' ? { fmDismissed: true } : {}),
+    }));
     setFmAdded(false);
     setEditorView('core');
     setConfirmRemoveFm(false);
     if (before) {
       notifyRemove('Fascial Manipulation', () => {
-        editor.updatePayload((prev) => withFm(prev, before));
+        editor.updatePayload((prev) => {
+          const { fmDismissed: _dismissed, ...rest } = withFm(prev, before);
+          void _dismissed;
+          return rest;
+        });
         setFmAdded(true);
       });
     }
@@ -1873,6 +1887,13 @@ function AssessmentEditorInner() {
                 type="button"
                 onClick={() => {
                   setFmAdded(true);
+                  if (editor.payload.fmDismissed) {
+                    editor.updatePayload((prev) => {
+                      const { fmDismissed: _dismissed, ...rest } = prev;
+                      void _dismissed;
+                      return rest;
+                    });
+                  }
                   switchEditorView('fm');
                 }}
                 title="Fascial Manipulation: segments, palpation grid and sequence"

@@ -64,6 +64,8 @@ export function buildFreshAssessment(opts: {
       }
       // Goals ride along with their status so a re-assessment saved without retyping them does not wipe "Active goals" from
       // later session notes. Phase, schedule, review date, discharge reason and the next-visit memo are decided fresh.
+      // Focus lenses carry too, so a Neuro / Cardio re-assessment does not reset to MSK only.
+      if (previous.lenses) payload.lenses = { ...previous.lenses };
       const goals = (previous.plan.goals ?? []).filter((g) => g.description.trim()).map((g) => ({ ...g }));
       if (goals.length) {
         payload.plan = { ...payload.plan, goals };

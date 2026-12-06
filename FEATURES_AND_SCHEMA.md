@@ -539,7 +539,12 @@ assessment's `plan.goals` (every goal with a description, status kept: Met and D
 and records `planGoalsCarried: { from, confirmed: false }` (optional, JSON only). Phase, schedule, review date, discharge
 reason and next-visit memo are NOT carried. Plan & goals shows a "Goals from last assessment (dd/mm): review each" strip
 with Met / Progressing / Dropped pills per goal and **Keep all as is**; any goal edit or pill tap sets `confirmed: true`.
-The old manual **Carry forward N goals** button hides once goals were carried automatically. `clinicalPicture` still lists
+**Focus lenses (C6, 2026-12-06):** `buildFreshAssessment` also carries `previous.lenses` on `followup`, so a Neuro / Cardio
+episode does not reset to MSK only. On an **editable re-assessment** whose episode has earlier FM visits
+(`editor.earlierFmVisits.length > 0`) the Core | FM switch shows without pressing `+ FM` (`fmShowsAutomatically` in
+`src/domain/fm/fmPayload.ts`); initial assessments and read-only notes keep today's manual behaviour. **Remove FM** on that
+note stores `fmDismissed: true` (optional payload flag, top level) so FM stays hidden across re-renders and reloads; `+ FM`
+or Undo clears it. The old manual **Carry forward N goals** button hides once goals were carried automatically. `clinicalPicture` still lists
 only Active / Progressing goals, so session notes keep "Active goals" after a re-assessment.
 
 Chief complaint and History screens (P3 slice 13): Chief complaint is four `Block`s — Problem & region (Presenting
