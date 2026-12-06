@@ -473,19 +473,20 @@ export function ReportsOverviewPage() {
   const referralActiveIdx = referralSelectedIdx ?? 0;
   const referralActive = referralSources?.[referralActiveIdx];
   const referralNeedsDetail = referralActive?.detailLabel != null;
-  const referralDetailGroups = useMemo(() => {
-    if (!referralActive || !referralNeedsDetail) return [];
-    const byDetail = new Map<string, { patients: number; visits: number; revenuePaise: number }>();
-    for (const p of referralActive.patients) {
-      const key = p.detail?.trim() || 'Unspecified';
-      const entry = byDetail.get(key) ?? { patients: 0, visits: 0, revenuePaise: 0 };
-      entry.patients += 1;
-      entry.visits += p.visitCount;
-      entry.revenuePaise += p.revenuePaise;
-      byDetail.set(key, entry);
-    }
-    return [...byDetail.entries()].sort((a, b) => b[1].revenuePaise - a[1].revenuePaise);
-  }, [referralActive, referralNeedsDetail]);
+  // Doctor / hospital / referring-patient names already merged by the service (spellings that normalise alike are one).
+  const referralDetailGroups = useMemo(
+    () =>
+      !referralActive || !referralNeedsDetail
+        ? []
+        : referralActive.groups.map(
+            (g) =>
+              [g.name, { patients: g.patients, visits: g.visits, revenuePaise: g.revenuePaise }] as [
+                string,
+                { patients: number; visits: number; revenuePaise: number },
+              ]
+          ),
+    [referralActive, referralNeedsDetail]
+  );
   // Long lists (every patient under one source) collapse to a first page.
   const referralPatientsList = useShowMore(referralActive?.patients ?? [], referralActiveIdx, 5);
   const referralGroupsList = useShowMore(referralDetailGroups, referralActiveIdx, 5);
@@ -818,6 +819,13 @@ export function ReportsOverviewPage() {
                       {referralActive.patients.length === 1 ? '' : 's'}
                     </span>
                   </div>
+                  {referralActive.registered > 0 && (
+                    <p data-testid="referral-conversion" className="mb-2 text-xs text-[var(--muted)]">
+                      {referralActive.registered} registered · {referralActive.visited} visited (
+                      {Math.round((referralActive.visited / referralActive.registered) * 100)}%) ·{' '}
+                      {referralActive.returned} returned
+                    </p>
+                  )}
                   {/* Below tab: — boxed rows instead of a 3-4 column
                         table too tight on a phone. */}
                   <div className="tab:hidden space-y-1.5">

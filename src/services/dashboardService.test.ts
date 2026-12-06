@@ -10,6 +10,7 @@ import type {
   NoReturnReasonItem,
   Payment,
   Patient,
+  ReferringSourceItem,
   Therapist,
   Visit,
 } from '@/domain/types';
@@ -1173,6 +1174,66 @@ describe('dashboardService.recentVisitsWindow', () => {
     const svc = createDashboardService(fake.repos);
     const rows = await svc.recentVisitsWindow('clinic-1', 7, asOf);
     expect(rows.map((r) => r.visitId)).toEqual(['yesterday']);
+  });
+});
+
+describe('dashboardService.referralSourceStats (R2)', () => {
+  const src = (id: string, name: string, detailLabel: string | null, over: Partial<ReferringSourceItem> = {}): ReferringSourceItem =>
+    ({ id, clinicId: 'clinic-1', name, detailLabel, active: true, updatedAt: '', ...over });
+  const pat = (id: string, name: string, over: Partial<Patient> = {}): Patient =>
+    ({ id, clinicId: 'clinic-1', mrno: id, mrnoSource: 'hospital', name, age: null, sex: null, phone: null, primaryCondition: null, deletedAt: null, updatedAt: '', ...over }) as Patient;
+  let fake: ReturnType<typeof makeFakeRepos>;
+  beforeEach(() => {
+    fake = makeFakeRepos();
+    fake.patients.clear();
+    fake.repos.referringSourceCatalog.list = async () => [
+      src('s-doc', 'Doctor referral', 'Referring doctor'),
+      src('s-wom', 'Word of mouth', 'Referred by (patient name)', { isPatientReferral: true }),
+      src('s-walk', 'Walk-in', null),
+    ];
+  });
+
+  it('counts conversion over every registered patient: registered, visited (1+ visit), returned (2+), with deleted patients left out', async () => {
+    for (const p of [
+      pat('a', 'A', { referringSourceId: 's-doc' }),
+      pat('b', 'B', { referringSourceId: 's-doc' }),
+      pat('c', 'C', { referringSourceId: 's-doc' }),
+      pat('d', 'D', { referringSourceId: 's-doc', deletedAt: '2026-01-01T00:00:00Z' }),
+    ]) fake.patients.set(p.id, p);
+    fake.visits.set('v1', baseVisit('v1', { patientId: 'a' }));
+    fake.visits.set('v2', baseVisit('v2', { patientId: 'a', visitDate: '2026-06-08' }));
+    fake.visits.set('v3', baseVisit('v3', { patientId: 'b' }));
+    const [doc] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Doctor referral');
+    expect(doc).toMatchObject({ registered: 3, visited: 2, returned: 1, count: 3 });
+  });
+
+  it('shows a source whose patients have not visited yet (clinic-wide) with 0 visits and no divide-by-zero', async () => {
+    fake.patients.set('n', pat('n', 'New', { referringSourceId: 's-walk' }));
+    const rows = await createDashboardService(fake.repos).referralSourceStats('clinic-1');
+    const walk = rows.find((r) => r.source === 'Walk-in');
+    expect(walk).toMatchObject({ registered: 1, visited: 0, returned: 0, count: 0, avgRevenuePaise: 0, groups: [] });
+  });
+
+  it('groups doctor spellings that normalise alike, showing the most common spelling', async () => {
+    const detail = (id: string, d: string) => pat(id, id, { referringSourceId: 's-doc', referringSourceDetail: d });
+    for (const p of [detail('a', 'Dr. Mehta'), detail('b', 'Dr Mehta'), detail('c', 'Dr Mehta'), detail('d', 'Dr. Rao'), detail('e', '')]) fake.patients.set(p.id, p);
+    for (const id of ['a', 'b', 'c', 'd', 'e']) fake.visits.set(`v-${id}`, baseVisit(`v-${id}`, { patientId: id }));
+    const [doc] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Doctor referral');
+    const byName = Object.fromEntries(doc.groups.map((g) => [g.name, g.patients]));
+    expect(byName).toEqual({ 'Dr Mehta': 3, 'Dr. Rao': 1, Unspecified: 1 });
+  });
+
+  it('names a linked referring patient (not the typed text) and groups their referrals together', async () => {
+    for (const p of [
+      pat('r', 'Anita Rao'),
+      pat('x', 'X', { referringSourceId: 's-wom', referredByPatientId: 'r' }),
+      pat('y', 'Y', { referringSourceId: 's-wom', referredByPatientId: 'r' }),
+      pat('z', 'Z', { referringSourceId: 's-wom', referringSourceDetail: 'a friend' }),
+    ]) fake.patients.set(p.id, p);
+    for (const id of ['x', 'y', 'z']) fake.visits.set(`v-${id}`, baseVisit(`v-${id}`, { patientId: id }));
+    const [wom] = (await createDashboardService(fake.repos).referralSourceStats('clinic-1')).filter((r) => r.source === 'Word of mouth');
+    const byName = Object.fromEntries(wom.groups.map((g) => [g.name, g.patients]));
+    expect(byName).toEqual({ 'Anita Rao': 2, 'a friend': 1 });
   });
 });
 
