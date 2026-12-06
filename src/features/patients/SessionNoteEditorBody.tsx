@@ -621,6 +621,118 @@ export function SessionNoteEditorView({
                 />
               </div>
 
+              {/* Tracked symptoms from the latest assessment (C10) */}
+              {((picture?.trackedSymptoms?.length ?? 0) > 0 ||
+                (payload.trackedSymptoms?.length ?? 0) > 0) && (() => {
+                const defs = picture?.trackedSymptoms ?? [];
+                const recorded = payload.trackedSymptoms ?? [];
+                const items = defs.length
+                  ? defs
+                  : recorded
+                      .filter((r) => r.label)
+                      .map((r) => ({
+                        id: r.id,
+                        label: r.label!,
+                        measure: r.measure ?? ('0-10' as const),
+                        lastValue: r.previousValue,
+                        lastDate: undefined as string | undefined,
+                      }));
+                if (!items.length) return null;
+                return (
+                  <div
+                    data-testid="session-tracked-symptoms"
+                    className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 p-3"
+                  >
+                    <span className="block text-xs font-semibold text-[var(--ink)]">
+                      Tracked symptoms
+                    </span>
+                    <div className="space-y-2">
+                      {items.map((item) => {
+                        const cur = recorded.find((r) => r.id === item.id);
+                        const todayVal = cur?.value;
+                        const prevVal = item.lastValue ?? cur?.previousValue;
+                        const unit = item.measure === 'per-week' ? '/wk' : '(0–10)';
+                        const trend =
+                          typeof todayVal === 'number' && typeof prevVal === 'number'
+                            ? `${prevVal} → ${todayVal}`
+                            : null;
+                        return (
+                          <div
+                            key={item.id}
+                            data-testid="session-tracked-symptom-row"
+                            className="flex flex-wrap items-center gap-2 text-xs"
+                          >
+                            <span className="min-w-0 flex-1 font-medium text-[var(--ink)]">
+                              {item.label}
+                            </span>
+                            {typeof prevVal === 'number' && (
+                              <span
+                                data-testid="session-tracked-last"
+                                className="font-num text-[var(--muted)] tabular-nums"
+                              >
+                                Last: {prevVal} {unit}
+                                {item.lastDate ? ` · ${formatDateDM(item.lastDate)}` : ''}
+                              </span>
+                            )}
+                            <input
+                              type="number"
+                              min={0}
+                              max={item.measure === '0-10' ? 10 : undefined}
+                              aria-label={`${item.label} today`}
+                              placeholder={item.measure === '0-10' ? '0–10' : 'count'}
+                              disabled={readOnly}
+                              value={todayVal ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const n = raw === '' ? undefined : Number(raw);
+                                const val =
+                                  n !== undefined && Number.isFinite(n) && n >= 0
+                                    ? item.measure === '0-10'
+                                      ? Math.min(10, Math.round(n))
+                                      : Math.round(n)
+                                    : undefined;
+                                const others = recorded.filter((r) => r.id !== item.id);
+                                const next =
+                                  val === undefined
+                                    ? others
+                                    : [
+                                        ...others,
+                                        {
+                                          id: item.id,
+                                          label: item.label,
+                                          measure: item.measure,
+                                          value: val,
+                                          ...(typeof prevVal === 'number'
+                                            ? { previousValue: prevVal }
+                                            : {}),
+                                        },
+                                      ];
+                                update('trackedSymptoms', next.length ? next : undefined);
+                              }}
+                              className="font-num w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums"
+                            />
+                            {trend && (
+                              <span
+                                data-testid="session-tracked-trend"
+                                className={`font-num font-semibold tabular-nums ${
+                                  todayVal! < prevVal!
+                                    ? 'text-[var(--moss-strong)]'
+                                    : todayVal! > prevVal!
+                                      ? 'text-[var(--rust)]'
+                                      : 'text-[var(--muted)]'
+                                }`}
+                              >
+                                {trend}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Collapsed Pain (0–10) by default across every lens */}
               <div>
                 {!painScaleOpen && !readOnly ? (

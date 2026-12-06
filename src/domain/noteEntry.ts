@@ -34,6 +34,19 @@ export function noteSummary(note: ConsultationNote): string {
   if (response) parts.push(response.toLowerCase());
   const plan = labelOf(SESSION_PLAN_OPTIONS, s.plan);
   if (plan) parts.push(`plan: ${plan.toLowerCase()}`);
+  const trackedChanged = (s.trackedSymptoms ?? [])
+    .filter(
+      (t) =>
+        t.label &&
+        t.value !== undefined &&
+        t.previousValue !== undefined &&
+        t.value !== t.previousValue
+    )
+    .map(
+      (t) =>
+        `${t.label} ${t.previousValue} → ${t.value} (${t.measure === 'per-week' ? 'per wk' : '0–10'})`
+    );
+  if (trackedChanged.length) parts.push(trackedChanged.join(', '));
   const text =
     s.subjective.oneLiner.trim() ||
     s.intervention.treatments.slice(0, 3).join(', ') ||

@@ -13,7 +13,20 @@ import type { AssessmentPayloadV14, Response3 } from '@/domain/assessment/payloa
 import { gradeTone, recheckOrder, setPost } from '@/domain/fm/fmGrid';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import type { SessionSinceLast } from '@/domain/sessionNote';
-import { moVeChange, moVeRows, painReference, setMoVe, setPostVrs, type PainReference } from '@/domain/fm/fmMoVe';
+import {
+  addSymptomTest,
+  moVeChange,
+  moVeRows,
+  painReference,
+  palpationRecheckSummary,
+  removeSymptomTest,
+  setMoVe,
+  setPostVrs,
+  setSymptomTest,
+  symptomTestChange,
+  symptomTestSuggestions,
+  type PainReference,
+} from '@/domain/fm/fmMoVe';
 import { sideLetter } from '@/domain/fm/fmPatterns';
 import {
   cellKey,
@@ -71,6 +84,14 @@ export function FmMoVeCard({
 
   const [notesOpen, setNotesOpen] = useState(false);
   const showNotes = notesOpen || Boolean(fm?.notes);
+  const [customSymptomOpen, setCustomSymptomOpen] = useState(false);
+  const [customSymptomText, setCustomSymptomText] = useState('');
+
+  const palpSummary = palpationRecheckSummary(treated);
+  const hasIntRow =
+    (fm?.segments ?? []).some((s) => s.role === 'Int') || Boolean(fm?.symptomTests?.length);
+  const symptomTests = fm?.symptomTests ?? [];
+  const symptomSuggestions = hasIntRow ? symptomTestSuggestions(payload) : [];
 
   const update = (fn: (cur: FmModuleV1 | undefined) => FmModuleV1) =>
     onChange((prev) => withFm(prev, fn(readFm(prev))));
@@ -109,6 +130,14 @@ export function FmMoVeCard({
           >
             {treated.length} point{treated.length === 1 ? '' : 's'} treated
           </span>
+          {palpSummary.regraded > 0 && (
+            <span
+              data-testid="fm-recheck-summary"
+              className="font-num text-xs font-medium text-[var(--moss-strong)] tabular-nums"
+            >
+              {palpSummary.regraded} of {palpSummary.total} re-graded · {palpSummary.eased} eased
+            </span>
+          )}
         </div>
         {treated.length === 0 ? (
           <p data-testid="fm-recheck-empty" className="text-xs text-[var(--muted)]">
@@ -298,6 +327,140 @@ export function FmMoVeCard({
           </div>
         )}
       </div>
+
+      {/* 2b. Within-session symptom tests (0–10) — shown when the note has an Int row */}
+      {hasIntRow && (
+        <div data-testid="fm-symptom-tests" className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-2">
+            <span className="text-label font-medium text-[var(--ink)]">Symptom tests (0–10)</span>
+            <span className="text-xs text-[var(--muted)]">Before and after treatment today</span>
+          </div>
+
+          {symptomTests.length > 0 && (
+            <ul
+              aria-label="Within-session symptom tests"
+              className="divide-y divide-[var(--border)]/60 rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+            >
+              {symptomTests.map((s) => {
+                const d = symptomTestChange(s);
+                return (
+                  <li
+                    key={s.label}
+                    data-testid="fm-symptom-test-row"
+                    className="flex flex-wrap items-center gap-2 px-2.5 py-2 text-label"
+                  >
+                    <span className="min-w-0 flex-1 font-medium text-[var(--ink)]">{s.label}</span>
+                    <div className="flex items-center gap-1.5">
+                      <ScoreInput
+                        label={`${s.label} before`}
+                        disabled={readOnly}
+                        value={s.pre}
+                        bare
+                        onValue={(v) => update((cur) => setSymptomTest(cur, s.label, { pre: v }))}
+                      />
+                      <span aria-hidden="true" className="text-xs text-[var(--muted)]">
+                        →
+                      </span>
+                      <ScoreInput
+                        label={`${s.label} after`}
+                        disabled={readOnly}
+                        value={s.post}
+                        bare
+                        onValue={(v) => update((cur) => setSymptomTest(cur, s.label, { post: v }))}
+                      />
+                      <span
+                        data-testid="fm-symptom-test-change"
+                        className={`font-num min-w-[2.25rem] text-right text-xs font-semibold tabular-nums ${
+                          d === undefined
+                            ? 'text-[var(--muted)]'
+                            : d < 0
+                              ? 'text-[var(--moss-strong)]'
+                              : d > 0
+                                ? 'text-[var(--rust)]'
+                                : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        {d === undefined
+                          ? '—'
+                          : d > 0
+                            ? `+${d}`
+                            : d === 0
+                              ? '0'
+                              : `−${Math.abs(d)}`}
+                      </span>
+                      {!readOnly && (
+                        <Button
+                          type="button"
+                          aria-label={`Remove ${s.label}`}
+                          onClick={() => update((cur) => removeSymptomTest(cur, s.label))}
+                          className="ml-0.5 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                        >
+                          ×
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {symptomSuggestions.map((label) => (
+                <Button
+                  key={label}
+                  type="button"
+                  onClick={() => update((cur) => addSymptomTest(cur, label))}
+                  className="min-h-8 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+                >
+                  + {label}
+                </Button>
+              ))}
+              {!customSymptomOpen ? (
+                <Button
+                  type="button"
+                  onClick={() => setCustomSymptomOpen(true)}
+                  className="min-h-8 rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+                >
+                  + Type
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    aria-label="Custom symptom test"
+                    value={customSymptomText}
+                    onChange={(e) => setCustomSymptomText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && customSymptomText.trim()) {
+                        e.preventDefault();
+                        update((cur) => addSymptomTest(cur, customSymptomText));
+                        setCustomSymptomText('');
+                        setCustomSymptomOpen(false);
+                      }
+                    }}
+                    placeholder="e.g. Deep breath"
+                    className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--ink)]"
+                  />
+                  <Button
+                    type="button"
+                    disabled={!customSymptomText.trim()}
+                    onClick={() => {
+                      update((cur) => addSymptomTest(cur, customSymptomText));
+                      setCustomSymptomText('');
+                      setCustomSymptomOpen(false);
+                    }}
+                    className="min-h-8 rounded-full bg-[var(--teal)] px-3 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    Add
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 3. Response + Overall pain after (aligned footer row) */}
       <div

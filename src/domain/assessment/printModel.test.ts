@@ -848,4 +848,32 @@ describe('print — Fascial Manipulation block', () => {
     expect(text('Response')).toBe('Better');
     expect(text('Notes')).toBe('Avoid deep squats for 24 h.');
   });
+
+  it('prints tracked symptoms in Chief complaint and symptom tests in FM (C10)', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.presentingProblem = 'Bloating after meals';
+    p.chiefComplaint.trackedSymptoms = [
+      { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 7 },
+      { id: 'ts-2', label: 'Headache days', measure: 'per-week', value: 3 },
+    ];
+    p.modules = {
+      fm: {
+        version: '1.0',
+        segments: [{ segment: 'TH', role: 'Int' }],
+        symptomTests: [{ label: 'Deep breathing', pre: 6, post: 3 }],
+      },
+    };
+    const model = assessmentPrintModel(p, { noteId: 'n1' });
+    const cc = model.sections.find((s) => s.id === 'chief-complaint')!;
+    const trackedRow = cc.rows.find((r) => r.label === 'Tracked symptoms')!;
+    expect(trackedRow.lines.map((l) => l.map((x) => x.text).join(''))).toEqual([
+      'Bloating after meals 7 (0–10)',
+      'Headache days 3/wk',
+    ]);
+    const fm = model.sections.find((s) => s.id === 'fm')!;
+    const symRow = fm.rows.find((r) => r.label === 'Symptom tests')!;
+    expect(symRow.lines.map((l) => l.map((x) => x.text).join(''))).toEqual([
+      'Deep breathing 6 → 3',
+    ]);
+  });
 });

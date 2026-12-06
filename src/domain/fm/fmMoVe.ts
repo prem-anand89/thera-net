@@ -2,6 +2,7 @@
  * Card 3 (MoVe) & Card 6 (Re-check) rules (redesign 2026-12-04, §C / §F).
  * Only stored MoVe rows appear in the list; Card 1, Objective and last-visit items are offered as 1-tap suggestions.
  */
+import { NON_MECHANICAL_TRIGGER_OPTIONS } from '../assessment/catalogs';
 import { COMPLAINT_AREAS } from '../assessment/complaintAreas';
 import { COMPLAINT_AREA_KEYS, type AssessmentPayloadV14, type Response3 } from '../assessment/payload';
 import { REGION_TO_SEGMENTS } from '../assessment/bodyChartSegments';
@@ -11,15 +12,18 @@ import { fmComplaintGroups } from './fmBridge';
 import { RESISTED_PREFIX } from './fmMovePlanes';
 import type { EarlierVisit } from './fmGrid';
 import {
+  gradeRank,
   isFmSegment,
   PAIR_TO_PLANE,
   readFm,
+  type FmCell,
   type FmModuleV1,
   type FmMoVe,
   type FmOutcome,
   type FmPlane,
   type FmRowSide,
   type FmSegment,
+  type FmSymptomTest,
 } from './fmPayload';
 
 export interface MoVeRow {
@@ -322,4 +326,107 @@ export function painReference(
 ): PainReference | undefined {
   if (typeof today === 'number') return { value: today };
   return last ? { value: last.value, date: last.date } : undefined;
+}
+
+/** Quick-pick within-session symptom tests offered on Card 6 when an Int row is present. */
+export const FM_SYMPTOM_TEST_QUICK_PICKS = [
+  'Abdominal pressure',
+  'Swallowing',
+  'Bending forward',
+] as const;
+
+const TESTABLE_TRIGGERS = new Set<string>(
+  NON_MECHANICAL_TRIGGER_OPTIONS.filter((o) => o.testable).map((o) => o.label),
+);
+
+/**
+ * 1-tap Card 6 symptom-test suggestions: Core non-mechanical triggers marked `testable`,
+ * followed by quick picks (Abdominal pressure, Swallowing, Bending forward), deduped against stored rows.
+ */
+export function symptomTestSuggestions(
+  p: Pick<AssessmentPayloadV14, 'chiefComplaint' | 'modules'>,
+): string[] {
+  const seen = new Set(
+    (readFm(p)?.symptomTests ?? []).map((s) => s.label.trim().toLowerCase()),
+  );
+  const out: string[] = [];
+  const push = (label: string) => {
+    const clean = label.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  for (const trig of p.chiefComplaint.painProfile?.aggravatingNonMechanical ?? []) {
+    if (TESTABLE_TRIGGERS.has(trig)) push(trig);
+  }
+  for (const pick of FM_SYMPTOM_TEST_QUICK_PICKS) push(pick);
+  return out;
+}
+
+function putSymptomTests(fm: FmModuleV1 | undefined, list: FmSymptomTest[]): FmModuleV1 {
+  const { symptomTests: _old, ...rest } = fm ?? { version: '1.0' as const };
+  void _old;
+  return list.length ? { ...rest, symptomTests: list } : rest;
+}
+
+export function addSymptomTest(fm: FmModuleV1 | undefined, label: string): FmModuleV1 {
+  const clean = label.trim();
+  if (!clean) return fm ?? { version: '1.0' };
+  const cur = fm?.symptomTests ?? [];
+  if (cur.some((s) => s.label.trim().toLowerCase() === clean.toLowerCase())) {
+    return fm ?? { version: '1.0' };
+  }
+  return putSymptomTests(fm, [...cur, { label: clean }]);
+}
+
+export function setSymptomTest(
+  fm: FmModuleV1 | undefined,
+  label: string,
+  patch: { pre?: number | null; post?: number | null },
+): FmModuleV1 {
+  const key = label.trim().toLowerCase();
+  const cur = fm?.symptomTests ?? [];
+  const next = cur.map((s) => {
+    if (s.label.trim().toLowerCase() !== key) return s;
+    const out: FmSymptomTest = { ...s };
+    if ('pre' in patch) {
+      if (patch.pre == null) delete out.pre;
+      else out.pre = clamp(patch.pre);
+    }
+    if ('post' in patch) {
+      if (patch.post == null) delete out.post;
+      else out.post = clamp(patch.post);
+    }
+    return out;
+  });
+  return putSymptomTests(fm, next);
+}
+
+export function removeSymptomTest(fm: FmModuleV1 | undefined, label: string): FmModuleV1 {
+  const key = label.trim().toLowerCase();
+  return putSymptomTests(
+    fm,
+    (fm?.symptomTests ?? []).filter((s) => s.label.trim().toLowerCase() !== key),
+  );
+}
+
+export const symptomTestChange = (s: { pre?: number; post?: number }): number | undefined =>
+  s.pre !== undefined && s.post !== undefined ? s.post - s.pre : undefined;
+
+/** Summary counts for Card 6 Palpatory re-check (no new stored data — reads existing `cell.post`). */
+export function palpationRecheckSummary(treated: readonly FmCell[]): {
+  total: number;
+  regraded: number;
+  eased: number;
+} {
+  let regraded = 0;
+  let eased = 0;
+  for (const c of treated) {
+    if (!c.post) continue;
+    regraded += 1;
+    if (c.grade && gradeRank(c.post) < gradeRank(c.grade)) eased += 1;
+  }
+  return { total: treated.length, regraded, eased };
 }

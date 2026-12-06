@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { recheckOrder } from '@/domain/fm/fmGrid';
-import { readFm } from '@/domain/fm/fmPayload';
+import { readFm, withFm } from '@/domain/fm/fmPayload';
 import { fmPrintBlock } from '@/domain/fm/fmPrint';
 import { AssessmentUndoProvider } from '../AssessmentRefinements';
 import { FmMoVeCard } from './FmMoVeCard';
@@ -138,5 +138,47 @@ describe('FM Card 6 — Re-check', () => {
     expect(row.textContent).toContain('6 →');
     fireEvent.change(screen.getByLabelText('GE Knee flexion post-treatment pain'), { target: { value: '2' } });
     expect(screen.getByTestId('fm-move-change').textContent).toBe('−4');
+  });
+
+  it('offers symptom tests only when an Int row is present, suggested from testable triggers (C10)', () => {
+    const base = emptyPayloadV14();
+    base.chiefComplaint.painProfile = {
+      nrs: { current: 5 },
+      aggravating: [],
+      easing: [],
+      aggravatingNonMechanical: ['Deep breathing', 'After meals'],
+    };
+
+    // Without an Int row: no symptom tests block
+    const { unmount } = render(<Harness initial={base} />);
+    expect(screen.queryByTestId('fm-symptom-tests')).toBeNull();
+    unmount();
+
+    // With an Int row: offers testable trigger + quick picks, not non-testable triggers
+    const withInt = withFm(base, {
+      version: '1.0',
+      segments: [{ segment: 'TH', role: 'Int' }],
+    });
+    render(<Harness initial={withInt} />);
+    expect(screen.getByTestId('fm-symptom-tests')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Deep breathing' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '+ After meals' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Deep breathing' }));
+    fireEvent.change(screen.getByLabelText('Deep breathing before'), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Deep breathing after'), { target: { value: '3' } });
+    expect(screen.getByTestId('fm-symptom-test-change').textContent).toBe('−3');
+  });
+
+  it('shows palpation change summary once a treated point is re-graded (C10)', () => {
+    const p = withFm(emptyPayloadV14(), {
+      version: '1.0',
+      cells: [
+        { segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' },
+        { segment: 'CX', side: 'Right', plane: 'La', grade: '2', treated: true },
+      ],
+    });
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('fm-recheck-summary').textContent).toBe('1 of 2 re-graded · 1 eased');
   });
 });

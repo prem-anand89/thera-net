@@ -36,6 +36,16 @@ describe('noteSummary', () => {
     expect(noteSummary(n(t))).toBe('IFT, Strengthening, Gait');
     expect(noteSummary(n(emptySessionPayload('e')))).toBe('');
   });
+
+  it('session note: includes tracked symptoms that changed (C10)', () => {
+    const s = emptySessionPayload('e');
+    s.trackedSymptoms = [
+      { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 4, previousValue: 7 },
+      { id: 'ts-2', label: 'Headache days', measure: 'per-week', value: 3, previousValue: 3 },
+    ];
+    const n = note('s', { noteMode: 'session', assessmentPayload: s as unknown as Record<string, unknown> });
+    expect(noteSummary(n)).toBe('Bloating after meals 7 → 4 (0–10)');
+  });
 });
 
 describe('noteSummary: progress-review wording (A10, A12)', () => {

@@ -110,6 +110,13 @@ export interface SecondaryComplaintV14 extends ComplaintSiteV14 {
   trend?: 'Improving' | 'Stable' | 'Worsening';
 }
 
+export interface TrackedSymptomV14 {
+  id: string;
+  label: string;
+  measure: '0-10' | 'per-week';
+  value?: number;
+}
+
 export interface ChiefComplaintV14 extends ComplaintSiteV14 {
   presentingProblem?: string;
   anatomicalRegion: RegionKey | '';
@@ -146,6 +153,8 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
     note?: string;
   }[];
   systemicNotes?: string;
+  /** 1–3 patient symptoms tracked between visits (C10); carried to re-assessments without values. */
+  trackedSymptoms?: TrackedSymptomV14[];
   internalLocation?: ('Chest' | 'Upper abdomen' | 'Lower abdomen / pelvis' | 'Head & neck')[];
   systemicRelation?: 'linked' | 'separate';
   lead?: 'msk' | 'internal';

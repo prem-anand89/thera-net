@@ -139,6 +139,15 @@ export interface SessionHomeVisitBlock {
   caregiverNote?: string;
 }
 
+export interface SessionTrackedSymptom {
+  id: string;
+  label?: string;
+  measure?: '0-10' | 'per-week';
+  value?: number;
+  /** Previous recorded value at the time this session was saved, so summary/print can show "7 → 4". */
+  previousValue?: number;
+}
+
 export interface SessionNotePayload {
   version: '1.1';
   /** Self-tag, independent of the outer ConsultationNote.noteMode column. */
@@ -151,6 +160,8 @@ export interface SessionNotePayload {
     oneLiner: string;
   };
   sinceLast?: SessionSinceLast | null;
+  /** Tracked symptom check-ins recorded under "Since last session" (C10). */
+  trackedSymptoms?: SessionTrackedSymptom[];
   hepAdherence?: SessionHepAdherence | null;
   safety?: SessionSafetyCheck | null;
   objective: string;

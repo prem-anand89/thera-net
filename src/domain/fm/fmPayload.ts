@@ -79,6 +79,11 @@ export interface FmMoVe {
   pre?: number;
   post?: number;
 }
+export interface FmSymptomTest {
+  label: string;
+  pre?: number;
+  post?: number;
+}
 export interface FmModuleV1 {
   version: '1.0';
   segments?: FmSegmentExtra[];
@@ -86,6 +91,8 @@ export interface FmModuleV1 {
   sequence?: FmSeqPoint[];
   reasoning?: { tags?: string[]; text?: string };
   moVe?: FmMoVe[];
+  /** Within-session symptom tests (0–10 before/after) for Int rows on Card 6 (C10). */
+  symptomTests?: FmSymptomTest[];
   /** Optional overall post-session pain 0–10 (Card 6 Re-check). */
   postVrs?: number;
   /** Outcome since the last FM treatment ("treat 2°" on session notes). */
@@ -173,6 +180,21 @@ export function cleanFm(raw: unknown): FmModuleV1 | undefined {
     moVe.push(m);
   }
   if (moVe.length) out.moVe = moVe;
+
+  const symptomTests: FmSymptomTest[] = [];
+  for (const c of list(r.symptomTests)) {
+    const o = c as Record<string, unknown>;
+    if (typeof o?.label !== 'string' || !o.label.trim()) continue;
+    const item: FmSymptomTest = { label: o.label.trim() };
+    if (typeof o.pre === 'number' && Number.isFinite(o.pre) && o.pre >= 0 && o.pre <= 10) {
+      item.pre = Math.round(o.pre);
+    }
+    if (typeof o.post === 'number' && Number.isFinite(o.post) && o.post >= 0 && o.post <= 10) {
+      item.post = Math.round(o.post);
+    }
+    symptomTests.push(item);
+  }
+  if (symptomTests.length) out.symptomTests = symptomTests;
 
   if (typeof r.postVrs === 'number' && Number.isFinite(r.postVrs) && r.postVrs >= 0 && r.postVrs <= 10) {
     out.postVrs = Math.round(r.postVrs);

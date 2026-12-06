@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
-import { addMoVe, addMoVes, moVeChange, moVeRows, moVeSuggestions, removeMoVe, setMoVe, setPostVrs, setSinceLast } from './fmMoVe';
-import { painReference, responseFromSession, RESPONSE_TO_SESSION } from './fmMoVe';
+import {
+  addMoVe,
+  addMoVes,
+  addSymptomTest,
+  moVeChange,
+  moVeRows,
+  moVeSuggestions,
+  painReference,
+  palpationRecheckSummary,
+  removeMoVe,
+  removeSymptomTest,
+  RESPONSE_TO_SESSION,
+  responseFromSession,
+  setMoVe,
+  setPostVrs,
+  setSinceLast,
+  setSymptomTest,
+  symptomTestChange,
+  symptomTestSuggestions,
+} from './fmMoVe';
 import { suggestPlane } from './fmMovePlanes';
 import { cleanFm, readFm, withFm } from './fmPayload';
 import { fmPrintBlock, moVeLine } from './fmPrint';
@@ -233,5 +251,45 @@ describe('session response and pain reference', () => {
     expect(painReference(0)).toEqual({ value: 0 });
     expect(painReference(null, { value: 7, date: '2026-11-18' })).toEqual({ value: 7, date: '2026-11-18' });
     expect(painReference(undefined)).toBeUndefined();
+  });
+});
+
+describe('FM Card 6 symptom tests & palpation summary (C10)', () => {
+  it('round-trips symptomTests through cleanFm and prints in fmPrintBlock', () => {
+    let fm = addSymptomTest(undefined, 'Deep breathing');
+    fm = setSymptomTest(fm, 'Deep breathing', { pre: 6, post: 3 });
+    expect(symptomTestChange(fm.symptomTests![0])).toBe(-3);
+    const cleaned = cleanFm(fm);
+    expect(cleaned?.symptomTests).toEqual([{ label: 'Deep breathing', pre: 6, post: 3 }]);
+    expect(fmPrintBlock(cleaned)?.symptomTests).toEqual(['Deep breathing 6 → 3']);
+    fm = removeSymptomTest(fm, 'Deep breathing');
+    expect(fm.symptomTests).toBeUndefined();
+  });
+
+  it('suggests only testable Core non-mechanical triggers plus quick picks', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.painProfile = {
+      nrs: { current: 5 },
+      aggravating: [],
+      easing: [],
+      aggravatingNonMechanical: ['Deep breathing', 'After meals', 'Stress'],
+    };
+    const sug = symptomTestSuggestions(p);
+    expect(sug).toContain('Deep breathing');
+    expect(sug).not.toContain('After meals');
+    expect(sug).not.toContain('Stress');
+    expect(sug).toContain('Abdominal pressure');
+    expect(sug).toContain('Swallowing');
+    expect(sug).toContain('Bending forward');
+  });
+
+  it('summarises palpation re-check counts from treated cells', () => {
+    expect(
+      palpationRecheckSummary([
+        { segment: 'GE', side: 'Right', plane: 'La', grade: '3', treated: true, post: '1' },
+        { segment: 'GE', side: 'Right', plane: 'Me', grade: '2', treated: true, post: '2' },
+        { segment: 'CX', side: 'Right', plane: 'La', grade: '2+', treated: true },
+      ])
+    ).toEqual({ total: 3, regraded: 2, eased: 1 });
   });
 });

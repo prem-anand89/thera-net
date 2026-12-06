@@ -58,6 +58,7 @@ import type {
   RegionKey,
   SecondaryComplaintV14,
   Side,
+  TrackedSymptomV14,
   SinceUnit,
   TemplateIdV14,
 } from '@/domain/assessment/payload';
@@ -163,6 +164,8 @@ export function ChiefComplaintSection({
   const [showBestWorst, setShowBestWorst] = useState(false);
   const [showAggOther, setShowAggOther] = useState(false);
   const [showNonMech, setShowNonMech] = useState(false);
+  const [showTracked, setShowTracked] = useState(false);
+  const [customTrackedText, setCustomTrackedText] = useState('');
   const [showEasing, setShowEasing] = useState(false);
   const [showPainMore, setShowPainMore] = useState(false);
   const [sysOpenManual, setSysOpenManual] = useState(false);
@@ -663,6 +666,53 @@ export function ChiefComplaintSection({
                   onChange={(trend) => updateCC({ trend })}
                 />
               </div>
+              {(cc.trackedSymptoms?.length ?? 0) > 0 && (
+                <div className="space-y-1.5 pt-1" data-testid="cc-carried-tracked">
+                  <span className="text-label font-medium text-[var(--ink)]">Tracked symptoms</span>
+                  {(cc.trackedSymptoms ?? []).map((ts) => {
+                    const prevVal = previous?.chiefComplaint.trackedSymptoms?.find(
+                      (p) => p.id === ts.id || p.label.toLowerCase() === ts.label.toLowerCase()
+                    )?.value;
+                    return (
+                      <div key={ts.id} className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-medium text-[var(--ink)]">{ts.label}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={ts.measure === '0-10' ? 10 : undefined}
+                          aria-label={`${ts.label} today`}
+                          disabled={readOnly}
+                          value={ts.value ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const n = raw === '' ? undefined : Number(raw);
+                            const val =
+                              n !== undefined && Number.isFinite(n) && n >= 0
+                                ? ts.measure === '0-10'
+                                  ? Math.min(10, Math.round(n))
+                                  : Math.round(n)
+                                : undefined;
+                            updateCC({
+                              trackedSymptoms: (cc.trackedSymptoms ?? []).map((x) =>
+                                x.id === ts.id ? { ...x, value: val } : x
+                              ),
+                            });
+                          }}
+                          className="font-num w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums"
+                        />
+                        <span className="text-[var(--muted)]">
+                          {ts.measure === 'per-week' ? '/wk' : '(0–10)'}
+                        </span>
+                        {prevVal !== undefined && (
+                          <span className="font-num text-[var(--muted)] tabular-nums">
+                            last: {prevVal}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1773,9 +1823,16 @@ export function ChiefComplaintSection({
           {/* Function & outcomes (right after Pain block) */}
           <OutcomeMeasuresBlock payload={payload} onChange={onChange} readOnly={readOnly} />
 
-          {/* 4. More: Secondary complaint, Psychosocial, Work & sport, Subjective notes */}
+          {/* 4. More: Track symptoms, Secondary complaint, Psychosocial, Work & sport, Subjective notes */}
           <Block title="More" testId="cc-block-more">
             <div className="flex flex-wrap gap-2">
+              <InlinePlusToggle
+                open={showTracked || (cc.trackedSymptoms?.length ?? 0) > 0}
+                label="Track symptoms"
+                count={cc.trackedSymptoms?.length ?? 0}
+                disabled={readOnly}
+                onToggle={() => setShowTracked((v) => !v)}
+              />
               <InlinePlusToggle
                 open={secondaryOpen}
                 label="Secondary complaint"
@@ -1808,6 +1865,185 @@ export function ChiefComplaintSection({
                 onToggle={() => setShowSubjNotes((v) => !v)}
               />
             </div>
+
+            {/* Tracked symptoms between visits (1–3) */}
+            {(showTracked || (cc.trackedSymptoms?.length ?? 0) > 0) && (() => {
+              const tracked = cc.trackedSymptoms ?? [];
+              const seen = new Set(tracked.map((t) => t.label.trim().toLowerCase()));
+              const triggerSuggestions = [
+                ...(pain?.aggravatingNonMechanical ?? []),
+                ...(cc.systemicSymptoms ?? []),
+              ].filter((s) => {
+                const k = s.trim().toLowerCase();
+                if (!k || seen.has(k)) return false;
+                seen.add(k);
+                return true;
+              });
+              const addTracked = (label: string) => {
+                const clean = label.trim();
+                if (!clean || tracked.length >= 3) return;
+                if (tracked.some((t) => t.label.trim().toLowerCase() === clean.toLowerCase())) return;
+                const next: TrackedSymptomV14[] = [
+                  ...tracked,
+                  { id: crypto.randomUUID(), label: clean, measure: '0-10' },
+                ];
+                updateCC({ trackedSymptoms: next });
+              };
+              return (
+                <div
+                  data-testid="cc-tracked-symptoms"
+                  className="space-y-2.5 border-t border-[var(--border)]/60 pt-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+                      Tracked symptoms (up to 3 · followed every session)
+                    </span>
+                  </div>
+
+                  {tracked.length > 0 && (
+                    <div className="space-y-2">
+                      {tracked.map((ts) => {
+                        const prevVal = previous?.chiefComplaint.trackedSymptoms?.find(
+                          (p) => p.id === ts.id || p.label.toLowerCase() === ts.label.toLowerCase()
+                        )?.value;
+                        return (
+                          <div
+                            key={ts.id}
+                            data-testid="cc-tracked-symptom-row"
+                            className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)]/50 px-2.5 py-2 text-xs"
+                          >
+                            <span className="min-w-0 flex-1 font-medium text-[var(--ink)]">
+                              {ts.label}
+                            </span>
+                            <SegmentedChoice
+                              ariaLabel={`${ts.label} measure`}
+                              disabled={readOnly}
+                              value={ts.measure}
+                              options={[
+                                { key: '0-10' as const, label: '0–10' },
+                                { key: 'per-week' as const, label: 'per week' },
+                              ]}
+                              onChange={(measure) => {
+                                if (!measure) return;
+                                updateCC({
+                                  trackedSymptoms: tracked.map((x) =>
+                                    x.id === ts.id
+                                      ? {
+                                          ...x,
+                                          measure,
+                                          ...(measure === '0-10' &&
+                                          typeof x.value === 'number' &&
+                                          x.value > 10
+                                            ? { value: 10 }
+                                            : {}),
+                                        }
+                                      : x
+                                  ),
+                                });
+                              }}
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={ts.measure === '0-10' ? 10 : undefined}
+                              aria-label={`${ts.label} score`}
+                              placeholder={ts.measure === '0-10' ? '0–10' : 'count'}
+                              disabled={readOnly}
+                              value={ts.value ?? ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const n = raw === '' ? undefined : Number(raw);
+                                const val =
+                                  n !== undefined && Number.isFinite(n) && n >= 0
+                                    ? ts.measure === '0-10'
+                                      ? Math.min(10, Math.round(n))
+                                      : Math.round(n)
+                                    : undefined;
+                                updateCC({
+                                  trackedSymptoms: tracked.map((x) =>
+                                    x.id === ts.id ? { ...x, value: val } : x
+                                  ),
+                                });
+                              }}
+                              className="font-num w-16 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs tabular-nums"
+                            />
+                            {prevVal !== undefined && (
+                              <span
+                                data-testid="cc-tracked-last"
+                                className="font-num text-[var(--muted)] tabular-nums"
+                              >
+                                last: {prevVal}
+                              </span>
+                            )}
+                            {!readOnly && (
+                              <Button
+                                type="button"
+                                aria-label={`Remove ${ts.label}`}
+                                onClick={() => {
+                                  const next = tracked.filter((x) => x.id !== ts.id);
+                                  updateCC({ trackedSymptoms: next.length ? next : undefined });
+                                }}
+                                className="text-[var(--muted)] hover:text-[var(--rust)]"
+                              >
+                                ×
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {!readOnly && tracked.length < 3 && (
+                    <div className="space-y-2">
+                      {triggerSuggestions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs text-[var(--muted)]">From triggers:</span>
+                          {triggerSuggestions.slice(0, 6).map((label) => (
+                            <Button
+                              key={label}
+                              type="button"
+                              onClick={() => addTracked(label)}
+                              className={revealChipSmCls}
+                            >
+                              + {label}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          aria-label="Add tracked symptom"
+                          value={customTrackedText}
+                          onChange={(e) => setCustomTrackedText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && customTrackedText.trim()) {
+                              e.preventDefault();
+                              addTracked(customTrackedText);
+                              setCustomTrackedText('');
+                            }
+                          }}
+                          placeholder="e.g. Bloating after meals, Headache days"
+                          className={`${assessmentInputCls} max-w-xs`}
+                        />
+                        <Button
+                          type="button"
+                          disabled={!customTrackedText.trim()}
+                          onClick={() => {
+                            addTracked(customTrackedText);
+                            setCustomTrackedText('');
+                          }}
+                          className="min-h-8 rounded-full bg-[var(--teal)] px-3 text-xs font-semibold text-white disabled:opacity-40"
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Secondary complaints */}
             {secondaryOpen && (

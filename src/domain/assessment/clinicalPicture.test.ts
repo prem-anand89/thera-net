@@ -280,6 +280,44 @@ describe('reassessmentDue', () => {
     expect(pic?.progressReviewDue?.visitsSince).toBe(1);
     expect(pic?.progressReviewDue?.daysSince).toBe(6);
   });
+
+  it('exposes trackedSymptoms with latest value and clinical date across assessment and sessions (C10)', () => {
+    const assess = note(
+      'a1',
+      '2026-11-01T10:00:00Z',
+      {
+        version: '1.4',
+        chiefComplaint: {
+          presentingProblem: 'Bloating',
+          anatomicalRegion: '',
+          trackedSymptoms: [
+            { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 7 },
+            { id: 'ts-2', label: 'Headache days', measure: 'per-week', value: 4 },
+          ],
+        },
+        plan: { goals: [] },
+      },
+      { visitId: 'v1' }
+    );
+    const sess = note(
+      's1',
+      '2026-11-10T10:00:00Z',
+      {
+        ...emptySessionPayload('e1'),
+        trackedSymptoms: [{ id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 4, previousValue: 7 }],
+      },
+      { noteMode: 'session', visitId: 'v2' }
+    );
+    const dates = new Map([
+      ['v1', '2026-11-01'],
+      ['v2', '2026-11-10'],
+    ]);
+    const pic = clinicalPicture([assess, sess], '2026-11-15', undefined, dates);
+    expect(pic?.trackedSymptoms).toEqual([
+      { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', lastValue: 4, lastDate: '2026-11-10' },
+      { id: 'ts-2', label: 'Headache days', measure: 'per-week', lastValue: 4, lastDate: '2026-11-01' },
+    ]);
+  });
 });
 
 describe('progressReviewStatus: only a progress review anchors the cadence (A1)', () => {

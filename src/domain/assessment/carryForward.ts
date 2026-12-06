@@ -38,6 +38,13 @@ export function carryChiefComplaint(
       next.sinceExact = derived.sinceExact;
     }
   }
+  if (next.trackedSymptoms?.length) {
+    next.trackedSymptoms = next.trackedSymptoms.map(({ id, label, measure }) => ({
+      id,
+      label,
+      measure,
+    }));
+  }
   return next;
 }
 

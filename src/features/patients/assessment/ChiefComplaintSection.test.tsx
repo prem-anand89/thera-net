@@ -826,4 +826,36 @@ describe('ChiefComplaintSection — complaint areas (plan rev 2, step 3)', { tim
     expect(screen.getByText('Recorded severity: Moderate')).toBeTruthy();
     expect(secondarySentence(read(), 'print')).toContain('moderate severity');
   });
+
+  it('tracks 1–3 symptoms with trigger suggestions, measure toggle, and last-value hint (C10)', () => {
+    const initial = emptyPayloadV14();
+    initial.chiefComplaint = {
+      ...initial.chiefComplaint,
+      complaintAreas: ['abdomen'],
+      painProfile: {
+        nrs: { current: 5 },
+        aggravating: [],
+        easing: [],
+        aggravatingNonMechanical: ['After meals'],
+      },
+    };
+    render(<Harness initial={initial} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Track symptoms' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ After meals' }));
+    fireEvent.change(screen.getByLabelText('After meals score'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Add tracked symptom'), {
+      target: { value: 'Headache days' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Headache days measure' })).getByRole('button', {
+        name: 'per week',
+      })
+    );
+    fireEvent.change(screen.getByLabelText('Headache days score'), { target: { value: '3' } });
+    expect(read().chiefComplaint.trackedSymptoms).toMatchObject([
+      { label: 'After meals', measure: '0-10', value: 7 },
+      { label: 'Headache days', measure: 'per-week', value: 3 },
+    ]);
+  });
 });

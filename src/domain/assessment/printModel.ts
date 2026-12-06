@@ -292,6 +292,20 @@ function chiefComplaintSection(p: AssessmentPayloadV14, ctx: PrintContext): Prin
       lines: one(t(asValue(andList(x.limitedActivities)))),
     });
   }
+  const trackedLines = (p.chiefComplaint.trackedSymptoms ?? [])
+    .filter((s) => trimmed(s.label))
+    .map((s) => {
+      const label = trimmed(s.label);
+      if (typeof s.value !== 'number') return label;
+      return s.measure === 'per-week' ? `${label} ${s.value}/wk` : `${label} ${s.value} (0–10)`;
+    });
+  if (trackedLines.length) {
+    rows.push({
+      label: 'Tracked symptoms',
+      lines: trackedLines.map((line) => [t(line)]),
+      ...(trackedLines.length > 1 ? { list: 'bullet' as const } : {}),
+    });
+  }
   const sysNotes = trimmed(p.chiefComplaint.systemicNotes);
   if (!insurer && (x.associated || sysNotes))
     rows.push({
@@ -953,6 +967,13 @@ function fmSection(p: AssessmentPayloadV14): PrintSection | null {
   for (const g of block.points) rows.push({ label: g.segment, lines: [[t(g.points.join(' · '))]] });
   const moVe = moVeRows(p).filter((m) => m.pre !== undefined || m.post !== undefined || m.plane !== undefined).map(moVeLine);
   if (moVe.length) rows.push({ label: 'MoVe', lines: moVe.map((m) => [t(m)]), ...(moVe.length > 1 ? { list: 'bullet' as const } : {}) });
+  if (block.symptomTests?.length) {
+    rows.push({
+      label: 'Symptom tests',
+      lines: block.symptomTests.map((s) => [t(s)]),
+      ...(block.symptomTests.length > 1 ? { list: 'bullet' as const } : {}),
+    });
+  }
   if (block.overallPain) rows.push({ label: 'Overall pain', lines: [[t(block.overallPain)]] });
   const response = p.treatment.session?.response;
   if (response) rows.push({ label: 'Response', lines: [[t(String(response))]] });

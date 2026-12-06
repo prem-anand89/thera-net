@@ -102,6 +102,21 @@ describe('carryChiefComplaint', () => {
     expect(out.sinceExact).toEqual({ n: 6, unit: 'months', approx: true });
     expect(out.since).toBe('3-6 months');
   });
+
+  it('carries tracked symptoms as labels and measures without last visit values (C10)', () => {
+    const prev: ChiefComplaintV14 = {
+      ...base(),
+      trackedSymptoms: [
+        { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 7 },
+        { id: 'ts-2', label: 'Headache days', measure: 'per-week', value: 4 },
+      ],
+    };
+    const out = carryChiefComplaint(prev);
+    expect(out.trackedSymptoms).toEqual([
+      { id: 'ts-1', label: 'Bloating after meals', measure: '0-10' },
+      { id: 'ts-2', label: 'Headache days', measure: 'per-week' },
+    ]);
+  });
 });
 
 describe('hasCarriableComplaint', () => {

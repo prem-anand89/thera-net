@@ -56,6 +56,14 @@ export interface ProgressReviewDue {
 
 export type ReassessReason = 'review-date-passed' | 'over-6-weeks';
 
+export interface PictureTrackedSymptom {
+  id: string;
+  label: string;
+  measure: '0-10' | 'per-week';
+  lastValue?: number;
+  lastDate?: string;
+}
+
 export interface ClinicalPicture {
   noteId: string;
   therapistId: string;
@@ -71,6 +79,8 @@ export interface ClinicalPicture {
   /** The assessment's precautions (one line in the UI). */
   precautions?: string;
   pins: PicturePin[];
+  /** Tracked symptoms from the latest completed assessment, updated with the latest completed session value/date (C10). */
+  trackedSymptoms?: PictureTrackedSymptom[];
   /** Active or progressing goals, at most `PICTURE_MAX_GOALS`. */
   goals: GoalV14[];
   moreGoals: number;
@@ -223,6 +233,38 @@ export function clinicalPicture(
     const prev = prevByPin.get(m.id);
     return { ...m, ...(prev ? { previousValue: prev } : {}), changed: Boolean(prev && m.value && prev !== m.value) };
   });
+  const asOfDate = clinicalDateFor(latest, visitDates, timeZone);
+  const trackedSymptoms: PictureTrackedSymptom[] = (p.chiefComplaint.trackedSymptoms ?? []).map(
+    (t) => ({
+      id: t.id,
+      label: t.label,
+      measure: t.measure,
+      ...(t.value !== undefined ? { lastValue: t.value, lastDate: asOfDate } : {}),
+    })
+  );
+  if (trackedSymptoms.length) {
+    const newerSessions = completed
+      .filter(
+        (n) =>
+          n.noteMode === 'session' &&
+          n.assessmentPayload &&
+          compareNotesByClinicalDateDesc(n, latest, visitDates, timeZone) <= 0
+      )
+      .reverse(); // oldest to newest so latest recorded value wins
+    for (const sn of newerSessions) {
+      const sp = upcastSessionPayload(sn.assessmentPayload!);
+      const sDate = clinicalDateFor(sn, visitDates, timeZone);
+      for (const entry of sp.trackedSymptoms ?? []) {
+        if (entry.value === undefined) continue;
+        const target = trackedSymptoms.find((x) => x.id === entry.id);
+        if (target) {
+          target.lastValue = entry.value;
+          target.lastDate = sDate;
+        }
+      }
+    }
+  }
+
   const active = (p.plan?.goals ?? []).filter(
     (g) => g.description.trim() && (g.status === 'Active' || g.status === 'Progressing')
   );
@@ -284,6 +326,7 @@ export function clinicalPicture(
     ...(p.plan?.phase ? { phase: p.plan.phase } : {}),
     ...(precautions ? { precautions } : {}),
     pins,
+    ...(trackedSymptoms.length ? { trackedSymptoms } : {}),
     goals: active.slice(0, PICTURE_MAX_GOALS),
     moreGoals: Math.max(0, active.length - PICTURE_MAX_GOALS),
     ...(p.plan?.nextReview ? { nextReview: p.plan.nextReview } : {}),

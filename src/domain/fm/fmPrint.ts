@@ -71,6 +71,7 @@ export interface FmPrintBlock {
   /** Graded points grouped by segment, e.g. { segment: 'GE', points: ['R La 2+ ✓ → 1'] }. */
   points: { segment: string; points: string[] }[];
   moVe: string[];
+  symptomTests?: string[];
   overallPain?: string;
   sinceLast?: string;
   reasoning?: string;
@@ -84,6 +85,7 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPr
     cells.length ||
       fm.sequence?.length ||
       fm.moVe?.length ||
+      fm.symptomTests?.length ||
       fm.notes ||
       fm.reasoning ||
       fm.postVrs !== undefined ||
@@ -101,12 +103,18 @@ export function fmPrintBlock(fm: FmModuleV1 | undefined, painNow?: number): FmPr
         ? `${painNow} → ${fm.postVrs}`
         : `${fm.postVrs}/10 after`
       : undefined;
+  const symptomTests = (fm.symptomTests ?? []).map((t) =>
+    t.pre !== undefined || t.post !== undefined
+      ? `${t.label} ${t.pre ?? '–'} → ${t.post ?? '–'}`
+      : t.label
+  );
   return {
     heading: 'Fascial Manipulation (FM)',
     hypothesis: withDirection(hypothesisLabel(fm.sequence), fm.direction),
     sequence: (fm.sequence ?? []).map((p, i) => `${i + 1}. ${p.segment} ${sideLetter(p.side)} ${p.plane}`),
     points: [...groups].map(([segment, points]) => ({ segment, points })),
     moVe: (fm.moVe ?? []).map(moVeLine),
+    ...(symptomTests.length ? { symptomTests } : {}),
     ...(overallPain ? { overallPain } : {}),
     ...(fm.sinceLast ? { sinceLast: fm.sinceLast } : {}),
     ...(fm.reasoning ? { reasoning: [...(fm.reasoning.tags ?? []), ...(fm.reasoning.text ? [fm.reasoning.text] : [])].join(' · ') } : {}),

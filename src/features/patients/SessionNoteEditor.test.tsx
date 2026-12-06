@@ -576,4 +576,29 @@ describe('SessionNoteEditor — Fascial Manipulation block', () => {
     expect(within(dialog).getByTestId('fm-card-grid')).toBeTruthy();
     expect(within(dialog).getAllByTestId('pv-prior-row').length).toBeGreaterThan(0);
   });
+
+  it('shows tracked symptoms under Subjective with last value, date and trend (C10)', async () => {
+    const a = mockNotes[0].assessmentPayload as Record<string, unknown>;
+    a.chiefComplaint = {
+      ...(a.chiefComplaint as Record<string, unknown>),
+      trackedSymptoms: [
+        { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 7 },
+      ],
+    };
+    render(<SessionNoteEditorPage />);
+    const box = await screen.findByTestId('session-tracked-symptoms');
+    expect(within(box).getByText('Bloating after meals')).toBeTruthy();
+    expect(within(box).getByTestId('session-tracked-last').textContent).toContain('Last: 7 (0–10)');
+    fireEvent.change(within(box).getByLabelText('Bloating after meals today'), {
+      target: { value: '4' },
+    });
+    expect(within(box).getByTestId('session-tracked-trend').textContent).toBe('7 → 4');
+    fireEvent.click(screen.getByRole('button', { name: 'Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Complete anyway' }));
+    await waitFor(() => expect(saveSessionNoteMock).toHaveBeenCalled());
+    const saved = saveSessionNoteMock.mock.calls[0][1] as { trackedSymptoms?: unknown[] };
+    expect(saved.trackedSymptoms).toEqual([
+      { id: 'ts-1', label: 'Bloating after meals', measure: '0-10', value: 4, previousValue: 7 },
+    ]);
+  });
 });
