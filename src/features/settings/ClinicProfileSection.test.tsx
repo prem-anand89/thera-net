@@ -139,12 +139,12 @@ describe('ClinicProfileSection', () => {
 
   it('opens a 3-line address best-effort split with the note, leaves saved address untouched until Save, and Cancel restores it (S3)', async () => {
     const before = mockClinic.value;
-    const raw3Line = '2nd Floor, Vidyal Complex\nPerundurai Road\nErode, TN 638001';
+    const raw3Line = '2nd Floor, Main Complex\nMarket Road\nErode, TN 638001';
     mockClinic.value = { ...before, address: raw3Line };
     put.mockClear();
     try {
       render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
-      expect(screen.getByLabelText('Street / Building')).toHaveValue('2nd Floor, Vidyal Complex, Perundurai Road');
+      expect(screen.getByLabelText('Street / Building')).toHaveValue('2nd Floor, Main Complex, Market Road');
       expect(screen.getByLabelText('City')).toHaveValue('Erode');
       expect(screen.getByLabelText('State')).toHaveValue('TN');
       expect(screen.getByLabelText('PIN')).toHaveValue('638001');
@@ -154,7 +154,7 @@ describe('ClinicProfileSection', () => {
       // Editing Street then clicking Cancel restores the split saved address without saving
       fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: 'Changed Street' } });
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(screen.getByLabelText('Street / Building')).toHaveValue('2nd Floor, Vidyal Complex, Perundurai Road');
+      expect(screen.getByLabelText('Street / Building')).toHaveValue('2nd Floor, Main Complex, Market Road');
       expect(put).not.toHaveBeenCalled();
     } finally {
       mockClinic.value = before;

@@ -291,7 +291,7 @@ export function ClinicProfileSection({
                           type="text"
                           className={inputCls}
                           autoComplete="street-address"
-                          placeholder={isIndia ? 'e.g. Vidyal Commercial Space, Perundurai Road' : 'e.g. 12 High Street, Suite 4'}
+                          placeholder={isIndia ? 'e.g. 12 Main Road, Near Bus Stand' : 'e.g. 12 High Street, Suite 4'}
                           value={addrDraft.street}
                           onChange={(e) => updateStructuredAddress({ street: e.target.value })}
                         />
@@ -313,7 +313,7 @@ export function ClinicProfileSection({
                             type="text"
                             className={inputCls}
                             autoComplete="address-level2"
-                            placeholder={isIndia ? 'e.g. Erode' : 'City'}
+                            placeholder={isIndia ? 'e.g. Chennai' : 'City'}
                             value={addrDraft.city}
                             onChange={(e) => updateStructuredAddress({ city: e.target.value })}
                           />
@@ -509,7 +509,7 @@ export function ClinicProfileSection({
                       type="text"
                       className={inputCls}
                       value={form.signatoryName ?? ''}
-                      placeholder="e.g. Dr Prem Anand"
+                      placeholder="e.g. Dr Anita Rao"
                       onChange={(e) => set({ signatoryName: e.target.value || null })}
                     />
                   </label>

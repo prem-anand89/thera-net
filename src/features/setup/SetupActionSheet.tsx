@@ -157,7 +157,7 @@ function AddressPhoneSheet({ onClose }: { onClose: () => void }) {
               type="text"
               className={inputCls}
               autoComplete="address-level2"
-              placeholder={isIndia ? 'e.g. Erode' : 'City'}
+              placeholder={isIndia ? 'e.g. Chennai' : 'City'}
               value={addr.city}
               onChange={(e) => updateAddr({ city: e.target.value })}
               disabled={busy}

@@ -429,7 +429,7 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
             type="text"
             className={inputCls}
             autoComplete="address-level2"
-            placeholder={isIndia ? 'e.g. Erode' : 'City'}
+            placeholder={isIndia ? 'e.g. Chennai' : 'City'}
             value={addrDraft.city}
             onChange={(e) => setAddrDraft((cur) => ({ ...cur, city: e.target.value }))}
             disabled={busy}
