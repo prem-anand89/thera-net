@@ -13,7 +13,6 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-let visitLogged = false;
 const hide = vi.fn();
 vi.mock('./useSetupProgress', () => ({
   useSetupProgress: () => {
@@ -24,7 +23,7 @@ vi.mock('./useSetupProgress', () => ({
       hasTherapist: true,
       teamInvited: false,
       therapistsLinked: true,
-      visitLogged,
+      visitLogged: false,
       backedUp: false,
       unlinkedTherapistCount: 0,
       catalogEmpty: false,
@@ -33,11 +32,14 @@ vi.mock('./useSetupProgress', () => ({
       ...summarizeSetup(buildSetupSteps(false, true), signals, new Set()),
       signals,
       nudgeVisible: !hidden,
+      cardMode: hidden ? 'hidden' : 'checklist',
+      dismissed: hidden,
       canHide: true,
       hide: async () => {
         hide();
         setHidden(true);
       },
+      reopen: vi.fn(),
       setManualDone: vi.fn(),
     };
   },
@@ -48,26 +50,16 @@ import { SetupProgressBar } from './SetupProgressBar';
 afterEach(() => {
   cleanup();
   hide.mockClear();
-  visitLogged = false;
 });
 
 describe('SetupProgressBar', () => {
-  it('shows Hide even before the first visit (Settings), calls hide(), and renders nothing after', async () => {
+  it('shows "N of M done" count (not Step N of M), calls hide(), and renders nothing after', async () => {
     const { container } = render(<SetupProgressBar clinicId="c1" />);
-    expect(screen.getByText(/Step 1 of/)).toBeInTheDocument();
+    expect(screen.getByText(/0 of 7 done:/)).toBeInTheDocument();
+    expect(screen.queryByText(/Step 1 of/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(hide).toHaveBeenCalledTimes(1);
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it('stays hidden on Workspace (hideUntilFirstVisit) until the first visit is logged, so only FirstRunCards shows', () => {
-    const { container, rerender } = render(<SetupProgressBar clinicId="c1" hideUntilFirstVisit />);
-    expect(container).toBeEmptyDOMElement();
-
-    visitLogged = true;
-    rerender(<SetupProgressBar clinicId="c1" hideUntilFirstVisit />);
-    expect(screen.getByText(/Step 1 of/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
   });
 });

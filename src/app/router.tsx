@@ -204,6 +204,8 @@ const newVisitRoute = createRoute({
     /** Log a session on this inpatient stay (the ward-rounds card). */
     admissionId?: string;
     from?: NewVisitBackTarget;
+    /** Opened from the "Finish setting up" card to show a one-line first-visit tip. */
+    fromSetup?: boolean;
   } => ({
     ...(typeof search.repeatVisitId === 'string' ? { repeatVisitId: search.repeatVisitId } : {}),
     ...(typeof search.newPatient === 'string' ? { newPatient: search.newPatient } : {}),
@@ -214,6 +216,9 @@ const newVisitRoute = createRoute({
     ...(typeof search.admissionId === 'string' ? { admissionId: search.admissionId } : {}),
     ...(NEW_VISIT_BACK_TARGETS.includes(search.from as NewVisitBackTarget)
       ? { from: search.from as NewVisitBackTarget }
+      : {}),
+    ...(search.fromSetup === true || search.fromSetup === 'true' || search.fromSetup === '1'
+      ? { fromSetup: true }
       : {}),
   }),
   component: NewVisitPage,

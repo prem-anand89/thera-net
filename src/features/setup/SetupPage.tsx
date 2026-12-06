@@ -7,9 +7,9 @@ import { useSetupProgress } from './useSetupProgress';
 import { SetupTicks } from './SetupTicks';
 
 const GROUP_TITLES: Record<SetupGroup, string> = {
-  essentials: 'Essentials',
+  essentials: 'Finish setting up',
   'first-week': 'Your first week',
-  optional: 'Optional setup',
+  optional: 'More you can set up',
 };
 
 function StepAction({ link, label, primary }: { link: SetupStepLink; label: string; primary: boolean }) {
@@ -144,6 +144,7 @@ export function SetupPage() {
 
       {groups.map((group) => {
         const steps = setup.steps.filter((s) => s.group === group);
+        if (steps.length === 0) return null;
         return (
           <section key={group} aria-labelledby={`setup-${group}`} className="space-y-3">
             <h2 id={`setup-${group}`} className="font-display text-lg font-semibold text-[var(--ink)]">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { signOutSafely } from './signOut';
 import { checkForUpdateAndReload } from './registerServiceWorker';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from './useClinicRole';
@@ -16,6 +16,7 @@ import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
 import { IconBell, IconCalendar, IconSettings, IconUser } from '@/components/NavIcons';
 import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
+import { useSetupProgress } from '@/features/setup/useSetupProgress';
 import { BrandMark } from '@/components/BrandMark';
 import { initialsFor } from './accountInitials';
 
@@ -63,6 +64,8 @@ export function AccountMenu({
   hasPasswordIdentity: boolean;
 }) {
   const clinic = useClinic();
+  const navigate = useNavigate();
+  const setup = useSetupProgress(clinicId);
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -182,6 +185,26 @@ export function AccountMenu({
                 <div className="mt-1 px-1" onClick={closeMenu}>
                   <SetupProgressBar clinicId={clinicId} />
                 </div>
+                {setup?.dismissed && !setup.allDone && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={rowCls}
+                    onClick={() => {
+                      void setup.reopen().then(() => {
+                        closeMenu();
+                        void navigate({ to: '/workspace' });
+                      });
+                    }}
+                  >
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block font-medium leading-tight">Finish setting up</span>
+                      <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                        Reopen the setup card on Workspace
+                      </span>
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 

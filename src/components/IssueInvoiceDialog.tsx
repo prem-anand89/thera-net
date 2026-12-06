@@ -1,5 +1,6 @@
 import { useDialogBehavior } from '@/components/dialogBehavior';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { syncStatus } from '@/sync/status';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type {
@@ -81,6 +82,8 @@ export function IssueInvoiceDialog({
   returnTo: InvoicePrintBackTarget;
 }) {
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose, () => !busy);
+  const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
+  const notSynced = !sync.online || (sync.pending ?? 0) > 0;
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
   const [collectedNow, setCollectedNow] = useState(target.alreadyCollected ?? true);
   const [error, setError] = useState<string | null>(null);
@@ -336,6 +339,14 @@ export function IssueInvoiceDialog({
             <h2 id="issue-invoice-title" className="text-sm font-semibold text-[var(--ink)]">
               Review before issuing
             </h2>
+            {notSynced && (
+              <p
+                data-testid="invoice-wait-synced-tip"
+                className="rounded-lg border border-[var(--amber)]/40 bg-[var(--amber-light,var(--paper))] px-3 py-2 text-xs text-[var(--amber-strong)]"
+              >
+                Visits save offline, but invoice numbers need a connection — wait for Synced before issuing.
+              </p>
+            )}
             <p className="text-sm text-[var(--muted)]">{target.patientLabel}</p>
 
             <table className="w-full text-sm">

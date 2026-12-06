@@ -19,6 +19,9 @@ import { checkForUpdateAndReload } from './registerServiceWorker';
 vi.mock('@/features/me/useMyTherapist', () => ({ useMyTherapist: () => myTherapist }));
 vi.mock('@/features/me/useMySchedule', () => ({ useMySchedule: () => mySchedule }));
 vi.mock('@/features/setup/SetupProgressBar', () => ({ SetupProgressBar: () => null }));
+vi.mock('@/features/setup/useSetupProgress', () => ({
+  useSetupProgress: () => undefined,
+}));
 vi.mock('@/features/notifications/useInstallState', () => ({
   useInstallState: () => ({ standalone: true, iosSafari: false, canPromptInstall: false, promptInstall: vi.fn() }),
 }));

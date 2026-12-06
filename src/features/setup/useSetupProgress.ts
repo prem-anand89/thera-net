@@ -1,33 +1,45 @@
+import { useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { repos } from '@/services';
 import { useEntitlements } from '@/app/useEntitlements';
 import { useSession } from '@/app/useSession';
+import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
 import { atSeatCap } from '@/domain/seatCap';
 import { hasPasswordIdentity } from '@/domain/onboarding';
+import { isValidUpiVpa } from '@/domain/upiPay';
 import {
   buildSetupSteps,
   completedStepsKey,
+  finishCardMode,
   isSetupNudgeVisible,
   lastBackupMetaKey,
   parseCompletedSteps,
+  setupCompletedOnKey,
   setupDismissedKey,
   servicesPricedSignal,
   therapistSignals,
   summarizeSetup,
+  type FinishCardMode,
   type SetupProgress,
   type SetupSignals,
 } from '@/domain/setupGuide';
 
 export interface SetupState extends SetupProgress {
-  /** Whether the pinned bar on Workspace/Settings/account menu shows. */
+  /** Whether the pinned bar on Settings/account menu shows. */
   nudgeVisible: boolean;
+  /** Whether the Workspace "Finish setting up" card shows its checklist, "You're all set", or stays hidden. */
+  cardMode: FinishCardMode;
+  /** Whether the user hid the card on this device (AccountMenu offers Reopen when true). */
+  dismissed: boolean;
   /** The facts behind the steps (a therapist exists, a service is priced, a visit was logged). */
   signals: SetupSignals;
-  /** Always true: the pinned bar can be hidden any time (the full list stays reachable at /setup). */
+  /** Always true: the card/bar can be hidden any time (reopen from AccountMenu or /setup). */
   canHide: boolean;
-  /** Hide the pinned bar on this device (the same flag the old checklist's dismissal wrote). */
+  /** Hide the card/bar on this device (the same flag the old checklist's dismissal wrote). */
   hide: () => Promise<void>;
+  /** Reopen a previously hidden Finish setting up card on this device. */
+  reopen: () => Promise<void>;
   /** Tick or untick a manual step. */
   setManualDone: (stepId: string, done: boolean) => Promise<void>;
 }
@@ -47,62 +59,107 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
   // A missing row and "still loading" both read as undefined from useLiveQuery,
   // so map a missing row to an explicit empty value.
   const metaRows = useLiveQuery(async () => {
-    const [backup, completed, dismissed] = await Promise.all([
+    const [backup, completed, dismissed, completedOn] = await Promise.all([
       db.meta.get(lastBackupMetaKey(clinicId)),
       db.meta.get(completedStepsKey(clinicId)),
       db.meta.get(setupDismissedKey(clinicId)),
+      db.meta.get(setupCompletedOnKey(clinicId)),
     ]);
     return {
       backup: backup?.value ?? '',
       completed: completed?.value ?? '',
       dismissed: dismissed?.value === '1',
+      completedOn: completedOn?.value ?? '',
     };
   }, [clinicId]);
 
-  if (
-    clinic === undefined ||
-    therapists === undefined ||
-    catalog === undefined ||
-    hasVisits === undefined ||
-    metaRows === undefined ||
-    entitlements.loading
-  ) {
-    return undefined;
-  }
+  const ready =
+    clinic !== undefined &&
+    therapists !== undefined &&
+    catalog !== undefined &&
+    hasVisits !== undefined &&
+    metaRows !== undefined &&
+    !entitlements.loading;
 
+  const today = clinic ? clinicToday(clinic) : clinicToday({});
   const seatLimited = entitlements.enforcementEnabled && entitlements.maxMembers <= 1;
   // One login, or every login in use: colleagues without a login stay that way, so only the owner's own row has to be linked.
   const loginsFull = atSeatCap(entitlements, entitlements.seatsUsed);
-  const { therapistsLinked, unlinkedTherapistCount } = therapistSignals(therapists, session?.user?.id, seatLimited || loginsFull);
+  const safeTherapists = therapists ?? [];
+  const safeCatalog = catalog ?? [];
+  const { therapistsLinked, unlinkedTherapistCount } = therapistSignals(
+    safeTherapists,
+    session?.user?.id,
+    seatLimited || loginsFull
+  );
+  const myTherapist = session?.user?.id
+    ? safeTherapists.find((t) => t.userId === session.user.id && t.active !== false)
+    : undefined;
+  const hasTherapist = safeTherapists.some((t) => t.active !== false);
+  const hasJoinedTeammate = (entitlements.seatsUsed ?? 0) > 1;
+  const upiReady = Boolean(
+    clinic?.upiQrEnabled &&
+      ((clinic.upiVpa && isValidUpiVpa(clinic.upiVpa)) || Boolean(clinic.upiQrPath))
+  );
   const signals: SetupSignals = {
     clinicProfileSet: Boolean(clinic?.address?.trim()),
-    servicesPriced: servicesPricedSignal(catalog, clinic),
-    hasTherapist: therapists.some((t) => t.active !== false),
-    // A clinic_members row exists from the moment an invite is issued, so more
-    // than one seat means someone besides the creating admin is on the team.
-    teamInvited: (entitlements.seatsUsed ?? 0) > 1,
+    servicesPriced: servicesPricedSignal(safeCatalog, clinic),
+    hasTherapist,
+    teamInvited: hasJoinedTeammate,
     therapistsLinked,
-    visitLogged: hasVisits,
-    backedUp: metaRows.backup !== '',
+    visitLogged: Boolean(hasVisits),
+    backedUp: Boolean(metaRows?.backup),
     unlinkedTherapistCount,
-    catalogEmpty: catalog.length === 0,
+    catalogEmpty: safeCatalog.length === 0,
+    upiReady,
+    registrationReady: Boolean(myTherapist?.registrationNo?.trim()),
+    logoAndSignatureReady: Boolean(clinic?.logoPath || clinic?.signaturePath),
   };
   const steps = buildSetupSteps(
     seatLimited,
     entitlements.can('invoicing'),
     loginsFull,
-    !hasPasswordIdentity(session?.user?.identities)
+    !hasPasswordIdentity(session?.user?.identities),
+    {
+      isIndia: clinicCountryCode(clinic) === '+91',
+      chargesPatients: clinic?.chargesPatients !== false,
+      ownerTreats: Boolean(myTherapist),
+      usesTherapistRegistration: clinic?.registrationPrint !== 'clinic',
+      hasTherapist,
+      hasJoinedTeammate,
+      hasUnlinkedMember: unlinkedTherapistCount > 0,
+    }
   );
-  const completed = parseCompletedSteps(metaRows.completed);
+  const completed = parseCompletedSteps(metaRows?.completed);
   const progress = summarizeSetup(steps, signals, completed);
+
+  // Stamp the clinic-local date once when all items complete so "You're all set" shows for the rest of that day only.
+  useEffect(() => {
+    if (!ready || !progress.allDone || metaRows.completedOn) return;
+    void db.meta.put({ key: setupCompletedOnKey(clinicId), value: today });
+  }, [ready, progress.allDone, metaRows?.completedOn, clinicId, today]);
+
+  if (!ready) return undefined;
+
+  const cardMode = finishCardMode({
+    dismissed: metaRows.dismissed,
+    allDone: progress.allDone,
+    completedOn: metaRows.completedOn || null,
+    today,
+  });
 
   return {
     ...progress,
     signals,
     nudgeVisible: isSetupNudgeVisible(signals, progress, metaRows.dismissed),
+    cardMode,
+    dismissed: metaRows.dismissed,
     canHide: true,
     hide: async () => {
       await db.meta.put({ key: setupDismissedKey(clinicId), value: '1' });
+    },
+    reopen: async () => {
+      await db.meta.delete(setupDismissedKey(clinicId));
     },
     setManualDone: async (stepId, done) => {
       const next = new Set(completed);

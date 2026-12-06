@@ -89,9 +89,8 @@ const EMPTY_SET = new Set<string>();
 import { EditPatientModal } from '@/features/patients/EditPatientModal';
 import { AddPatientDetailsModal } from '@/features/visits/AddPatientDetailsModal';
 import { EditVisitModal } from '@/features/visits/EditVisitModal';
-import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
+import { FinishSettingUpCard } from '@/features/setup/FinishSettingUpCard';
 import { useSetupProgress } from '@/features/setup/useSetupProgress';
-import { FirstRunCards } from './FirstRunCards';
 import { NotificationNudge } from '@/features/notifications/NotificationNudge';
 import {
   IconBook,
@@ -993,7 +992,7 @@ export function WorkspacePage() {
   return (
     <div className="space-y-3.5 sm:space-y-5">
       {visitLogged && <InstallAppBanner />}
-      <FirstRunCards clinicId={clinic.id} isAdmin={canEditSettings} />
+      <FinishSettingUpCard clinicId={clinic.id} isAdmin={canEditSettings} />
       <AppointmentDetailsPanel
         returnTo="/workspace"
         arrivedNote={arrivedNoteContext}
@@ -1143,7 +1142,6 @@ export function WorkspacePage() {
           onDismiss={() => setBooked(null)}
         />
       )}
-      {canEditSettings && <SetupProgressBar clinicId={clinic.id} hideUntilFirstVisit />}
       <NotificationNudge />
       <header className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">

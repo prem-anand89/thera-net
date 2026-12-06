@@ -241,6 +241,7 @@ export function NewVisitPage() {
     appointmentId?: string;
     admissionId?: string;
     from?: NewVisitBackTarget;
+    fromSetup?: boolean;
   };
 
   // "Done"/"Cancel" return to where the visit was started (`from`: Workspace,
@@ -2418,6 +2419,14 @@ export function NewVisitPage() {
         )}
       </div>
       <VisitCapNotice />
+      {search.fromSetup && (
+        <p
+          data-testid="first-visit-tip"
+          className="mb-3 rounded-lg border border-[var(--teal-light)] bg-[var(--teal-mist)] px-3 py-2 text-xs text-[var(--teal-strong)]"
+        >
+          Pick a patient, choose a service and save — you can edit or collect payment right after.
+        </p>
+      )}
 
       {/* Same two-column shape (reference panel left, form right) whether or
           not a patient is picked yet — the *content* inside the left panel

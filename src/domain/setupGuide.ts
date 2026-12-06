@@ -20,6 +20,13 @@ export function completedStepsKey(clinicId: string): string {
 export function lastBackupMetaKey(clinicId: string): string {
   return `lastBackupExportedAt:${clinicId}`;
 }
+/** Clinic-local date (YYYY-MM-DD) when every Finish setting up item first completed (F1). */
+export function setupCompletedOnKey(clinicId: string): string {
+  return `setupCompletedOn:${clinicId}`;
+}
+
+/** Focused sheet id opened directly from the Finish setting up card (F2). */
+export type SetupSheetId = 'address' | 'upi' | 'registration' | 'branding' | 'hours' | 'password';
 
 /** Facts about the clinic that a live query can confirm. */
 export interface SetupSignals {
@@ -35,6 +42,12 @@ export interface SetupSignals {
   /** Raw counts behind the visibility rule (see `isSetupNudgeVisible`). */
   unlinkedTherapistCount: number;
   catalogEmpty: boolean;
+  /** `upiQrEnabled` is on with a valid UPI ID or QR image (F1). */
+  upiReady?: boolean;
+  /** The owner's therapist profile has a registration number (F1). */
+  registrationReady?: boolean;
+  /** Clinic logo or authorised signature uploaded (F1). */
+  logoAndSignatureReady?: boolean;
 }
 
 export type SetupStepLink =
@@ -55,12 +68,31 @@ export interface SetupStep {
   /** One line on why it matters. */
   why: string;
   link?: SetupStepLink;
+  /** Focused sheet opened from the Finish setting up card when available (F2). */
+  sheet?: SetupSheetId;
   /** Button label, naming the action. */
   action?: string;
-  /** Derives done from signals. Steps without it are marked done by hand:
-   *  "wait for Synced" is a habit, and "clinical notes" is a decision where
-   *  on and off are both valid answers. */
+  /** True for card items that are marked Optional in their copy (e.g. Logo and signature). */
+  optional?: boolean;
+  /** Derives done from signals. Steps without it are marked done by hand. */
   auto?: (signals: SetupSignals) => boolean;
+}
+
+export interface SetupGuideOptions {
+  /** Clinic is in India (+91) — gates the UPI item. Defaults to true. */
+  isIndia?: boolean;
+  /** Clinic charges patients (false when "No: I don't bill" was chosen). Defaults to true. */
+  chargesPatients?: boolean;
+  /** Owner treats patients (has their own therapist row). Defaults to true. */
+  ownerTreats?: boolean;
+  /** `registrationPrint` includes the therapist's own registration number (not `'clinic'` only). Defaults to true. */
+  usesTherapistRegistration?: boolean;
+  /** At least one active therapist exists on the roster. Defaults to true. */
+  hasTherapist?: boolean;
+  /** At least one teammate besides the creating admin has joined (`seatsUsed > 1`). Defaults to false. */
+  hasJoinedTeammate?: boolean;
+  /** At least one roster therapist has no linked login. Defaults to false. */
+  hasUnlinkedMember?: boolean;
 }
 
 /**
@@ -75,79 +107,154 @@ export function servicesPricedSignal(
   return catalog.some((c) => c.active !== false && c.basePricePaise > 0);
 }
 
-/** `showSetPassword`: the signed-in user has no password identity, so an optional "Set a password" step is listed. */
-export function buildSetupSteps(seatLimited: boolean, canInvoice: boolean, loginsFull = false, showSetPassword = false): SetupStep[] {
-  return [
+/**
+ * Single source of truth for Finish setting up (Workspace card, Settings bar, and /setup).
+ * Items in `essentials` appear on the Finish setting up card in this exact order; `optional` items
+ * appear only on `/setup` under "More you can set up" and never count toward `done` / `total`.
+ */
+export function buildSetupSteps(
+  seatLimited: boolean,
+  canInvoice: boolean,
+  loginsFull = false,
+  showSetPassword = false,
+  opts: SetupGuideOptions = {}
+): SetupStep[] {
+  const isIndia = opts.isIndia ?? true;
+  const chargesPatients = opts.chargesPatients ?? true;
+  const ownerTreats = opts.ownerTreats ?? true;
+  const usesTherapistRegistration = opts.usesTherapistRegistration ?? true;
+  const hasTherapist = opts.hasTherapist ?? true;
+  const hasJoinedTeammate = opts.hasJoinedTeammate ?? false;
+  const hasUnlinkedMember = opts.hasUnlinkedMember ?? false;
+
+  const cardSteps: SetupStep[] = [
     {
-      id: 'clinic-profile',
-      // The address is optional at sign-up. It only has to be there once bills can be issued (Solo and above); on a plan
-      // without invoicing the step is a nudge that never holds up "setup complete".
-      group: canInvoice ? 'essentials' : 'optional',
-      title: 'Set up your clinic profile',
-      why: 'Name and address print on every invoice.',
-      link: { kind: 'settings', tab: 'general' },
-      action: 'Open clinic profile',
-      auto: (s) => s.clinicProfileSet,
+      id: 'log-visit',
+      group: 'essentials',
+      title: 'Log your first visit',
+      why: 'Pick a patient, a service and save.',
+      link: { kind: 'new-visit' },
+      action: 'Log first visit',
+      auto: (s) => s.visitLogged,
     },
     {
+      id: 'clinic-profile',
+      group: 'essentials',
+      title: "Your clinic's address and phone",
+      why: 'Printed on bills and notes.',
+      sheet: 'address',
+      link: { kind: 'settings', tab: 'general' },
+      action: 'Add',
+      auto: (s) => s.clinicProfileSet,
+    },
+  ];
+
+  if (isIndia && chargesPatients) {
+    cardSteps.push({
+      id: 'upi',
+      group: 'essentials',
+      title: 'Let patients scan and pay by UPI',
+      why: 'About 30 seconds',
+      sheet: 'upi',
+      link: { kind: 'settings', tab: 'billing' },
+      action: 'Add',
+      auto: (s) => Boolean(s.upiReady),
+    });
+  }
+
+  if (ownerTreats && usesTherapistRegistration) {
+    cardSteps.push({
+      id: 'registration',
+      group: 'essentials',
+      title: 'Your registration number',
+      why: 'Printed on bills and notes.',
+      sheet: 'registration',
+      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      action: 'Add',
+      auto: (s) => Boolean(s.registrationReady),
+    });
+  }
+
+  if (canInvoice) {
+    cardSteps.push({
+      id: 'logo-signature',
+      group: 'essentials',
+      title: 'Logo and signature on your bills',
+      why: 'Optional · take a photo or pick a file',
+      sheet: 'branding',
+      link: { kind: 'settings', tab: 'general' },
+      action: 'Add',
+      optional: true,
+      auto: (s) => Boolean(s.logoAndSignatureReady),
+    });
+  }
+
+  cardSteps.push({
+    id: 'clinic-hours',
+    group: 'essentials',
+    title: 'Check your clinic hours',
+    why: 'Confirm when you are open.',
+    sheet: 'hours',
+    link: { kind: 'settings', tab: 'booking' },
+    action: 'Check hours',
+  });
+
+  if (!ownerTreats && !hasTherapist) {
+    cardSteps.push({
       id: 'add-therapist',
       group: 'essentials',
-      title: 'Add your first therapist',
+      title: 'Add the therapists who treat patients',
       why: 'Visits are credited to a therapist.',
       link: { kind: 'settings', tab: 'team', teamView: 'members' },
       action: 'Add therapist',
       auto: (s) => s.hasTherapist,
-    },
+    });
+  }
+
+  if (!seatLimited && !loginsFull) {
+    cardSteps.push({
+      id: 'invite-team',
+      group: 'essentials',
+      title: 'Invite your team',
+      why: 'Team plans only',
+      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      action: 'Invite',
+      auto: (s) => s.teamInvited,
+    });
+  }
+
+  if (hasJoinedTeammate && hasUnlinkedMember) {
+    cardSteps.push({
+      id: 'link-therapist',
+      group: 'essentials',
+      title: 'Match each login to a therapist',
+      why: 'An unlinked therapist sees an empty Workspace.',
+      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      action: 'Match logins',
+      auto: (s) => s.therapistsLinked,
+    });
+  }
+
+  if (showSetPassword) {
+    cardSteps.push({
+      id: 'set-password',
+      group: 'essentials',
+      title: 'Set a password',
+      why: 'Sign in with your email and password as well.',
+      sheet: 'password',
+      action: 'Set password',
+    });
+  }
+
+  const moreSteps: SetupStep[] = [
     {
       id: 'price-services',
-      group: 'essentials',
+      group: 'optional',
       title: 'Price your services',
-      why: 'Visits bill against these prices, so set them before logging visits.',
+      why: 'Change default prices or add packages any time in Settings → Services.',
       link: { kind: 'settings', tab: 'services' },
       action: 'Open services & treatments',
       auto: (s) => s.servicesPriced,
-    },
-    {
-      id: 'invite-team',
-      // A one-login plan cannot invite anyone, so this is optional there: setup can reach 100% without it.
-      group: seatLimited || loginsFull ? 'optional' : 'essentials',
-      title: 'Invite your team',
-      why: seatLimited
-        ? 'Your plan has one login for now. Invite teammates after upgrading.'
-        : loginsFull
-          ? 'All the logins on your plan are in use. Invite more people after upgrading.'
-        : 'Each person needs their own login so revenue is credited to the right therapist.',
-      link: { kind: 'settings', tab: 'team', teamView: 'members' },
-      action: 'Open team',
-      auto: (s) => s.teamInvited,
-    },
-    {
-      id: 'link-therapist',
-      group: loginsFull ? 'optional' : 'essentials',
-      title: 'Link every therapist to their login',
-      why: loginsFull
-        ? 'All the logins on your plan are in use, so others stay on the schedule without one. Upgrade to link them.'
-        : 'An unlinked therapist sees an empty Workspace.',
-      link: { kind: 'settings', tab: 'team', teamView: 'members' },
-      action: 'Open team',
-      auto: (s) => s.therapistsLinked,
-    },
-    {
-      id: 'log-visit',
-      group: 'first-week',
-      title: 'Log your first real visit',
-      why: 'Invoices can only be issued against a saved visit.',
-      link: { kind: 'new-visit' },
-      action: 'New visit',
-      auto: (s) => s.visitLogged,
-    },
-    {
-      id: 'wait-synced',
-      group: 'optional',
-      title: 'Wait for Synced before invoicing',
-      why: canInvoice
-        ? 'Visits save offline, but invoice numbers need a connection. Issue invoices only when the badge reads Synced.'
-        : 'Invoicing isn’t on your plan yet. This applies once it is.',
     },
     {
       id: 'clinical-notes',
@@ -158,27 +265,10 @@ export function buildSetupSteps(seatLimited: boolean, canInvoice: boolean, login
       action: 'Open After a visit',
     },
     {
-      id: 'backup',
-      group: 'optional',
-      title: 'Take a backup',
-      why: 'Export once after your first real day, so you know the restore path.',
-      link: { kind: 'settings', tab: 'account' },
-      action: 'Open backup',
-      auto: (s) => s.backedUp,
-    },
-    {
-      id: 'billing',
-      group: 'optional',
-      title: 'Set up payments & billing',
-      why: 'Add your UPI ID for payments, and your GST number if you issue invoices.',
-      link: { kind: 'settings', tab: 'billing' },
-      action: 'Open Payments & billing',
-    },
-    {
       id: 'booking',
       group: 'optional',
-      title: 'Set hours & online booking',
-      why: 'Check your open days and hours, and your booking link.',
+      title: 'Set up online booking',
+      why: 'Share a booking link so patients can request slots.',
       link: { kind: 'settings', tab: 'booking' },
       action: 'Open Schedule & Booking',
     },
@@ -188,17 +278,46 @@ export function buildSetupSteps(seatLimited: boolean, canInvoice: boolean, login
       title: 'Turn on notifications',
       why: 'Open My account in the menu, then Notifications, to get push alerts on this device.',
     },
-    ...(showSetPassword
-      ? [
-          {
-            id: 'set-password',
-            group: 'optional' as const,
-            title: 'Set a password',
-            why: 'Open My account in the menu, then Set a password, to sign in with your email as well.',
-          },
-        ]
-      : []),
+    {
+      id: 'billing',
+      group: 'optional',
+      title: 'Set up payments & billing details',
+      why: 'Add your GST number or partner revenue share if needed.',
+      link: { kind: 'settings', tab: 'billing' },
+      action: 'Open Payments & billing',
+    },
+    {
+      id: 'backup',
+      group: 'optional',
+      title: 'Take a backup',
+      why: 'Export once after your first real day, so you know the restore path.',
+      link: { kind: 'settings', tab: 'account' },
+      action: 'Open backup',
+      auto: (s) => s.backedUp,
+    },
   ];
+
+  return [...cardSteps, ...moreSteps];
+}
+
+export type FinishCardMode = 'checklist' | 'all-set' | 'hidden';
+
+/**
+ * Visibility of the Workspace "Finish setting up" card (F1):
+ * - Hidden when dismissed.
+ * - Shows "You're all set" for the rest of the clinic-local day it finished (`completedOn === today`),
+ *   then disappears for good on any later day (`completedOn < today`).
+ */
+export function finishCardMode(opts: {
+  dismissed: boolean;
+  allDone: boolean;
+  completedOn: string | null | undefined;
+  today: string;
+}): FinishCardMode {
+  if (opts.dismissed) return 'hidden';
+  if (!opts.allDone) return 'checklist';
+  if (!opts.completedOn || opts.completedOn === opts.today) return 'all-set';
+  return 'hidden';
 }
 
 /**

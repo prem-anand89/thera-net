@@ -33,8 +33,8 @@ vi.mock('@/app/clinicContext', () => ({
   ClinicContext: { Provider: ({ children }: { children: React.ReactNode }) => children },
 }));
 
-vi.mock('@/features/setup/SetupProgressBar', () => ({
-  SetupProgressBar: () => null,
+vi.mock('@/features/setup/FinishSettingUpCard', () => ({
+  FinishSettingUpCard: () => null,
 }));
 
 vi.mock('@/features/setup/useSetupProgress', () => ({
