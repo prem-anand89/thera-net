@@ -202,6 +202,22 @@ export function LineItemsTable({
   );
 }
 
+/** Non-printing prompt above the bill when the clinic has not entered an address yet. */
+export function MissingClinicAddressNotice({ address }: { address: string | null | undefined }) {
+  if ((address ?? '').trim()) return null;
+  return (
+    <div className="no-print print:hidden mx-auto max-w-3xl px-4 pb-2">
+      <Link
+        to="/settings"
+        search={{ tab: 'general' }}
+        className="inline-flex items-center text-xs font-medium text-[var(--teal)] hover:underline"
+      >
+        Add your clinic address and logo so they appear on bills →
+      </Link>
+    </div>
+  );
+}
+
 export function InvoicePrintPage() {
   const clinic = useClinic();
   const { canBill, invoicingOnPlan, entitlementsLoading, role } = usePermissions();
@@ -532,6 +548,8 @@ export function InvoicePrintPage() {
           onClose={() => setEditingDetails(false)}
         />
       )}
+
+      <MissingClinicAddressNotice address={clinic.address} />
 
       <div
         ref={contentRef}
