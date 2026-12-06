@@ -1143,7 +1143,7 @@ export function WorkspacePage() {
           onDismiss={() => setBooked(null)}
         />
       )}
-      {canEditSettings && <SetupProgressBar clinicId={clinic.id} />}
+      {canEditSettings && <SetupProgressBar clinicId={clinic.id} hideUntilFirstVisit />}
       <NotificationNudge />
       <header className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">

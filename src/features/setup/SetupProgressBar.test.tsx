@@ -13,26 +13,27 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-const signals: SetupSignals = {
-  clinicProfileSet: false,
-  servicesPriced: false,
-  hasTherapist: true,
-  teamInvited: false,
-  therapistsLinked: true,
-  visitLogged: false,
-  backedUp: false,
-  unlinkedTherapistCount: 0,
-  catalogEmpty: false,
-};
-let canHide = false;
+let visitLogged = false;
 const hide = vi.fn();
 vi.mock('./useSetupProgress', () => ({
   useSetupProgress: () => {
     const [hidden, setHidden] = useState(false);
+    const signals: SetupSignals = {
+      clinicProfileSet: false,
+      servicesPriced: false,
+      hasTherapist: true,
+      teamInvited: false,
+      therapistsLinked: true,
+      visitLogged,
+      backedUp: false,
+      unlinkedTherapistCount: 0,
+      catalogEmpty: false,
+    };
     return {
       ...summarizeSetup(buildSetupSteps(false, true), signals, new Set()),
+      signals,
       nudgeVisible: !hidden,
-      canHide,
+      canHide: true,
       hide: async () => {
         hide();
         setHidden(true);
@@ -47,22 +48,26 @@ import { SetupProgressBar } from './SetupProgressBar';
 afterEach(() => {
   cleanup();
   hide.mockClear();
-  canHide = false;
+  visitLogged = false;
 });
 
-describe('SetupProgressBar Hide', () => {
-  it('is not shown before the first visit', () => {
-    render(<SetupProgressBar clinicId="c1" />);
-    expect(screen.getByText(/Step 1 of/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument();
-  });
-
-  it('shows after a visit, calls hide(), and then the bar renders nothing', async () => {
-    canHide = true;
+describe('SetupProgressBar', () => {
+  it('shows Hide even before the first visit (Settings), calls hide(), and renders nothing after', async () => {
     const { container } = render(<SetupProgressBar clinicId="c1" />);
+    expect(screen.getByText(/Step 1 of/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(hide).toHaveBeenCalledTimes(1);
     await Promise.resolve();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('stays hidden on Workspace (hideUntilFirstVisit) until the first visit is logged, so only FirstRunCards shows', () => {
+    const { container, rerender } = render(<SetupProgressBar clinicId="c1" hideUntilFirstVisit />);
+    expect(container).toBeEmptyDOMElement();
+
+    visitLogged = true;
+    rerender(<SetupProgressBar clinicId="c1" hideUntilFirstVisit />);
+    expect(screen.getByText(/Step 1 of/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
   });
 });

@@ -2,12 +2,22 @@ import { Link } from '@tanstack/react-router';
 import { useSetupProgress } from './useSetupProgress';
 import { SetupTicks } from './SetupTicks';
 
-/** The pinned "Step 3 of 8" bar on Workspace and Settings. Shows only while
+/** The pinned "Step 1 of N" bar on Workspace and Settings. Shows only while
  *  the clinic still lacks the basics (see `isSetupNudgeVisible`); links to
- *  the full list at /setup. */
-export function SetupProgressBar({ clinicId, className }: { clinicId: string; className?: string }) {
+ *  the full list at /setup. On Workspace, `hideUntilFirstVisit` keeps it
+ *  hidden while `FirstRunCards` is showing, so a new admin sees one prompt. */
+export function SetupProgressBar({
+  clinicId,
+  className,
+  hideUntilFirstVisit = false,
+}: {
+  clinicId: string;
+  className?: string;
+  hideUntilFirstVisit?: boolean;
+}) {
   const setup = useSetupProgress(clinicId);
   if (!setup?.nudgeVisible) return null;
+  if (hideUntilFirstVisit && !setup.signals.visitLogged) return null;
   const stepNumber = setup.next ? setup.steps.findIndex((s) => s.id === setup.next!.id) + 1 : setup.total;
   return (
     <div

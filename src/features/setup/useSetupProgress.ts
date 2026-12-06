@@ -24,7 +24,7 @@ export interface SetupState extends SetupProgress {
   nudgeVisible: boolean;
   /** The facts behind the steps (a therapist exists, a service is priced, a visit was logged). */
   signals: SetupSignals;
-  /** True once a visit has been logged: only then can the bar be hidden. */
+  /** Always true: the pinned bar can be hidden any time (the full list stays reachable at /setup). */
   canHide: boolean;
   /** Hide the pinned bar on this device (the same flag the old checklist's dismissal wrote). */
   hide: () => Promise<void>;
@@ -100,7 +100,7 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     ...progress,
     signals,
     nudgeVisible: isSetupNudgeVisible(signals, progress, metaRows.dismissed),
-    canHide: hasVisits,
+    canHide: true,
     hide: async () => {
       await db.meta.put({ key: setupDismissedKey(clinicId), value: '1' });
     },
