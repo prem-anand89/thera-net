@@ -57,13 +57,14 @@ describe('ClinicProfileSection', () => {
     expect(screen.getByRole('button', { name: 'Hide invoice preview' })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('the name, structured address fields, phone and email boxes are labelled (tapping the label focuses the box)', () => {
+  it('the name, structured address fields, phone and email boxes are labelled with no free-text toggle or textarea (S3)', () => {
     render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
     for (const name of ['Clinic name', 'Street / Building', 'City', 'State', 'PIN', 'Email']) {
       expect(screen.getByLabelText(name)).toBeInTheDocument();
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Edit as free text' }));
-    expect(screen.getByLabelText('Address').tagName).toBe('TEXTAREA');
+    expect(screen.queryByRole('button', { name: 'Edit as free text' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use structured fields' })).toBeNull();
+    expect(document.querySelector('textarea')).toBeNull();
   });
 
   it('the email box gives a phone the email keyboard, with no auto-capital or spell-check', () => {
@@ -124,33 +125,37 @@ describe('ClinicProfileSection', () => {
     expect(screen.getByText(/Other therapists' bills and shared bills use the clinic signatory\./)).toBeInTheDocument();
   });
 
-  it('opens 3-line and non-round-tripping addresses in free text without offering "Use structured fields", and preserves them byte-for-byte on save', async () => {
+  it('opens a one-line comma address in Street with the neat-printing hint (S3)', () => {
+    const before = mockClinic.value;
+    mockClinic.value = { ...before, address: '12 Gandhi Road, Erode, Tamil Nadu 638001' };
+    try {
+      render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
+      expect(screen.getByLabelText('Street / Building')).toHaveValue('12 Gandhi Road, Erode, Tamil Nadu 638001');
+      expect(screen.getByText('Move the city, state and PIN into their own boxes so they print neatly.')).toBeInTheDocument();
+    } finally {
+      mockClinic.value = before;
+    }
+  });
+
+  it('opens a 3-line address best-effort split with the note, leaves saved address untouched until Save, and Cancel restores it (S3)', async () => {
     const before = mockClinic.value;
     const raw3Line = '2nd Floor, Vidyal Complex\nPerundurai Road\nErode, TN 638001';
     mockClinic.value = { ...before, address: raw3Line };
     put.mockClear();
     try {
       render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
-      expect(screen.getByLabelText('Address').tagName).toBe('TEXTAREA');
-      expect(screen.queryByRole('button', { name: 'Use structured fields' })).toBeNull();
+      expect(screen.getByLabelText('Street / Building')).toHaveValue('2nd Floor, Vidyal Complex, Perundurai Road');
+      expect(screen.getByLabelText('City')).toHaveValue('Erode');
+      expect(screen.getByLabelText('State')).toHaveValue('TN');
+      expect(screen.getByLabelText('PIN')).toHaveValue('638001');
+      expect(screen.getByText('We moved your address into these boxes. Check it, then Save.')).toBeInTheDocument();
+      expect(put).not.toHaveBeenCalled();
 
-      // Edit an unrelated field and save: stored address must stay byte-for-byte identical.
-      fireEvent.change(screen.getByLabelText('Clinic name'), { target: { value: 'Physio Clinic Updated' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-      expect(put.mock.calls[0][0]).toMatchObject({ name: 'Physio Clinic Updated', address: raw3Line });
-    } finally {
-      mockClinic.value = before;
-    }
-  });
-
-  it('opens "Erode - Tamil Nadu" in free text without offering "Use structured fields"', () => {
-    const before = mockClinic.value;
-    mockClinic.value = { ...before, address: 'Vidyal Commercial Space\nErode - Tamil Nadu' };
-    try {
-      render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
-      expect(screen.getByLabelText('Address').tagName).toBe('TEXTAREA');
-      expect(screen.queryByRole('button', { name: 'Use structured fields' })).toBeNull();
+      // Editing Street then clicking Cancel restores the split saved address without saving
+      fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: 'Changed Street' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByLabelText('Street / Building')).toHaveValue('2nd Floor, Vidyal Complex, Perundurai Road');
+      expect(put).not.toHaveBeenCalled();
     } finally {
       mockClinic.value = before;
     }

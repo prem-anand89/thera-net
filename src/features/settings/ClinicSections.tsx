@@ -5,7 +5,7 @@ import { canonicalTimezone, clinicCountryCode, clinicTimezone, regionSummary, ti
 import { MONTH_NAMES } from '@/domain/fiscalYear';
 import { PhoneField } from '@/components/PhoneField';
 import { type ReactNode, useMemo, useState } from 'react';
-import { canUseStructuredAddress, formatClinicAddress, parseClinicAddress, type StructuredClinicAddress } from '@/domain/clinicAddress';
+import { bestEffortClinicAddress, formatClinicAddress, type StructuredClinicAddress } from '@/domain/clinicAddress';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { type CareLocation, type Clinic } from '@/domain/types';
 import { CARE_LOCATION_LABELS, clinicCareLocations, inpatientAvailableForClinic } from '@/domain/careLocations';
@@ -77,28 +77,21 @@ export function ClinicProfileSection({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [confirmRemoveAsset, setConfirmRemoveAsset] = useState<'logo' | 'signature' | null>(null);
-  const initialAddr = useMemo(() => parseClinicAddress(clinic.address), [clinic.address]);
-  const [freeTextAddress, setFreeTextAddress] = useState(!initialAddr.roundTrips);
+  const initialAddr = useMemo(() => bestEffortClinicAddress(clinic.address), [clinic.address]);
   const [addrDraft, setAddrDraft] = useState<StructuredClinicAddress>(initialAddr.structured);
   const isIndia = clinicCountryCode(clinic) === '+91';
-  const canSwitchToStructured = canUseStructuredAddress(form.address);
   const logoPreviewUrl = publicLogoUrl(form.logoPath);
+  const showOneLineCommaHint =
+    !initialAddr.moved &&
+    !addrDraft.city.trim() &&
+    !addrDraft.state.trim() &&
+    !addrDraft.postalCode.trim() &&
+    addrDraft.street.includes(',');
 
   function updateStructuredAddress(patch: Partial<StructuredClinicAddress>) {
     const next = { ...addrDraft, ...patch };
     setAddrDraft(next);
     set({ address: formatClinicAddress(next) });
-  }
-
-  function toggleAddressMode() {
-    if (freeTextAddress) {
-      const parsed = parseClinicAddress(form.address);
-      if (!parsed.roundTrips) return;
-      setAddrDraft(parsed.structured);
-      setFreeTextAddress(false);
-    } else {
-      setFreeTextAddress(true);
-    }
   }
   // Partner name and logo are edited in Payments & billing → Partner revenue share; the letterhead preview shows the saved ones.
   const partnerLogoPreviewUrl = clinic.hasPartner ? publicLogoUrl(clinic.partnerHospitalLogoPath) : null;
@@ -290,80 +283,65 @@ export function ClinicProfileSection({
                   </Field>
 
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-label font-medium text-[var(--muted)]">Address</span>
-                      {(!freeTextAddress || canSwitchToStructured) && (
-                        <button
-                          type="button"
-                          className="text-xs font-medium text-[var(--teal)] hover:underline"
-                          onClick={toggleAddressMode}
-                        >
-                          {freeTextAddress ? 'Use structured fields' : 'Edit as free text'}
-                        </button>
-                      )}
-                    </div>
-                    {freeTextAddress ? (
-                      <Field label="Address" htmlFor="clinic-address" hint="Printed on bills and receipts, one line per row.">
-                        <textarea
-                          id="clinic-address"
-                          className={`${inputCls} resize-none min-h-[72px] max-h-48 field-sizing-content`}
-                          rows={3}
+                    <span className="block text-label font-medium text-[var(--muted)]">Address</span>
+                    <div className="space-y-3">
+                      <Field label="Street / Building" htmlFor="clinic-address-street">
+                        <input
+                          id="clinic-address-street"
+                          type="text"
+                          className={inputCls}
                           autoComplete="street-address"
-                          placeholder={isIndia ? 'Street\nCity, State — PIN' : 'Street\nCity, Region — Postal code'}
-                          value={form.address ?? ''}
-                          onChange={(e) => set({ address: e.target.value || null })}
+                          placeholder={isIndia ? 'e.g. Vidyal Commercial Space, Perundurai Road' : 'e.g. 12 High Street, Suite 4'}
+                          value={addrDraft.street}
+                          onChange={(e) => updateStructuredAddress({ street: e.target.value })}
                         />
                       </Field>
-                    ) : (
-                      <div className="space-y-3">
-                        <Field label="Street / Building" htmlFor="clinic-address-street">
+                      {showOneLineCommaHint && (
+                        <p className="-mt-1.5 text-xs text-[var(--muted)]">
+                          Move the city, state and PIN into their own boxes so they print neatly.
+                        </p>
+                      )}
+                      {initialAddr.moved && (
+                        <p className="-mt-1.5 text-xs text-[var(--amber-strong)]">
+                          We moved your address into these boxes. Check it, then Save.
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <Field label="City" htmlFor="clinic-address-city">
                           <input
-                            id="clinic-address-street"
+                            id="clinic-address-city"
                             type="text"
                             className={inputCls}
-                            autoComplete="street-address"
-                            placeholder={isIndia ? 'e.g. Vidyal Commercial Space, Perundurai Road' : 'e.g. 12 High Street, Suite 4'}
-                            value={addrDraft.street}
-                            onChange={(e) => updateStructuredAddress({ street: e.target.value })}
+                            autoComplete="address-level2"
+                            placeholder={isIndia ? 'e.g. Erode' : 'City'}
+                            value={addrDraft.city}
+                            onChange={(e) => updateStructuredAddress({ city: e.target.value })}
                           />
                         </Field>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                          <Field label="City" htmlFor="clinic-address-city">
-                            <input
-                              id="clinic-address-city"
-                              type="text"
-                              className={inputCls}
-                              autoComplete="address-level2"
-                              placeholder={isIndia ? 'e.g. Erode' : 'City'}
-                              value={addrDraft.city}
-                              onChange={(e) => updateStructuredAddress({ city: e.target.value })}
-                            />
-                          </Field>
-                          <Field label={isIndia ? 'State' : 'State / Region'} htmlFor="clinic-address-state">
-                            <input
-                              id="clinic-address-state"
-                              type="text"
-                              className={inputCls}
-                              autoComplete="address-level1"
-                              placeholder={isIndia ? 'e.g. Tamil Nadu' : 'Region'}
-                              value={addrDraft.state}
-                              onChange={(e) => updateStructuredAddress({ state: e.target.value })}
-                            />
-                          </Field>
-                          <Field label={isIndia ? 'PIN' : 'Postal code'} htmlFor="clinic-address-postal">
-                            <input
-                              id="clinic-address-postal"
-                              type="text"
-                              className={inputCls}
-                              autoComplete="postal-code"
-                              placeholder={isIndia ? 'e.g. 638001' : 'Postal code'}
-                              value={addrDraft.postalCode}
-                              onChange={(e) => updateStructuredAddress({ postalCode: e.target.value })}
-                            />
-                          </Field>
-                        </div>
+                        <Field label={isIndia ? 'State' : 'State / Region'} htmlFor="clinic-address-state">
+                          <input
+                            id="clinic-address-state"
+                            type="text"
+                            className={inputCls}
+                            autoComplete="address-level1"
+                            placeholder={isIndia ? 'e.g. Tamil Nadu' : 'Region'}
+                            value={addrDraft.state}
+                            onChange={(e) => updateStructuredAddress({ state: e.target.value })}
+                          />
+                        </Field>
+                        <Field label={isIndia ? 'PIN' : 'Postal code'} htmlFor="clinic-address-postal">
+                          <input
+                            id="clinic-address-postal"
+                            type="text"
+                            className={inputCls}
+                            autoComplete="postal-code"
+                            placeholder={isIndia ? 'e.g. 638001' : 'Postal code'}
+                            value={addrDraft.postalCode}
+                            onChange={(e) => updateStructuredAddress({ postalCode: e.target.value })}
+                          />
+                        </Field>
                       </div>
-                    )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap gap-4 pt-1">
@@ -586,9 +564,7 @@ export function ClinicProfileSection({
               }
               onCancel={() => {
                 cancel();
-                const reset = parseClinicAddress(clinic.address);
-                setAddrDraft(reset.structured);
-                setFreeTextAddress(!reset.roundTrips);
+                setAddrDraft(bestEffortClinicAddress(clinic.address).structured);
               }}
               error={error}
             />

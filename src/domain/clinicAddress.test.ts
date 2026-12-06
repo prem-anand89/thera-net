@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUseStructuredAddress, formatClinicAddress, parseClinicAddress } from './clinicAddress';
+import { bestEffortClinicAddress, formatClinicAddress, parseClinicAddress } from './clinicAddress';
 
 describe('clinicAddress', () => {
   it('formats full structured address into two deterministic lines', () => {
@@ -27,7 +27,6 @@ describe('clinicAddress', () => {
     const formatted = '12 MG Road\nBengaluru, Karnataka — 560001';
     const parsed = parseClinicAddress(formatted);
     expect(parsed.roundTrips).toBe(true);
-    expect(canUseStructuredAddress(formatted)).toBe(true);
     expect(parsed.structured).toEqual({
       street: '12 MG Road',
       city: 'Bengaluru',
@@ -37,39 +36,62 @@ describe('clinicAddress', () => {
     expect(formatClinicAddress(parsed.structured)).toBe(formatted);
 
     const uk = '10 Downing Street\nLondon, Greater London — SW1A 1AA';
-    expect(canUseStructuredAddress(uk)).toBe(true);
+    expect(parseClinicAddress(uk).roundTrips).toBe(true);
     expect(parseClinicAddress(uk).structured.postalCode).toBe('SW1A 1AA');
   });
 
-  it('rejects 3+ line custom addresses from structured mode so lines are never dropped', () => {
+  it('marks 3+ line custom addresses as non-round-tripping and splits them with bestEffortClinicAddress (S3)', () => {
     const custom = '2nd Floor, Vidyal Complex\nPerundurai Road\nErode, TN 638001';
-    const parsed = parseClinicAddress(custom);
-    expect(parsed.roundTrips).toBe(false);
-    expect(canUseStructuredAddress(custom)).toBe(false);
+    expect(parseClinicAddress(custom).roundTrips).toBe(false);
+    expect(bestEffortClinicAddress(custom)).toEqual({
+      structured: {
+        street: '2nd Floor, Vidyal Complex, Perundurai Road',
+        city: 'Erode',
+        state: 'TN',
+        postalCode: '638001',
+      },
+      moved: true,
+    });
   });
 
-  it('does not misparse "Erode - Tamil Nadu" as a postal code and keeps it in free text', () => {
+  it('does not misparse "Erode - Tamil Nadu" as a postal code', () => {
     const raw = 'Vidyal Commercial Space\nErode - Tamil Nadu';
     const parsed = parseClinicAddress(raw);
     expect(parsed.structured.postalCode).toBe('');
     expect(parsed.roundTrips).toBe(false);
-    expect(canUseStructuredAddress(raw)).toBe(false);
+    expect(bestEffortClinicAddress(raw)).toEqual({
+      structured: {
+        street: 'Vidyal Commercial Space',
+        city: 'Erode - Tamil Nadu',
+        state: '',
+        postalCode: '',
+      },
+      moved: true,
+    });
   });
 
-  it('keeps non-canonical punctuation in free text so untouched addresses are never rewritten', () => {
+  it('splits non-canonical ASCII dash 2-line addresses with moved=true (S3)', () => {
     const asciiDash = '12 MG Road\nBengaluru, Karnataka - 560001';
-    expect(canUseStructuredAddress(asciiDash)).toBe(false);
+    expect(parseClinicAddress(asciiDash).roundTrips).toBe(false);
+    expect(bestEffortClinicAddress(asciiDash)).toEqual({
+      structured: {
+        street: '12 MG Road',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        postalCode: '560001',
+      },
+      moved: true,
+    });
   });
 
-  it('allows structured mode for empty/null and single-line addresses that round-trip', () => {
-    expect(canUseStructuredAddress(null)).toBe(true);
-    expect(canUseStructuredAddress('')).toBe(true);
-    expect(canUseStructuredAddress('1 Main Road')).toBe(true);
-    expect(parseClinicAddress('1 Main Road').structured).toEqual({
-      street: '1 Main Road',
-      city: '',
-      state: '',
-      postalCode: '',
+  it('keeps empty/null and single-line addresses in Street with moved=false', () => {
+    expect(bestEffortClinicAddress(null)).toEqual({
+      structured: { street: '', city: '', state: '', postalCode: '' },
+      moved: false,
+    });
+    expect(bestEffortClinicAddress('1 Main Road')).toEqual({
+      structured: { street: '1 Main Road', city: '', state: '', postalCode: '' },
+      moved: false,
     });
   });
 });

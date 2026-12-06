@@ -114,6 +114,76 @@ export function parseClinicAddress(raw: string | null | undefined): ParsedClinic
   };
 }
 
-export function canUseStructuredAddress(raw: string | null | undefined): boolean {
-  return parseClinicAddress(raw).roundTrips;
+export interface BestEffortClinicAddress {
+  structured: StructuredClinicAddress;
+  /** True when the saved address could not round-trip and was best-effort split into the boxes. */
+  moved: boolean;
+}
+
+/**
+ * Splits any existing saved address into Street / City / State / Postal code for the structured editor (S3).
+ * - Addresses that round-trip through `parseClinicAddress` return as-is (`moved: false`).
+ * - Multi-line or non-canonical addresses join every line except the last with `", "` into Street and
+ *   best-effort parse the last line as `"City, State — PIN"` (`moved: true`).
+ */
+export function bestEffortClinicAddress(raw: string | null | undefined): BestEffortClinicAddress {
+  const parsed = parseClinicAddress(raw);
+  if (parsed.roundTrips) {
+    return { structured: parsed.structured, moved: false };
+  }
+
+  const lines = (raw ?? '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    return { structured: { street: '', city: '', state: '', postalCode: '' }, moved: false };
+  }
+
+  if (lines.length === 1) {
+    return {
+      structured: { street: lines[0], city: '', state: '', postalCode: '' },
+      moved: false,
+    };
+  }
+
+  const street = lines.slice(0, -1).join(', ');
+  let rest = lines[lines.length - 1];
+  let postalCode = '';
+
+  const dashMatch = rest.match(/^(.*?)\s+[—–-]\s+(.+)$/);
+  if (dashMatch && isLikelyPostalCode(dashMatch[2])) {
+    rest = dashMatch[1].trim();
+    postalCode = dashMatch[2].trim();
+  } else {
+    const trailingTokenMatch = rest.match(/^(.*?)\s+([A-Za-z0-9]+)$/);
+    if (trailingTokenMatch && isLikelyPostalCode(trailingTokenMatch[2])) {
+      rest = trailingTokenMatch[1].trim();
+      postalCode = trailingTokenMatch[2].trim();
+    }
+  }
+
+  const parts = rest
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  let city = '';
+  let state = '';
+  if (parts.length >= 2) {
+    city = parts[0];
+    state = parts.slice(1).join(', ');
+  } else if (parts.length === 1) {
+    if (!postalCode && isLikelyPostalCode(parts[0])) {
+      postalCode = parts[0];
+    } else {
+      city = parts[0];
+    }
+  }
+
+  return {
+    structured: { street, city, state, postalCode },
+    moved: true,
+  };
 }
