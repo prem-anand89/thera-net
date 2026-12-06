@@ -78,8 +78,20 @@ describe('Places you see patients', () => {
     const inpatientSwitch = sw('Inpatient');
     expect(inpatientSwitch).toBeDisabled();
     expect(inpatientSwitch).not.toBeChecked();
-    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+    expect(screen.getAllByText('Coming soon')).toHaveLength(2);
     fireEvent.click(inpatientSwitch);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('disables the Home toggle with Coming soon for other clinics, but a clinic that already has it can turn it off', () => {
+    clinicRef.current = { id: 'c3', name: 'BM Physio', careLocations: ['clinic', 'home'] };
+    render(<CareLocationsSection onDirtyChange={vi.fn()} />);
+    expect(sw('Home visit')).toBeChecked();
+    expect(sw('Home visit')).toBeEnabled();
+    cleanup();
+    clinicRef.current = { id: 'c4', name: 'Apex Physio' };
+    render(<CareLocationsSection onDirtyChange={vi.fn()} />);
+    expect(sw('Home visit')).toBeDisabled();
+    expect(sw('Home visit')).not.toBeChecked();
   });
 });

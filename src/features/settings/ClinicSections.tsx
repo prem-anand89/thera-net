@@ -8,7 +8,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { bestEffortClinicAddress, formatClinicAddress, type StructuredClinicAddress } from '@/domain/clinicAddress';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { type CareLocation, type Clinic } from '@/domain/types';
-import { CARE_LOCATION_LABELS, clinicCareLocations, inpatientAvailableForClinic } from '@/domain/careLocations';
+import { CARE_LOCATION_LABELS, clinicCareLocations, homeCareAvailableForClinic, inpatientAvailableForClinic } from '@/domain/careLocations';
 import { validateEmail } from '@/domain/publicBookingDays';
 import { ConfirmDialog, Field, inputCls, Pill, SectionCard, InfoTip } from '@/components/ui';
 import { OpenDaysStrip } from './OpenDaysStrip';
@@ -1092,8 +1092,10 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
   );
   const entitlements = useEntitlements(clinic.id);
   const inpatientEnabled = inpatientAvailableForClinic(clinic);
+  const homeEnabled = homeCareAvailableForClinic(clinic);
   const on = clinicCareLocations(form);
   const toggle = (loc: CareLocation, next: boolean) => {
+    if (loc === 'home' && next && !homeEnabled) return;
     if (loc === 'ward' && next && (!inpatientEnabled || !entitlements.can('inpatient'))) return;
     const list = next ? [...on, loc] : on.filter((l) => l !== loc);
     if (list.length === 0) return;
@@ -1135,9 +1137,11 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
           />
           <SwitchRow
             label={CARE_LOCATION_LABELS.home}
+            badge={homeEnabled ? undefined : <Pill tone="slate">Coming soon</Pill>}
             hint="You go to the patient. Adds an optional address on each patient."
             checked={on.includes('home')}
-            disabled={onlyOne && on.includes('home')}
+            // A clinic outside the test list that already has it on keeps it and can only turn it off.
+            disabled={(onlyOne && on.includes('home')) || (!homeEnabled && !on.includes('home'))}
             saved={savedKey === 'loc-home'}
             onChange={(v) => toggle('home', v)}
           />

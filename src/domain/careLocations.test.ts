@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookableLocations, CARE_LOCATION_LABELS, defaultBookingLocation, clinicCareLocations, homeCareOn, inpatientAvailableForClinic, locationOf, offersBookingChoice, offersLocationChoice, placeLabelFor } from './careLocations';
+import { bookableLocations, CARE_LOCATION_LABELS, defaultBookingLocation, clinicCareLocations, homeCareAvailableForClinic, homeCareOn, inpatientAvailableForClinic, locationOf, offersBookingChoice, offersLocationChoice, placeLabelFor } from './careLocations';
 
 describe('clinicCareLocations', () => {
   it('reads as clinic only until a clinic turns something on, including older rows and bad values', () => {
@@ -85,6 +85,16 @@ describe('offersBookingChoice', () => {
     expect(offersBookingChoice({ careLocations: ['clinic', 'home', 'ward'] })).toBe(true);
     expect(offersBookingChoice({ careLocations: ['clinic'] })).toBe(false);
     expect(offersLocationChoice({ careLocations: ['clinic', 'ward'] })).toBe(true);
+  });
+});
+
+describe('homeCareAvailableForClinic', () => {
+  it('allows only the testing clinics, ignoring case and spaces', () => {
+    expect(homeCareAvailableForClinic({ name: 'Beyond Mechanics' })).toBe(true);
+    expect(homeCareAvailableForClinic({ name: ' physio CLINIC ' })).toBe(true);
+    expect(homeCareAvailableForClinic({ name: 'BM Physio' })).toBe(false);
+    expect(homeCareAvailableForClinic({ name: 'Apex Physio' })).toBe(false);
+    expect(homeCareAvailableForClinic(null)).toBe(false);
   });
 });
 

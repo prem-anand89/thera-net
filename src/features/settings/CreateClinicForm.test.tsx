@@ -87,7 +87,8 @@ describe('CreateClinicForm screen 1', () => {
     expect(screen.getByLabelText('Your name')).toBeInTheDocument();
     expect(screen.getByLabelText('I treat patients myself')).toBeChecked();
     expect(screen.getByLabelText('At a clinic or hospital')).toBeChecked();
-    expect(screen.getByLabelText('Home visits')).not.toBeChecked();
+    expect(screen.getByLabelText('Home visits (coming soon)')).not.toBeChecked();
+    expect(screen.getByLabelText('Home visits (coming soon)')).toBeDisabled();
     expect(screen.queryByLabelText(/address/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
@@ -191,11 +192,12 @@ describe('CreateClinicForm screen 2', () => {
 
   it('Back keeps screen 1 values', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Beyond Mechanics' } });
     fireEvent.click(screen.getByLabelText('Home visits'));
     fireEvent.click(screen.getByLabelText('I treat patients myself'));
-    await toServices();
+    await toServices('Beyond Mechanics');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(nameBox()).toHaveValue('Apex Physio');
+    expect(nameBox()).toHaveValue('Beyond Mechanics');
     expect(screen.getByLabelText('Home visits')).toBeChecked();
     expect(screen.getByLabelText('I treat patients myself')).not.toBeChecked();
   });
@@ -229,8 +231,8 @@ describe('CreateClinicForm screen 2', () => {
 });
 
 describe('CreateClinicForm submit', () => {
-  async function priceOneAndNext() {
-    await toServices();
+  async function priceOneAndNext(name?: string) {
+    await toServices(name);
     fireEvent.change(priceBoxes()[1], { target: { value: '900' } });
     expect(nextAddressBtn()).toBeEnabled();
     fireEvent.click(nextAddressBtn());
@@ -359,10 +361,19 @@ describe('CreateClinicForm submit', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('Home visits ticked sends both locations', async () => {
+  it('Home visits ticked sends both locations for a testing clinic', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Beyond Mechanics' } });
     fireEvent.click(screen.getByLabelText('Home visits'));
-    await priceOneAndNext();
+    await priceOneAndNext('Beyond Mechanics');
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
+  });
+
+  it('Home visits is switched off for any other clinic name, even if ticked first', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    fireEvent.change(nameBox(), { target: { value: 'Beyond Mechanics' } });
+    fireEvent.click(screen.getByLabelText('Home visits'));
+    await priceOneAndNext('Apex Physio');
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic'] });
   });
 });

@@ -19,6 +19,7 @@ import {
   servicesReadyToStart,
 } from '@/domain/onboardingCatalogTemplates';
 import type { CareLocation, Clinic } from '@/domain/types';
+import { homeCareAvailableForClinic } from '@/domain/careLocations';
 import { rowToDomain } from '@/repositories/rowMapping';
 import { syncEngine } from '@/sync/engine';
 import { getSupabase } from '@/lib/supabase';
@@ -103,7 +104,8 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
   const derivedCode = clinicCode(name);
   const code = codeEdit ?? derivedCode;
   const codeOk = codeEdit === null || isValidClinicCode(codeEdit);
-  const locations: CareLocation[] = [...(atClinic ? (['clinic'] as const) : []), ...(atHome ? (['home'] as const) : [])];
+  const homeOk = homeCareAvailableForClinic({ name });
+  const locations: CareLocation[] = [...(atClinic ? (['clinic'] as const) : []), ...(atHome && homeOk ? (['home'] as const) : [])];
   const practiceOk = name.trim() !== '' && yourName.trim() !== '' && codeOk && locations.length > 0;
   const sameCodeClinic = code ? otherClinics.find((c) => [c.invoicePrefix, c.walkInMrnoPrefix].some((p) => p?.toUpperCase() === code)) : undefined;
 
@@ -331,8 +333,8 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
           At a clinic or hospital
         </label>
         <label className="flex min-h-11 items-center gap-3 text-sm text-[var(--ink)]">
-          <input type="checkbox" className="h-5 w-5 accent-[var(--teal)]" checked={atHome} onChange={(e) => setAtHome(e.target.checked)} />
-          Home visits
+          <input type="checkbox" className="h-5 w-5 accent-[var(--teal)]" checked={atHome && homeOk} disabled={!homeOk} onChange={(e) => setAtHome(e.target.checked)} />
+          Home visits{homeOk ? '' : ' (coming soon)'}
         </label>
         {locations.length === 0 ? <p className="text-xs text-[var(--rust)]">Choose at least one place</p> : null}
       </fieldset>
