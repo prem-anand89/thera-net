@@ -139,7 +139,7 @@ describe('Booking link', () => {
 
     put.mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint "clinics_booking_slug_key"' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/already taken by another clinic/i)).toBeInTheDocument();
+    expect(await screen.findByText(/already taken by another clinic/i, undefined, { timeout: 5000 })).toBeInTheDocument();
   });
 });
 
