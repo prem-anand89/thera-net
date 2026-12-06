@@ -182,6 +182,7 @@ export function ErrorNote({ message }: { message: string | null }) {
 export function RupeeInput({
   valuePaise,
   onChange,
+  onFocus,
   disabled,
   className,
   id,
@@ -190,6 +191,7 @@ export function RupeeInput({
 }: {
   valuePaise: Paise | null;
   onChange: (paise: Paise | null) => void;
+  onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void;
   disabled?: boolean;
   className?: string;
   id?: string;
@@ -208,6 +210,7 @@ export function RupeeInput({
       className={className ?? `font-num ${inputCls}`}
       disabled={disabled}
       value={valuePaise == null ? '' : paiseToRupees(valuePaise)}
+      onFocus={onFocus}
       onChange={(e) => {
         const raw = e.target.value;
         onChange(raw === '' ? null : rupeesToPaise(Number(raw)));

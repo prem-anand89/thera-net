@@ -155,4 +155,21 @@ describe('ServiceCatalogTemplateEditor — Step 11 look', () => {
       ])
     );
   });
+
+  it('selects the whole value on focus for a suggested price, and does not auto-select once edited (S2)', () => {
+    const drafts = createStarterCatalogDrafts().map((d, i) =>
+      i === 0 ? { ...d, suggestedPrice: true } : { ...d, suggestedPrice: false }
+    );
+    render(<ServiceCatalogTemplateEditor drafts={drafts} onChange={vi.fn()} />);
+    const boxes = screen.getAllByLabelText('Price in rupees') as HTMLInputElement[];
+
+    const selectSuggested = vi.spyOn(boxes[0], 'select');
+    const selectEdited = vi.spyOn(boxes[1], 'select');
+
+    boxes[0].focus();
+    expect(selectSuggested).toHaveBeenCalledTimes(1);
+
+    boxes[1].focus();
+    expect(selectEdited).not.toHaveBeenCalled();
+  });
 });
