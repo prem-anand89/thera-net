@@ -10,10 +10,15 @@ const therapistPut = vi.fn(async (_t: unknown) => {});
 const addServices = vi.fn(async (_items: unknown) => {});
 const listClinics = vi.fn(async (): Promise<unknown[]> => []);
 const setActiveClinic = vi.fn(async (_id: string) => {});
+const browserTimezoneMock = vi.fn((): string | null => 'Asia/Kolkata');
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 vi.mock('@/app/useActiveClinic', () => ({ setActiveClinic: (id: string) => setActiveClinic(id) }));
 vi.mock('@/app/signOut', () => ({ signOutSafely: vi.fn() }));
 vi.mock('@/sync/engine', () => ({ syncEngine: { schedule: vi.fn() } }));
+vi.mock('@/domain/clinicRegion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/domain/clinicRegion')>();
+  return { ...actual, browserTimezone: () => browserTimezoneMock() };
+});
 vi.mock('@/services', () => ({
   repos: {
     clinics: { putLocal: (c: unknown) => putLocal(c), list: () => listClinics() },
@@ -51,6 +56,7 @@ beforeEach(() => {
   addServices.mockClear();
   setActiveClinic.mockClear();
   listClinics.mockReset().mockResolvedValue([]);
+  browserTimezoneMock.mockReset().mockReturnValue('Asia/Kolkata');
 });
 afterEach(cleanup);
 
@@ -128,16 +134,39 @@ describe('CreateClinicForm screen 1', () => {
 });
 
 describe('CreateClinicForm screen 2', () => {
-  it('shows the services screen with blank prices and Start disabled', async () => {
+  it('shows the 6 starter services with +91 default prices and Start enabled immediately', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await toServices();
-    expect(priceBoxes().length).toBeGreaterThan(0);
+    const boxes = priceBoxes();
+    expect(boxes).toHaveLength(6);
+    expect(boxes.map((b) => b.value)).toEqual(['500', '800', '3500', '1000', '700', '400']);
+    expect(boxes[0].className).toContain('border-dashed');
+    expect(startBtn()).toBeEnabled();
+    expect(screen.getByText(/Prices are suggestions\. Anything you don't change is saved as shown\./)).toBeInTheDocument();
+  });
+
+  it('editing one suggested price clears its dashed suggestion style while keeping the other defaults', async () => {
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    fireEvent.change(priceBoxes()[0], { target: { value: '600' } });
+    expect(priceBoxes()[0]).toHaveDisplayValue('600');
+    expect(priceBoxes()[0].className).not.toContain('border-dashed');
+    expect(priceBoxes()[1]).toHaveDisplayValue('800');
+    expect(priceBoxes()[1].className).toContain('border-dashed');
+  });
+
+  it('keeps blank prices and Start disabled for non-+91 clinics', async () => {
+    browserTimezoneMock.mockReturnValue('Europe/London');
+    render(<CreateClinicForm onSuccess={vi.fn()} />);
+    await toServices();
+    expect(priceBoxes()).toHaveLength(6);
     for (const b of priceBoxes()) expect(b).toHaveDisplayValue('');
     expect(startBtn()).toBeDisabled();
     expect(screen.getByText(/Price at least one service to start logging visits\./)).toBeInTheDocument();
   });
 
-  it('Start stays disabled with only 0 prices', async () => {
+  it('Start stays disabled when all prices are cleared or 0', async () => {
+    browserTimezoneMock.mockReturnValue('Europe/London');
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await toServices();
     fireEvent.change(priceBoxes()[0], { target: { value: '0' } });
@@ -170,21 +199,19 @@ describe('CreateClinicForm screen 2', () => {
     expect(screen.getByText('Name the services you give. No prices needed.')).toBeInTheDocument();
   });
 
-  it('switching No to Yes keeps names with blank prices', async () => {
+  it('switching No back to Yes keeps edited names and restores +91 defaults (blanks outside +91)', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await toServices();
     fireEvent.click(screen.getByLabelText('No: I don\'t bill, or the hospital bills'));
     fireEvent.change(screen.getAllByLabelText('Service name')[0], { target: { value: 'My own service' } });
     fireEvent.click(screen.getByLabelText('Yes, I charge patients'));
     expect(screen.getAllByLabelText('Service name')[0]).toHaveValue('My own service');
-    for (const b of priceBoxes()) expect(b).toHaveDisplayValue('');
+    expect(priceBoxes().map((b) => b.value)).toEqual(['500', '800', '3500', '1000', '700', '400']);
   });
 
   it('duplicate service names block Start', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await toServices();
-    fireEvent.change(priceBoxes()[0], { target: { value: '500' } });
-    fireEvent.change(priceBoxes()[1], { target: { value: '300' } });
     fireEvent.change(screen.getAllByLabelText('Service name')[1], { target: { value: 'initial consultation' } });
     expect(startBtn()).toBeDisabled();
     expect(screen.getByText(/is listed twice\. Give each service its own name\./)).toBeInTheDocument();
@@ -194,7 +221,7 @@ describe('CreateClinicForm screen 2', () => {
 describe('CreateClinicForm submit', () => {
   async function priceOneAndStart() {
     await toServices();
-    fireEvent.change(priceBoxes()[2], { target: { value: '800' } });
+    fireEvent.change(priceBoxes()[1], { target: { value: '900' } });
     expect(startBtn()).toBeEnabled();
     fireEvent.click(startBtn());
     await waitFor(() => expect(rpc).toHaveBeenCalled());
@@ -216,16 +243,16 @@ describe('CreateClinicForm submit', () => {
     );
   });
 
-  it('writes the owner therapist and only the priced services locally', async () => {
+  it('writes the owner therapist and saves all untouched defaults plus any edited price', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
     await priceOneAndStart();
     await waitFor(() => expect(addServices).toHaveBeenCalled());
     expect(therapistPut).toHaveBeenCalledTimes(1);
     expect(therapistPut.mock.calls[0][0]).toMatchObject({ userId: 'u1', name: 'Dr Priya', active: true, clinicId: 'c1' });
     expect((therapistPut.mock.calls[0][0] as { profileConfirmedAt?: string }).profileConfirmedAt).toBeTruthy();
-    const items = addServices.mock.calls[0][0] as { basePricePaise: number }[];
-    expect(items).toHaveLength(1);
-    expect(items[0].basePricePaise).toBe(80000);
+    const items = addServices.mock.calls[0][0] as { name: string; basePricePaise: number }[];
+    expect(items).toHaveLength(6);
+    expect(items.map((i) => i.basePricePaise)).toEqual([50000, 90000, 350000, 100000, 70000, 40000]);
   });
 
   it('No path saves services at 0 and stores the answer', async () => {

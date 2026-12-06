@@ -44,7 +44,7 @@ describe('ServiceCatalogTemplateEditor — Step 11 look', () => {
     render(<StatefulEditor />);
     const namesBefore = screen.getAllByRole('textbox', { name: 'Service name' }).map((el) => (el as HTMLInputElement).value);
     expect(namesBefore[0]).toBe('Initial Consultation');
-    expect(namesBefore[1]).toBe('Follow-up Consultation');
+    expect(namesBefore[1]).toBe('Physiotherapy Session');
 
     // Adding a new service appends it at the bottom instead of jumping to the top of the group
     await userEvent.click(screen.getByRole('button', { name: 'One visit' }));

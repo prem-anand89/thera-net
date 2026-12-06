@@ -12,7 +12,8 @@ import { firstDuplicateName } from '@/domain/nameCheck';
 import {
   type CatalogTemplateDraft,
   catalogItemsFromDrafts,
-  createBlankStarterCatalogDrafts,
+  createDefaultStarterCatalogDrafts,
+  restoreStarterDefaultPrices,
   servicesReadyToStart,
 } from '@/domain/onboardingCatalogTemplates';
 import type { CareLocation, Clinic } from '@/domain/types';
@@ -49,7 +50,9 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
   /** null = use the code made from the name; a string = the user edited it. */
   const [codeEdit, setCodeEdit] = useState<string | null>(null);
   const [chargesPatients, setChargesPatients] = useState(true);
-  const [drafts, setDrafts] = useState<CatalogTemplateDraft[]>(() => createBlankStarterCatalogDrafts());
+  const detectedCountryCode = useMemo(() => countryCodeForTimezone(browserTimezone()), []);
+  const hasSuggestedDefaults = detectedCountryCode === '+91';
+  const [drafts, setDrafts] = useState<CatalogTemplateDraft[]>(() => createDefaultStarterCatalogDrafts(detectedCountryCode));
   const [otherClinics, setOtherClinics] = useState<{ name: string; invoicePrefix?: string | null; walkInMrnoPrefix?: string | null }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,8 +101,10 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
 
   function chooseCharges(next: boolean) {
     setChargesPatients(next);
-    // Prices typed on one path are not carried to the other: Yes always starts with blank boxes.
-    if (next !== chargesPatients) setDrafts((d) => d.map((r) => ({ ...r, basePricePaise: null })));
+    // Switching back to Yes restores the +91 suggested defaults (or blanks outside +91) while keeping edited names.
+    if (next !== chargesPatients) {
+      setDrafts((d) => (next ? restoreStarterDefaultPrices(d, detectedCountryCode) : d.map((r) => ({ ...r, basePricePaise: null, suggestedPrice: false }))));
+    }
   }
 
   function finish() {
@@ -292,6 +297,11 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
           No: I don't bill, or the hospital bills
         </label>
       </fieldset>
+      {chargesPatients && hasSuggestedDefaults && (
+        <p className="text-xs text-[var(--muted)]">
+          Prices are suggestions. Anything you don&apos;t change is saved as shown. Change them any time in Settings → Services.
+        </p>
+      )}
       <ServiceCatalogTemplateEditor
         drafts={drafts}
         onChange={setDrafts}
@@ -299,7 +309,9 @@ export function CreateClinicForm({ onSuccess, variant = 'page' }: CreateClinicFo
         rowNotes={false}
         hint={
           chargesPatients
-            ? "Price at least one service to start logging visits. Unpriced ones aren't added; you can add more in Settings."
+            ? hasSuggestedDefaults
+              ? "Uncheck anything you don't offer, or clear a price to leave it out."
+              : "Price at least one service to start logging visits. Unpriced ones aren't added; you can add more in Settings."
             : 'Name the services you give. No prices needed.'
         }
       />

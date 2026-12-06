@@ -15,6 +15,10 @@ export interface CatalogTemplateDraft {
   sessionCount: number;
   /** Suggested starter price in paise; admin can clear or change. */
   basePricePaise: number | null;
+  /** Default starter price in paise for restoring suggestions on No → Yes toggle. */
+  defaultPricePaise?: number | null;
+  /** True while the displayed price is an untouched suggestion (renders dashed). */
+  suggestedPrice?: boolean;
   /** When false, row is skipped on finish (removed from the priced catalog). */
   enabled: boolean;
 }
@@ -24,18 +28,19 @@ export interface CatalogTemplateDraft {
  * starters made "Manual Therapy" and "Exercise Therapy" one-item service groups, the same words the treatment list uses,
  * which is why many clinics had one-item groups that duplicated their Treatments.
  */
-export const STARTER_CATALOG_TEMPLATE: readonly Omit<CatalogTemplateDraft, 'key' | 'enabled'>[] = [
+export const STARTER_CATALOG_TEMPLATE: readonly Omit<CatalogTemplateDraft, 'key' | 'enabled' | 'defaultPricePaise' | 'suggestedPrice'>[] = [
   { group: 'Consultation', name: 'Initial Consultation', sessionCount: 1, basePricePaise: 50000 },
-  { group: 'Consultation', name: 'Follow-up Consultation', sessionCount: 1, basePricePaise: 30000 },
   { group: 'Physiotherapy', name: 'Physiotherapy Session', sessionCount: 1, basePricePaise: 80000 },
   { group: 'Physiotherapy', name: 'Physiotherapy Package', sessionCount: 5, basePricePaise: 350000 },
   { group: 'Physiotherapy', name: 'Manual Therapy Session', sessionCount: 1, basePricePaise: 100000 },
   { group: 'Physiotherapy', name: 'Exercise Therapy Session', sessionCount: 1, basePricePaise: 70000 },
+  { group: 'Physiotherapy', name: 'Modality Session (ultrasound / TENS / IFT)', sessionCount: 1, basePricePaise: 40000 },
 ];
 
 export function createStarterCatalogDrafts(): CatalogTemplateDraft[] {
   return STARTER_CATALOG_TEMPLATE.map((row) => ({
     ...row,
+    defaultPricePaise: row.basePricePaise,
     key: crypto.randomUUID(),
     enabled: true,
   }));
@@ -67,9 +72,31 @@ export function zeroCatalogDrafts(drafts: CatalogTemplateDraft[]): CatalogTempla
 }
 
 
-/** The starter rows with every price box blank (no example amounts) for the onboarding services screen. */
+/** The starter rows with every price box blank (no example amounts). */
 export function createBlankStarterCatalogDrafts(): CatalogTemplateDraft[] {
-  return createStarterCatalogDrafts().map((d) => ({ ...d, basePricePaise: null }));
+  return createStarterCatalogDrafts().map((d) => ({ ...d, basePricePaise: null, suggestedPrice: false }));
+}
+
+/**
+ * Starter rows for onboarding: pre-filled with suggested default prices for India (`+91`)
+ * and blank for every other country (or unknown region).
+ */
+export function createDefaultStarterCatalogDrafts(countryCode: string | null): CatalogTemplateDraft[] {
+  if (countryCode === '+91') {
+    return createStarterCatalogDrafts().map((d) => ({ ...d, suggestedPrice: true }));
+  }
+  return createBlankStarterCatalogDrafts();
+}
+
+/** Restores +91 suggested default prices (preserving row names/enabled) when switching No → Yes; blanks non-+91. */
+export function restoreStarterDefaultPrices(drafts: CatalogTemplateDraft[], countryCode: string | null): CatalogTemplateDraft[] {
+  if (countryCode === '+91') {
+    return drafts.map((d) => {
+      const def = d.defaultPricePaise ?? null;
+      return { ...d, basePricePaise: def, suggestedPrice: def != null };
+    });
+  }
+  return drafts.map((d) => ({ ...d, basePricePaise: null, suggestedPrice: false }));
 }
 
 /** True when an included row has a price above 0 (₹0 does not count). */

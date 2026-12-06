@@ -3,6 +3,8 @@ import {
   catalogDraftsReadyToSave,
   zeroCatalogDrafts,
   createStarterCatalogDrafts,
+  createDefaultStarterCatalogDrafts,
+  restoreStarterDefaultPrices,
   groupCatalogDrafts,
   STARTER_CATALOG_TEMPLATE,
   createBlankStarterCatalogDrafts,
@@ -22,24 +24,53 @@ describe('onboardingCatalogTemplates', () => {
 
   it('groupCatalogDrafts preserves template and insertion order instead of sorting alphabetically', () => {
     const drafts = createStarterCatalogDrafts();
+    expect(drafts).toHaveLength(6);
     const groups = groupCatalogDrafts(drafts);
     expect(groups.get('Consultation')?.map((d) => d.name)).toEqual([
       'Initial Consultation',
-      'Follow-up Consultation',
     ]);
     expect(groups.get('Physiotherapy')?.map((d) => d.name)).toEqual([
       'Physiotherapy Session',
       'Physiotherapy Package',
       'Manual Therapy Session',
       'Exercise Therapy Session',
+      'Modality Session (ultrasound / TENS / IFT)',
     ]);
+    expect(drafts.find((d) => d.name === 'Modality Session (ultrasound / TENS / IFT)')?.basePricePaise).toBe(40000);
   });
 
   it('starter groups are only Consultation and Physiotherapy: none is named after a treatment', () => {
     const groups = [...new Set(createStarterCatalogDrafts().map((d) => d.group))].sort();
     expect(groups).toEqual(['Consultation', 'Physiotherapy']);
-    // Every group holds more than one row, so no one-item groups for new clinics.
-    for (const g of groups) expect(createStarterCatalogDrafts().filter((d) => d.group === g).length).toBeGreaterThan(1);
+  });
+
+  it('createDefaultStarterCatalogDrafts fills suggested prices only for +91 and keeps other countries blank', () => {
+    const india = createDefaultStarterCatalogDrafts('+91');
+    expect(india).toHaveLength(6);
+    expect(india.map((d) => d.basePricePaise)).toEqual([50000, 80000, 350000, 100000, 70000, 40000]);
+    expect(india.every((d) => d.suggestedPrice === true)).toBe(true);
+    expect(servicesReadyToStart(india, true)).toBe(true);
+
+    const uk = createDefaultStarterCatalogDrafts('+44');
+    expect(uk).toHaveLength(6);
+    expect(uk.every((d) => d.basePricePaise === null)).toBe(true);
+    expect(uk.every((d) => !d.suggestedPrice)).toBe(true);
+    expect(servicesReadyToStart(uk, true)).toBe(false);
+
+    const unknown = createDefaultStarterCatalogDrafts(null);
+    expect(unknown.every((d) => d.basePricePaise === null)).toBe(true);
+  });
+
+  it('restoreStarterDefaultPrices restores +91 defaults while preserving renamed rows, and blanks non-+91', () => {
+    const india = createDefaultStarterCatalogDrafts('+91');
+    india[0] = { ...india[0], name: 'My First Assessment', basePricePaise: null, suggestedPrice: false };
+    const restored = restoreStarterDefaultPrices(india, '+91');
+    expect(restored[0].name).toBe('My First Assessment');
+    expect(restored[0].basePricePaise).toBe(50000);
+    expect(restored[0].suggestedPrice).toBe(true);
+
+    const nonIndia = restoreStarterDefaultPrices(india, '+44');
+    expect(nonIndia.every((d) => d.basePricePaise === null)).toBe(true);
   });
 
   it('requires at least one enabled priced row', () => {
@@ -80,11 +111,11 @@ describe('onboarding services (priced above 0)', () => {
   it('catalogItemsFromDrafts when charging keeps only rows above 0', () => {
     const d = blank();
     d[0] = { ...d[0], basePricePaise: 0 };
-    d[1] = { ...d[1], basePricePaise: 30000, enabled: false };
-    d[3] = { ...d[3], basePricePaise: 350000 };
+    d[1] = { ...d[1], basePricePaise: 80000, enabled: false };
+    d[2] = { ...d[2], basePricePaise: 350000 };
     const items = catalogItemsFromDrafts('c1', d, 'now', true);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ id: d[3].key, clinicId: 'c1', basePricePaise: 350000, sessionCount: 5, active: true, updatedAt: 'now', category: 'Physiotherapy' });
+    expect(items[0]).toMatchObject({ id: d[2].key, clinicId: 'c1', basePricePaise: 350000, sessionCount: 5, active: true, updatedAt: 'now', category: 'Physiotherapy' });
   });
   it('catalogItemsFromDrafts when not charging keeps enabled named rows at 0', () => {
     const d = blank();

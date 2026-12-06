@@ -178,10 +178,12 @@ function TemplateRow({
           </span>
           <RupeeInput
             valuePaise={row.basePricePaise}
-            onChange={(p) => onUpdate({ basePricePaise: p })}
+            onChange={(p) => onUpdate({ basePricePaise: p, suggestedPrice: false })}
             ariaLabel="Price in rupees"
             placeholder="–"
-            className={`font-num ${inputCls} !py-1.5 !pl-4 !pr-1.5 text-right sm:!pl-5 sm:!pr-2 font-semibold tabular-nums text-[var(--ink)]`}
+            className={`font-num ${inputCls} !py-1.5 !pl-4 !pr-1.5 text-right sm:!pl-5 sm:!pr-2 font-semibold tabular-nums text-[var(--ink)] ${
+              row.suggestedPrice ? '!border-dashed !border-[var(--teal)] bg-[var(--teal-mist)]/40' : ''
+            }`}
           />
         </div>
         )}
