@@ -24,6 +24,10 @@ export function lastBackupMetaKey(clinicId: string): string {
 export function setupCompletedOnKey(clinicId: string): string {
   return `setupCompletedOn:${clinicId}`;
 }
+/** Set once the Finish setting up card has shown for a new/incomplete clinic or been reopened on this device (F1). */
+export function setupCardActiveKey(clinicId: string): string {
+  return `setupCardActive:${clinicId}`;
+}
 
 /** Focused sheet id opened directly from the Finish setting up card (F2). */
 export type SetupSheetId = 'address' | 'upi' | 'registration' | 'branding' | 'hours' | 'password';
@@ -303,8 +307,32 @@ export function buildSetupSteps(
 export type FinishCardMode = 'checklist' | 'all-set' | 'hidden';
 
 /**
+ * True for an established clinic that already satisfied every legacy setup basic
+ * (address, priced services, therapist, linked logins) and has logged at least
+ * one visit. Such clinics never saw a Workspace setup prompt before F1, so
+ * introducing new card items (UPI, registration, clinic hours) must not make
+ * the card reappear for them.
+ */
+export function isEstablishedClinic(
+  signals: Pick<
+    SetupSignals,
+    'clinicProfileSet' | 'catalogEmpty' | 'servicesPriced' | 'hasTherapist' | 'unlinkedTherapistCount' | 'visitLogged'
+  >
+): boolean {
+  return (
+    signals.visitLogged &&
+    signals.clinicProfileSet &&
+    !signals.catalogEmpty &&
+    signals.servicesPriced &&
+    signals.hasTherapist &&
+    signals.unlinkedTherapistCount === 0
+  );
+}
+
+/**
  * Visibility of the Workspace "Finish setting up" card (F1):
  * - Hidden when dismissed.
+ * - Hidden for established existing clinics that never started/reopened the card (nothing reappears).
  * - Shows "You're all set" for the rest of the clinic-local day it finished (`completedOn === today`),
  *   then disappears for good on any later day (`completedOn < today`).
  */
@@ -313,8 +341,11 @@ export function finishCardMode(opts: {
   allDone: boolean;
   completedOn: string | null | undefined;
   today: string;
+  established?: boolean;
+  activated?: boolean;
 }): FinishCardMode {
   if (opts.dismissed) return 'hidden';
+  if (opts.established && !opts.activated && !opts.completedOn) return 'hidden';
   if (!opts.allDone) return 'checklist';
   if (!opts.completedOn || opts.completedOn === opts.today) return 'all-set';
   return 'hidden';

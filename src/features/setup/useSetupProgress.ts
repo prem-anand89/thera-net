@@ -12,9 +12,11 @@ import {
   buildSetupSteps,
   completedStepsKey,
   finishCardMode,
+  isEstablishedClinic,
   isSetupNudgeVisible,
   lastBackupMetaKey,
   parseCompletedSteps,
+  setupCardActiveKey,
   setupCompletedOnKey,
   setupDismissedKey,
   servicesPricedSignal,
@@ -59,17 +61,19 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
   // A missing row and "still loading" both read as undefined from useLiveQuery,
   // so map a missing row to an explicit empty value.
   const metaRows = useLiveQuery(async () => {
-    const [backup, completed, dismissed, completedOn] = await Promise.all([
+    const [backup, completed, dismissed, completedOn, activated] = await Promise.all([
       db.meta.get(lastBackupMetaKey(clinicId)),
       db.meta.get(completedStepsKey(clinicId)),
       db.meta.get(setupDismissedKey(clinicId)),
       db.meta.get(setupCompletedOnKey(clinicId)),
+      db.meta.get(setupCardActiveKey(clinicId)),
     ]);
     return {
       backup: backup?.value ?? '',
       completed: completed?.value ?? '',
       dismissed: dismissed?.value === '1',
       completedOn: completedOn?.value ?? '',
+      activated: activated?.value === '1',
     };
   }, [clinicId]);
 
@@ -133,20 +137,30 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
   const completed = parseCompletedSteps(metaRows?.completed);
   const progress = summarizeSetup(steps, signals, completed);
 
+  const established = isEstablishedClinic(signals);
+  const cardMode = finishCardMode({
+    dismissed: metaRows?.dismissed ?? false,
+    allDone: progress.allDone,
+    completedOn: metaRows?.completedOn || null,
+    today,
+    established,
+    activated: metaRows?.activated ?? false,
+  });
+
+  // Remember once the card has shown for a new/incomplete clinic so logging the first visit doesn't hide it early.
+  useEffect(() => {
+    if (!ready || cardMode !== 'checklist' || metaRows.activated) return;
+    void db.meta.put({ key: setupCardActiveKey(clinicId), value: '1' });
+  }, [ready, cardMode, metaRows?.activated, clinicId]);
+
   // Stamp the clinic-local date once when all items complete so "You're all set" shows for the rest of that day only.
   useEffect(() => {
     if (!ready || !progress.allDone || metaRows.completedOn) return;
+    if (established && !metaRows.activated) return;
     void db.meta.put({ key: setupCompletedOnKey(clinicId), value: today });
-  }, [ready, progress.allDone, metaRows?.completedOn, clinicId, today]);
+  }, [ready, progress.allDone, metaRows?.completedOn, established, metaRows?.activated, clinicId, today]);
 
   if (!ready) return undefined;
-
-  const cardMode = finishCardMode({
-    dismissed: metaRows.dismissed,
-    allDone: progress.allDone,
-    completedOn: metaRows.completedOn || null,
-    today,
-  });
 
   return {
     ...progress,
@@ -159,6 +173,7 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
       await db.meta.put({ key: setupDismissedKey(clinicId), value: '1' });
     },
     reopen: async () => {
+      await db.meta.put({ key: setupCardActiveKey(clinicId), value: '1' });
       await db.meta.delete(setupDismissedKey(clinicId));
     },
     setManualDone: async (stepId, done) => {

@@ -3,6 +3,7 @@ import {
   buildSetupSteps,
   completedStepsKey,
   finishCardMode,
+  isEstablishedClinic,
   isSetupNudgeVisible,
   lastBackupMetaKey,
   parseCompletedSteps,
@@ -169,6 +170,33 @@ describe('finishCardMode (F1)', () => {
     expect(finishCardMode({ dismissed: false, allDone: true, completedOn: null, today: '2026-12-06' })).toBe('all-set');
     expect(finishCardMode({ dismissed: false, allDone: true, completedOn: '2026-12-06', today: '2026-12-06' })).toBe('all-set');
     expect(finishCardMode({ dismissed: false, allDone: true, completedOn: '2026-12-06', today: '2026-12-07' })).toBe('hidden');
+  });
+
+  it('keeps the card hidden for an established existing clinic (nothing reappears), but keeps it visible for a new clinic that started it', () => {
+    expect(isEstablishedClinic(established)).toBe(true);
+    expect(isEstablishedClinic(none)).toBe(false);
+    // Established clinic that never dismissed and never ticked the new items: card does NOT reappear.
+    expect(
+      finishCardMode({
+        dismissed: false,
+        allDone: false,
+        completedOn: null,
+        today: '2026-12-06',
+        established: true,
+        activated: false,
+      })
+    ).toBe('hidden');
+    // New clinic that saw the card before its first visit (activated=true) and just logged its first visit: stays visible.
+    expect(
+      finishCardMode({
+        dismissed: false,
+        allDone: false,
+        completedOn: null,
+        today: '2026-12-06',
+        established: true,
+        activated: true,
+      })
+    ).toBe('checklist');
   });
 });
 
