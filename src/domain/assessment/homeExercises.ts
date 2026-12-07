@@ -17,13 +17,12 @@ export function hepLineFromExercise(line: ExerciseLineV14): HepLineV14 {
   if (home.frequency) out.frequency = home.frequency;
   if (home.cue?.trim()) out.cue = home.cue.trim();
   if (home.progression?.trim()) out.progression = home.progression.trim();
-  if (home.teachBack) out.teachBack = home.teachBack;
   return out;
 }
 
 /** How much of the line is filled in; the fuller of two copies of one exercise wins. */
 function filled(l: HepLineV14): number {
-  return [l.sets, l.reps, l.hold, l.load?.trim(), l.frequency, l.cue?.trim(), l.progression?.trim(), l.teachBack].filter(
+  return [l.sets, l.reps, l.hold, l.load?.trim(), l.frequency, l.cue?.trim(), l.progression?.trim()].filter(
     (v) => v !== undefined && v !== '',
   ).length;
 }

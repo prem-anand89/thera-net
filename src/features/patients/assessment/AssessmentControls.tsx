@@ -408,6 +408,8 @@ export function ChipButton({
   dashed,
   warningMark,
   tone = 'neutral',
+  title,
+  ariaLabel,
   children,
 }: {
   selected: boolean;
@@ -417,6 +419,8 @@ export function ChipButton({
   warningMark?: boolean;
   /** Colour meaning when selected (see `assessmentColours.ts`). Default: neutral teal. */
   tone?: Tone;
+  title?: string;
+  ariaLabel?: string;
   children: ReactNode;
 }) {
   return (
@@ -424,6 +428,8 @@ export function ChipButton({
       type="button"
       disabled={disabled}
       aria-pressed={selected}
+      aria-label={ariaLabel}
+      title={title}
       data-tone={selected ? tone : undefined}
       onClick={onClick}
       className={`inline-flex min-h-[30px] items-center gap-1 rounded-full border px-2.5 py-1 text-label font-medium transition-colors disabled:opacity-50 ${

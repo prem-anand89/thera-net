@@ -581,7 +581,7 @@ describe('assessmentPrintModel', () => {
               name: 'Clamshells',
               sets: 3,
               reps: 15,
-              home: { progression: 'add band', teachBack: 'Needed cues' },
+              home: { progression: 'add band' },
             },
             { name: 'Wall sit', sets: 3, hold: 30, home: {} },
           ],
@@ -602,8 +602,8 @@ describe('assessmentPrintModel', () => {
     const home = pl?.rows.find((r) => r.label === 'Home program');
     expect(home?.lines[0][0]).toEqual({ text: 'Clamshells', strong: true });
     expect(text(home?.lines[0])).toContain('· progress: add band');
-    // Teach-back and adherence barrier stay in the editor only.
-    expect(text(home?.lines[0])).not.toMatch(/teach-back|barrier/);
+    // Adherence barrier stays in the editor only.
+    expect(text(home?.lines[0])).not.toMatch(/barrier/);
     const goal = pl?.rows.find((r) => r.label === 'Goal');
     expect(goal?.lines[0].find((sp) => sp.text === 'met')).toEqual({
       text: 'met',

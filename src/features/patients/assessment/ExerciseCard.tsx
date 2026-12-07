@@ -15,7 +15,12 @@ import {
 import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
 
 const HOME_FREQUENCIES = ['Daily', '2x/day', 'EOD', 'PRN'] as const;
-const TEACH_BACK_OPTIONS = ['Correct', 'Needed cues', 'Unable'] as const;
+const HOME_FREQUENCY_FULL: Readonly<Record<(typeof HOME_FREQUENCIES)[number], string>> = {
+  Daily: 'Daily',
+  '2x/day': 'Twice a day',
+  EOD: 'Every other day',
+  PRN: 'As needed',
+};
 
 export interface ExerciseCardProps {
   doseType: string;
@@ -264,6 +269,8 @@ export function ExerciseCard({
                   key={f}
                   selected={line.home?.frequency === f}
                   disabled={readOnly}
+                  title={HOME_FREQUENCY_FULL[f]}
+                  ariaLabel={HOME_FREQUENCY_FULL[f]}
                   onClick={() =>
                     onPatch({
                       home: {
@@ -276,6 +283,14 @@ export function ExerciseCard({
                   {f}
                 </ChipButton>
               ))}
+              {line.home?.frequency && (
+                <span
+                  data-testid={`home-frequency-label-${doseType}-${idx}`}
+                  className="text-hint text-[var(--muted)]"
+                >
+                  {line.home.frequency}: {HOME_FREQUENCY_FULL[line.home.frequency].toLowerCase()}
+                </span>
+              )}
             </div>
             <input
               type="text"
@@ -287,43 +302,21 @@ export function ExerciseCard({
               className={`${assessmentInputCls} bg-[var(--surface)] text-xs`}
             />
           </div>
-          {line.home?.teachBack || line.home?.progression?.trim() || homeMoreOpen ? (
-            <>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-hint font-medium text-[var(--muted)]">Teach-back:</span>
-                {TEACH_BACK_OPTIONS.map((t) => (
-                  <ChipButton
-                    key={t}
-                    selected={line.home?.teachBack === t}
-                    disabled={readOnly}
-                    onClick={() =>
-                      onPatch({
-                        home: {
-                          ...line.home,
-                          teachBack: line.home?.teachBack === t ? undefined : t,
-                        },
-                      })
-                    }
-                  >
-                    {t}
-                  </ChipButton>
-                ))}
-              </div>
-              <input
-                type="text"
-                disabled={readOnly}
-                aria-label={`${doseType} exercise ${idx + 1} home progression`}
-                value={line.home?.progression ?? ''}
-                onChange={(e) => onPatch({ home: { ...line.home, progression: e.target.value } })}
-                placeholder="Progression or regression"
-                className={`${assessmentInputCls} bg-[var(--surface)] text-xs`}
-              />
-            </>
+          {line.home?.progression?.trim() || homeMoreOpen ? (
+            <input
+              type="text"
+              disabled={readOnly}
+              aria-label={`${doseType} exercise ${idx + 1} home progression`}
+              value={line.home?.progression ?? ''}
+              onChange={(e) => onPatch({ home: { ...line.home, progression: e.target.value } })}
+              placeholder="Progression or regression"
+              className={`${assessmentInputCls} bg-[var(--surface)] text-xs`}
+            />
           ) : (
             !readOnly && (
               <div>
                 <Button type="button" onClick={onOpenHomeMore} className={revealChipCls}>
-                  + Teach-back, progression
+                  + Progression
                 </Button>
               </div>
             )

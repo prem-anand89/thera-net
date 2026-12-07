@@ -228,7 +228,6 @@ function cleanExerciseHome(home: ExerciseHomeV14): ExerciseHomeV14 {
   if (home.frequency) next.frequency = home.frequency;
   if (home.cue?.trim()) next.cue = home.cue.trim();
   if (home.progression?.trim()) next.progression = home.progression.trim();
-  if (home.teachBack) next.teachBack = home.teachBack;
   return next;
 }
 

@@ -1110,8 +1110,8 @@ function hepLine(e: HepLineV14): string {
 }
 
 /**
- * A home exercise as printed: name (semibold in a list) — dose, frequency · cue · progress. Teach-back and adherence
- * barrier stay in the editor only (owner, 2026-11-27): judgemental to a patient, and usable by an insurer against
+ * A home exercise as printed: name (semibold in a list) — dose, frequency · cue · progress. Adherence barrier
+ * stays in the editor only (owner, 2026-11-27): judgemental to a patient, and usable by an insurer against
  * further sessions.
  */
 function hepSpans(e: HepLineV14, emphasise: boolean): Span[] {

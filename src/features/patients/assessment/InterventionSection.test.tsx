@@ -1068,4 +1068,40 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
       Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: originalWidth });
     }
   });
+
+  it('removes Teach-back, opens Progression via "+ Progression", and gives EOD/PRN full hover titles and selected helper text', () => {
+    const initial = emptyPayloadV14();
+    initial.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercises: [{ name: 'Glute bridge', sets: 3, reps: 12, home: {} }],
+      },
+    ];
+    render(<Harness initial={initial} />);
+
+    const card = screen.getByTestId('exercise-line-Strengthening (general)-0');
+    expect(within(card).queryByText(/Teach-back/i)).toBeNull();
+    expect(within(card).queryByRole('button', { name: /\+ Teach-back/i })).toBeNull();
+
+    // "+ Progression" opens only the progression field
+    fireEvent.click(within(card).getByRole('button', { name: '+ Progression' }));
+    expect(within(card).getByLabelText('Strengthening (general) exercise 1 home progression')).toBeTruthy();
+    expect(within(card).queryByText(/Teach-back/i)).toBeNull();
+
+    // EOD and PRN chips carry full names in title and aria-label
+    const eodBtn = within(card).getByRole('button', { name: 'Every other day' });
+    const prnBtn = within(card).getByRole('button', { name: 'As needed' });
+    expect(eodBtn.textContent).toBe('EOD');
+    expect(eodBtn.getAttribute('title')).toBe('Every other day');
+    expect(prnBtn.textContent).toBe('PRN');
+    expect(prnBtn.getAttribute('title')).toBe('As needed');
+
+    // Selecting EOD shows helper text beside the chips
+    expect(within(card).queryByTestId('home-frequency-label-Strengthening (general)-0')).toBeNull();
+    fireEvent.click(eodBtn);
+    expect(within(card).getByTestId('home-frequency-label-Strengthening (general)-0').textContent).toBe(
+      'EOD: every other day',
+    );
+  });
 });

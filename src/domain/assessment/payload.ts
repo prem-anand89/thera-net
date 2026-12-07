@@ -336,7 +336,6 @@ export interface ExerciseHomeV14 {
   frequency?: HepLineV14['frequency'];
   cue?: string;
   progression?: string;
-  teachBack?: HepLineV14['teachBack'];
 }
 export interface ExerciseLineV14 {
   name: string;
@@ -406,7 +405,6 @@ export interface HepLineV14 {
   frequency?: 'Daily' | '2x/day' | 'EOD' | 'PRN';
   cue?: string;
   progression?: string;
-  teachBack?: 'Correct' | 'Needed cues' | 'Unable';
   adherenceBarrier?: string;
   category?: string;
 }

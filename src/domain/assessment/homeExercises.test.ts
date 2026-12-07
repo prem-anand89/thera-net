@@ -22,14 +22,14 @@ describe('homeExercises', () => {
     const p = note({
       intervention: [
         [
-          { name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 10, home: { frequency: 'Daily', cue: 'slow', teachBack: 'Correct' } },
+          { name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 10, home: { frequency: 'Daily', cue: 'slow', progression: 'add band' } },
           { name: 'Wall squat', sets: 2, reps: 8 },
         ],
       ],
     });
     expect(markedExerciseLines(p).map((l) => l.name)).toEqual(['Bridge']);
     expect(homeExercises(p)).toEqual([
-      { name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 10, frequency: 'Daily', cue: 'slow', teachBack: 'Correct' },
+      { name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 10, frequency: 'Daily', cue: 'slow', progression: 'add band' },
     ]);
   });
 
