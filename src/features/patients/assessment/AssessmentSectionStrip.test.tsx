@@ -36,6 +36,9 @@ vi.mock('@/features/followUp/PatientFollowUpLine', () => ({
   PatientFollowUpLine: () => <span data-testid="follow-up-line" />,
 }));
 
+// The import button needs a clinic provider; these tests are not about it.
+vi.mock('./ImportHomeProgramButton', () => ({ ImportHomeProgramButton: () => null }));
+
 vi.mock('./useAssessmentEditor', () => ({
   useAssessmentEditor: () => ({
     canViewClinicalNotes: true,
