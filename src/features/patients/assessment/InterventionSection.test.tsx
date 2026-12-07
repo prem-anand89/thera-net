@@ -918,15 +918,24 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect((screen.getByLabelText('Strengthening (general) exercise 1 reps') as HTMLInputElement).value).toBe('');
     unmountEx();
 
-    // 3. C9: Elbow hides Weight-bearing by default, but shows it when a value is already stored
+    // 3. C9: Elbow hides Weight-bearing by default, shows Restrictions & precautions, drops Lifting / weight cap for new notes
     const elbow = emptyPayloadV14();
     elbow.chiefComplaint.anatomicalRegion = 'Elbow';
     const { unmount: unmountElbow } = render(<Harness initial={elbow} />);
     fireEvent.click(screen.getByRole('button', { name: '+ Load management' }));
     expect(screen.queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
-    expect(screen.getByLabelText('Lifting / weight cap')).toBeTruthy();
+    expect(screen.queryByLabelText('Lifting / weight cap')).toBeNull();
+    expect(screen.getByLabelText('Restrictions & precautions')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Sling or immobilizer' })).toBeTruthy();
     unmountElbow();
+
+    // Existing notes with liftCap keep it readable
+    const legacyLift = emptyPayloadV14();
+    legacyLift.chiefComplaint.anatomicalRegion = 'Elbow';
+    legacyLift.treatment.loadManagement = { liftCap: '2 kg' };
+    const { unmount: unmountLegacyLift } = render(<Harness initial={legacyLift} />);
+    expect((screen.getByLabelText('Lifting / weight cap') as HTMLInputElement).value).toBe('2 kg');
+    unmountLegacyLift();
 
     const elbowWithWb = emptyPayloadV14();
     elbowWithWb.chiefComplaint.anatomicalRegion = 'Elbow';
@@ -1312,5 +1321,37 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(within(usSlot).getByRole('button', { name: 'Continuous' })).toBeTruthy();
     expect(within(usSlot).getByRole('button', { name: '1 MHz' })).toBeTruthy();
     expect(within(usSlot).queryByRole('button', { name: '+ more settings' })).toBeNull();
+  });
+
+  it('carries forward Restrictions & precautions from previous Load management or legacy Impression precautions', () => {
+    // 1. Previous note has treatment.loadManagement.restrictions
+    const prevRestr = emptyPayloadV14();
+    prevRestr.chiefComplaint.anatomicalRegion = 'Knee';
+    prevRestr.treatment.loadManagement = { restrictions: 'No running or jumping for 4 weeks' };
+    const { unmount: u1 } = render(<Harness previous={prevRestr} />);
+    const last1 = screen.getByTestId('load-management-last');
+    expect(last1.textContent).toContain('last: No running or jumping for 4 weeks');
+    fireEvent.click(within(last1).getByRole('button', { name: 'Keep' }));
+    const p1 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p1.treatment.loadManagement).toEqual({
+      restrictions: 'No running or jumping for 4 weeks',
+    });
+    expect(
+      (screen.getByLabelText('Restrictions & precautions') as HTMLInputElement).value
+    ).toBe('No running or jumping for 4 weeks');
+    u1();
+
+    // 2. Older previous note has impression.precautions and no loadManagement.restrictions
+    const prevImp = emptyPayloadV14();
+    prevImp.chiefComplaint.anatomicalRegion = 'Knee';
+    prevImp.impression = { precautions: 'Avoid deep loaded knee flexion' };
+    render(<Harness previous={prevImp} />);
+    const last2 = screen.getByTestId('load-management-last');
+    expect(last2.textContent).toContain('last: Avoid deep loaded knee flexion');
+    fireEvent.click(within(last2).getByRole('button', { name: 'Keep' }));
+    const p2 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p2.treatment.loadManagement).toEqual({
+      restrictions: 'Avoid deep loaded knee flexion',
+    });
   });
 });

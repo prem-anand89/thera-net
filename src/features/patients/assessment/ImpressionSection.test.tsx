@@ -59,7 +59,9 @@ describe('ImpressionSection (P3 slice 4)', { timeout: 60_000 }, () => {
       ),
     ) as { export: { sections: { 'sec-clinical-impression': { fold: string; print: string } } } };
 
-    render(<Harness />);
+    const seeded = emptyPayloadV14();
+    seeded.impression = { precautions: 'Avoid deep loaded flexion' };
+    render(<Harness initial={seeded} />);
 
     fireEvent.change(screen.getByLabelText('Working diagnosis'), {
       target: { value: 'Medial compartment knee osteoarthritis' },
@@ -71,10 +73,9 @@ describe('ImpressionSection (P3 slice 4)', { timeout: 60_000 }, () => {
     const progGroup = screen.getByRole('group', { name: 'Prognosis' });
     fireEvent.click(within(progGroup).getByRole('button', { name: 'Favourable' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Precautions' }));
-    fireEvent.change(screen.getByLabelText(/Precautions \/ contraindications/), {
-      target: { value: 'Avoid deep loaded flexion' },
-    });
+    expect((screen.getByLabelText(/Precautions \/ contraindications/) as HTMLTextAreaElement).value).toBe(
+      'Avoid deep loaded flexion',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: '+ Reasoning & differential' }));
     fireEvent.change(screen.getByLabelText('Reasoning & differential'), {
@@ -177,7 +178,13 @@ describe('ImpressionSection (P3 slice 4)', { timeout: 60_000 }, () => {
 });
 
 describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 }, () => {
-  it('closes and reopens Precautions and Reasoning even when populated, keeping the count badge, and renders Precautions as a growing textarea', () => {
+  it('does not offer Precautions as a new field, while keeping stored Precautions readable and Reasoning toggleable', () => {
+    const empty = emptyPayloadV14();
+    const { unmount } = render(<Harness initial={empty} />);
+    expect(screen.queryByRole('button', { name: /\+ Precautions/ })).toBeNull();
+    expect(screen.queryByTestId('impression-block-precautions')).toBeNull();
+    unmount();
+
     const initial = emptyPayloadV14();
     initial.impression = {
       precautions: 'Avoid deep loaded flexion',
@@ -185,25 +192,14 @@ describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 },
     };
     render(<Harness initial={initial} />);
 
-    // Both start open when pre-populated; Precautions is a 2-row textarea
+    // Stored Precautions stays readable as a 2-row textarea; Reasoning starts open
     const precBox = screen.getByLabelText(/Precautions \/ contraindications/);
     expect(precBox.tagName).toBe('TEXTAREA');
     expect(precBox.getAttribute('rows')).toBe('2');
+    expect((precBox as HTMLTextAreaElement).value).toBe('Avoid deep loaded flexion');
     expect(screen.getByLabelText('Reasoning & differential')).toBeTruthy();
 
-    // Close Precautions -> box hides, toggle keeps "· 1"
-    fireEvent.click(screen.getByRole('button', { name: '− Precautions · 1' }));
-    expect(screen.queryByLabelText(/Precautions \/ contraindications/)).toBeNull();
-    const closedPrecBtn = screen.getByRole('button', { name: '+ Precautions · 1' });
-    expect(closedPrecBtn).toBeTruthy();
-
-    // Reopen Precautions -> box returns with text intact
-    fireEvent.click(closedPrecBtn);
-    expect(
-      (screen.getByLabelText(/Precautions \/ contraindications/) as HTMLTextAreaElement).value,
-    ).toBe('Avoid deep loaded flexion');
-
-    // Close & reopen Reasoning -> same behaviour
+    // Close & reopen Reasoning -> box hides, toggle keeps "· 1", text intact
     fireEvent.click(screen.getByRole('button', { name: '− Reasoning & differential · 1' }));
     expect(screen.queryByLabelText('Reasoning & differential')).toBeNull();
     const closedReasonBtn = screen.getByRole('button', { name: '+ Reasoning & differential · 1' });
@@ -310,29 +306,15 @@ describe('ImpressionSection & Visit Snapshot (P3 slice 9)', { timeout: 60_000 },
     expect(screen.queryByTestId('impression-previous')).toBeNull();
   });
 
-  it('shows read-only safety reminder inside Precautions when allergy/blood thinner exist and hides it when none exist', () => {
-    const clean = emptyPayloadV14();
-    clean.history.allergies = 'NKDA';
-    const { unmount } = render(<Harness initial={clean} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Precautions' }));
-    expect(screen.queryByTestId('impression-safety-reminder')).toBeNull();
-    unmount();
-
+  it('omits Precautions block when empty (even when allergy/blood thinner exist)', () => {
     const withRisks = emptyPayloadV14();
     withRisks.history.allergies = 'adhesive tape';
     withRisks.screening.bloodThinner = { yes: true, details: 'Aspirin 75 mg' };
     withRisks.screening.pregnancy = 'Yes';
     render(<Harness initial={withRisks} />);
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Precautions' }));
-    const reminder = screen.getByTestId('impression-safety-reminder');
-    expect(reminder.textContent).toBe(
-      'Already noted: Allergy — adhesive tape · Blood thinner — Aspirin 75 mg · Pregnancy — currently pregnant',
-    );
-    // Never copied into impression.precautions
-    expect(
-      (screen.getByLabelText(/Precautions \/ contraindications/) as HTMLTextAreaElement).value,
-    ).toBe('');
+    expect(screen.queryByRole('button', { name: /\+ Precautions/ })).toBeNull();
+    expect(screen.queryByTestId('impression-block-precautions')).toBeNull();
   });
 
   it('merges Key findings and Observed into one summary card and tints positive test chips with concern tone', () => {
@@ -536,11 +518,11 @@ describe('ImpressionSection — "last:" lines (A2)', () => {
   const prev = emptyPayloadV14();
   prev.impression = { workingDiagnosis: 'Lateral elbow tendinopathy', precautions: 'No HVLA, osteoporosis' };
 
-  it('shows last diagnosis and precautions with the date under empty fields, without copying them', () => {
+  it('shows last diagnosis with the date under the empty field, without copying it or offering last precautions', () => {
     render(<Harness previous={prev} previousDate="2026-10-12" />);
     expect(screen.getByTestId('impression-last-diagnosis').textContent).toContain('Lateral elbow tendinopathy');
     expect(screen.getByTestId('impression-last-diagnosis').textContent).toContain('last (');
-    expect(screen.getByTestId('impression-last-precautions').textContent).toContain('No HVLA, osteoporosis');
+    expect(screen.queryByTestId('impression-last-precautions')).toBeNull();
     const json = JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}') as AssessmentPayloadV14;
     expect(json.impression).toBeUndefined();
   });
@@ -548,11 +530,9 @@ describe('ImpressionSection — "last:" lines (A2)', () => {
   it('Keep copies the text in and the line hides', () => {
     render(<Harness previous={prev} previousDate="2026-10-12" />);
     fireEvent.click(within(screen.getByTestId('impression-last-diagnosis')).getByRole('button', { name: 'Keep' }));
-    fireEvent.click(within(screen.getByTestId('impression-last-precautions')).getByRole('button', { name: 'Keep' }));
     const json = JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}') as AssessmentPayloadV14;
-    expect(json.impression).toEqual({ workingDiagnosis: 'Lateral elbow tendinopathy', precautions: 'No HVLA, osteoporosis' });
+    expect(json.impression).toEqual({ workingDiagnosis: 'Lateral elbow tendinopathy' });
     expect(screen.queryByTestId('impression-last-diagnosis')).toBeNull();
-    expect(screen.queryByTestId('impression-last-precautions')).toBeNull();
   });
 
   it('hides when the field has text, there is no previous value, or the note is read-only', () => {

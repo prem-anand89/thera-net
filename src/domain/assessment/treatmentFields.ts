@@ -43,15 +43,14 @@ export const EXERCISE_PRESETS: readonly {
   { label: '3×30s hold', sets: 3, hold: 30 },
 ];
 
-/** Load-management fields shown by default per region group (owner, 2026-11-28). */
+/** Load-management fields shown by default per region group (owner, 2026-11-28; Lift cap folded into Restrictions & precautions 2026-12-08). */
 export type LoadField =
   | 'weightBearing'
   | 'romLimit'
   | 'brace'
   | 'restrictions'
   | 'sling'
-  | 'motionPermission'
-  | 'liftCap';
+  | 'motionPermission';
 
 export type RegionGroup = 'lower' | 'upper' | 'spine' | 'other';
 
@@ -65,8 +64,8 @@ export function regionGroup(region: string): RegionGroup {
 
 export const LOAD_FIELDS_BY_GROUP: Readonly<Record<RegionGroup, readonly LoadField[]>> = {
   lower: ['weightBearing', 'romLimit', 'brace', 'restrictions'],
-  upper: ['liftCap', 'motionPermission', 'sling', 'romLimit', 'restrictions'],
-  spine: ['liftCap', 'brace', 'restrictions'],
+  upper: ['motionPermission', 'sling', 'romLimit', 'restrictions'],
+  spine: ['brace', 'restrictions'],
   other: ['restrictions'],
 };
 
@@ -76,7 +75,6 @@ const ALL_LOAD_FIELDS: readonly LoadField[] = [
   'brace',
   'sling',
   'motionPermission',
-  'liftCap',
   'restrictions',
 ];
 

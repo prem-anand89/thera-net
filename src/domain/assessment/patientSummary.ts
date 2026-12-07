@@ -194,7 +194,14 @@ export function buildPatientSummary(
         }),
     },
     dos: { lines: (payload.plan?.education ?? []).map(clean).filter(Boolean) },
-    donts: { lines: splitLines(payload.impression?.precautions) },
+    donts: {
+      lines: [
+        ...new Set([
+          ...splitLines(payload.treatment?.loadManagement?.restrictions),
+          ...splitLines(payload.impression?.precautions),
+        ]),
+      ],
+    },
     plan: { lines: planLines(payload, e.showMemo === true) },
     contact: {
       lines: [

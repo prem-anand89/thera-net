@@ -522,7 +522,15 @@ export function InterventionSection({
   const isPostOpTemplate = Boolean(payload.template?.id?.startsWith('postop-'));
   const isPostSurg = payload.chiefComplaint.onset === 'Post-Surgical';
   const loadCount = countLoadFields(tx.loadManagement);
-  const prevLoad = previous?.treatment?.loadManagement;
+  const rawPrevLoad = previous?.treatment?.loadManagement;
+  const prevImpPrecautions = (previous?.impression?.precautions ?? '').trim();
+  const prevLoad = useMemo(() => {
+    if (!rawPrevLoad && !prevImpPrecautions) return undefined;
+    if (prevImpPrecautions && !rawPrevLoad?.restrictions?.trim()) {
+      return { ...rawPrevLoad, restrictions: prevImpPrecautions };
+    }
+    return rawPrevLoad;
+  }, [rawPrevLoad, prevImpPrecautions]);
   const prevLoadText = formatLoadStatus(prevLoad);
   // Shown open automatically for post-op templates / post-surgical onset (without auto-filling data)
   const loadOpen =
@@ -553,10 +561,6 @@ export function InterventionSection({
         : loadGroup === 'spine'
           ? 'e.g. no lifting > 5 kg, avoid sustained flexion'
           : 'e.g. no lifting over 5 kg for 6 weeks';
-  const liftCapPlaceholder =
-    loadGroup === 'upper'
-      ? 'e.g. sling 3 weeks, no lifting > 2 kg'
-      : 'e.g. no lifting > 5 kg, avoid sustained flexion';
   const isTendonCtx = tplId === 'postop-achilles';
   const hasTendonData = Boolean(tx.loadManagement?.painCeiling || tx.loadManagement?.volumeCap);
 
@@ -1958,7 +1962,7 @@ export function InterventionSection({
               )}
 
               {showLoad('restrictions') && (
-                <FieldRow label="Restrictions" htmlFor="lm-restrictions">
+                <FieldRow label="Restrictions & precautions" htmlFor="lm-restrictions">
                   <input
                     id="lm-restrictions"
                     type="text"
@@ -1966,7 +1970,7 @@ export function InterventionSection({
                     value={tx.loadManagement?.restrictions ?? ''}
                     onChange={(e) => patchLoad({ restrictions: e.target.value || undefined })}
                     placeholder={restrictionsPlaceholder}
-                    className={`${assessmentInputCls} text-xs`}
+                    className={assessmentInputCls}
                   />
                 </FieldRow>
               )}
@@ -1995,7 +1999,7 @@ export function InterventionSection({
                 </FieldRow>
               )}
 
-              {showLoad('liftCap') && (
+              {Boolean(tx.loadManagement?.liftCap) && (
                 <FieldRow label="Lifting / weight cap" htmlFor="lm-lift-cap">
                   <input
                     id="lm-lift-cap"
@@ -2003,7 +2007,7 @@ export function InterventionSection({
                     disabled={readOnly}
                     value={tx.loadManagement?.liftCap ?? ''}
                     onChange={(e) => patchLoad({ liftCap: e.target.value || undefined })}
-                    placeholder={liftCapPlaceholder}
+                    placeholder="e.g. no lifting > 5 kg"
                     className={`${assessmentInputCls} text-xs`}
                   />
                 </FieldRow>

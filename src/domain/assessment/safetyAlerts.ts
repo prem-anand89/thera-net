@@ -38,7 +38,11 @@ export function allergyText(p: AssessmentPayloadV14): string {
  */
 export function safetyAlerts(p: AssessmentPayloadV14, opts: { includePrecaution?: boolean } = {}): SafetyAlert[] {
   const out: SafetyAlert[] = [];
-  const prec = (p.impression?.precautions ?? '').trim();
+  const precParts = [
+    (p.treatment?.loadManagement?.restrictions ?? '').trim(),
+    (p.impression?.precautions ?? '').trim(),
+  ].filter(Boolean);
+  const prec = [...new Set(precParts)].join('; ');
   if (prec && opts.includePrecaution !== false) out.push({ label: 'Precaution', text: prec, tone: 'caution' });
   const allergies = allergyText(p);
   if (allergies) out.push({ label: 'Allergy', text: allergies, tone: 'caution' });

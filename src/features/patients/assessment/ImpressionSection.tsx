@@ -7,7 +7,6 @@ import { readFm } from '@/domain/fm/fmPayload';
 import { fmSummaryLine } from '@/domain/fm/fmPrint';
 import type { AssessmentPayloadV14, ImpressionV14, RegionKey } from '@/domain/assessment/payload';
 import { TEMPLATE_LABEL } from '@/domain/assessment/sentences/impression';
-import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { toneClasses } from './assessmentColours';
 import {
   assessmentInputCls,
@@ -82,7 +81,8 @@ export function ImpressionSection({
 }) {
   const imp = payload.impression;
   const notifyUndo = useUndoRemove();
-  const [showPrecautions, setShowPrecautions] = useState(() => Boolean(imp?.precautions?.trim()));
+  // Existing notes with Impression precautions keep them readable; new notes no longer offer this field (moved to Intervention → Restrictions & precautions).
+  const [hadStoredPrecautions] = useState(() => Boolean(imp?.precautions?.trim()));
   const [showReasoning, setShowReasoning] = useState(() => Boolean(imp?.reasoning?.trim()));
   const precautionsRef = useRef<HTMLTextAreaElement>(null);
 
@@ -92,11 +92,6 @@ export function ImpressionSection({
     const faults = formatMovementFaults(payload.objective.functionalScreen);
     return [posture.length ? posture.join(', ') : '', faults].filter(Boolean).join(' · ');
   }, [payload.objective]);
-  // The shared alerts rule, without the precaution itself (Claude review: one list for header, rail, print and here).
-  const safetyReminderItems = useMemo(
-    () => safetyAlerts(payload, { includePrecaution: false }).map((a) => `${a.label} — ${a.text}`),
-    [payload]
-  );
 
   const templateLabel = payload.template?.id ? TEMPLATE_LABEL[payload.template.id] : '';
   const suggestedDiagnoses = useMemo(() => diagnosisChips(payload), [payload]);
@@ -104,7 +99,7 @@ export function ImpressionSection({
     ? REGION_DIAGNOSIS_PLACEHOLDER[payload.chiefComplaint.anatomicalRegion]
     : DEFAULT_DIAGNOSIS_PLACEHOLDER;
 
-  const precautionsOpen = readOnly ? Boolean(imp?.precautions?.trim()) : showPrecautions;
+  const precautionsOpen = readOnly ? Boolean(imp?.precautions?.trim()) : hadStoredPrecautions;
   const reasoningOpen = readOnly ? Boolean(imp?.reasoning?.trim()) : showReasoning;
 
   // Auto-grow Precautions textarea between 2 and ~6 rows (fallback for browsers without CSS field-sizing).
@@ -151,8 +146,6 @@ export function ImpressionSection({
   const lastWhen = previousDate ? ` (${formatDateDM(previousDate)})` : '';
   const lastDiagnosis =
     !readOnly && !imp?.workingDiagnosis?.trim() ? (prevImp?.workingDiagnosis?.trim() ?? '') : '';
-  const lastPrecautions =
-    !readOnly && !imp?.precautions?.trim() ? (prevImp?.precautions?.trim() ?? '') : '';
 
   const canCarryForward = Object.keys(carryPatch).length > 0;
 
@@ -401,99 +394,23 @@ export function ImpressionSection({
         </div>
       </Block>
 
-      {/* Block 2: Precautions */}
-      <Block title="Precautions" testId="impression-block-precautions">
-        {precautionsOpen ? (
+      {/* Block 2: Precautions (only rendered when an existing note already holds stored text) */}
+      {precautionsOpen && (
+        <Block title="Precautions" testId="impression-block-precautions">
           <FieldRow label="Precautions / contraindications" htmlFor="imp-precautions">
-            <div className="flex flex-col gap-2">
-              {!readOnly && (
-                <div>
-                  <InlinePlusToggle
-                    open
-                    label="Precautions"
-                    count={imp?.precautions?.trim() ? 1 : 0}
-                    onToggle={() => setShowPrecautions(false)}
-                  />
-                </div>
-              )}
-              {safetyReminderItems.length > 0 && (
-                <p
-                  data-testid="impression-safety-reminder"
-                  className="border-l-2 border-[var(--amber)] pl-2.5 text-xs text-[var(--amber-strong)]"
-                >
-                  <span className="font-semibold">Already noted: </span>
-                  {safetyReminderItems.join(' · ')}
-                </p>
-              )}
-              {lastPrecautions && (
-                <p
-                  data-testid="impression-last-precautions"
-                  className="flex flex-wrap items-center gap-1.5 border-l-2 border-[var(--amber)] pl-2.5 text-xs font-semibold text-[var(--amber-strong)]"
-                >
-                  <span>
-                    last{lastWhen}: {lastPrecautions}
-                  </span>
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      patchImpression({ precautions: lastPrecautions });
-                      setShowPrecautions(true);
-                    }}
-                    className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--amber-strong)] hover:bg-[var(--amber-light)]"
-                  >
-                    Keep
-                  </Button>
-                </p>
-              )}
-              <textarea
-                ref={precautionsRef}
-                id="imp-precautions"
-                rows={2}
-                disabled={readOnly}
-                value={imp?.precautions ?? ''}
-                onChange={(e) => patchImpression({ precautions: e.target.value || undefined })}
-                placeholder="e.g. Avoid deep loaded flexion; monitor for neuro signs"
-                className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
-              />
-            </div>
+            <textarea
+              ref={precautionsRef}
+              id="imp-precautions"
+              rows={2}
+              disabled={readOnly}
+              value={imp?.precautions ?? ''}
+              onChange={(e) => patchImpression({ precautions: e.target.value || undefined })}
+              placeholder="e.g. Avoid deep loaded flexion; monitor for neuro signs"
+              className={`${assessmentInputCls} max-w-[75ch] field-sizing-content min-h-[3.25rem] max-h-36 resize-none overflow-y-auto`}
+            />
           </FieldRow>
-        ) : (
-          <FieldRow label="Precautions / contraindications">
-            {!readOnly ? (
-              <div className="flex flex-col gap-1.5">
-                <InlinePlusToggle
-                  open={false}
-                  label="Precautions"
-                  count={imp?.precautions?.trim() ? 1 : 0}
-                  onToggle={() => setShowPrecautions(true)}
-                />
-                {lastPrecautions && (
-                  <p
-                    data-testid="impression-last-precautions"
-                    className="flex flex-wrap items-center gap-1.5 border-l-2 border-[var(--amber)] pl-2.5 text-xs font-semibold text-[var(--amber-strong)]"
-                  >
-                    <span>
-                      last{lastWhen}: {lastPrecautions}
-                    </span>
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        patchImpression({ precautions: lastPrecautions });
-                        setShowPrecautions(true);
-                      }}
-                      className="rounded-full border border-[var(--amber)] bg-[var(--surface)] px-2 py-0.5 text-xs font-semibold text-[var(--amber-strong)] hover:bg-[var(--amber-light)]"
-                    >
-                      Keep
-                    </Button>
-                  </p>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs text-[var(--muted)]">None recorded</span>
-            )}
-          </FieldRow>
-        )}
-      </Block>
+        </Block>
+      )}
 
       {/* Block 3: Reasoning (keeps content behind its existing "+") */}
       <Block title="Reasoning" testId="impression-block-reasoning">

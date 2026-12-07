@@ -24,6 +24,29 @@ describe('safetyAlerts', () => {
     ]);
     expect(safetyAlerts(p, { includePrecaution: false })[0].label).toBe('Allergy');
   });
+
+  it('reads treatment.loadManagement.restrictions as Precaution and deduplicates against legacy impression.precautions', () => {
+    const p = knee();
+    p.treatment.loadManagement = { restrictions: 'No running for 4 weeks' };
+    expect(safetyAlerts(p)).toEqual([
+      { label: 'Precaution', text: 'No running for 4 weeks', tone: 'caution' },
+    ]);
+
+    p.impression = { precautions: 'No running for 4 weeks' };
+    expect(safetyAlerts(p)).toEqual([
+      { label: 'Precaution', text: 'No running for 4 weeks', tone: 'caution' },
+    ]);
+
+    p.impression = { precautions: 'Monitor for neuro signs' };
+    expect(safetyAlerts(p)).toEqual([
+      {
+        label: 'Precaution',
+        text: 'No running for 4 weeks; Monitor for neuro signs',
+        tone: 'caution',
+      },
+    ]);
+    expect(safetyAlerts(p, { includePrecaution: false })).toEqual([]);
+  });
 });
 
 describe('redFlagStatus', () => {

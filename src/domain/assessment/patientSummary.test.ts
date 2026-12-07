@@ -172,6 +172,16 @@ describe('buildPatientSummary: home program printed with the summary', () => {
     expect(listed.blocks.find((b) => b.key === 'exercises')?.exercises?.map((e) => e.name)).toEqual(['Clamshell']);
   });
 
+  it('reads Restrictions & precautions from treatment.loadManagement.restrictions into donts', () => {
+    const p = emptyPayloadV14('enr-1');
+    p.treatment.loadManagement = { restrictions: 'No deep squats\nNo running for 4 weeks' };
+    const s = buildPatientSummary(p, {}, []);
+    expect(s.blocks.find((b) => b.key === 'donts')?.lines).toEqual([
+      'No deep squats',
+      'No running for 4 weeks',
+    ]);
+  });
+
   it('a therapist-typed exercises text still wins', () => {
     const s = buildPatientSummary(payload(), {}, [], { blocks: { exercises: { text: 'Do the sheet daily' } } }, { exercisesInProgram: true });
     expect(s.blocks.find((b) => b.key === 'exercises')?.lines).toEqual(['Do the sheet daily']);

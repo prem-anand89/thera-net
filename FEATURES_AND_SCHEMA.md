@@ -442,11 +442,12 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
 #### Shared Assessment rules: safety alerts and pinned measures (2026-11-26)
 
 - `src/domain/assessment/safetyAlerts.ts` — `safetyAlerts(p)` is the one list of what a reader must not miss
-  (precaution, allergy without NKDA, blood thinner, implant, pregnancy, positive red flags by their short name), and
+  (precaution — reading `treatment.loadManagement.restrictions` and legacy `impression.precautions` deduplicated,
+  allergy without NKDA, blood thinner, implant, pregnancy, positive red flags by their short name), and
   `redFlagStatus(p)` says where red-flag screening stands (positive / clear / incomplete / not recorded / not
-  screened — "clear" only when every flag that applies to the note is answered No). The printed summary uses them;
-  the Visit Snapshot, the editor header (first alert, a positive red flag first, then +N) and the reminder beside
-  Precautions use them too (design pattern: never rebuild this list on a screen).
+  screened — "clear" only when every flag that applies to the note is answered No). The printed summary,
+  the Visit Snapshot, and the editor header (first alert, a positive red flag first, then +N) use them (design
+  pattern: never rebuild this list on a screen).
 - `src/domain/assessment/pins.ts` — pin ids (`makePinId`, `pinSlug`, moved from the editor catalogs) and
   `pinnedMeasures(p)`: each pinned finding by name with today's values ("Knee flexion — R 110°* · L 135°"); a pin
   whose finding was removed keeps its name.
@@ -496,7 +497,13 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   clinic's cached exercise library (HEP permission only), and "+ Home", which copies a line into Plan's home
   exercises (a copy, not a link; then "✓ In home exercises"); an older single exercise converts to a line on first
   edit; duration presets; modality setting buttons that write into Parameters; "Contraindications checked" with
-  the patient's safety alerts beside it.
+  the patient's safety alerts beside it. **Activity limits & precautions (2026-12-08):** Impression no longer offers
+  `+ Precautions` as a new field, and Load management drops `Lift cap` (`liftCap`) for new notes; both fold into
+  Intervention → Load management's single free-text line **"Restrictions & precautions"** (`loadManagement.restrictions`).
+  Existing notes with `impression.precautions` or `loadManagement.liftCap` keep their text readable and printed,
+  `clinicalPicture` still reads both, `patientSummary` (`donts`) and `safetyAlerts` read `loadManagement.restrictions`
+  (plus legacy `impression.precautions`), and Load management carry-forward (`load-management-last`) falls back to a
+  previous note's `impression.precautions` into `restrictions` when `loadManagement.restrictions` is absent.
 
 #### Assessment editor layout (2026-11-27)
 

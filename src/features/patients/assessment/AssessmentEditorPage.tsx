@@ -2139,7 +2139,7 @@ function AssessmentEditorInner() {
               title="Clinical impression"
               folded={!openSections.has('impression')}
               summary={summaries.impression}
-              emptyText="Tap to record working impression and precautions"
+              emptyText="Tap to record working impression"
               onToggleFold={() => toggleSection('impression')}
               nextLabel={!editor.readOnly ? 'Intervention' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('intervention') : undefined}
