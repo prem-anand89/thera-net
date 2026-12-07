@@ -112,7 +112,7 @@ describe('regions', () => {
 });
 
 describe('modality settings', () => {
-  const beat = MODALITY_SETTINGS['IFC']!.groups[1]!;
+  const beat = MODALITY_SETTINGS['IFC']!.groups[0]!;
 
   it('a tap adds, swaps within its group, removes on a second tap and keeps typed text', () => {
     let s = toggleSetting('', beat, '80–150 Hz');
@@ -123,19 +123,35 @@ describe('modality settings', () => {
     expect(toggleSetting(s, beat, '1–10 Hz')).toBe('20 mA');
   });
 
-  it('has the approved modalities', () => {
+  it('has the approved modalities and simplified group ordering', () => {
     expect(Object.keys(MODALITY_SETTINGS).sort()).toEqual(
       [
         'Heat/ice',
         'IFC',
         'Laser',
+        'Matrix Rhythm Therapy (MRT)',
+        'PEMF (pulsed electromagnetic field)',
         'SWD (shortwave diathermy)',
         'Shockwave',
+        'TECAR (diathermy)',
         'TENS',
         'Traction / spinal decompression',
         'Ultrasound',
       ].sort()
     );
+    expect(MODALITY_SETTINGS['IFC']!.groups.map((g) => g.label)).toEqual(['Beat']);
+    expect(MODALITY_SETTINGS['Ultrasound']!.groups.map((g) => g.label)).toEqual([
+      'Mode',
+      'Frequency',
+    ]);
+    expect(MODALITY_SETTINGS['Laser']!.groups[0]?.options).toEqual([
+      'Low-level',
+      'High-intensity (HILT)',
+    ]);
+    expect(MODALITY_SETTINGS['TECAR (diathermy)']!.groups[0]?.options).toEqual([
+      'Capacitive',
+      'Resistive',
+    ]);
   });
 });
 

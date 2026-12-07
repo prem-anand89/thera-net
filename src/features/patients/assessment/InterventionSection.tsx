@@ -447,6 +447,9 @@ export function InterventionSection({
   const [openAssistanceTypes, setOpenAssistanceTypes] = useState<Set<string>>(() => new Set());
   const [collapsedDoseTypes, setCollapsedDoseTypes] = useState<Set<string>>(() => new Set());
   const [openHomeMore, setOpenHomeMore] = useState<Set<string>>(() => new Set());
+  const [openMoreModalitySettings, setOpenMoreModalitySettings] = useState<Set<string>>(
+    () => new Set()
+  );
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
   const [clinicLibrary, setClinicLibrary] = useState<Exercise[]>([]);
   const cachedExerciseNames = useMemo(
@@ -1348,99 +1351,133 @@ export function InterventionSection({
                                     </>
                                   )}
 
-                                  {dose.category === "Modality" && (
-                                    <>
-                                      <div className="flex flex-col gap-2 tab:col-span-2">
-                                        <FieldLabel htmlFor={`dose-param-${dose.type}`}>
-                                          Parameters
-                                        </FieldLabel>
-                                        {modSettings && modSettings.groups.length > 0 && (
-                                          <div
-                                            data-testid={`modality-settings-${dose.type}`}
-                                            className="flex flex-col gap-1.5"
-                                          >
-                                            {modSettings.groups.map((grp) => (
-                                              <div
-                                                key={grp.label}
-                                                className="flex flex-wrap items-center gap-1.5"
-                                              >
-                                                <span className="text-xs font-medium text-[var(--muted)]">
-                                                  {grp.label}
-                                                </span>
-                                                {grp.options.map((opt) => (
-                                                  <ChipButton
-                                                    key={opt}
-                                                    selected={settingSelected(dose.parameters, opt)}
-                                                    disabled={readOnly}
-                                                    onClick={() => {
-                                                      const next = toggleSetting(
+                                  {dose.category === "Modality" && (() => {
+                                    const primaryGroup = modSettings?.groups[0];
+                                    const extraGroups = modSettings?.groups.slice(1) ?? [];
+                                    const hasExtraSetting = extraGroups.some((grp) =>
+                                      grp.options.some((opt) =>
+                                        settingSelected(dose.parameters, opt)
+                                      )
+                                    );
+                                    const extraOpen =
+                                      hasExtraSetting || openMoreModalitySettings.has(dose.type);
+                                    const visibleGroups = primaryGroup
+                                      ? extraOpen
+                                        ? [primaryGroup, ...extraGroups]
+                                        : [primaryGroup]
+                                      : [];
+                                    return (
+                                      <>
+                                        <DurationField
+                                          id={`dose-dur-${dose.type}`}
+                                          ariaLabel={`${dose.type} duration`}
+                                          value={dose.duration ?? ""}
+                                          disabled={readOnly}
+                                          placeholder="e.g. 10 min"
+                                          onChange={(duration) =>
+                                            patchDose(dose.type, { duration })
+                                          }
+                                        />
+
+                                        <div>
+                                          <FieldLabel htmlFor={`dose-loc-${dose.type}`}>
+                                            Target / area
+                                          </FieldLabel>
+                                          <input
+                                            id={`dose-loc-${dose.type}`}
+                                            type="text"
+                                            disabled={readOnly}
+                                            aria-label={`${dose.type} location`}
+                                            value={dose.location ?? ""}
+                                            onChange={(e) =>
+                                              patchDose(dose.type, {
+                                                location: e.target.value || undefined,
+                                              })
+                                            }
+                                            placeholder="e.g. lateral epicondyle"
+                                            className={`${assessmentInputCls} bg-[var(--surface)]`}
+                                          />
+                                        </div>
+
+                                        <div className="flex flex-col gap-2 tab:col-span-2">
+                                          <FieldLabel htmlFor={`dose-param-${dose.type}`}>
+                                            Settings (optional)
+                                          </FieldLabel>
+                                          {visibleGroups.length > 0 && (
+                                            <div
+                                              data-testid={`modality-settings-${dose.type}`}
+                                              className="flex flex-col gap-1.5"
+                                            >
+                                              {visibleGroups.map((grp) => (
+                                                <div
+                                                  key={grp.label}
+                                                  className="flex flex-wrap items-center gap-1.5"
+                                                >
+                                                  <span className="text-xs font-medium text-[var(--muted)]">
+                                                    {grp.label}
+                                                  </span>
+                                                  {grp.options.map((opt) => (
+                                                    <ChipButton
+                                                      key={opt}
+                                                      selected={settingSelected(
                                                         dose.parameters,
-                                                        grp,
                                                         opt
-                                                      );
-                                                      patchDose(dose.type, {
-                                                        parameters: next || undefined,
-                                                      });
-                                                    }}
+                                                      )}
+                                                      disabled={readOnly}
+                                                      onClick={() => {
+                                                        const next = toggleSetting(
+                                                          dose.parameters,
+                                                          grp,
+                                                          opt
+                                                        );
+                                                        patchDose(dose.type, {
+                                                          parameters: next || undefined,
+                                                        });
+                                                      }}
+                                                    >
+                                                      {opt}
+                                                    </ChipButton>
+                                                  ))}
+                                                </div>
+                                              ))}
+                                              {extraGroups.length > 0 && !extraOpen && !readOnly && (
+                                                <div>
+                                                  <Button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      setOpenMoreModalitySettings((prev) =>
+                                                        new Set(prev).add(dose.type)
+                                                      )
+                                                    }
+                                                    className="text-xs font-medium text-[var(--muted)] transition-colors hover:text-[var(--teal-strong)]"
                                                   >
-                                                    {opt}
-                                                  </ChipButton>
-                                                ))}
-                                              </div>
-                                            ))}
-                                          </div>
-                                        )}
-                                        <input
-                                          id={`dose-param-${dose.type}`}
-                                          type="text"
-                                          disabled={readOnly}
-                                          aria-label={`${dose.type} parameters`}
-                                          value={dose.parameters ?? ""}
-                                          onChange={(e) =>
-                                            patchDose(dose.type, {
-                                              parameters: e.target.value || undefined,
-                                            })
-                                          }
-                                          placeholder={
-                                            modSettings?.typedHint ??
-                                            "e.g. 1 MHz, 1.5 W/cm², cont."
-                                          }
-                                          className={`${assessmentInputCls} bg-[var(--surface)]`}
-                                        />
-                                      </div>
-
-                                      <DurationField
-                                        id={`dose-dur-${dose.type}`}
-                                        ariaLabel={`${dose.type} duration`}
-                                        value={dose.duration ?? ""}
-                                        disabled={readOnly}
-                                        placeholder="e.g. 10 min"
-                                        onChange={(duration) =>
-                                          patchDose(dose.type, { duration })
-                                        }
-                                      />
-
-                                      <div>
-                                        <FieldLabel htmlFor={`dose-loc-${dose.type}`}>
-                                          Target / area
-                                        </FieldLabel>
-                                        <input
-                                          id={`dose-loc-${dose.type}`}
-                                          type="text"
-                                          disabled={readOnly}
-                                          aria-label={`${dose.type} location`}
-                                          value={dose.location ?? ""}
-                                          onChange={(e) =>
-                                            patchDose(dose.type, {
-                                              location: e.target.value || undefined,
-                                            })
-                                          }
-                                          placeholder="e.g. lateral epicondyle"
-                                          className={`${assessmentInputCls} bg-[var(--surface)]`}
-                                        />
-                                      </div>
-                                    </>
-                                  )}
+                                                    + more settings
+                                                  </Button>
+                                                </div>
+                                              )}
+                                            </div>
+                                          )}
+                                          <input
+                                            id={`dose-param-${dose.type}`}
+                                            type="text"
+                                            disabled={readOnly}
+                                            aria-label={`${dose.type} parameters`}
+                                            value={dose.parameters ?? ""}
+                                            onChange={(e) =>
+                                              patchDose(dose.type, {
+                                                parameters: e.target.value || undefined,
+                                              })
+                                            }
+                                            placeholder={
+                                              modSettings?.typedHint ??
+                                              "e.g. intensity, mode or programme"
+                                            }
+                                            className={`${assessmentInputCls} bg-[var(--surface)]`}
+                                          />
+                                        </div>
+                                      </>
+                                    );
+                                  })()}
 
                                   {dose.category === "Therapeutic exercise" && (
                                     <>

@@ -207,6 +207,8 @@ describe('InterventionSection — Treatment today picker (P3 slices 10 & 11)', {
         { category: 'Modality', type: 'Laser' },
         { category: 'Modality', type: 'Shockwave' },
         { category: 'Modality', type: 'NMES' },
+        { category: 'Modality', type: 'TECAR (diathermy)' },
+        { category: 'Modality', type: 'PEMF (pulsed electromagnetic field)' },
         { category: 'Therapeutic exercise', type: 'Eccentric loading' },
         { category: 'Therapeutic exercise', type: 'Isometric loading' },
         { category: 'Therapeutic exercise', type: 'Closed-chain' },
@@ -1254,5 +1256,61 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     const jm = p.treatment.interventionDosage?.find((d) => d.type === 'Joint mobilisation');
     expect(jm?.technique).toBe('HVT (thrust)');
+  });
+
+  it('Part 5: default Modality row has 6 pills, Laser shows Low-level / High-intensity, Ultrasound folds Frequency behind + more settings', () => {
+    render(<Harness />);
+    const modBand = screen.getByTestId('treatment-row-Modality');
+
+    // Six default pills in order
+    for (const label of ['Heat / ice', 'Laser', 'Shockwave', 'TENS', 'IFC', 'Ultrasound']) {
+      expect(within(modBand).getByRole('button', { name: label })).toBeTruthy();
+    }
+
+    // Laser shows Low-level / High-intensity (HILT) and Settings (optional)
+    fireEvent.click(within(modBand).getByRole('button', { name: 'Laser' }));
+    fireEvent.click(within(modBand).getByRole('button', { name: 'Add dose for Laser' }));
+    const laserSlot = within(modBand).getByTestId('dose-slot-Laser');
+    expect(within(laserSlot).getByText('Settings (optional)')).toBeTruthy();
+    expect(within(laserSlot).getByRole('button', { name: 'Low-level' })).toBeTruthy();
+    expect(within(laserSlot).getByRole('button', { name: 'High-intensity (HILT)' })).toBeTruthy();
+
+    // Ultrasound shows only Mode initially; Frequency appears after "+ more settings"
+    fireEvent.click(within(modBand).getByRole('button', { name: 'Ultrasound' }));
+    fireEvent.click(within(modBand).getByRole('button', { name: 'Add dose for Ultrasound' }));
+    const usSlot = within(modBand).getByTestId('dose-slot-Ultrasound');
+    expect(within(usSlot).getByRole('button', { name: 'Continuous' })).toBeTruthy();
+    expect(within(usSlot).queryByRole('button', { name: '1 MHz' })).toBeNull();
+    fireEvent.click(within(usSlot).getByRole('button', { name: '+ more settings' }));
+    expect(within(usSlot).getByRole('button', { name: '1 MHz' })).toBeTruthy();
+    expect(within(usSlot).getByRole('button', { name: '3 MHz' })).toBeTruthy();
+
+    // New modality added via search alias ("mrt") gets Duration and Settings (optional)
+    const search = screen.getByPlaceholderText(/search or add a treatment/i);
+    fireEvent.change(search, { target: { value: 'mrt' } });
+    fireEvent.click(screen.getByRole('button', { name: /Matrix Rhythm Therapy \(MRT\)/i }));
+    fireEvent.click(
+      within(modBand).getByRole('button', { name: 'Add dose for Matrix Rhythm Therapy (MRT)' })
+    );
+    const mrtSlot = within(modBand).getByTestId('dose-slot-Matrix Rhythm Therapy (MRT)');
+    expect(within(mrtSlot).getByLabelText('Matrix Rhythm Therapy (MRT) duration')).toBeTruthy();
+    expect(within(mrtSlot).getByText('Settings (optional)')).toBeTruthy();
+    expect(
+      within(mrtSlot).getByLabelText('Matrix Rhythm Therapy (MRT) parameters').hasAttribute(
+        'required'
+      )
+    ).toBe(false);
+  });
+
+  it('Part 5: Ultrasound opens Frequency automatically when a folded group already has a value', () => {
+    const initial = emptyPayloadV14();
+    initial.treatment.interventionDosage = [
+      { category: 'Modality', type: 'Ultrasound', parameters: '1 MHz' },
+    ];
+    render(<Harness initial={initial} />);
+    const usSlot = screen.getByTestId('dose-slot-Ultrasound');
+    expect(within(usSlot).getByRole('button', { name: 'Continuous' })).toBeTruthy();
+    expect(within(usSlot).getByRole('button', { name: '1 MHz' })).toBeTruthy();
+    expect(within(usSlot).queryByRole('button', { name: '+ more settings' })).toBeNull();
   });
 });

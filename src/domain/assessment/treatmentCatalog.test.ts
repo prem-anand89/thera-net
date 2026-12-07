@@ -34,6 +34,28 @@ describe('treatment catalog', () => {
     expect(findTreatment('Spinal Decompression')).toBeUndefined();
   });
 
+  it('uses a 6-pill default Modality row and finds newer modalities by alias', () => {
+    const rows = treatmentRows({ usual: null });
+    const modality = rows.find((r) => r.category === 'Modality')!;
+    expect(modality.items).toEqual([
+      'Heat/ice',
+      'Laser',
+      'Shockwave',
+      'TENS',
+      'IFC',
+      'Ultrasound',
+    ]);
+    expect(searchTreatments('mrt').hits[0]?.full).toBe('Matrix Rhythm Therapy (MRT)');
+    expect(searchTreatments('pemf').hits[0]?.full).toBe('PEMF (pulsed electromagnetic field)');
+    expect(searchTreatments('tecar').hits[0]?.full).toBe('TECAR (diathermy)');
+    expect(searchTreatments('ir').hits[0]?.full).toBe('Infrared (IR)');
+    expect(searchTreatments('mens').hits[0]?.full).toBe('Microcurrent');
+    expect(searchTreatments('theragun').hits[0]?.full).toBe('Theragun');
+    expect(searchTreatments('hydro').hits[0]?.full).toBe('Hydrotherapy');
+    expect(searchTreatments('photobiomodulation').hits[0]?.full).toBe('Laser');
+    expect(searchTreatments('cold laser').hits[0]?.full).toBe('Laser');
+  });
+
   it('shows short labels but keeps typed text as is', () => {
     expect(treatmentLabel('Proprioception/balance training')).toBe('Balance / proprio');
     expect(treatmentLabel('Cupping')).toBe('Cupping');
@@ -65,6 +87,8 @@ describe('usualTreatments and treatmentRows', () => {
     dose('SWD (shortwave diathermy)', 'Modality'),
     dose('Traction / spinal decompression', 'Modality'),
     dose('Heat/ice', 'Modality'),
+    dose('Laser', 'Modality'),
+    dose('Shockwave', 'Modality'),
     dose('Joint mobilisation', 'Manual therapy'),
     dose('Cupping', 'Manual therapy')
   );
@@ -77,7 +101,7 @@ describe('usualTreatments and treatmentRows', () => {
   it('counts each treatment once per note and learns typed treatments', () => {
     const doubled = note(dose('IFC', 'Modality'), dose('IFC', 'Modality'));
     const u = usualTreatments([...Array(USUAL_MIN_NOTES).fill(habit), doubled])!;
-    expect(u['Modality']).toHaveLength(4);
+    expect(u['Modality']).toHaveLength(6);
     expect(u['Manual therapy']).toContain('Cupping');
   });
 
@@ -87,8 +111,10 @@ describe('usualTreatments and treatmentRows', () => {
     const modality = rows.find((r) => r.category === 'Modality')!;
     expect(modality.source).toBe('usual');
     expect(modality.items).toEqual([
-      'IFC',
       'Heat/ice',
+      'Laser',
+      'Shockwave',
+      'IFC',
       'SWD (shortwave diathermy)',
       'Traction / spinal decompression',
     ]);

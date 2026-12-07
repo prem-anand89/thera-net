@@ -454,13 +454,16 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   entry's `full` name is what is saved in `interventionDosage[].type` and printed (never rename one: old notes, the
   duplicate check and "Same as last time" match on it); `short` is the pill label only. Includes SWD (shortwave
   diathermy) and "Traction / spinal decompression" (replaces "Spinal Decompression"; old notes keep their text).
-  Rules: `treatmentRows` (three rows of 4 — Manual, Modalities, Exercise; the Neuro lens, else Cardio, swaps only
-  the Exercise row; a full row of the therapist's habits replaces the defaults, shown in fixed list order),
-  `moreTreatments` (the rest of a category, never what the row shows), `searchTreatments` (names plus clinic
-  shorthand such as IFT, mob, KT, MET; offers a typed add when nothing matches exactly), `usualTreatments` (the
-  therapist's top 4 per category from their latest 50 assessments, counted once per note, only after 10 notes; read
-  from notes on the device, no column), `sameAsLastTime` (the previous assessment's treatments not yet added, dose
-  copied, response cleared). Picker UI (P3 slice 11, `InterventionSection.tsx`): a search / add bar (results show the
+  Rules: `treatmentRows` (Manual and Exercise default to 4 pills; Modality defaults to 6 pills —
+  `Heat/ice, Laser, Shockwave, TENS, IFC, Ultrasound` — via `ROW_SIZE_BY_CATEGORY`; the Neuro lens, else Cardio,
+  swaps only the Exercise row; a full row of the therapist's habits replaces the defaults, shown in fixed list order),
+  `moreTreatments` (the rest of a category, never what the row shows — Modality `+ more` includes SWD, Traction,
+  NMES, Pneumatic compression, plus newer modalities: Matrix Rhythm Therapy (MRT), PEMF, TECAR, Infrared (IR),
+  Microcurrent, Theragun, Hydrotherapy), `searchTreatments` (names plus clinic shorthand such as IFT, mob, KT, MET,
+  mrt, pemf, tecar, ir, mens, theragun, hydro, photobiomodulation, cold laser; offers a typed add when nothing matches
+  exactly), `usualTreatments` (the therapist's top N per category from their latest 50 assessments, counted once per
+  note, only after 10 notes; read from notes on the device, no column), `sameAsLastTime` (the previous assessment's
+  treatments not yet added, dose copied, response cleared). Picker UI (P3 slice 11, `InterventionSection.tsx`): a search / add bar (results show the
   category or "Added"; no exact match offers "Add "<text>" as Manual · Modality · Exercise"; Enter picks the first
   result, Escape clears), the three rows with "+ N more" drawers, "Your usual" / "Neuro lens" / "Cardio lens" under
   the row label, "Same as last time (N)" with Undo on a re-assessment, the selected list with full names and a
@@ -478,9 +481,13 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   grouped by category, never by region; the print names regions only when some picked region differs from the main
   one (`treatmentRegionsDiffer`), and then on every item. Also: `treatmentRegionOptions` (note's regions first, then
   the rest head to foot, then General), `startsOnGeneral` (cardio, gait, transfers), `DURATION_PRESETS` (5–20 min),
-  `MODALITY_SETTINGS` + `toggleSetting` (owner-approved tap-to-fill settings that write into the typed Parameters
-  text: IFC, ultrasound, TENS, SWD, traction, heat/ice, shockwave, laser), `asksContraindicationCheck` (every
-  modality, Manipulation, Dry needling). The settings print on the clinical note when entered. Editor UI (P3 slice
+  `MODALITY_SETTINGS` + `toggleSetting` (tap-to-fill settings that write into the optional typed Parameters text:
+  Heat/ice, Laser [Low-level / High-intensity (HILT)], Shockwave, TENS, IFC [Beat only], Ultrasound [Mode first,
+  Frequency folded], SWD [Mode first, Dose folded], Traction [Area first, Mode folded], TECAR [Capacitive / Resistive],
+  plus typed hints for PEMF and MRT; every modality card keeps dosing simple — Duration, Target / area, and one optional
+  "Settings (optional)" line with only `groups[0]` shown inline and further groups behind `+ more settings`, auto-opened
+  when a folded group already has a value; nothing is required), `asksContraindicationCheck` (every
+  modality, Manipulation, Dry needling, and Joint mobilisation with HVT (thrust)). The settings print on the clinical note when entered. Editor UI (P3 slice
   12): a Better / Same / Worse beside each category heading in "Added today" (the per-treatment response is gone;
   older notes' responses are kept and read through `categoryResponse`); "Response to treatment (whole visit)"; a
   region button on every treatment and exercise line (main region shown when unset, note's regions first, "Other

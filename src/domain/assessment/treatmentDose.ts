@@ -207,22 +207,28 @@ export interface ModalitySettings {
   typedHint?: string;
 }
 
-/** Tap-to-fill modality settings (owner approved, 2026-11-26). They write into the typed Parameters text. */
+/** Tap-to-fill modality settings (owner approved, 2026-11-26; simplified 2026-12-07). They write into the typed Parameters text. */
 export const MODALITY_SETTINGS: Readonly<Record<string, ModalitySettings>> = {
+  'Heat/ice': { groups: [{ label: 'Type', options: ['Hot pack', 'Ice pack', 'Contrast'] }] },
+  Laser: {
+    groups: [{ label: 'Type', options: ['Low-level', 'High-intensity (HILT)'] }],
+    typedHint: 'dose, e.g. 4 J/cm²',
+  },
+  Shockwave: {
+    groups: [{ label: 'Type', options: ['Radial', 'Focused'] }],
+    typedHint: 'shocks and bar, e.g. 2000 shocks, 2 bar',
+  },
+  TENS: { groups: [{ label: 'Mode', options: ['Conventional', 'Acupuncture-like', 'Burst'] }] },
   IFC: {
-    groups: [
-      { label: 'Carrier', options: ['4 kHz'] },
-      { label: 'Beat', options: ['80–150 Hz', '1–10 Hz'] },
-    ],
+    groups: [{ label: 'Beat', options: ['80–150 Hz', '1–10 Hz'] }],
   },
   Ultrasound: {
     groups: [
-      { label: 'Frequency', options: ['1 MHz', '3 MHz'] },
       { label: 'Mode', options: ['Continuous', 'Pulsed 20%'] },
+      { label: 'Frequency', options: ['1 MHz', '3 MHz'] },
     ],
     typedHint: 'intensity, e.g. 1.0 W/cm²',
   },
-  TENS: { groups: [{ label: 'Mode', options: ['Conventional', 'Acupuncture-like', 'Burst'] }] },
   'SWD (shortwave diathermy)': {
     groups: [
       { label: 'Mode', options: ['Continuous', 'Pulsed'] },
@@ -236,12 +242,18 @@ export const MODALITY_SETTINGS: Readonly<Record<string, ModalitySettings>> = {
     ],
     typedHint: '% body weight, e.g. 10% BW',
   },
-  'Heat/ice': { groups: [{ label: 'Type', options: ['Hot pack', 'Ice pack', 'Contrast'] }] },
-  Shockwave: {
-    groups: [{ label: 'Type', options: ['Radial', 'Focused'] }],
-    typedHint: 'shocks and bar, e.g. 2000 shocks, 2 bar',
+  'TECAR (diathermy)': {
+    groups: [{ label: 'Mode', options: ['Capacitive', 'Resistive'] }],
+    typedHint: 'mode and power',
   },
-  Laser: { groups: [], typedHint: 'dose, e.g. 4 J/cm²' },
+  'PEMF (pulsed electromagnetic field)': {
+    groups: [],
+    typedHint: 'intensity and programme',
+  },
+  'Matrix Rhythm Therapy (MRT)': {
+    groups: [],
+    typedHint: 'programme',
+  },
 };
 
 /**

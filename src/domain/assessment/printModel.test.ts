@@ -421,6 +421,32 @@ describe('assessmentPrintModel', () => {
     ]);
   });
 
+  it('keeps older modality print lines unchanged', () => {
+    const p = sample();
+    p.treatment = {
+      interventionDosage: [
+        {
+          category: 'Modality',
+          type: 'IFC',
+          parameters: '4 kHz, 80–150 Hz',
+          duration: '15 min',
+        },
+        {
+          category: 'Modality',
+          type: 'Ultrasound',
+          parameters: '1 MHz, Continuous, 1.0 W/cm²',
+          duration: '5 min',
+        },
+      ],
+    };
+    const tr = section(p, 'treatment');
+    const lines = tr?.rows.find((r) => r.label === 'Modalities')?.lines.map(text);
+    expect(lines).toEqual([
+      'IFC — 15 min, 4 kHz, 80–150 Hz',
+      'Ultrasound — 5 min, 1 MHz, Continuous, 1.0 W/cm²',
+    ]);
+  });
+
   it('treatment: exercise lines, regions only when one differs, responses per category and visit', () => {
     const p = sample();
     p.chiefComplaint.anatomicalRegion = 'Knee';

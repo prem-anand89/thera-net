@@ -92,9 +92,6 @@ export const TREATMENT_CATALOG: readonly TreatmentEntry[] = [
     aliases: ['epley', 'semont', 'lempert', 'bppv'],
   },
 
-  { full: 'Ultrasound', short: 'Ultrasound', category: P, aliases: ['us', 'ust'] },
-  { full: 'TENS', short: 'TENS', category: P, aliases: [] },
-  { full: 'IFC', short: 'IFC', category: P, aliases: ['ift', 'interferential'] },
   {
     full: 'Heat/ice',
     short: 'Heat / ice',
@@ -102,13 +99,21 @@ export const TREATMENT_CATALOG: readonly TreatmentEntry[] = [
     aliases: ['hot pack', 'moist heat', 'cryo', 'ice', 'cold', 'heat'],
   },
   {
+    full: 'Laser',
+    short: 'Laser',
+    category: P,
+    aliases: ['lllt', 'hilt', 'photobiomodulation', 'cold laser'],
+  },
+  { full: 'Shockwave', short: 'Shockwave', category: P, aliases: ['eswt', 'shock'] },
+  { full: 'TENS', short: 'TENS', category: P, aliases: [] },
+  { full: 'IFC', short: 'IFC', category: P, aliases: ['ift', 'interferential'] },
+  { full: 'Ultrasound', short: 'Ultrasound', category: P, aliases: ['us', 'ust'] },
+  {
     full: 'SWD (shortwave diathermy)',
     short: 'SWD',
     category: P,
     aliases: ['swd', 'shortwave', 'diathermy'],
   },
-  { full: 'Laser', short: 'Laser', category: P, aliases: ['lllt', 'hilt'] },
-  { full: 'Shockwave', short: 'Shockwave', category: P, aliases: ['eswt', 'shock'] },
   {
     full: 'Traction / spinal decompression',
     short: 'Traction / decompression',
@@ -126,6 +131,48 @@ export const TREATMENT_CATALOG: readonly TreatmentEntry[] = [
     short: 'Pneumatic compression',
     category: P,
     aliases: ['ipc', 'compression pump'],
+  },
+  {
+    full: 'Matrix Rhythm Therapy (MRT)',
+    short: 'Matrix Rhythm (MRT)',
+    category: P,
+    aliases: ['mrt', 'matrix', 'matrix rhythm'],
+  },
+  {
+    full: 'PEMF (pulsed electromagnetic field)',
+    short: 'PEMF',
+    category: P,
+    aliases: ['pemf', 'magnetotherapy', 'magnetic', 'pulsed electromagnetic'],
+  },
+  {
+    full: 'TECAR (diathermy)',
+    short: 'TECAR',
+    category: P,
+    aliases: ['tecar', 'cret', 'radiofrequency', 'rf', 'capacitive', 'resistive'],
+  },
+  {
+    full: 'Infrared (IR)',
+    short: 'Infrared (IR)',
+    category: P,
+    aliases: ['ir', 'infrared', 'heat lamp'],
+  },
+  {
+    full: 'Microcurrent',
+    short: 'Microcurrent',
+    category: P,
+    aliases: ['mens', 'micro current', 'microcurrent therapy'],
+  },
+  {
+    full: 'Theragun',
+    short: 'Theragun',
+    category: P,
+    aliases: ['theragun', 'percussion', 'massage gun', 'percussive', 'vibration'],
+  },
+  {
+    full: 'Hydrotherapy',
+    short: 'Hydrotherapy',
+    category: P,
+    aliases: ['hydro', 'whirlpool', 'aquatic', 'pool'],
   },
 
   {
@@ -330,9 +377,15 @@ export function treatmentLabel(full: string): string {
 
 export const ROW_SIZE = 4;
 
+export const ROW_SIZE_BY_CATEGORY: Readonly<Record<TreatmentCategory, number>> = {
+  [M]: 4,
+  [P]: 6,
+  [E]: 4,
+};
+
 export const DEFAULT_ROWS: Readonly<Record<TreatmentCategory, readonly string[]>> = {
   [M]: ['Joint mobilisation', 'MFR', 'Taping/KT', 'Dry needling'],
-  [P]: ['Heat/ice', 'TENS', 'IFC', 'Ultrasound'],
+  [P]: ['Heat/ice', 'Laser', 'Shockwave', 'TENS', 'IFC', 'Ultrasound'],
   [E]: [
     'Strengthening (general)',
     'ROM exercises',
@@ -408,7 +461,7 @@ export function usualTreatments(
   for (const cat of TREATMENT_CATEGORIES) {
     out[cat] = [...counts[cat].entries()]
       .sort((a, b) => b[1] - a[1] || catalogOrder(a[0], b[0]))
-      .slice(0, ROW_SIZE)
+      .slice(0, ROW_SIZE_BY_CATEGORY[cat])
       .map(([name]) => name);
   }
   return out;
@@ -433,7 +486,7 @@ export function treatmentRows(opts: {
       return { category, items: [...CARDIO_EXERCISE_ROW], source: 'cardio' as const };
     }
     const habits = opts.usual?.[category] ?? [];
-    if (habits.length >= ROW_SIZE) {
+    if (habits.length >= ROW_SIZE_BY_CATEGORY[category]) {
       return { category, items: [...habits].sort(catalogOrder), source: 'usual' as const };
     }
     return { category, items: [...DEFAULT_ROWS[category]], source: 'default' as const };
