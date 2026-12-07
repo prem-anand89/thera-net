@@ -146,7 +146,6 @@ export function FinishSettingUpCard({
         <SetupActionSheet
           sheet={activeSheet}
           onClose={() => setActiveSheet(null)}
-          onTickHours={() => setup.setManualDone('clinic-hours', true)}
         />
       )}
     </section>

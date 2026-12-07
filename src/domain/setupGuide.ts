@@ -54,6 +54,8 @@ export interface SetupSignals {
   registrationReady?: boolean;
   /** Clinic logo or authorised signature uploaded (F1). */
   logoAndSignatureReady?: boolean;
+  /** Clinic hours confirmed or saved (`Boolean(clinic.hoursConfirmedAt)`). */
+  clinicHoursSet?: boolean;
 }
 
 export type SetupStepLink =
@@ -203,6 +205,7 @@ export function buildSetupSteps(
     sheet: 'hours',
     link: { kind: 'settings', tab: 'booking' },
     action: 'Check hours',
+    auto: (s) => Boolean(s.clinicHoursSet),
   });
 
   if (!ownerTreats && !hasTherapist) {

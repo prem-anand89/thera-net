@@ -88,13 +88,13 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
     setForm((f) => ({ ...f, ...patch }));
   }
 
-  async function save(): Promise<boolean> {
+  async function save(extra?: Partial<Clinic>): Promise<boolean> {
     setError(null);
     setBusy(true);
     try {
       const current = await repos.clinics.get(clinic.id);
       if (!current) throw new Error('Clinic not found');
-      await repos.clinics.put({ ...current, ...form, updatedAt: new Date().toISOString() });
+      await repos.clinics.put({ ...current, ...form, ...extra, updatedAt: new Date().toISOString() });
       setSavedOverlay(form);
       setSaved(true);
       setJustSaved(true);
@@ -115,7 +115,7 @@ export function useClinicSectionForm<F extends Partial<Clinic>>(
   /** Writes one field immediately (e.g. a switch, dropdown, or asset upload) and
    *  folds it into local state so the dirty check doesn't flag it as an
    *  unsaved edit — it's already persisted. */
-  async function saveFieldNow(patch: Partial<F>, key?: string): Promise<boolean> {
+  async function saveFieldNow(patch: Partial<F> | Partial<Clinic>, key?: string): Promise<boolean> {
     setError(null);
     setBusy(true);
     try {

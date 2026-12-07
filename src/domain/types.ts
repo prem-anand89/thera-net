@@ -201,6 +201,8 @@ export interface Clinic {
    * Null / absent falls back to `Boolean(hasPartner && partnerCollects)`.
    */
   ipBilledByPartner?: boolean | null;
+  /** Set when the owner confirms or saves clinic hours in Settings or the setup sheet (`clinics.hours_confirmed_at`). */
+  hoursConfirmedAt?: string | null;
   /** Set when the admin finishes the post–create-clinic setup wizard (team + catalog). */
   onboardingCompletedAt?: string | null;
   /** "Do your patients pay you?" from onboarding. False = the hospital bills them or the service is free (services at 0). Absent = true. */

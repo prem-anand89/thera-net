@@ -29,12 +29,9 @@ const NOOP_DIRTY = () => {};
 export function SetupActionSheet({
   sheet,
   onClose,
-  onTickHours,
 }: {
   sheet: SetupSheetId;
   onClose: () => void;
-  /** Called when the user clicks Save or Done in the clinic hours sheet. */
-  onTickHours: () => Promise<void>;
 }) {
   if (sheet === 'password') {
     return <ChangePasswordDialog isFirstPassword onClose={onClose} />;
@@ -43,7 +40,7 @@ export function SetupActionSheet({
   if (sheet === 'upi') return <UpiSheet onClose={onClose} />;
   if (sheet === 'registration') return <RegistrationSheet onClose={onClose} />;
   if (sheet === 'branding') return <BrandingSheet onClose={onClose} />;
-  if (sheet === 'hours') return <ClinicHoursSheet onClose={onClose} onTickHours={onTickHours} />;
+  if (sheet === 'hours') return <ClinicHoursSheet onClose={onClose} />;
   return null;
 }
 
@@ -508,46 +505,38 @@ type HoursFields = Pick<
   'bookingStartHour' | 'bookingEndHour' | 'operatingHours' | 'staffBookingBufferHours' | 'closedWeekdays'
 >;
 
-function ClinicHoursSheet({
-  onClose,
-  onTickHours,
-}: {
-  onClose: () => void;
-  onTickHours: () => Promise<void>;
-}) {
-  const { form, set, save, dirty, busy, error, setError } = useClinicSectionForm<HoursFields>(
-    (c) => ({
-      bookingStartHour: c.bookingStartHour ?? 9,
-      bookingEndHour: c.bookingEndHour ?? 17,
-      ...(c.operatingHours ? { operatingHours: c.operatingHours } : {}),
-      staffBookingBufferHours: c.staffBookingBufferHours ?? 3,
-      closedWeekdays: c.closedWeekdays ?? [],
-    }),
-    NOOP_DIRTY
-  );
+function ClinicHoursSheet({ onClose }: { onClose: () => void }) {
+  const { form, set, save, saveFieldNow, dirty, busy, error, setError } =
+    useClinicSectionForm<HoursFields>(
+      (c) => ({
+        bookingStartHour: c.bookingStartHour ?? 9,
+        bookingEndHour: c.bookingEndHour ?? 17,
+        ...(c.operatingHours ? { operatingHours: c.operatingHours } : {}),
+        staffBookingBufferHours: c.staffBookingBufferHours ?? 3,
+        closedWeekdays: c.closedWeekdays ?? [],
+      }),
+      NOOP_DIRTY
+    );
   const [hoursProblem, setHoursProblem] = useState<string | null>(null);
-  const [ticking, setTicking] = useState(false);
 
   async function handlePrimary() {
     setError(null);
+    const now = new Date().toISOString();
     if (dirty) {
       if (hoursProblem) {
         setError(hoursProblem);
         return;
       }
-      const ok = await save();
+      const ok = await save({ hoursConfirmedAt: now });
+      if (!ok) return;
+    } else {
+      const ok = await saveFieldNow({ hoursConfirmedAt: now });
       if (!ok) return;
     }
-    setTicking(true);
-    try {
-      await onTickHours();
-      onClose();
-    } finally {
-      setTicking(false);
-    }
+    onClose();
   }
 
-  const isBusy = busy || ticking;
+  const isBusy = busy;
 
   return (
     <SheetFrame

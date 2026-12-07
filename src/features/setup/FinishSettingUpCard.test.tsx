@@ -96,4 +96,14 @@ describe('FinishSettingUpCard (F1)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check hours' }));
     expect(onOpenSheet).toHaveBeenCalledWith('hours');
   });
+
+  it('shows clinic-hours done with no Check hours button when clinicHoursSet is true, and open when false', () => {
+    mockSignals = { ...mockSignals, clinicHoursSet: true };
+    const { rerender } = render(<FinishSettingUpCard clinicId="c1" isAdmin />);
+    expect(screen.queryByRole('button', { name: 'Check hours' })).toBeNull();
+
+    mockSignals = { ...mockSignals, clinicHoursSet: false };
+    rerender(<FinishSettingUpCard clinicId="c1" isAdmin />);
+    expect(screen.getByRole('button', { name: 'Check hours' })).toBeInTheDocument();
+  });
 });

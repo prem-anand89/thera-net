@@ -884,7 +884,7 @@ export function ClinicHoursSection({
       setError(hoursProblem);
       return;
     }
-    await save();
+    await save({ hoursConfirmedAt: new Date().toISOString() });
   }
 
   return (

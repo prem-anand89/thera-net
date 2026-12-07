@@ -4,7 +4,6 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { db } from '@/lib/db';
-import { completedStepsKey } from '@/domain/setupGuide';
 
 const clinicPut = vi.fn(async (_row: unknown) => undefined);
 const therapistPut = vi.fn(async (_row: unknown) => undefined);
@@ -97,7 +96,7 @@ afterEach(() => {
 describe('SetupActionSheet (F2)', () => {
   it('address sheet saves formatted address + phone and returns to Workspace', async () => {
     const onClose = vi.fn();
-    render(<SetupActionSheet sheet="address" onClose={onClose} onTickHours={vi.fn()} />);
+    render(<SetupActionSheet sheet="address" onClose={onClose} />);
 
     fireEvent.change(screen.getByLabelText('Street / Building'), { target: { value: '12 Gandhi Road' } });
     fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Erode' } });
@@ -114,7 +113,7 @@ describe('SetupActionSheet (F2)', () => {
 
   it('UPI sheet validates VPA, saves upiVpa with upiQrEnabled=true, and returns to Workspace', async () => {
     const onClose = vi.fn();
-    render(<SetupActionSheet sheet="upi" onClose={onClose} onTickHours={vi.fn()} />);
+    render(<SetupActionSheet sheet="upi" onClose={onClose} />);
 
     fireEvent.change(screen.getByRole('textbox', { name: 'UPI ID' }), { target: { value: 'not-a-vpa' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -134,7 +133,7 @@ describe('SetupActionSheet (F2)', () => {
 
   it('registration sheet saves qualification and registrationNo on the owner therapist row', async () => {
     const onClose = vi.fn();
-    render(<SetupActionSheet sheet="registration" onClose={onClose} onTickHours={vi.fn()} />);
+    render(<SetupActionSheet sheet="registration" onClose={onClose} />);
 
     await waitFor(() => expect(screen.getByLabelText('Registration number')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Qualification (optional)'), { target: { value: 'MPT (Ortho)' } });
@@ -150,64 +149,46 @@ describe('SetupActionSheet (F2)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('clinic hours sheet shows Done when unchanged, ticks clinic-hours in db.meta, and stays ticked after reload', async () => {
+  it('clinic hours sheet shows Done when unchanged, stamps hoursConfirmedAt on clinic, and closes', async () => {
     const onClose = vi.fn();
-    const persistHoursTick = async () => {
-      const key = completedStepsKey('c1');
-      const existing = await db.meta.get(key);
-      const ids = new Set<string>(existing ? (JSON.parse(existing.value) as string[]) : []);
-      ids.add('clinic-hours');
-      await db.meta.put({ key, value: JSON.stringify([...ids]) });
-    };
+    render(<SetupActionSheet sheet="hours" onClose={onClose} />);
 
-    const { unmount } = render(
-      <SetupActionSheet sheet="hours" onClose={onClose} onTickHours={persistHoursTick} />
-    );
-
-    const primary = screen.getByRole('button', { name: 'Done' });
-    fireEvent.click(primary);
-
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    expect(clinicPut).not.toHaveBeenCalled();
-
-    // Simulate reload: unmount and read db.meta fresh.
-    unmount();
-    const stored = await db.meta.get(completedStepsKey('c1'));
-    expect(stored).toBeDefined();
-    expect(JSON.parse(stored!.value)).toContain('clinic-hours');
-  });
-
-  it('clinic hours sheet switches to Save when open days change, saves clinic, ticks hours, and closes', async () => {
-    const onClose = vi.fn();
-    const onTickHours = vi.fn(async () => undefined);
-    render(<SetupActionSheet sheet="hours" onClose={onClose} onTickHours={onTickHours} />);
-
-    // Toggle Sunday open (was closed in mockClinic.closedWeekdays: [0]).
-    fireEvent.click(screen.getByRole('button', { name: /Sun/i }));
-    const saveBtn = screen.getByRole('button', { name: 'Save' });
-    fireEvent.click(saveBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     await waitFor(() => expect(clinicPut).toHaveBeenCalledTimes(1));
-    expect(clinicPut.mock.calls[0][0]).toMatchObject({ closedWeekdays: [] });
-    expect(onTickHours).toHaveBeenCalledTimes(1);
+    expect(typeof (clinicPut.mock.calls[0][0] as { hoursConfirmedAt?: unknown }).hoursConfirmedAt).toBe('string');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('every sheet can be closed for later without saving or ticking (X, Not now, backdrop)', async () => {
+  it('clinic hours sheet switches to Save when open days change, stamps hoursConfirmedAt in the same clinic write, and closes', async () => {
     const onClose = vi.fn();
-    const onTickHours = vi.fn();
-    const { container } = render(<SetupActionSheet sheet="hours" onClose={onClose} onTickHours={onTickHours} />);
+    render(<SetupActionSheet sheet="hours" onClose={onClose} />);
+
+    // Toggle Sunday open (was closed in mockClinic.closedWeekdays: [0]).
+    fireEvent.click(screen.getByRole('button', { name: /Sun/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(clinicPut).toHaveBeenCalledTimes(1));
+    const saved = clinicPut.mock.calls[0][0] as { closedWeekdays: number[]; hoursConfirmedAt?: string };
+    expect(saved.closedWeekdays).toEqual([]);
+    expect(typeof saved.hoursConfirmedAt).toBe('string');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('every sheet can be closed for later without saving or stamping (X, Not now, backdrop)', async () => {
+    const onClose = vi.fn();
+    const { container } = render(<SetupActionSheet sheet="hours" onClose={onClose} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Not now/ }));
     expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.click(container.querySelector('.fixed.inset-0') as HTMLElement);
     expect(onClose).toHaveBeenCalledTimes(3);
-    expect(onTickHours).not.toHaveBeenCalled();
+    expect(clinicPut).not.toHaveBeenCalled();
   });
 
   it('password sheet renders Set a password dialog', () => {
-    render(<SetupActionSheet sheet="password" onClose={vi.fn()} onTickHours={vi.fn()} />);
+    render(<SetupActionSheet sheet="password" onClose={vi.fn()} />);
     expect(screen.getByRole('heading', { name: 'Set a password' })).toBeInTheDocument();
   });
 });

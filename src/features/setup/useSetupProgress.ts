@@ -118,6 +118,7 @@ export function useSetupProgress(clinicId: string): SetupState | undefined {
     upiReady,
     registrationReady: Boolean(myTherapist?.registrationNo?.trim()),
     logoAndSignatureReady: Boolean(clinic?.logoPath || clinic?.signaturePath),
+    clinicHoursSet: Boolean(clinic?.hoursConfirmedAt),
   };
   const steps = buildSetupSteps(
     seatLimited,

@@ -28,6 +28,7 @@ const none: SetupSignals = {
   upiReady: false,
   registrationReady: false,
   logoAndSignatureReady: false,
+  clinicHoursSet: false,
 };
 
 const established: SetupSignals = {
@@ -43,6 +44,7 @@ const established: SetupSignals = {
   upiReady: true,
   registrationReady: true,
   logoAndSignatureReady: true,
+  clinicHoursSet: true,
 };
 
 describe('setup meta keys', () => {
@@ -155,11 +157,16 @@ describe('buildSetupSteps & summarizeSetup (F1)', () => {
     expect(p0.total).toBe(6);
     expect(p0.next?.id).toBe('log-visit');
 
-    const pDone = summarizeSetup(steps, established, new Set(['clinic-hours']));
+    const pDone = summarizeSetup(steps, established, new Set());
     expect(pDone.allDone).toBe(true);
     expect(pDone.done).toBe(6);
     expect(pDone.total).toBe(6);
     expect(pDone.next).toBeNull();
+
+    // clinic-hours follows clinicHoursSet directly (not db.meta manual ticks)
+    const pHoursOpen = summarizeSetup(steps, { ...established, clinicHoursSet: false }, new Set());
+    expect(pHoursOpen.allDone).toBe(false);
+    expect(pHoursOpen.steps.find((s) => s.id === 'clinic-hours')?.status).toBe('next');
   });
 });
 

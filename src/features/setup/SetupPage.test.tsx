@@ -53,7 +53,7 @@ describe('SetupPage', () => {
   it('lets an admin tick a manual step', () => {
     render(<SetupPage />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Mark done' })[0]);
-    expect(setManualDone).toHaveBeenCalledWith('clinic-hours', true);
+    expect(setManualDone).toHaveBeenCalledWith('clinical-notes', true);
   });
 
   it('tells non-admins setup is done by the admin', () => {
