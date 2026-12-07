@@ -10,6 +10,7 @@ import { LockedSectionNotice } from '@/features/settings/settingsShared';
 import { clinicalDateFor } from '@/domain/assessment/clinicalPicture';
 import { outcomeLine } from '@/domain/assessment/outcomes';
 import { clinicTimezone } from '@/domain/clinicRegion';
+import { editedAfterCompletionLine } from '@/domain/notePrintTitle';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
@@ -188,6 +189,7 @@ export function SessionLogContent({
   partnerLogoUrl: string | null;
   signatureUrl: string | null;
 }) {
+  const zone = clinicTimezone(clinic);
   return (
     <div className="doc-paper mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
       <PrintLetterhead
@@ -242,6 +244,17 @@ export function SessionLogContent({
                             (edited {formatDateDMY(editedDate)})
                           </span>
                         )}
+                        {(() => {
+                          const editedLine = editedAfterCompletionLine(note.editedAfterCompletionAt, zone);
+                          return editedLine ? (
+                            <span
+                              data-testid="session-log-edited-after-completion"
+                              className="block text-[10px] text-[var(--muted)]"
+                            >
+                              {editedLine}
+                            </span>
+                          ) : null;
+                        })()}
                       </td>
                       <td className="py-1 pr-2 text-[var(--ink)]">
                         {therapistById.get(note.therapistId)?.name ?? '—'}

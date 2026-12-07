@@ -20,6 +20,8 @@ import {
 } from '@/domain/types';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { publicLogoUrl } from '@/lib/supabase';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { editedAfterCompletionLine } from '@/domain/notePrintTitle';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { clinicToday } from '@/features/hep/useHepData';
 import { hasPrintableBodyMarks, PrintBodyMap } from './PrintBodyMap';
@@ -622,6 +624,17 @@ export function AssessmentPrintDocument({
           </div>
           <span className="text-[10.5px] text-[var(--muted)]">{dateStr}</span>
         </div>
+        {(() => {
+          const editedLine = editedAfterCompletionLine(note.editedAfterCompletionAt, clinicTimezone(clinic));
+          return editedLine ? (
+            <p
+              data-testid="note-edited-after-completion"
+              className="mt-1 text-[10px] text-[var(--muted)]"
+            >
+              {editedLine}
+            </p>
+          ) : null;
+        })()}
 
         {/* 5-column patient strip */}
         <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[var(--border)] bg-[var(--paper)] px-3.5 py-2.5 text-[11px] sm:grid-cols-5 print:grid-cols-5">

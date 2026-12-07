@@ -11,8 +11,9 @@ import { dmy } from '@/domain/assessment/sentences/secondary';
 import { publicLogoUrl } from '@/lib/supabase';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
+import { clinicTimezone } from '@/domain/clinicRegion';
 import { PAYLOAD_VERSION_V14 } from '@/domain/assessment/payload';
-import { notePrintTitle } from '@/domain/notePrintTitle';
+import { editedAfterCompletionLine, notePrintTitle } from '@/domain/notePrintTitle';
 import { clinicToday } from '@/features/hep/useHepData';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { AssessmentPrintDocument } from './assessment/print/AssessmentPrintDocument';
@@ -143,6 +144,7 @@ export function NoteContent({
           payload.screening.yellowFlags[f] === 'significant-concern'
       )
     : [];
+  const editedLine = editedAfterCompletionLine(note.editedAfterCompletionAt, clinicTimezone(clinic));
 
   return (
     <div className="doc-paper mx-auto max-w-3xl bg-[var(--surface)] p-8 print:max-w-none print:p-0">
@@ -185,6 +187,14 @@ export function NoteContent({
           >
             {note.status === 'completed' ? 'COMPLETED' : note.status.toUpperCase()}
           </p>
+          {editedLine && (
+            <p
+              data-testid="note-edited-after-completion"
+              className="mt-1 text-[11px] text-[var(--muted)]"
+            >
+              {editedLine}
+            </p>
+          )}
         </div>
       </section>
 

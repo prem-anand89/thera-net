@@ -3,7 +3,19 @@
  * and date, so two assessments of one patient never overwrite each other and a shared file says what it is.
  * e.g. "Sulochana - 12314 - Initial Assessment - 27 Nov 2026".
  */
+import { dateInZone } from './assessment/clinicalPicture';
 import { dmy } from './assessment/sentences/secondary';
+
+/** Quiet print line when a completed note was reopened and edited; null when unset or invalid. */
+export function editedAfterCompletionLine(
+  editedAfterCompletionAt: string | null | undefined,
+  timeZone: string
+): string | null {
+  if (!editedAfterCompletionAt) return null;
+  const parsed = new Date(editedAfterCompletionAt);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return `Edited after completion on ${dmy(dateInZone(parsed, timeZone))}`;
+}
 
 export function notePrintTitle(opts: {
   patientName: string;

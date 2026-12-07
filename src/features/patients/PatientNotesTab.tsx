@@ -7,6 +7,7 @@ import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { noteSummary, type HeaderNoteAction } from '@/domain/noteEntry';
 import type { ConsultationNote, ConsultationNoteStatus } from '@/domain/types';
+import { isNoteReopened } from '@/services/consultationNoteService';
 
 const STATUS_PILL: Record<ConsultationNoteStatus, { tone: 'green' | 'amber' | 'slate'; label: string }> = {
   draft: { tone: 'amber', label: 'Draft' },
@@ -173,7 +174,7 @@ export function PatientNotesTab({
                   to="/patients/$patientId/notes/$noteId"
                   params={{ patientId, noteId: n.id }}
                   search={backSearch}
-                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--paper)] tab:grid-cols-[4.5rem_7rem_minmax(0,1fr)_9rem_6rem]"
+                  className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm hover:bg-[var(--paper)] tab:grid-cols-[4.5rem_7rem_minmax(0,1fr)_9rem_minmax(6rem,auto)]"
                 >
                   <span className="font-num text-[var(--ink)]">{noteDate(n.updatedAt)}</span>
                   <span className="justify-self-start">
@@ -186,8 +187,9 @@ export function PatientNotesTab({
                     {summary || 'No summary'}
                   </span>
                   <span className="truncate text-xs text-[var(--muted)]">{therapistName(n.therapistId)}</span>
-                  <span className="justify-self-end tab:justify-self-start">
+                  <span className="flex flex-wrap items-center justify-end gap-1 justify-self-end tab:justify-start tab:justify-self-start">
                     <Pill tone={STATUS_PILL[n.status].tone}>{STATUS_PILL[n.status].label}</Pill>
+                    {isNoteReopened(n) && <Pill tone="amber">Reopened</Pill>}
                   </span>
                 </Link>
               </li>

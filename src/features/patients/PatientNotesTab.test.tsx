@@ -99,6 +99,43 @@ describe('PatientNotesTab', () => {
     expect(screen.getByRole('link', { name: 'View session log' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Insurer packet' })).toBeInTheDocument();
   });
+
+  it('shows a Reopened chip next to Completed only while reopenedAt is set (both assessment and session rows)', () => {
+    const mixed = [
+      note('a-reopen', {
+        updatedAt: '2026-12-07T09:00:00Z',
+        assessmentPayload: assessmentPayload(),
+        reopenedAt: '2026-12-07T09:00:00Z',
+      }),
+      note('s-reopen', {
+        noteMode: 'session',
+        updatedAt: '2026-12-06T09:00:00Z',
+        assessmentPayload: sessionPayload(),
+        reopenedAt: '2026-12-06T09:00:00Z',
+      }),
+      note('a-locked', {
+        updatedAt: '2026-12-05T09:00:00Z',
+        assessmentPayload: assessmentPayload(),
+        reopenedAt: null,
+      }),
+      note('s-draft', {
+        noteMode: 'session',
+        status: 'draft',
+        updatedAt: '2026-12-04T09:00:00Z',
+      }),
+    ];
+    render(<PatientNotesTab {...base} notes={mixed} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(4);
+    expect(within(rows[0]).getByText('Completed')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('Reopened')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Completed')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('Reopened')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Completed')).toBeInTheDocument();
+    expect(within(rows[2]).queryByText('Reopened')).toBeNull();
+    expect(within(rows[3]).getByText('Draft')).toBeInTheDocument();
+    expect(within(rows[3]).queryByText('Reopened')).toBeNull();
+  });
 });
 
 describe('PatientViewTabs Notes tab', () => {

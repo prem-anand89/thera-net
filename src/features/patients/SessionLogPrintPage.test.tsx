@@ -137,3 +137,32 @@ describe('buildSessionLog dates (A5, A8)', () => {
     expect(log.sessions[1].clinicalDate).toBe('2026-11-30');
   });
 });
+
+describe('SessionLogContent edited-after-completion print line (Part 5)', () => {
+  it('prints "Edited after completion on <clinic-zone date>" only for stamped session notes', () => {
+    const nyClinic = { id: 'c1', name: 'NY Clinic', timezone: 'America/New_York' } as unknown as Clinic;
+    const edited = sessionNote('s-edited', '2026-12-01T15:00:00Z', visitPayload, {
+      // 02:00 UTC on 9 Dec 2026 = 21:00 on 8 Dec 2026 in America/New_York
+      editedAfterCompletionAt: '2026-12-09T02:00:00Z',
+    });
+    const plain = sessionNote('s-plain', '2026-12-02T15:00:00Z', visitPayload, {
+      editedAfterCompletionAt: null,
+    });
+    const log = buildSessionLog([edited, plain], [therapist], undefined, 'America/New_York');
+    render(
+      <SessionLogContent
+        patient={patient}
+        clinic={nyClinic}
+        sessions={log.sessions}
+        therapistById={log.therapistById}
+        treatingTherapists={log.treatingTherapists}
+        logoUrl={null}
+        partnerLogoUrl={null}
+        signatureUrl={null}
+      />
+    );
+    const lines = screen.getAllByTestId('session-log-edited-after-completion');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toHaveTextContent('Edited after completion on 8 Dec 2026');
+  });
+});
