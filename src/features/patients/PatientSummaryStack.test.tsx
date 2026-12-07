@@ -45,7 +45,13 @@ function program(items: unknown[]) {
 
 function note(hepNames: string[]) {
   const p = emptyPayloadV14('enr-1');
-  p.hep = { exercises: hepNames.map((name) => ({ name })) };
+  p.treatment.interventionDosage = [
+    {
+      category: 'Therapeutic exercise' as const,
+      type: 'Strengthening (general)',
+      exercises: hepNames.map((name) => ({ name, home: {} })),
+    },
+  ];
   notePayload.value = p;
 }
 
