@@ -706,8 +706,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
 
     const grid = exSets.parentElement?.parentElement;
     expect(grid?.className).toContain('grid-cols-3');
-    expect(exName.parentElement?.parentElement?.className).toContain('col-span-3');
-    expect(exName.parentElement?.parentElement?.className).toContain('tab:col-span-1');
     expect(exLoad.parentElement?.className).toContain('col-span-3');
     expect(exLoad.parentElement?.className).toContain('tab:col-span-1');
 
@@ -724,7 +722,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(suggestions.className).not.toContain('absolute');
     expect(suggestions.className).not.toContain('z-20');
 
-    // + Home and exercise remove button meet min-h-8 inside ml-auto shrink-0 group
+    // Add to HEP and exercise remove button meet min-h-8
     const exLine = screen.getByTestId('exercise-line-Strengthening (general)-0');
     const addHomeBtn = within(exLine).getByRole('button', { name: 'Add to HEP' });
     const removeExBtn = within(exLine).getByRole('button', {
@@ -732,8 +730,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     });
     expect(addHomeBtn.className).toContain('min-h-8');
     expect(removeExBtn.className).toContain('min-h-8');
-    expect(addHomeBtn.parentElement?.className).toContain('ml-auto');
-    expect(addHomeBtn.parentElement?.className).toContain('shrink-0');
+    expect(removeExBtn.className).toContain('shrink-0');
 
     // RPE spans two columns; Assistance starts folded behind "+ Assistance" (Slice 4b C8) and spans two columns when opened
     const rpeGroup = screen.getByRole('group', { name: 'Strengthening (general) RPE' });
@@ -784,13 +781,19 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
     expect(headings).toEqual(['Treatment today', 'Added today', 'Response & load', 'Notes']);
 
-    // No inner rounded-xl bordered cards
-    expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
+    // Only exercise cards (and the dashed "+ Exercise" button) use rounded-xl border
+    const nonExerciseCards = Array.from(container.querySelectorAll('[class*="rounded-xl border"]')).filter(
+      (el) =>
+        el.tagName !== 'BUTTON' &&
+        !(el.getAttribute('data-testid') ?? '').startsWith('exercise-line-'),
+    );
+    expect(nonExerciseCards).toHaveLength(0);
 
-    // No non-button elements using a bg-[var(--paper)] panel background
+    // Only exercise cards use a bg-[var(--paper)] panel background
     const paperPanels = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).filter(
       (el) =>
         el.tagName !== 'BUTTON' &&
+        !(el.getAttribute('data-testid') ?? '').startsWith('exercise-line-') &&
         el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
     );
     expect(paperPanels).toHaveLength(0);
@@ -993,5 +996,76 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
       romLimit: '0–90°',
     });
     expect(screen.queryByTestId('load-management-last')).toBeNull();
+  });
+
+  it('renders three exercises as separate cards with badges 1 to 3, marks only the HEP card, shows a static pill when read-only, and keeps every field visible at 390px', () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 390 });
+    try {
+      const initial = emptyPayloadV14();
+      initial.treatment.interventionDosage = [
+        {
+          category: 'Therapeutic exercise',
+          type: 'Strengthening (general)',
+          exercises: [
+            { name: 'Quad sets', sets: 3, reps: 10 },
+            { name: 'Glute bridge', sets: 3, reps: 12, hold: 5, load: 'Band', home: { frequency: 'Daily', cue: 'Squeeze' } },
+            { name: 'Clamshells', sets: 2, reps: 15 },
+          ],
+        },
+      ];
+
+      const { rerender } = render(<Harness initial={initial} />);
+
+      const c0 = screen.getByTestId('exercise-line-Strengthening (general)-0');
+      const c1 = screen.getByTestId('exercise-line-Strengthening (general)-1');
+      const c2 = screen.getByTestId('exercise-line-Strengthening (general)-2');
+
+      // Three separate cards with badges 1, 2, 3
+      expect(within(c0).getByTestId('exercise-badge-Strengthening (general)-0').textContent).toBe('1');
+      expect(within(c1).getByTestId('exercise-badge-Strengthening (general)-1').textContent).toBe('2');
+      expect(within(c2).getByTestId('exercise-badge-Strengthening (general)-2').textContent).toBe('3');
+      for (const card of [c0, c1, c2]) {
+        expect(card.className).toContain('rounded-xl');
+        expect(card.className).toContain('bg-[var(--paper)]');
+      }
+
+      // Only the marked card gets "✓ For HEP" and the teal left edge
+      expect(within(c0).getByRole('button', { name: 'Add to HEP' })).toBeTruthy();
+      expect(within(c0).queryByRole('button', { name: '✓ For HEP' })).toBeNull();
+      expect(c0.className).not.toContain('border-l-[var(--teal)]');
+
+      expect(within(c1).getByRole('button', { name: '✓ For HEP' })).toBeTruthy();
+      expect(c1.className).toContain('border-l-[var(--teal)]');
+
+      expect(within(c2).getByRole('button', { name: 'Add to HEP' })).toBeTruthy();
+      expect(c2.className).not.toContain('border-l-[var(--teal)]');
+
+      // Every field is present on the marked card at phone width (390px)
+      expect(within(c1).getByLabelText('Strengthening (general) exercise 2 name')).toBeTruthy();
+      expect(within(c1).getByLabelText('Strengthening (general) exercise 2 sets')).toBeTruthy();
+      expect(within(c1).getByLabelText('Strengthening (general) exercise 2 reps')).toBeTruthy();
+      expect(within(c1).getByLabelText('Strengthening (general) exercise 2 hold')).toBeTruthy();
+      expect(within(c1).getByLabelText('Strengthening (general) exercise 2 load')).toBeTruthy();
+      expect(within(c1).getByText('Quick fill')).toBeTruthy();
+      expect(within(c1).getByText('At home')).toBeTruthy();
+      expect(within(c1).getByLabelText('Strengthening (general) exercise 2 home cue')).toBeTruthy();
+
+      // Read-only (locked completed note): static non-clickable pill on marked card, no Add to HEP button
+      rerender(<Harness initial={initial} readOnly />);
+      const roC1 = screen.getByTestId('exercise-line-Strengthening (general)-1');
+      const staticPill = within(roC1).getByTestId('hep-status-pill-Strengthening (general)-1');
+      expect(staticPill.tagName).toBe('SPAN');
+      expect(staticPill.textContent).toBe('✓ For HEP');
+      expect(within(roC1).queryByRole('button', { name: '✓ For HEP' })).toBeNull();
+      expect(roC1.className).toContain('border-l-[var(--teal)]');
+      expect(
+        within(screen.getByTestId('exercise-line-Strengthening (general)-0')).queryByTestId(
+          'hep-status-pill-Strengthening (general)-0',
+        ),
+      ).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: originalWidth });
+    }
   });
 });

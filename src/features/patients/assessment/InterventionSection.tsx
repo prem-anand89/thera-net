@@ -40,13 +40,12 @@ import {
   toggleSetting,
 } from '@/domain/assessment/treatmentDose';
 import {
-  EXERCISE_PRESETS,
   loadFieldsFor,
   manualFieldsFor,
   regionGroup,
   type LoadField,
 } from '@/domain/assessment/treatmentFields';
-import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
+import { ExerciseCard } from './ExerciseCard';
 import { CreateHomeProgramButton } from './CreateHomeProgramButton';
 import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 import { ImportExercisesButton } from './ImportExercisesButton';
@@ -55,8 +54,6 @@ import type { ProgramBundle } from '@/services/hepService';
 import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
 import type { Exercise } from '@/domain/hep';
 import { homeExercises, markedExerciseLines } from '@/domain/assessment/homeExercises';
-import { fillEmptyDose, libraryDoseFor } from '@/domain/assessment/libraryDose';
-import { matchLibraryExercise } from '@/domain/assessment/patientSummary';
 import {
   assessmentInputCls,
   Block,
@@ -64,7 +61,6 @@ import {
   FieldLabel,
   FieldRow,
   InlinePlusToggle,
-  noSpinnerCls,
   revealChipCls,
   revealChipSmCls,
   ScaleKeyButton,
@@ -113,8 +109,6 @@ const RESPONSE_OPTIONS = [
   { key: 'Worse' as const, label: 'Worse', tone: 'concern' as const },
 ] as const;
 
-const HOME_FREQUENCIES = ['Daily', '2x/day', 'EOD', 'PRN'] as const;
-const TEACH_BACK_OPTIONS = ['Correct', 'Needed cues', 'Unable'] as const;
 
 const RPE_OPTIONS = [
   { key: '4', label: 'RPE 3–4 (Light)' },
@@ -1380,11 +1374,8 @@ export function InterventionSection({
                               {dose.category === 'Therapeutic exercise' && (
                                 <>
                                   <div className="flex flex-col gap-2.5 tab:col-span-2">
-                                    <div className="divide-y divide-[var(--border)]/55">
+                                    <div className="flex flex-col gap-2.5">
                                       {visibleLines.map((line, idx) => {
-                                        const trimmedName = line.name.trim();
-                                        const forHep = Boolean(line.home);
-
                                         const patchLine = (patch: Partial<ExerciseLineV14>) => {
                                           if (usingStarter) {
                                             setDismissedStarter((prev) => {
@@ -1447,306 +1438,22 @@ export function InterventionSection({
                                         };
 
                                         return (
-                                          <div
+                                          <ExerciseCard
                                             key={idx}
-                                            data-testid={`exercise-line-${dose.type}-${idx}`}
-                                            className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0"
-                                          >
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                              <div className="flex flex-wrap items-center gap-2">
-                                                <span className="text-hint font-semibold text-[var(--muted)]">
-                                                  Exercise {idx + 1}
-                                                </span>
-                                              </div>
-
-                                              {!readOnly && (
-                                                <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                                                  <Button
-                                                    type="button"
-                                                    aria-pressed={forHep}
-                                                    disabled={!trimmedName && !forHep}
-                                                    data-testid={`add-to-hep-${dose.type}-${idx}`}
-                                                    onClick={() =>
-                                                      patchLine({ home: forHep ? undefined : {} })
-                                                    }
-                                                    className={`${revealChipCls} min-h-8 disabled:opacity-40`}
-                                                  >
-                                                    {forHep
-                                                      ? (line.exerciseId && onProgram.ids.has(line.exerciseId)) ||
-                                                        onProgram.names.has(normalizeExerciseName(line.name))
-                                                        ? '✓ In program'
-                                                        : '✓ For HEP'
-                                                      : 'Add to HEP'}
-                                                  </Button>
-                                                  <Button
-                                                    type="button"
-                                                    aria-label={`Remove exercise ${idx + 1} from ${dose.type}`}
-                                                    onClick={removeLine}
-                                                    className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-1.5 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-                                                  >
-                                                    ✕
-                                                  </Button>
-                                                </div>
-                                              )}
-                                            </div>
-
-                                            {!readOnly && (
-                                              <div
-                                                data-testid={`exercise-presets-${dose.type}${idx ? `-${idx}` : ''}`}
-                                                className="flex flex-wrap items-center gap-1.5"
-                                              >
-                                                <span className="text-hint font-medium text-[var(--muted)]">
-                                                  Presets:
-                                                </span>
-                                                {EXERCISE_PRESETS.map((preset) => {
-                                                  const active =
-                                                    line.sets === preset.sets &&
-                                                    line.reps === preset.reps &&
-                                                    line.hold === preset.hold;
-                                                  return (
-                                                    <ChipButton
-                                                      key={preset.label}
-                                                      selected={active}
-                                                      disabled={readOnly}
-                                                      onClick={() =>
-                                                        patchLine({
-                                                          sets: preset.sets,
-                                                          reps: preset.reps,
-                                                          hold: preset.hold,
-                                                        })
-                                                      }
-                                                    >
-                                                      {preset.label}
-                                                    </ChipButton>
-                                                  );
-                                                })}
-                                              </div>
-                                            )}
-
-                                            <div className="grid grid-cols-3 gap-2 tab:grid-cols-[1.6fr_repeat(3,minmax(58px,0.5fr))_1fr]">
-                                              <div className="col-span-3 tab:col-span-1">
-                                                <FieldLabel htmlFor={`dose-ex-${dose.type}-${idx}`}>
-                                                  Name
-                                                </FieldLabel>
-                                                <ExerciseNameTypeahead
-                                                  id={`dose-ex-${dose.type}-${idx}`}
-                                                  ariaLabel={`${dose.type} exercise ${idx + 1} name`}
-                                                  value={line.name}
-                                                  disabled={readOnly}
-                                                  suggestions={exerciseNameSuggestions}
-                                                  onChange={(name) => patchLine({ name, exerciseId: undefined })}
-                                                  onPick={(name) => {
-                                                    // A library exercise brings its saved dose; numbers already typed stay.
-                                                    const lib = matchLibraryExercise({ name }, clinicLibrary);
-                                                    patchLine({
-                                                      name,
-                                                      exerciseId: lib?.id,
-                                                      ...(lib ? fillEmptyDose(line, libraryDoseFor(lib)) : {}),
-                                                    });
-                                                  }}
-                                                />
-                                              </div>
-
-                                              <div>
-                                                <FieldLabel
-                                                  htmlFor={`dose-sets-${dose.type}-${idx}`}
-                                                >
-                                                  Sets
-                                                </FieldLabel>
-                                                <input
-                                                  id={`dose-sets-${dose.type}-${idx}`}
-                                                  type="number"
-                                                  min={1}
-                                                  inputMode="numeric"
-                                                  disabled={readOnly}
-                                                  aria-label={`${dose.type} exercise ${idx + 1} sets`}
-                                                  value={line.sets ?? ''}
-                                                  onChange={(e) => {
-                                                    const raw = e.target.value.trim();
-                                                    const n = raw === '' ? undefined : Number(raw);
-                                                    patchLine({
-                                                      sets:
-                                                        n !== undefined && Number.isFinite(n)
-                                                          ? n
-                                                          : undefined,
-                                                    });
-                                                  }}
-                                                  placeholder="3"
-                                                  className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
-                                                />
-                                              </div>
-
-                                              <div>
-                                                <FieldLabel
-                                                  htmlFor={`dose-reps-${dose.type}-${idx}`}
-                                                >
-                                                  Reps
-                                                </FieldLabel>
-                                                <input
-                                                  id={`dose-reps-${dose.type}-${idx}`}
-                                                  type="number"
-                                                  min={1}
-                                                  inputMode="numeric"
-                                                  disabled={readOnly}
-                                                  aria-label={`${dose.type} exercise ${idx + 1} reps`}
-                                                  value={line.reps ?? ''}
-                                                  onChange={(e) => {
-                                                    const raw = e.target.value.trim();
-                                                    const n = raw === '' ? undefined : Number(raw);
-                                                    patchLine({
-                                                      reps:
-                                                        n !== undefined && Number.isFinite(n)
-                                                          ? n
-                                                          : undefined,
-                                                    });
-                                                  }}
-                                                  placeholder="10"
-                                                  className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
-                                                />
-                                              </div>
-
-                                              <div>
-                                                <FieldLabel
-                                                  htmlFor={`dose-hold-${dose.type}-${idx}`}
-                                                >
-                                                  Hold (s)
-                                                </FieldLabel>
-                                                <input
-                                                  id={`dose-hold-${dose.type}-${idx}`}
-                                                  type="number"
-                                                  min={1}
-                                                  inputMode="numeric"
-                                                  disabled={readOnly}
-                                                  aria-label={`${dose.type} exercise ${idx + 1} hold`}
-                                                  value={line.hold ?? ''}
-                                                  onChange={(e) => {
-                                                    const raw = e.target.value.trim();
-                                                    const n = raw === '' ? undefined : Number(raw);
-                                                    patchLine({
-                                                      hold:
-                                                        n !== undefined && Number.isFinite(n)
-                                                          ? n
-                                                          : undefined,
-                                                    });
-                                                  }}
-                                                  placeholder="5"
-                                                  className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
-                                                />
-                                              </div>
-
-                                              <div className="col-span-3 tab:col-span-1">
-                                                <FieldLabel
-                                                  htmlFor={`dose-load-${dose.type}-${idx}`}
-                                                >
-                                                  Load
-                                                </FieldLabel>
-                                                <input
-                                                  id={`dose-load-${dose.type}-${idx}`}
-                                                  type="text"
-                                                  disabled={readOnly}
-                                                  aria-label={`${dose.type} exercise ${idx + 1} load`}
-                                                  value={line.load ?? ''}
-                                                  onChange={(e) =>
-                                                    patchLine({ load: e.target.value || undefined })
-                                                  }
-                                                  placeholder="e.g. 5 kg"
-                                                  className={`${assessmentInputCls} text-xs`}
-                                                />
-                                              </div>
-                                            </div>
-
-                                            {forHep && (
-                                              <div
-                                                data-testid={`home-details-${dose.type}-${idx}`}
-                                                className="flex flex-col gap-2 border-l-2 border-[var(--teal)]/30 pl-3"
-                                              >
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                  <span className="text-hint font-medium text-[var(--muted)]">
-                                                    At home:
-                                                  </span>
-                                                  {HOME_FREQUENCIES.map((f) => (
-                                                    <ChipButton
-                                                      key={f}
-                                                      selected={line.home?.frequency === f}
-                                                      disabled={readOnly}
-                                                      onClick={() =>
-                                                        patchLine({
-                                                          home: {
-                                                            ...line.home,
-                                                            frequency: line.home?.frequency === f ? undefined : f,
-                                                          },
-                                                        })
-                                                      }
-                                                    >
-                                                      {f}
-                                                    </ChipButton>
-                                                  ))}
-                                                </div>
-                                                <input
-                                                  type="text"
-                                                  disabled={readOnly}
-                                                  aria-label={`${dose.type} exercise ${idx + 1} home cue`}
-                                                  value={line.home?.cue ?? ''}
-                                                  onChange={(e) =>
-                                                    patchLine({ home: { ...line.home, cue: e.target.value } })
-                                                  }
-                                                  placeholder="Cue for the patient, e.g. keep the back flat"
-                                                  className={`${assessmentInputCls} text-xs`}
-                                                />
-                                                {(line.home?.teachBack || line.home?.progression?.trim() || openHomeMore.has(`${dose.type}:${idx}`)) ? (
-                                                  <>
-                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                      <span className="text-hint font-medium text-[var(--muted)]">
-                                                        Teach-back:
-                                                      </span>
-                                                      {TEACH_BACK_OPTIONS.map((t) => (
-                                                        <ChipButton
-                                                          key={t}
-                                                          selected={line.home?.teachBack === t}
-                                                          disabled={readOnly}
-                                                          onClick={() =>
-                                                            patchLine({
-                                                              home: {
-                                                                ...line.home,
-                                                                teachBack: line.home?.teachBack === t ? undefined : t,
-                                                              },
-                                                            })
-                                                          }
-                                                        >
-                                                          {t}
-                                                        </ChipButton>
-                                                      ))}
-                                                    </div>
-                                                    <input
-                                                      type="text"
-                                                      disabled={readOnly}
-                                                      aria-label={`${dose.type} exercise ${idx + 1} home progression`}
-                                                      value={line.home?.progression ?? ''}
-                                                      onChange={(e) =>
-                                                        patchLine({ home: { ...line.home, progression: e.target.value } })
-                                                      }
-                                                      placeholder="Progression or regression"
-                                                      className={`${assessmentInputCls} text-xs`}
-                                                    />
-                                                  </>
-                                                ) : (
-                                                  !readOnly && (
-                                                    <div>
-                                                      <Button
-                                                        type="button"
-                                                        onClick={() =>
-                                                          setOpenHomeMore((prev) => new Set(prev).add(`${dose.type}:${idx}`))
-                                                        }
-                                                        className={revealChipCls}
-                                                      >
-                                                        + Teach-back, progression
-                                                      </Button>
-                                                    </div>
-                                                  )
-                                                )}
-                                              </div>
-                                            )}
-                                          </div>
+                                            doseType={dose.type}
+                                            idx={idx}
+                                            line={line}
+                                            readOnly={readOnly}
+                                            onProgram={onProgram}
+                                            exerciseNameSuggestions={exerciseNameSuggestions}
+                                            clinicLibrary={clinicLibrary}
+                                            homeMoreOpen={openHomeMore.has(`${dose.type}:${idx}`)}
+                                            onOpenHomeMore={() =>
+                                              setOpenHomeMore((prev) => new Set(prev).add(`${dose.type}:${idx}`))
+                                            }
+                                            onPatch={patchLine}
+                                            onRemove={removeLine}
+                                          />
                                         );
                                       })}
                                     </div>
@@ -1774,7 +1481,7 @@ export function InterventionSection({
                                               ]);
                                             }
                                           }}
-                                          className={revealChipCls}
+                                          className="w-full min-h-9 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal-strong)]"
                                         >
                                           + Exercise
                                         </Button>
