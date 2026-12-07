@@ -356,7 +356,7 @@ keyed on visit id so switching visits gets a clean hook instance rather
 than carrying over the previous visit's state. "Save & Next"/"Save draft &
 Next" advance the queue (labeled "…& Finish" on the last visit); "Skip"
 advances without saving; "Prev" revisits an earlier note in the queue
-(read-only once completed). Nothing about the queue is durable session
+(read-only once completed, unless reopened). Nothing about the queue is durable session
 state — every note that reaches draft or completed is saved immediately
 via the same path the single editor uses, so leaving mid-queue just means
 the remaining visits are still `needsNote` and reappear next time the
@@ -4544,7 +4544,7 @@ scheduled — pick back up only if the underlying need actually shows up.
 - **Patient data is health data** — no anonymous read path
 - **Issued invoices and visits frozen** by DB triggers; corrections go through the invoice-amendment feature (§3b) — a new invoice that supersedes the old one, never an edit to it
 - **Rate/tax changes apply to new visits only** — history keeps the rates it was billed under
-- **Completed clinical notes are final on the server**: `consultation_notes_completed_lock` rejects (SQLSTATE 42501, so the app reverts its local copy) any change to a completed note's content, scores, mode, patient, episode or session count; linking it to its visit/appointment, reassigning the therapist and archiving stay allowed
+- **Completed clinical notes are locked unless reopened**: `consultation_notes_completed_lock` rejects (SQLSTATE 42501, so the app reverts its local copy) any change to a completed note's content, scores or session count unless `reopened_at` is set (its own therapist or an admin reopens with one tap, no reason; **Finish editing** clears it). Status, mode, patient, episode and clinic can never change, reopened or not; linking to its visit/appointment, reassigning the therapist and archiving stay allowed. A reopened note stays `status = 'completed'`, so the clinical picture, carry-forward, invoices and insurer packet keep seeing it. The database stamps `edited_after_completion_at` when content really changes, and prints show "Edited after completion on <date>". A structured amend with `supersedes_note_id` and a reason prompt was considered and rejected (2026-12-07).
 - **Database-only edge functions** (`send-push`, `send-agenda`, `notify-therapist`) check an `x-hook-secret` header (`_shared/hookAuth.ts`) against the `EDGE_HOOK_SECRET` setting; the database sends it from Vault secret `edge_hook_secret` through `edge_hook_headers()` (migration `20261022120000_edge_hook_secret.sql`). With no setting the functions accept every call, so the secret can be switched on after deploying
 - **Export monthly CSVs** — this app should never be the only copy of financial records
 
