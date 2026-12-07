@@ -98,14 +98,13 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
     // Session-level response (whole visit): Better
     fireEvent.click(
       within(
-        screen.getByRole('group', { name: 'Response to treatment (whole visit)' }),
+        screen.getByRole('group', { name: 'Visit response' }),
       ).getByRole('button', {
         name: 'Better',
       }),
     );
 
-    // Load management: WBAT + ROM limit 0–110° pain-free
-    fireEvent.click(screen.getByRole('button', { name: '+ Load management' }));
+    // Limits & precautions (always visible on editable notes): WBAT + ROM limit 0–110° pain-free
     fireEvent.click(screen.getByRole('button', { name: 'WBAT' }));
     fireEvent.change(screen.getByLabelText('ROM limit'), {
       target: { value: '0–110° pain-free' },
@@ -779,7 +778,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.change(screen.getByLabelText('Search or add a treatment'), {
       target: { value: 'cupping' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Load management/i }));
     fireEvent.click(screen.getByRole('button', { name: /^\+ Notes$/ }));
 
     const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
@@ -859,10 +857,12 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const list = screen.getByTestId('selected-treatments-list');
     expect(list.className).toContain('space-y-4');
 
-    const manualCat = screen.getByTestId('selected-category-Manual therapy');
-    const exCat = screen.getByTestId('selected-category-Therapeutic exercise');
-    expect(manualCat.className).toContain('border-t-2');
-    expect(exCat.className).toContain('border-t-2');
+    const manualBand = screen.getByTestId('treatment-row-Manual therapy');
+    const exBand = screen.getByTestId('treatment-row-Therapeutic exercise');
+    expect(manualBand.className).toContain('border-t-2');
+    expect(exBand.className).toContain('border-t-2');
+    expect(screen.getByTestId('selected-category-Manual therapy').className).not.toContain('border-t-2');
+    expect(screen.getByTestId('selected-category-Therapeutic exercise').className).not.toContain('border-t-2');
 
     // Tinted reveal chip remains "+ dose" (owner decision 2026-11-27)
     const addDoseBtn = screen.getByRole('button', { name: 'Add dose for Joint mobilisation' });
@@ -922,7 +922,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const elbow = emptyPayloadV14();
     elbow.chiefComplaint.anatomicalRegion = 'Elbow';
     const { unmount: unmountElbow } = render(<Harness initial={elbow} />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Load management' }));
     expect(screen.queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
     expect(screen.queryByLabelText('Lifting / weight cap')).toBeNull();
     expect(screen.getByLabelText('Restrictions & precautions')).toBeTruthy();
@@ -1353,5 +1352,56 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(p2.treatment.loadManagement).toEqual({
       restrictions: 'Avoid deep loaded knee flexion',
     });
+  });
+
+  it('Part 7: Limits & precautions band is always visible, tailored by region, shows only filled values when read-only, and separates HEP footer with Visit response', () => {
+    // 1. Plain neck-pain note: Limits & precautions visible without any tap, showing Restrictions & precautions + Brace
+    const neck = emptyPayloadV14();
+    neck.chiefComplaint.anatomicalRegion = 'Cervical Spine';
+    const { unmount: uNeck } = render(<Harness initial={neck} />);
+    const limitsBand = screen.getByTestId('limits-band');
+    expect(within(limitsBand).getByText('Limits & precautions')).toBeTruthy();
+    expect(within(limitsBand).getByLabelText('Restrictions & precautions')).toBeTruthy();
+    expect(within(limitsBand).getByLabelText('Brace')).toBeTruthy();
+    expect(within(limitsBand).queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
+    // "+ All load fields" reveals the rarer fields
+    fireEvent.click(within(limitsBand).getByRole('button', { name: '+ All load fields' }));
+    expect(within(limitsBand).getByRole('group', { name: 'Weight-bearing status' })).toBeTruthy();
+    expect(within(limitsBand).getByLabelText('Load / volume cap')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Visit response' })).toBeTruthy();
+    uNeck();
+
+    // 2. Lower-limb note: Weight-bearing, ROM limit, Brace, and Restrictions & precautions visible; no teal rule under category pills
+    const knee = emptyPayloadV14();
+    knee.chiefComplaint.anatomicalRegion = 'Knee';
+    knee.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercises: [{ name: 'Quad sets', sets: 3, reps: 10, home: { frequency: 'Daily' } }],
+      },
+    ];
+    const { unmount: uKnee } = render(<Harness initial={knee} />);
+    const kneeLimits = screen.getByTestId('limits-band');
+    expect(within(kneeLimits).getByRole('group', { name: 'Weight-bearing status' })).toBeTruthy();
+    expect(within(kneeLimits).getByLabelText('ROM limit')).toBeTruthy();
+    expect(within(kneeLimits).getByLabelText('Brace')).toBeTruthy();
+    expect(within(kneeLimits).getByLabelText('Restrictions & precautions')).toBeTruthy();
+
+    const selectedEx = screen.getByTestId('selected-category-Therapeutic exercise');
+    expect(selectedEx.className).not.toContain('border-t-2');
+    expect(screen.getByTestId('hep-footer').className).toContain('border-t');
+    uKnee();
+
+    // 3. Read-only note shows only filled values in Limits & precautions
+    const ro = emptyPayloadV14();
+    ro.chiefComplaint.anatomicalRegion = 'Knee';
+    ro.treatment.loadManagement = { restrictions: 'No deep squats' };
+    render(<Harness initial={ro} readOnly />);
+    const roLimits = screen.getByTestId('limits-band');
+    expect(within(roLimits).getByLabelText('Restrictions & precautions')).toBeTruthy();
+    expect(within(roLimits).queryByRole('group', { name: 'Weight-bearing status' })).toBeNull();
+    expect(within(roLimits).queryByLabelText('ROM limit')).toBeNull();
+    expect(within(roLimits).queryByLabelText('Brace')).toBeNull();
   });
 });

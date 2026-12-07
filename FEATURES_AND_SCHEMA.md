@@ -504,6 +504,12 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   `clinicalPicture` still reads both, `patientSummary` (`donts`) and `safetyAlerts` read `loadManagement.restrictions`
   (plus legacy `impression.precautions`), and Load management carry-forward (`load-management-last`) falls back to a
   previous note's `impression.precautions` into `restrictions` when `loadManagement.restrictions` is absent.
+  **Limits & precautions band (2026-12-08):** Load management sits as a fourth band (**Limits & precautions**) directly
+  after Therapeutic exercise, always visible on editable notes (two-column region defaults + full-width `Restrictions &
+  precautions`, with `+ All load fields` on the band's title row; read-only notes show only filled values). The teal
+  divider sits between bands only (never under a band's own pills); the HEP footer has its own thin top divider below
+  `+ Add another type`; `HomeProgramNoteLine` shows one action (`Edit` when current, quiet `Open` when ended); and
+  `Response & load` uses the label `Visit response`.
 
 #### Assessment editor layout (2026-11-27)
 

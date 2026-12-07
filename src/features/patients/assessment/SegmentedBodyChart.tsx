@@ -706,8 +706,8 @@ export function SegmentedBodyChart({
   );
 
   const legend = (
-    <div data-testid="body-chart-legend" className="shrink-0 space-y-0.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-tight text-[var(--muted)]">
+    <div data-testid="body-chart-legend" className="shrink-0 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] leading-tight text-[var(--muted)]">
         {LEGEND_ITEMS.map((item) => (
           <span key={item.key} className="inline-flex shrink-0 items-center gap-1">
             <span
@@ -738,7 +738,7 @@ export function SegmentedBodyChart({
           Injury
         </span>
       </div>
-      <div className="flex items-center justify-between gap-2 text-caption leading-tight text-[var(--muted)]/85">
+      <div className="mt-1 flex items-center justify-between gap-2 text-caption leading-tight text-[var(--muted)]/85">
         <span>Today strongest → older fainter</span>
         {layerFlags.findings && (
           <span className="inline-flex items-center gap-1">

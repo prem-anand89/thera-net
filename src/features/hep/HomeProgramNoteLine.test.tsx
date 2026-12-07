@@ -29,17 +29,29 @@ beforeEach(() => { canUseExercises = true; listPatientPrograms.mockReset().mockR
 afterEach(cleanup);
 
 describe('HomeProgramNoteLine', () => {
-  it('shows the digital program as one read-only line with its day and habit, and a link to the chart tab', async () => {
+  it('shows the digital program as one read-only line with its day and habit, and a single Edit button when current', async () => {
     renderLine();
     expect(await screen.findByText('Digital program: Right knee, day 4 of 14, 100%')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Home program' })).toHaveAttribute('href', '/patients/pt1?view=home-program');
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Home program' })).toBeNull();
+  });
+
+  it('shows a single quiet Open link when the program has ended', async () => {
+    const endedBundle = bundle();
+    endedBundle.program.startDate = day(-20);
+    endedBundle.program.durationDays = 14;
+    listPatientPrograms.mockResolvedValue([endedBundle]);
+    renderLine();
+    expect(await screen.findByText(/Digital program: Right knee, ended/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/patients/pt1?view=home-program');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('says so when there is no program yet', async () => {
     listPatientPrograms.mockResolvedValue([]);
     renderLine();
     expect(await screen.findByText('No digital program yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Open Home program' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open' })).toBeNull();
   });
 
   it('with no current program, Home program opens a new program for this patient starting on the visit date, and closing it changes nothing', async () => {
@@ -57,7 +69,7 @@ describe('HomeProgramNoteLine', () => {
     const user = userEvent.setup();
     renderLine('2026-11-10');
     await screen.findByText(/Digital program: Right knee/);
-    await user.click(screen.getByRole('button', { name: 'Edit home program' }));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByRole('dialog', { name: 'program sheet' })).toHaveTextContent(/^edit/);
   });
 

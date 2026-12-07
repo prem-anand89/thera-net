@@ -39,13 +39,31 @@ export function HomeProgramNoteLine({ patientId, startDate }: { patientId: strin
   }, [patientId, canUseExercises, online, clinic, reload]);
 
   if (!canUseExercises) return null;
+  const ended = Boolean(row?.ended);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-[var(--paper)] p-3 text-sm" data-testid="home-program-note-line">
-      <span className="min-w-0 flex-1 text-[var(--ink)]">
+    <div
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg p-3 text-sm ${
+        ended ? 'border border-[var(--border)]/60 bg-[var(--paper)]/60' : 'bg-[var(--paper)]'
+      }`}
+      data-testid="home-program-note-line"
+    >
+      <span className={`min-w-0 flex-1 ${ended ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
         {row ? <>Digital program: {row.title}, {row.dayLabel.toLowerCase()}{row.habitPercent != null ? `, ${row.habitPercent}%` : ''}</> : 'No digital program yet.'}
       </span>
-      {row && <Link to="/patients/$patientId" params={{ patientId }} search={{ view: 'home-program' }} className="text-[var(--teal)] hover:underline">Open Home program</Link>}
-      <Button type="button" className={btnSecondary} disabled={!online} onClick={() => setOpen(true)}>{current ? 'Edit home program' : 'Home program'}</Button>
+      {ended ? (
+        <Link
+          to="/patients/$patientId"
+          params={{ patientId }}
+          search={{ view: 'home-program' }}
+          className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal-strong)] hover:underline"
+        >
+          Open
+        </Link>
+      ) : (
+        <Button type="button" className={btnSecondary} disabled={!online} onClick={() => setOpen(true)}>
+          {current ? 'Edit' : 'Home program'}
+        </Button>
+      )}
       {current
         ? <ProgramSheet open={open} mode="edit" bundle={current} onClose={() => setOpen(false)} onSaved={() => setReload((n) => n + 1)} />
         : <ProgramSheet open={open} mode="new" patientId={patientId} startDate={startDate ?? undefined} onClose={() => setOpen(false)} onSaved={() => setReload((n) => n + 1)} />}
