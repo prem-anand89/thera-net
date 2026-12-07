@@ -595,18 +595,27 @@ function AssessmentEditorInner() {
   );
   const hasRedFlagYes = completeReminders.some((item) => item.tone === 'concern');
 
+  const inProgressSaveStatus: 'draft' | 'completed' = editor.reopened ? 'completed' : 'draft';
+
+  function handleReopen() {
+    setJustCompleted(false);
+    setOverflowMenuOpen(false);
+    void editor.reopen();
+  }
+
   function handleRequestComplete() {
+    const commit = () => (editor.reopened ? editor.finishEditing() : editor.save('completed'));
     const hasRegion = Boolean(
       editor.payload.chiefComplaint.anatomicalRegion ||
       editor.payload.chiefComplaint.complaintAreas?.length
     );
     const hasSystemic = Boolean(editor.payload.chiefComplaint.systemicSymptoms?.length);
     if (!hasRegion && !hasSystemic) {
-      void editor.save('completed');
+      void commit();
       return;
     }
     if (completeReminders.length === 0) {
-      void editor.save('completed');
+      void commit();
       return;
     }
     setCompleteSheetOpen(true);
@@ -614,7 +623,9 @@ function AssessmentEditorInner() {
 
   function handleCompleteAnyway() {
     setCompleteSheetOpen(false);
-    if (hasRedFlagYes) {
+    if (editor.reopened) {
+      void editor.finishEditing(hasRedFlagYes ? { skipRedFlagConfirm: true } : undefined);
+    } else if (hasRedFlagYes) {
       void editor.save('completed', { skipRedFlagConfirm: true });
     } else {
       void editor.save('completed');
@@ -716,7 +727,7 @@ function AssessmentEditorInner() {
   async function handlePrint() {
     if (!editor.persistedNoteId) return;
     if (!editor.readOnly && editor.isDirty) {
-      const ok = await editor.save('draft', { stay: true });
+      const ok = await editor.save(inProgressSaveStatus, { stay: true });
       if (!ok) return;
     }
     setOverflowMenuOpen(false);
@@ -733,7 +744,7 @@ function AssessmentEditorInner() {
   async function handlePatientSummary() {
     if (!editor.persistedNoteId) return;
     if (!editor.readOnly && editor.isDirty) {
-      const ok = await editor.save('draft', { stay: true });
+      const ok = await editor.save(inProgressSaveStatus, { stay: true });
       if (!ok) return;
     }
     setOverflowMenuOpen(false);
@@ -746,7 +757,7 @@ function AssessmentEditorInner() {
 
   async function handleExit() {
     if (!editor.readOnly && editor.isDirty && !editor.isEmpty) {
-      const ok = await editor.save('draft', { stay: true });
+      const ok = await editor.save(inProgressSaveStatus, { stay: true });
       if (!ok) {
         if (!confirm('You have unsaved changes on this assessment. Leave without saving?')) {
           return;
@@ -932,7 +943,7 @@ function AssessmentEditorInner() {
         <Button
           type="button"
           disabled={editor.busy}
-          onClick={() => void editor.save('draft')}
+          onClick={() => void editor.save(inProgressSaveStatus)}
           className="inline-flex shrink-0 items-center text-xs font-semibold text-[var(--rust)] hover:underline disabled:opacity-50"
         >
           Not saved — Retry
@@ -1360,8 +1371,15 @@ function AssessmentEditorInner() {
                 </span>
                 {compactAlertBadgeEl}
                 {editor.status === 'completed' && (
-                  <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-1.5 py-0.25 text-hint font-semibold text-[var(--moss-strong)]">
-                    Completed
+                  <span
+                    data-testid="assessment-status-chip"
+                    className={`shrink-0 rounded-full px-1.5 py-0.25 text-hint font-semibold ${
+                      editor.reopened
+                        ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                        : 'bg-[var(--moss-light)] text-[var(--moss-strong)]'
+                    }`}
+                  >
+                    {editor.reopened ? 'Completed · editing' : 'Completed'}
                   </span>
                 )}
               </div>
@@ -1407,8 +1425,15 @@ function AssessmentEditorInner() {
                 </span>
                 {compactAlertBadgeEl}
                 {editor.status === 'completed' && (
-                  <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-1.5 py-0.5 text-hint font-semibold text-[var(--moss-strong)]">
-                    Completed
+                  <span
+                    data-testid="assessment-status-chip"
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-hint font-semibold ${
+                      editor.reopened
+                        ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                        : 'bg-[var(--moss-light)] text-[var(--moss-strong)]'
+                    }`}
+                  >
+                    {editor.reopened ? 'Completed · editing' : 'Completed'}
                   </span>
                 )}
               </div>
@@ -1460,6 +1485,18 @@ function AssessmentEditorInner() {
                 ⋯
               </Button>
 
+              {editor.canReopen && (
+                <Button
+                  type="button"
+                  data-testid="header-reopen-btn"
+                  disabled={editor.busy}
+                  onClick={handleReopen}
+                  className="min-h-11 shrink-0 rounded-lg border border-[var(--teal)] bg-[var(--surface)] px-3.5 text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
+                >
+                  Edit
+                </Button>
+              )}
+
               {!editor.readOnly && (
                 <Button
                   type="button"
@@ -1469,7 +1506,7 @@ function AssessmentEditorInner() {
                   onClick={handleRequestComplete}
                   className={`min-h-11 shrink-0 rounded-lg px-3.5 text-xs font-semibold transition-colors disabled:opacity-50 ${completeToneCls}`}
                 >
-                  Complete
+                  {editor.reopened ? 'Finish editing' : 'Complete'}
                 </Button>
               )}
             </div>
@@ -1506,8 +1543,15 @@ function AssessmentEditorInner() {
             </span>
 
             {editor.status === 'completed' && (
-              <span className="shrink-0 rounded-full bg-[var(--moss-light)] px-2 py-0.5 text-hint font-semibold text-[var(--moss-strong)]">
-                Completed
+              <span
+                data-testid="assessment-status-chip"
+                className={`shrink-0 rounded-full px-2 py-0.5 text-hint font-semibold ${
+                  editor.reopened
+                    ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                    : 'bg-[var(--moss-light)] text-[var(--moss-strong)]'
+                }`}
+              >
+                {editor.reopened ? 'Completed · editing' : 'Completed'}
               </span>
             )}
 
@@ -1554,7 +1598,7 @@ function AssessmentEditorInner() {
                 <Button
                   type="button"
                   disabled={editor.busy}
-                  onClick={() => void editor.save('draft')}
+                  onClick={() => void editor.save(inProgressSaveStatus)}
                   className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
                 >
                   Save now
@@ -1643,6 +1687,18 @@ function AssessmentEditorInner() {
                 </div>
               )}
 
+              {editor.canReopen && (
+                <Button
+                  type="button"
+                  data-testid="header-reopen-btn"
+                  disabled={editor.busy}
+                  onClick={handleReopen}
+                  className="shrink-0 rounded-lg border border-[var(--teal)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
+                >
+                  Edit
+                </Button>
+              )}
+
               {!editor.readOnly && (
                 <Button
                   type="button"
@@ -1652,7 +1708,7 @@ function AssessmentEditorInner() {
                   onClick={handleRequestComplete}
                   className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${completeToneCls}`}
                 >
-                  Complete
+                  {editor.reopened ? 'Finish editing' : 'Complete'}
                 </Button>
               )}
             </div>
@@ -1805,13 +1861,26 @@ function AssessmentEditorInner() {
                 </Button>
               )}
 
+              {editor.canReopen && (
+                <Button
+                  type="button"
+                  role="menuitem"
+                  data-testid="phone-menu-reopen-btn"
+                  disabled={editor.busy}
+                  onClick={handleReopen}
+                  className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
+                >
+                  Edit
+                </Button>
+              )}
+
               <Button
                 type="button"
                 role="menuitem"
                 disabled={editor.busy || editor.readOnly}
                 onClick={() => {
                   setOverflowMenuOpen(false);
-                  void editor.save('draft');
+                  void editor.save(inProgressSaveStatus);
                 }}
                 className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-medium text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-50"
               >
@@ -1870,7 +1939,7 @@ function AssessmentEditorInner() {
         </div>
       )}
 
-      {justCompleted && editor.status === 'completed' && (
+      {justCompleted && editor.status === 'completed' && !editor.reopened && (
         <div ref={bannerWrapRef}>
           <AssessmentCompletedBanner
             patientId={patientId}
@@ -1883,6 +1952,25 @@ function AssessmentEditorInner() {
             canPrint={editor.canPrintNotes}
             onDismiss={() => setJustCompleted(false)}
           />
+        </div>
+      )}
+
+      {editor.reopened && (
+        <div
+          role="status"
+          data-testid="assessment-reopened-bar"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/40 bg-[var(--amber-light)] px-3.5 py-2.5 text-xs text-[var(--ink)]"
+        >
+          <span>Editing a completed note. Changes save as you go.</span>
+          <Button
+            type="button"
+            data-testid="reopened-finish-btn"
+            disabled={editor.busy}
+            onClick={handleRequestComplete}
+            className="shrink-0 rounded-lg bg-[var(--teal)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
+          >
+            Finish editing
+          </Button>
         </div>
       )}
 
@@ -2250,7 +2338,17 @@ function AssessmentEditorInner() {
                 </span>
               )}
             </Button>
-            {editor.readOnly ? (
+            {editor.canReopen ? (
+              <Button
+                type="button"
+                data-testid="phone-bottom-reopen-btn"
+                disabled={editor.busy}
+                onClick={handleReopen}
+                className="min-h-11 rounded-lg border border-[var(--teal)] bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
+              >
+                Edit
+              </Button>
+            ) : editor.readOnly ? (
               <span className="inline-flex min-h-11 items-center rounded-full bg-[var(--moss-light)] px-4 text-xs font-semibold text-[var(--moss-strong)]">
                 Completed
               </span>
@@ -2263,7 +2361,7 @@ function AssessmentEditorInner() {
                 onClick={handleRequestComplete}
                 className={`min-h-11 rounded-lg px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${completeToneCls}`}
               >
-                Complete
+                {editor.reopened ? 'Finish editing' : 'Complete'}
               </Button>
             )}
           </div>

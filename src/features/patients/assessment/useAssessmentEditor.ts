@@ -22,6 +22,7 @@ import { askConfirm } from '@/lib/notify';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { clinicToday } from '@/features/hep/useHepData';
 import { consultationNoteService, repos } from '@/services';
+import { isNoteReopened } from '@/services/consultationNoteService';
 
 const LOADING = Symbol('loading');
 
@@ -67,6 +68,10 @@ export interface AssessmentEditorState {
   setPayload: React.Dispatch<React.SetStateAction<AssessmentPayloadV14>>;
   updatePayload: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   status: 'draft' | 'completed';
+  reopened: boolean;
+  canReopen: boolean;
+  reopen: () => Promise<boolean>;
+  finishEditing: (options?: { skipRedFlagConfirm?: boolean }) => Promise<boolean>;
   readOnly: boolean;
   readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null;
   readOnlyBanner: string | null;
@@ -166,6 +171,8 @@ export function useAssessmentEditor({
   const [previousDate, setPreviousDate] = useState<string | null>(null);
   const [usual, setUsual] = useState<Record<TreatmentCategory, string[]> | null>(null);
   const [status, setStatus] = useState<'draft' | 'completed'>('draft');
+  const [reopenedAt, setReopenedAt] = useState<string | null>(null);
+  const [editedAfterCompletionAt, setEditedAfterCompletionAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -259,8 +266,9 @@ export function useAssessmentEditor({
   const ownerName =
     therapists?.find((t) => t.id === therapistId)?.name ?? 'another therapist';
 
+  const reopened = isNoteReopened({ status, reopenedAt });
   const readOnlyReason: 'completed' | 'colleague' | 'unlinked' | null =
-    status === 'completed'
+    status === 'completed' && !reopened
       ? 'completed'
       : !isAdmin && isUnlinkedTherapist
         ? 'unlinked'
@@ -272,6 +280,11 @@ export function useAssessmentEditor({
           : null;
 
   const readOnly = readOnlyReason !== null;
+  const canReopen =
+    status === 'completed' &&
+    !reopened &&
+    Boolean(persistedNoteId) &&
+    (isAdmin || (Boolean(myTherapistId) && Boolean(therapistId) && therapistId === myTherapistId));
   const readOnlyBanner =
     readOnlyReason === 'colleague' && myTherapistId !== undefined
       ? `Written by ${ownerName} — only they or an admin can edit`
@@ -334,6 +347,8 @@ export function useAssessmentEditor({
       const mode = note.noteMode === 'followup' ? 'followup' : 'initial';
       setNoteMode(mode);
       setStatus(note.status === 'completed' ? 'completed' : 'draft');
+      setReopenedAt(note.reopenedAt ?? null);
+      setEditedAfterCompletionAt(note.editedAfterCompletionAt ?? null);
       setTherapistIdState(note.therapistId);
       setPersistedNoteId(note.id);
       setPrevious(latestPrior?.assessmentPayload ? upcastToV14(latestPrior.assessmentPayload) : null);
@@ -442,6 +457,8 @@ export function useAssessmentEditor({
     setError(null);
     setPersistedNoteId(undefined);
     setStatus('draft');
+    setReopenedAt(null);
+    setEditedAfterCompletionAt(null);
     setTherapistIdState(myTherapistId);
 
     // Reopen the viewer's own open draft when they already have one rather than creating a second.
@@ -520,15 +537,20 @@ export function useAssessmentEditor({
       explicit: boolean;
       skipRedFlagConfirm?: boolean;
       stay?: boolean;
+      finishEditing?: boolean;
     }) => {
-      const { nextStatus, explicit, skipRedFlagConfirm, stay } = options;
+      const { nextStatus, explicit, skipRedFlagConfirm, stay, finishEditing } = options;
       if (readOnly || !enrollmentId || notFound) return false;
       if (!therapistId) {
         if (explicit) setError('Choose the attending therapist before saving.');
         return false;
       }
 
-      if (explicit && nextStatus === 'completed') {
+      // A completed (reopened) note NEVER reverts to 'draft' on autosave or Save now.
+      const effectiveStatus: 'draft' | 'completed' = status === 'completed' ? 'completed' : nextStatus;
+      const isFinishing = effectiveStatus === 'completed' && (status !== 'completed' || Boolean(finishEditing));
+
+      if (explicit && isFinishing) {
         const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion || payload.chiefComplaint.complaintAreas?.length);
         const hasSystemic = Boolean(payload.chiefComplaint.systemicSymptoms?.length);
         if (!hasRegion && !hasSystemic) {
@@ -539,9 +561,9 @@ export function useAssessmentEditor({
           if (confirmingRedFlagsRef.current) return false;
           confirmingRedFlagsRef.current = true;
           const proceed = await askConfirm({
-            title: 'Complete assessment with red flags?',
+            title: finishEditing ? 'Finish editing assessment with red flags?' : 'Complete assessment with red flags?',
             message: `This assessment has ${derived.redFlagCount} red flag${derived.redFlagCount > 1 ? 's' : ''} marked Yes in Safety.`,
-            confirmLabel: 'Complete assessment',
+            confirmLabel: finishEditing ? 'Finish editing' : 'Complete assessment',
           }).finally(() => {
             confirmingRedFlagsRef.current = false;
           });
@@ -572,9 +594,12 @@ export function useAssessmentEditor({
               enrollmentId,
               noteMode,
               authorizedSessionCount: null,
+              reopenedAt,
+              editedAfterCompletionAt,
             },
             payload,
-            nextStatus
+            effectiveStatus,
+            finishEditing ? { finishEditing: true } : undefined
           );
         })();
         saveChainRef.current = run;
@@ -586,12 +611,16 @@ export function useAssessmentEditor({
         const stillDirty =
           JSON.stringify({ payload: latestPayloadRef.current, therapistId: latestTherapistIdRef.current }) !== sentSnapshot;
         isDirtyRef.current = stillDirty;
-        setStatus(nextStatus);
+        setStatus(effectiveStatus);
+        setReopenedAt(saved.reopenedAt ?? null);
+        setEditedAfterCompletionAt(saved.editedAfterCompletionAt ?? null);
         setLastSavedAt(saved.updatedAt || new Date().toISOString());
         setSaveIndicator(stillDirty ? 'unsaved' : 'saved');
         if (stillDirty) setSaveTick((t) => t + 1);
         notifyNoteId(saved.id);
-        if (explicit && !stay) onSaved(nextStatus);
+        if (explicit && !stay && (status !== 'completed' || Boolean(finishEditing))) {
+          onSaved(effectiveStatus);
+        }
         return true;
       } catch (e) {
         if (explicit) setError(toFriendlyMessage(e));
@@ -606,6 +635,9 @@ export function useAssessmentEditor({
       notFound,
       enrollmentId,
       therapistId,
+      status,
+      reopenedAt,
+      editedAfterCompletionAt,
       payload,
       derived.redFlagCount,
       persistedNoteId,
@@ -627,12 +659,12 @@ export function useAssessmentEditor({
     if (!isDirtyRef.current) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(() => {
-      void persistDraft({ nextStatus: 'draft', explicit: false });
+      void persistDraft({ nextStatus: status === 'completed' ? 'completed' : 'draft', explicit: false });
     }, 2500);
     return () => {
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     };
-  }, [payload, ready, readOnly, enrollmentId, therapistId, persistDraft, saveTick]);
+  }, [payload, ready, readOnly, enrollmentId, therapistId, status, persistDraft, saveTick]);
 
   const updatePayload = useCallback(
     (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
@@ -651,6 +683,38 @@ export function useAssessmentEditor({
         explicit: true,
         skipRedFlagConfirm: options?.skipRedFlagConfirm,
         stay: options?.stay,
+      }),
+    [persistDraft]
+  );
+
+  const reopen = useCallback(async (): Promise<boolean> => {
+    if (!canReopen || !persistedNoteId) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await consultationNoteService.reopen(persistedNoteId, {
+        isAdmin,
+        therapistId: myTherapistId,
+      });
+      setReopenedAt(updated.reopenedAt ?? null);
+      setEditedAfterCompletionAt(updated.editedAfterCompletionAt ?? null);
+      setLastSavedAt(updated.updatedAt || new Date().toISOString());
+      return true;
+    } catch (e) {
+      setError(toFriendlyMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [canReopen, persistedNoteId, isAdmin, myTherapistId]);
+
+  const finishEditing = useCallback(
+    async (options?: { skipRedFlagConfirm?: boolean }): Promise<boolean> =>
+      persistDraft({
+        nextStatus: 'completed',
+        explicit: true,
+        finishEditing: true,
+        skipRedFlagConfirm: options?.skipRedFlagConfirm,
       }),
     [persistDraft]
   );
@@ -693,6 +757,10 @@ export function useAssessmentEditor({
     setPayload,
     updatePayload,
     status,
+    reopened,
+    canReopen,
+    reopen,
+    finishEditing,
     readOnly,
     readOnlyReason,
     readOnlyBanner,

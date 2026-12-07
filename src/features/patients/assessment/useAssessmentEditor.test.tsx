@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Appointment, ConsultationNote, Patient, Therapist, Visit } from '@/domain/types';
 import type { OutboxEntry } from '@/lib/db';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 
 let mockIsAdmin = true;
 let mockMyTherapistId: string | undefined;
@@ -17,6 +18,9 @@ let mockOutboxEntries: OutboxEntry[] = [];
 let mockPatientNotes: ConsultationNote[] = [];
 let mockAppointments: Appointment[] = [];
 const saveAssessmentV14Mock = vi.fn();
+const reopenMock = vi.fn();
+const askConfirmMock = vi.fn(async (..._args: unknown[]) => true);
+const onSavedMock = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   useBlocker: () => undefined,
@@ -40,6 +44,10 @@ vi.mock('@/app/useWorkspaceScope', () => ({
 
 vi.mock('@/lib/unsavedWork', () => ({
   useUnsavedWorkProbe: () => undefined,
+}));
+
+vi.mock('@/lib/notify', () => ({
+  askConfirm: (...args: unknown[]) => askConfirmMock(...args),
 }));
 
 vi.mock('@/lib/db', async (importOriginal) => {
@@ -104,6 +112,7 @@ vi.mock('@/services', () => ({
     getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
     heavyModeFor: async () => 'initial',
     saveAssessmentV14: (...args: unknown[]) => saveAssessmentV14Mock(...args),
+    reopen: (...args: unknown[]) => reopenMock(...args),
   },
 }));
 
@@ -127,7 +136,7 @@ function Harness({
     noteId,
     visitId,
     appointmentId,
-    onSaved: () => {},
+    onSaved: (s) => onSavedMock(s),
   });
   lastEditor = editor;
   return (
@@ -138,6 +147,8 @@ function Harness({
       <div data-testid="therapist-id">{editor.therapistId}</div>
       <div data-testid="read-only">{String(editor.readOnly)}</div>
       <div data-testid="read-only-reason">{editor.readOnlyReason ?? ''}</div>
+      <div data-testid="reopened">{String(editor.reopened)}</div>
+      <div data-testid="can-reopen">{String(editor.canReopen)}</div>
       <div data-testid="read-only-banner">{editor.readOnlyBanner ?? ''}</div>
       <div data-testid="can-change-therapist">{String(editor.canChangeTherapist)}</div>
       <div data-testid="can-start-own">{String(editor.canStartOwnDraft)}</div>
@@ -564,5 +575,148 @@ describe('useAssessmentEditor review fixes', () => {
       await new Promise((r) => setTimeout(r, 30));
     });
     expect(lastEditor!.payload.chiefComplaint.presentingProblem).toBe('typed text');
+  });
+
+  describe('reopening a completed assessment (Part 3)', () => {
+    beforeEach(() => {
+      reopenMock.mockReset();
+      askConfirmMock.mockReset().mockResolvedValue(true);
+      onSavedMock.mockReset();
+    });
+
+    function completedNote(overrides: Partial<ConsultationNote> = {}): ConsultationNote {
+      const payload = emptyPayloadV14('enr-1', 'initial');
+      payload.chiefComplaint.anatomicalRegion = 'Knee';
+      return {
+        id: 'n-done',
+        clinicId: 'c1',
+        patientId: 'p1',
+        therapistId: 'th-1',
+        visitId: null,
+        enrollmentId: 'enr-1',
+        authorizedSessionCount: null,
+        notesText: 'Right knee pain',
+        assessmentPayload: payload as unknown as Record<string, unknown>,
+        noteMode: 'initial',
+        nrsScore: 4,
+        psfsMean: null,
+        redFlagCount: 0,
+        status: 'completed',
+        reopenedAt: null,
+        editedAfterCompletionAt: null,
+        updatedAt: '2026-06-10T10:00:00.000Z',
+        ...overrides,
+      };
+    }
+
+    it('opens locked with canReopen=true for author and admin, and canReopen=false for a colleague', async () => {
+      // Author (non-admin)
+      mockIsAdmin = false;
+      mockMyTherapistId = 'th-1';
+      mockExistingNote = completedNote({ therapistId: 'th-1' });
+      render(<Harness noteId="n-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(screen.getByTestId('read-only').textContent).toBe('true');
+      expect(screen.getByTestId('read-only-reason').textContent).toBe('completed');
+      expect(screen.getByTestId('can-reopen').textContent).toBe('true');
+      expect(screen.getByTestId('reopened').textContent).toBe('false');
+      cleanup();
+
+      // Admin (different therapistId)
+      mockIsAdmin = true;
+      mockMyTherapistId = 'th-2';
+      render(<Harness noteId="n-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(screen.getByTestId('can-reopen').textContent).toBe('true');
+      cleanup();
+
+      // Colleague (non-admin, different therapistId)
+      mockIsAdmin = false;
+      mockMyTherapistId = 'th-2';
+      render(<Harness noteId="n-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(screen.getByTestId('can-reopen').textContent).toBe('false');
+      expect(screen.getByTestId('read-only').textContent).toBe('true');
+    });
+
+    it('reopen makes sections editable, autosaves with status completed + reopenedAt, and finishEditing checks red flags and locks again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date('2026-06-15T10:00:00.000Z'));
+      try {
+        mockIsAdmin = false;
+        mockMyTherapistId = 'th-1';
+        const note = completedNote({ therapistId: 'th-1' });
+        mockExistingNote = note;
+        reopenMock.mockResolvedValue({
+          ...note,
+          reopenedAt: '2026-06-15T10:00:00.000Z',
+          updatedAt: '2026-06-15T10:00:00.000Z',
+        });
+        saveAssessmentV14Mock.mockImplementation(
+          async (n: Record<string, unknown>, _p: unknown, st: string, opts?: { finishEditing?: boolean }) => ({
+            ...note,
+            ...n,
+            status: st,
+            reopenedAt: opts?.finishEditing ? null : (n.reopenedAt ?? null),
+            updatedAt: '2026-06-15T10:05:00.000Z',
+          })
+        );
+
+        render(<Harness noteId="n-done" />);
+        await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+
+        // Reopen
+        await act(async () => {
+          expect(await lastEditor!.reopen()).toBe(true);
+        });
+        expect(reopenMock).toHaveBeenCalledWith('n-done', { isAdmin: false, therapistId: 'th-1' });
+        expect(screen.getByTestId('reopened').textContent).toBe('true');
+        expect(screen.getByTestId('read-only').textContent).toBe('false');
+        expect(screen.getByTestId('can-reopen').textContent).toBe('false');
+
+        // Edit and wait for debounced autosave (2500ms) -> MUST save as 'completed' and preserve reopenedAt
+        act(() => {
+          lastEditor!.updatePayload((prev) => ({
+            ...prev,
+            chiefComplaint: { ...prev.chiefComplaint, presentingProblem: 'Updated knee history' },
+            screening: { ...prev.screening, redFlags: { 'constant-night-pain': 'Yes' } },
+          }));
+        });
+        await act(async () => {
+          vi.advanceTimersByTime(2600);
+          await Promise.resolve();
+        });
+        await waitFor(() => expect(saveAssessmentV14Mock).toHaveBeenCalledTimes(1));
+        expect(saveAssessmentV14Mock.mock.calls[0][2]).toBe('completed');
+        expect((saveAssessmentV14Mock.mock.calls[0][0] as { reopenedAt?: string | null }).reopenedAt).toBe(
+          '2026-06-15T10:00:00.000Z'
+        );
+        expect(saveAssessmentV14Mock.mock.calls[0][3]).toBeUndefined();
+        expect(onSavedMock).not.toHaveBeenCalled();
+
+        // Finish editing with red flag -> asks confirmation; declining keeps it open
+        askConfirmMock.mockResolvedValueOnce(false);
+        await act(async () => {
+          expect(await lastEditor!.finishEditing()).toBe(false);
+        });
+        expect(askConfirmMock).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('reopened').textContent).toBe('true');
+
+        // Confirming Finish editing saves with { finishEditing: true }, locks again, and calls onSaved('completed')
+        askConfirmMock.mockResolvedValueOnce(true);
+        await act(async () => {
+          expect(await lastEditor!.finishEditing()).toBe(true);
+        });
+        expect(saveAssessmentV14Mock).toHaveBeenCalledTimes(2);
+        expect(saveAssessmentV14Mock.mock.calls[1][2]).toBe('completed');
+        expect(saveAssessmentV14Mock.mock.calls[1][3]).toEqual({ finishEditing: true });
+        expect(screen.getByTestId('reopened').textContent).toBe('false');
+        expect(screen.getByTestId('read-only').textContent).toBe('true');
+        expect(screen.getByTestId('read-only-reason').textContent).toBe('completed');
+        expect(onSavedMock).toHaveBeenCalledWith('completed');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
