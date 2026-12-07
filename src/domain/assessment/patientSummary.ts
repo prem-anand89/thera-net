@@ -24,6 +24,7 @@ export const SUMMARY_HEADINGS: Record<SummaryBlockKey, string> = {
 export const SUMMARY_TITLE = 'Visit Summary';
 export const SUMMARY_FOOTER =
   "This sheet summarises today's visit. It does not replace advice from your therapist or doctor.";
+export const EXERCISES_IN_PROGRAM_TEXT = 'The home exercises, with steps, are on the home program sheet that follows.';
 export const DEFAULT_CONTACT_TEXT =
   'Contact the clinic promptly if pain suddenly increases, if you notice new numbness or weakness, fever or chest pain, or if you have any concern.';
 
@@ -166,6 +167,8 @@ export function buildPatientSummary(
   clinic: SummaryClinic,
   library: readonly SummaryLibraryExercise[] = [],
   edits: PatientSummaryEdits | null | undefined = null,
+  /** `exercisesInProgram`: the home program sheet is printed with this summary, so the exercises block is one pointer line instead of a list. */
+  opts: { exercisesInProgram?: boolean } = {},
 ): PatientSummary {
   const e = edits ?? {};
   const blockEdit = (k: SummaryBlockKey) => e.blocks?.[k];
@@ -173,7 +176,9 @@ export function buildPatientSummary(
   const defaults: Record<SummaryBlockKey, { lines: string[]; exercises?: SummaryExercise[] }> = {
     findings: { lines: clean(payload.impression?.workingDiagnosis) ? [clean(payload.impression?.workingDiagnosis)] : [] },
     goals: { lines: goalLines(payload) },
-    exercises: {
+    exercises: opts.exercisesInProgram
+      ? { lines: homeExercises(payload).some((l) => clean(l.name)) ? [EXERCISES_IN_PROGRAM_TEXT] : [] }
+      : {
       lines: [],
       exercises: homeExercises(payload)
         .filter((l) => clean(l.name))

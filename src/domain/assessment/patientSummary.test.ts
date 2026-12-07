@@ -3,6 +3,7 @@ import { emptyPayloadV14 } from './catalogs';
 import type { AssessmentPayloadV14 } from './payload';
 import {
   buildPatientSummary,
+  EXERCISES_IN_PROGRAM_TEXT,
   exerciseDetail,
   matchLibraryExercise,
   normalizeExerciseName,
@@ -137,5 +138,32 @@ describe('exercises and library pictures', () => {
     const rows = buildPatientSummary(base(), {}, library).blocks.find((b) => b.key === 'exercises')?.exercises;
     expect(rows?.[0].libraryId).toBe('a');
     expect(rows?.[0].pictureKey).toBeUndefined();
+  });
+});
+
+describe('buildPatientSummary: home program printed with the summary', () => {
+  const payload = () => {
+    const p = emptyPayloadV14('enr-1');
+    p.hep = { exercises: [{ name: 'Clamshell', sets: 2, reps: 15 }] };
+    return p;
+  };
+
+  it('replaces the exercise list with one pointer line', () => {
+    const s = buildPatientSummary(payload(), {}, [], null, { exercisesInProgram: true });
+    const block = s.blocks.find((b) => b.key === 'exercises');
+    expect(block?.lines).toEqual([EXERCISES_IN_PROGRAM_TEXT]);
+    expect(block?.exercises).toBeUndefined();
+  });
+
+  it('has no exercises block at all when the note has no home exercises, and lists them as before otherwise', () => {
+    const none = buildPatientSummary(emptyPayloadV14('enr-1'), {}, [], null, { exercisesInProgram: true });
+    expect(none.blocks.find((b) => b.key === 'exercises')).toBeUndefined();
+    const listed = buildPatientSummary(payload(), {}, [], null);
+    expect(listed.blocks.find((b) => b.key === 'exercises')?.exercises?.map((e) => e.name)).toEqual(['Clamshell']);
+  });
+
+  it('a therapist-typed exercises text still wins', () => {
+    const s = buildPatientSummary(payload(), {}, [], { blocks: { exercises: { text: 'Do the sheet daily' } } }, { exercisesInProgram: true });
+    expect(s.blocks.find((b) => b.key === 'exercises')?.lines).toEqual(['Do the sheet daily']);
   });
 });

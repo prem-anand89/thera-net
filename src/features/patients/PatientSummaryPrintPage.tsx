@@ -22,8 +22,14 @@ import {
   type PatientSummaryEdits,
   type SummaryBlockKey,
 } from '@/domain/assessment/patientSummary';
-import { clinicToday } from '@/features/hep/useHepData';
-import { hepService } from '@/services/hepService';
+import { clinicToday, useOnline } from '@/features/hep/useHepData';
+import { addDaysISO } from '@/domain/hep';
+import { homeExercises } from '@/domain/assessment/homeExercises';
+import { normalizeExerciseName } from '@/domain/assessment/exerciseName';
+import { programItemToInput } from '@/features/hep/hepItems';
+import { buildHepPortalUrl } from '@/features/hep/hepSharing';
+import { loadProgramPrintAssets, ProgramPrintBody, type ProgramPrintAssets } from '@/features/hep/ProgramPrintBody';
+import { hepService, type ProgramBundle } from '@/services/hepService';
 import { hepMediaService } from '@/services/hepMediaService';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
@@ -179,7 +185,8 @@ const sameEdits = (a: PatientSummaryEdits, b: PatientSummaryEdits) => JSON.strin
 
 export function PatientSummaryPrintPage() {
   const clinic = useClinic();
-  const { canPrintNotes, entitlementsLoading } = usePermissions();
+  const { canPrintNotes, canUseExercises, entitlementsLoading } = usePermissions();
+  const online = useOnline();
   const { noteId } = useParams({ strict: false }) as { noteId: string };
   const { from: backTo } = useSearch({ strict: false }) as { from?: PatientProfileBackTarget };
   const note = useLiveQuery(() => repos.consultationNotes.get(noteId), [noteId]);
@@ -203,10 +210,75 @@ export function PatientSummaryPrintPage() {
     [note?.assessmentPayload],
   );
 
-  const summary = useMemo(
-    () => (payload ? buildPatientSummary(payload, { phone: clinic.phone }, library ?? [], current) : null),
-    [payload, clinic.phone, library, current],
+  // The patient's current home program, printed after the summary when the therapist keeps "Include home program" ticked.
+  const [program, setProgram] = useState<ProgramBundle | null>(null);
+  const [includeProgram, setIncludeProgram] = useState(true);
+  const [programAssets, setProgramAssets] = useState<ProgramPrintAssets>({ pictures: {}, qr: null });
+  const [programLoading, setProgramLoading] = useState(false);
+  const patientId = note?.patientId;
+  useEffect(() => {
+    if (!patientId || !canUseExercises || !online) return;
+    let live = true;
+    Promise.resolve()
+      .then(() => hepService.listPatientPrograms(patientId, addDaysISO(clinicToday(clinic), -14)))
+      .then((list) => {
+        if (live) setProgram(list.find((b) => b.program.status !== 'completed') ?? null);
+      })
+      .catch(() => {
+        if (live) setProgram(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [patientId, canUseExercises, online, clinic]);
+
+  const programItems = useMemo(
+    () =>
+      (program?.program.items ?? [])
+        .filter((i) => i.removedOn == null)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map(programItemToInput),
+    [program],
   );
+  const programLink = program?.access && !program.access.linkRevoked ? buildHepPortalUrl(program.access.token) : null;
+  const stackProgram = includeProgram && program !== null && programItems.length > 0;
+  const programSig = stackProgram ? `${program?.program.id}|${programItems.length}|${programLink ?? ''}` : '';
+  useEffect(() => {
+    if (!programSig) {
+      setProgramLoading(false);
+      return;
+    }
+    let live = true;
+    setProgramLoading(true);
+    loadProgramPrintAssets(clinic.id, programItems, programLink)
+      .then((a) => {
+        if (live) setProgramAssets(a);
+      })
+      .finally(() => {
+        if (live) setProgramLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [programSig, clinic.id]);
+
+  const summary = useMemo(
+    () =>
+      payload
+        ? buildPatientSummary(payload, { phone: clinic.phone }, library ?? [], current, { exercisesInProgram: stackProgram })
+        : null,
+    [payload, clinic.phone, library, current, stackProgram],
+  );
+  // Exercises marked for HEP in this assessment that the current program does not hold yet.
+  const notOnProgram = useMemo(() => {
+    if (!payload || !program) return [];
+    const ids = new Set(programItems.map((i) => i.sourceExerciseId).filter(Boolean) as string[]);
+    const names = new Set(programItems.map((i) => normalizeExerciseName(i.title)));
+    return homeExercises(payload)
+      .filter((l) => !(l.exerciseId && ids.has(l.exerciseId)) && !names.has(normalizeExerciseName(l.name)))
+      .map((l) => l.name.trim());
+  }, [payload, program, programItems]);
   // Every exercise, even ones the therapist removed, so the edit panel can bring them back.
   const allExerciseNames = useMemo(
     () =>
@@ -371,11 +443,35 @@ export function PatientSummaryPrintPage() {
           <button type="button" className={btnSecondary} onClick={() => setPanelOpen((v) => !v)} aria-expanded={panelOpen}>
             {panelOpen ? 'Hide edit' : 'Edit text'}
           </button>
-          <button type="button" className={btnPrimary} disabled={picturesLoading} onClick={() => window.print()}>
-            {picturesLoading ? 'Preparing pictures…' : 'Print / Save PDF'}
+          <button type="button" className={btnPrimary} disabled={picturesLoading || programLoading} onClick={() => window.print()}>
+            {picturesLoading || programLoading ? 'Preparing pictures…' : 'Print / Save PDF'}
           </button>
         </div>
       </div>
+
+      {program && programItems.length > 0 && (
+        <div className="no-print mx-auto mb-3 max-w-[210mm] space-y-2 text-sm" data-testid="stack-options">
+          <label className="inline-flex items-center gap-2 text-[var(--ink)]">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[var(--teal)]"
+              checked={includeProgram}
+              onChange={(e) => setIncludeProgram(e.target.checked)}
+            />
+            Include home program
+          </label>
+          {includeProgram && notOnProgram.length > 0 && (
+            <p
+              role="status"
+              data-testid="stack-missing"
+              className="rounded-lg border border-[var(--amber,#d97706)]/40 bg-amber-50 px-3 py-2 text-xs text-[var(--ink)]"
+            >
+              {notOnProgram.length} exercise{notOnProgram.length === 1 ? '' : 's'} in this assessment {notOnProgram.length === 1 ? "isn't" : "aren't"} on
+              the home program yet: {notOnProgram.join(', ')}. Use Review and save to HEP in the assessment to add {notOnProgram.length === 1 ? 'it' : 'them'}.
+            </p>
+          )}
+        </div>
+      )}
 
       {panelOpen && (
         <div className="no-print mx-auto mb-4 max-w-[210mm] space-y-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm" data-testid="summary-edit-panel">
@@ -473,6 +569,24 @@ export function PatientSummaryPrintPage() {
         failed={failed}
         onPictureError={(key) => setFailed((f) => new Set(f).add(key))}
       />
+
+      {stackProgram && program && (
+        <div
+          data-testid="stack-program"
+          className="mx-auto mt-4 max-w-[210mm] bg-[var(--surface)] p-8 text-black print:mt-0 print:max-w-none print:p-0"
+          style={{ breakBefore: 'page' }}
+        >
+          <ProgramPrintBody
+            clinicName={clinic.name}
+            patientName={patient.name}
+            programTitle={program.program.title}
+            link={programLink}
+            items={programItems}
+            pictures={programAssets.pictures}
+            qr={programAssets.qr}
+          />
+        </div>
+      )}
     </div>
   );
 }
