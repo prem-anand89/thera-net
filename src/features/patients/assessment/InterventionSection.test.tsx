@@ -468,73 +468,20 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(updated.treatment.interventionDosage?.[1]?.response).toBe('Same');
   });
 
-  it('handles per-treatment region: main text default, store other, unset on main, Aerobic -> General, side only for limbs, older typed region', () => {
+  it('shows no region chip on treatments or exercises, and keeps a stored region untouched', () => {
     const initial = emptyPayloadV14();
     initial.chiefComplaint.anatomicalRegion = 'Knee';
     initial.chiefComplaint.side = 'Right';
-    initial.chiefComplaint.secondaryComplaints = [{ id: 's1', region: 'Lumbar Spine' }];
     initial.treatment.interventionDosage = [
       { category: 'Manual therapy', type: 'MFR', region: 'C5–C6 facet' },
     ];
 
     render(<Harness initial={initial} />);
-
-    // Older typed region shows as text verbatim
-    expect(screen.getByTestId('dose-region-MFR').textContent).toBe('C5–C6 facet');
-
-    // New treatment starts as main region text ("R knee") with region unset in payload
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
-    const jmRegionBtn = screen.getByTestId('dose-region-Joint mobilisation');
-    expect(jmRegionBtn.textContent).toBe('R knee');
-    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    const jmDose = () => p.treatment.interventionDosage?.find((d) => d.type === 'Joint mobilisation');
-    expect(jmDose()?.region).toBeUndefined();
-
-    // Open picker: Knee (limb) shows R / L / Both side buttons
-    fireEvent.click(jmRegionBtn);
-    const pop = () => screen.getByTestId('dose-region-Joint mobilisation-popover');
-    expect(within(pop()).getByRole('group', { name: 'Treatment side' })).toBeTruthy();
-
-    // Choosing Lumbar Spine (inNote, non-limb) stores it and hides side buttons
-    fireEvent.click(within(pop()).getByRole('button', { name: 'Lumbar Spine' }));
-    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(jmDose()?.region).toBe('Lumbar Spine');
-    expect(jmDose()?.side).toBeUndefined();
-    expect(jmRegionBtn.textContent).toBe('lumbar spine');
-
-    // Re-open picker on Lumbar Spine: no side buttons for spine
-    fireEvent.click(jmRegionBtn);
-    expect(within(pop()).queryByRole('group', { name: 'Treatment side' })).toBeNull();
-
-    // Choosing "Other region…" -> Hip (limb) stores Hip and shows side buttons
-    fireEvent.click(within(pop()).getByRole('button', { name: 'Other region…' }));
-    fireEvent.click(within(pop()).getByRole('button', { name: 'Hip' }));
-    expect(within(pop()).getByRole('group', { name: 'Treatment side' })).toBeTruthy();
-    fireEvent.click(within(pop()).getByRole('button', { name: 'L' }));
-    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(jmDose()?.region).toBe('Hip');
-    expect(jmDose()?.side).toBe('L');
-    expect(jmRegionBtn.textContent).toBe('L hip');
-
-    // Choosing the main region ("Knee") again unsets region and side
-    fireEvent.click(within(pop()).getByRole('button', { name: 'Knee' }));
-    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(jmDose()?.region).toBeUndefined();
-    expect(jmDose()?.side).toBeUndefined();
-    expect(jmRegionBtn.textContent).toBe('R knee');
-
-    // Aerobic conditioning is added with region: 'General'
-    const search = screen.getByLabelText('Search or add a treatment');
-    fireEvent.change(search, { target: { value: 'Aerobic conditioning' } });
-    fireEvent.click(
-      within(screen.getByTestId('treatment-search-results')).getByRole('button', {
-        name: /Aerobic conditioning/,
-      }),
-    );
-    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    const aerobic = p.treatment.interventionDosage?.find((d) => d.type === 'Aerobic conditioning');
-    expect(aerobic?.region).toBe('General');
-    expect(screen.getByTestId('dose-region-Aerobic conditioning').textContent).toBe('general');
+    expect(screen.queryByTestId('dose-region-MFR')).toBeNull();
+    expect(screen.queryByTestId('dose-region-Joint mobilisation')).toBeNull();
+    expect(screen.queryByText('R knee')).toBeNull();
+    expect(screen.queryByText('C5–C6 facet')).toBeNull();
   });
 
   it('supports multiple exercise lines with Hold, converts older single exercise on first edit without duplicating, and suggests this note HEP exercises', () => {
@@ -716,15 +663,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const jmDur = screen.getByLabelText('Joint mobilisation duration');
     expect(jmDur.parentElement?.parentElement?.className ?? '').not.toContain('tab:col-span-2');
 
-    // Region choices render inline full-width in normal flow (no absolute / z-20)
-    const jmRegionBtn = screen.getByTestId('dose-region-Joint mobilisation');
-    expect(jmRegionBtn.className).toContain('min-h-8');
-    fireEvent.click(jmRegionBtn);
-    const regionPanel = screen.getByTestId('dose-region-Joint mobilisation-popover');
-    expect(regionPanel.className).toContain('w-full');
-    expect(regionPanel.className).not.toContain('absolute');
-    expect(regionPanel.className).not.toContain('z-20');
-
     // Treatment action button group stays right-aligned and touch-sized
     const hideDoseBtn = screen.getByRole('button', { name: 'Hide dose for Joint mobilisation' });
     const removeDoseBtn = screen.getByRole('button', { name: 'Remove Joint mobilisation' });
@@ -762,15 +700,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(suggestions.className).toContain('w-full');
     expect(suggestions.className).not.toContain('absolute');
     expect(suggestions.className).not.toContain('z-20');
-
-    // Exercise-line region panel is inline full-width (no absolute / z-20)
-    const exRegionBtn = screen.getByTestId('exercise-region-Strengthening (general)-0');
-    expect(exRegionBtn.className).toContain('min-h-8');
-    fireEvent.click(exRegionBtn);
-    const exRegionPanel = screen.getByTestId('exercise-region-Strengthening (general)-0-popover');
-    expect(exRegionPanel.className).toContain('w-full');
-    expect(exRegionPanel.className).not.toContain('absolute');
-    expect(exRegionPanel.className).not.toContain('z-20');
 
     // + Home and exercise remove button meet min-h-8 inside ml-auto shrink-0 group
     const exLine = screen.getByTestId('exercise-line-Strengthening (general)-0');
@@ -821,7 +750,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
-    fireEvent.click(screen.getByTestId('dose-region-Joint mobilisation'));
     const manualRow = screen.getByTestId('treatment-row-Manual therapy');
     fireEvent.click(within(manualRow).getByRole('button', { name: /^\+ \d+ more$/ }));
     fireEvent.change(screen.getByLabelText('Search or add a treatment'), {

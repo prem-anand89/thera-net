@@ -632,4 +632,20 @@ describe('PlanSection: Home exercises library pick', () => {
     expect(p.hep.exercises?.[0].exerciseId).toBeUndefined();
     expect(p.hep.exercises?.[0].name).toBe('Bridge on ball');
   });
+
+  it('Copy from Intervention fills Home exercises from the Intervention exercise lines', () => {
+    const initial = emptyPayloadV14();
+    initial.treatment.interventionDosage = [
+      { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercises: [{ name: 'Wall squat', sets: 3, reps: 10 }] },
+    ];
+    render(<Harness initial={initial} />);
+    fireEvent.click(screen.getByTestId('copy-from-intervention'));
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.hep.exercises).toEqual([{ name: 'Wall squat', sets: 3, reps: 10 }]);
+  });
+
+  it('has no Copy from Intervention button when Intervention has no exercises', () => {
+    render(<Harness />);
+    expect(screen.queryByTestId('copy-from-intervention')).toBeNull();
+  });
 });

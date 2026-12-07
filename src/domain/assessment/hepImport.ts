@@ -1,8 +1,9 @@
 // Bring the patient's current home exercise program into the assessment's "Home exercises" lines.
 // Pure: no reading or writing of the program itself; the program is not changed.
-import type { ProgramItem } from '@/domain/hep';
-import type { HepLineV14 } from './payload';
-import { normalizeExerciseName } from './patientSummary';
+import type { Exercise, ProgramItem } from '@/domain/hep';
+import { fillEmptyDose, libraryDoseFor } from './libraryDose';
+import { matchLibraryExercise, normalizeExerciseName } from './patientSummary';
+import type { ExerciseLineV14, HepLineV14 } from './payload';
 
 const FREQUENCY: Partial<Record<number, NonNullable<HepLineV14['frequency']>>> = { 1: 'Daily', 2: '2x/day' };
 
@@ -52,4 +53,53 @@ export function importProgramItems(items: readonly ProgramItem[], existing: read
     added.push(line);
   }
   return { lines: added.length > 0 ? [...current, ...added] : [...existing], added: added.length, skipped };
+}
+
+export interface HomeFromInterventionResult {
+  lines: HepLineV14[];
+  added: number;
+  /** Exercises already in Home exercises (same library id or the same name). */
+  skipped: number;
+}
+
+/**
+ * Intervention exercise lines added to Home exercises. Each keeps its own sets, reps, hold and load; the library
+ * exercise (matched by name) supplies the link and any dose or daily frequency the line left empty. Nothing already
+ * listed is added again, and a blank placeholder row is dropped when something is added.
+ */
+export function addInterventionExercisesToHome(
+  exercises: readonly ExerciseLineV14[],
+  existing: readonly HepLineV14[],
+  library: readonly Exercise[] = [],
+): HomeFromInterventionResult {
+  const current = existing.filter((l) => l.name.trim() !== '' || l.exerciseId);
+  const ids = new Set(current.map((l) => l.exerciseId).filter(Boolean) as string[]);
+  const names = new Set(current.map((l) => normalizeExerciseName(l.name)));
+  const added: HepLineV14[] = [];
+  let skipped = 0;
+  for (const ex of exercises) {
+    const name = ex.name.trim();
+    if (!name) continue;
+    const lib = matchLibraryExercise({ name }, library);
+    const key = normalizeExerciseName(name);
+    if ((lib && ids.has(lib.id)) || names.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    const base: HepLineV14 = {
+      name,
+      ...(ex.sets !== undefined ? { sets: ex.sets } : {}),
+      ...(ex.reps !== undefined ? { reps: ex.reps } : {}),
+      ...(ex.hold !== undefined ? { hold: ex.hold } : {}),
+      ...(ex.load?.trim() ? { load: ex.load.trim() } : {}),
+    };
+    const line: HepLineV14 = lib
+      ? { ...base, exerciseId: lib.id, ...fillEmptyDose(base, libraryDoseFor(lib), { frequency: true }) }
+      : base;
+    if (lib) ids.add(lib.id);
+    names.add(key);
+    added.push(line);
+  }
+  if (added.length === 0) return { lines: [...existing], added: 0, skipped };
+  return { lines: [...current, ...added], added: added.length, skipped };
 }

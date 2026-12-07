@@ -6,10 +6,8 @@ import { Button } from '@/components/Button';
 import type {
   AssessmentPayloadV14,
   ExerciseLineV14,
-  HepLineV14,
   InterventionDoseV14,
   Response3,
-  TreatmentSide,
   TreatmentV14,
 } from '@/domain/assessment/payload';
 import { formatLoadStatus } from '@/domain/assessment/clinicalPicture';
@@ -32,16 +30,11 @@ import {
   exerciseDoseText,
   exerciseLines,
   GENERAL_REGION,
-  mainTreatmentPlace,
-  MODALITY_SETTINGS,
-  placeText,
   regionHasSide,
-  resolvedPlace,
+  MODALITY_SETTINGS,
   settingSelected,
   startsOnGeneral,
   toggleSetting,
-  treatmentRegionOptions,
-  type TreatmentPlace,
 } from '@/domain/assessment/treatmentDose';
 import {
   EXERCISE_PRESETS,
@@ -53,6 +46,7 @@ import {
 import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
 import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
 import type { Exercise } from '@/domain/hep';
+import { addInterventionExercisesToHome } from '@/domain/assessment/hepImport';
 import { fillEmptyDose, libraryDoseFor } from '@/domain/assessment/libraryDose';
 import { matchLibraryExercise } from '@/domain/assessment/patientSummary';
 import {
@@ -110,8 +104,6 @@ const RESPONSE_OPTIONS = [
   { key: 'Same' as const, label: 'Same', tone: 'quiet' as const },
   { key: 'Worse' as const, label: 'Worse', tone: 'concern' as const },
 ] as const;
-
-const SIDE_OPTIONS: readonly TreatmentSide[] = ['R', 'L', 'Both'];
 
 const RPE_OPTIONS = [
   { key: '4', label: 'RPE 3–4 (Light)' },
@@ -261,173 +253,6 @@ function countLoadFields(lm?: TreatmentV14['loadManagement']): number {
   return Object.values(lm).filter((v) => typeof v === 'string' && v.trim().length > 0).length;
 }
 
-/** Compact region pill trigger; pairs with `RegionChoicesPanel` rendered inline full-width below the row. */
-function RegionPickerTrigger({
-  place,
-  fallback,
-  open,
-  readOnly,
-  testId,
-  onToggle,
-}: {
-  place: TreatmentPlace;
-  fallback: TreatmentPlace;
-  open: boolean;
-  readOnly: boolean;
-  testId?: string;
-  onToggle: () => void;
-}) {
-  const effective: TreatmentPlace = place.region ? place : fallback;
-  const label = placeText(effective) || 'Region';
-  const isOverridden = Boolean(place.region);
-
-  return (
-    <Button
-      type="button"
-      disabled={readOnly}
-      data-testid={testId}
-      aria-expanded={open}
-      onClick={onToggle}
-      className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-70 ${
-        isOverridden
-          ? 'border-[var(--teal)]/50 bg-[var(--teal-light)]/60 text-[var(--teal-strong)]'
-          : 'border-[var(--border)] bg-[var(--paper)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-      }`}
-    >
-      <span>{label}</span>
-    </Button>
-  );
-}
-
-/** Inline full-width region + optional limb side choices in normal page flow (never absolute / z-20). */
-function RegionChoicesPanel({
-  place,
-  fallback,
-  options,
-  inNote,
-  testId,
-  onPick,
-  onClose,
-}: {
-  place: TreatmentPlace;
-  fallback: TreatmentPlace;
-  options: string[];
-  inNote: number;
-  testId?: string;
-  onPick: (next: TreatmentPlace) => void;
-  onClose: () => void;
-}) {
-  const [showOther, setShowOther] = useState(false);
-
-  const effective: TreatmentPlace = place.region ? place : fallback;
-  const noteOptions = options.slice(0, inNote);
-  const hasGeneral = options[options.length - 1] === GENERAL_REGION;
-  const otherOptions = options.slice(inNote, hasGeneral ? options.length - 1 : options.length);
-  const otherVisible = showOther || noteOptions.length === 0;
-
-  function commit(region: string | undefined, side: TreatmentSide | undefined) {
-    const normalizedSide = region && regionHasSide(region) ? side : undefined;
-    const matchesFallback =
-      (region ?? '') === (fallback.region ?? '') &&
-      (normalizedSide ?? '') === (fallback.side ?? '');
-    if (matchesFallback) {
-      onPick({});
-    } else {
-      onPick({
-        ...(region ? { region } : {}),
-        ...(normalizedSide ? { side: normalizedSide } : {}),
-      });
-    }
-  }
-
-  function handleSelectRegion(opt: string) {
-    const nextSide =
-      opt === fallback.region
-        ? fallback.side
-        : opt === effective.region
-          ? effective.side
-          : undefined;
-    commit(opt, nextSide);
-    if (!regionHasSide(opt)) {
-      onClose();
-    }
-  }
-
-  function handleSelectSide(side: TreatmentSide) {
-    if (!effective.region || !regionHasSide(effective.region)) return;
-    const nextSide = effective.side === side ? undefined : side;
-    commit(effective.region, nextSide);
-  }
-
-  return (
-    <div
-      data-testid={testId}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-      className="flex w-full flex-col gap-2 border-l-2 border-[var(--teal)]/40 py-1 pl-3"
-    >
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Region choices">
-        {noteOptions.map((opt) => (
-          <ChipButton
-            key={opt}
-            selected={effective.region === opt}
-            onClick={() => handleSelectRegion(opt)}
-          >
-            {opt}
-          </ChipButton>
-        ))}
-
-        {noteOptions.length > 0 && otherOptions.length > 0 && !showOther && (
-          <ChipButton selected={false} dashed onClick={() => setShowOther(true)}>
-            Other region…
-          </ChipButton>
-        )}
-
-        {otherVisible &&
-          otherOptions.map((opt) => (
-            <ChipButton
-              key={opt}
-              selected={effective.region === opt}
-              onClick={() => handleSelectRegion(opt)}
-            >
-              {opt}
-            </ChipButton>
-          ))}
-
-        {hasGeneral && (
-          <ChipButton
-            selected={effective.region === GENERAL_REGION}
-            onClick={() => handleSelectRegion(GENERAL_REGION)}
-          >
-            {GENERAL_REGION}
-          </ChipButton>
-        )}
-      </div>
-
-      {regionHasSide(effective.region) && (
-        <div className="flex items-center gap-1.5 border-t border-[var(--border)]/60 pt-2">
-          <span className="text-hint font-semibold text-[var(--muted)]">Side</span>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Treatment side">
-            {SIDE_OPTIONS.map((s) => (
-              <ChipButton
-                key={s}
-                selected={effective.side === s}
-                onClick={() => handleSelectSide(s)}
-              >
-                {s}
-              </ChipButton>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** Duration input + tap-to-fill/clear DURATION_PRESETS chips. */
 function DurationField({
   id,
@@ -506,7 +331,6 @@ export function InterventionSection({
   const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
   const [openAssistanceTypes, setOpenAssistanceTypes] = useState<Set<string>>(() => new Set());
-  const [openRegionKey, setOpenRegionKey] = useState<string | null>(null);
   const [collapsedDoseTypes, setCollapsedDoseTypes] = useState<Set<string>>(() => new Set());
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
   const [clinicLibrary, setClinicLibrary] = useState<Exercise[]>([]);
@@ -549,8 +373,6 @@ export function InterventionSection({
   );
   const tapingSelected = selectedLower.has('taping/kt');
 
-  const mainPlace = useMemo(() => mainTreatmentPlace(payload), [payload]);
-  const regionChoices = useMemo(() => treatmentRegionOptions(payload), [payload]);
 
   const hepNamesLower = useMemo(
     () =>
@@ -693,11 +515,6 @@ export function InterventionSection({
       next.delete(removedDose.type);
       return next;
     });
-    setOpenRegionKey((cur) =>
-      cur && (cur === `dose:${removedDose.type}` || cur.startsWith(`ex:${removedDose.type}:`))
-        ? null
-        : cur
-    );
     updateTreatment((cur) => {
       const next = (cur.interventionDosage ?? []).filter(
         (d) => d.type.trim().toLowerCase() !== key
@@ -852,27 +669,17 @@ export function InterventionSection({
     });
   }
 
-  function addLineToHome(line: ExerciseLineV14) {
+  function addLinesToHome(lines: readonly ExerciseLineV14[]) {
     if (readOnly) return;
-    const name = line.name.trim();
-    if (!name) return;
     onChange((prev) => {
-      const existing = prev.hep.exercises ?? [];
-      if (existing.some((e) => e.name.trim().toLowerCase() === name.toLowerCase())) {
-        return prev;
-      }
-      const copy: HepLineV14 = {
-        name,
-        ...(line.sets !== undefined ? { sets: line.sets } : {}),
-        ...(line.reps !== undefined ? { reps: line.reps } : {}),
-        ...(line.hold !== undefined ? { hold: line.hold } : {}),
-        ...(line.load?.trim() ? { load: line.load.trim() } : {}),
-      };
-      return {
-        ...prev,
-        hep: { ...prev.hep, exercises: [...existing, copy] },
-      };
+      const result = addInterventionExercisesToHome(lines, prev.hep.exercises ?? [], clinicLibrary);
+      if (result.added === 0) return prev;
+      return { ...prev, hep: { ...prev.hep, exercises: result.lines } };
     });
+  }
+
+  function addLineToHome(line: ExerciseLineV14) {
+    addLinesToHome([line]);
   }
 
   function patchLoad(patch: Partial<NonNullable<TreatmentV14['loadManagement']>>) {
@@ -1211,9 +1018,6 @@ export function InterventionSection({
                         openAssistanceTypes.has(dose.type) || Boolean(dose.assistance);
                       const modSettings =
                         dose.category === 'Modality' ? MODALITY_SETTINGS[canonical] : undefined;
-                      const doseResolvedPlace = resolvedPlace(payload, dose);
-                      const doseRegionKey = `dose:${dose.type}`;
-                      const doseRegionOpen = openRegionKey === doseRegionKey;
                       const storedLines =
                         dose.category === 'Therapeutic exercise'
                           ? dose.exercises !== undefined
@@ -1245,18 +1049,6 @@ export function InterventionSection({
                                   typed
                                 </span>
                               )}
-                              <RegionPickerTrigger
-                                place={{ region: dose.region, side: dose.side }}
-                                fallback={mainPlace}
-                                open={doseRegionOpen}
-                                readOnly={readOnly}
-                                testId={`dose-region-${dose.type}`}
-                                onToggle={() =>
-                                  setOpenRegionKey((cur) =>
-                                    cur === doseRegionKey ? null : doseRegionKey
-                                  )
-                                }
-                              />
                               {collapsedSummary && (
                                 <span
                                   data-testid={`dose-summary-${dose.type}`}
@@ -1310,23 +1102,6 @@ export function InterventionSection({
                               </div>
                             )}
                           </div>
-
-                          {doseRegionOpen && !readOnly && (
-                            <RegionChoicesPanel
-                              place={{ region: dose.region, side: dose.side }}
-                              fallback={mainPlace}
-                              options={regionChoices.options}
-                              inNote={regionChoices.inNote}
-                              testId={`dose-region-${dose.type}-popover`}
-                              onPick={(next) =>
-                                patchDose(dose.type, {
-                                  region: next.region,
-                                  side: next.side,
-                                })
-                              }
-                              onClose={() => setOpenRegionKey(null)}
-                            />
-                          )}
 
                           {isOpen && (
                             <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/55 pt-2.5 tab:grid-cols-2">
@@ -1599,9 +1374,6 @@ export function InterventionSection({
                                           }
                                         };
 
-                                        const exRegionKey = `ex:${dose.type}:${idx}`;
-                                        const exRegionOpen = openRegionKey === exRegionKey;
-
                                         return (
                                           <div
                                             key={idx}
@@ -1613,18 +1385,6 @@ export function InterventionSection({
                                                 <span className="text-hint font-semibold text-[var(--muted)]">
                                                   Exercise {idx + 1}
                                                 </span>
-                                                <RegionPickerTrigger
-                                                  place={{ region: line.region, side: line.side }}
-                                                  fallback={doseResolvedPlace}
-                                                  open={exRegionOpen}
-                                                  readOnly={readOnly}
-                                                  testId={`exercise-region-${dose.type}-${idx}`}
-                                                  onToggle={() =>
-                                                    setOpenRegionKey((cur) =>
-                                                      cur === exRegionKey ? null : exRegionKey
-                                                    )
-                                                  }
-                                                />
                                               </div>
 
                                               {!readOnly && (
@@ -1654,23 +1414,6 @@ export function InterventionSection({
                                                 </div>
                                               )}
                                             </div>
-
-                                            {exRegionOpen && !readOnly && (
-                                              <RegionChoicesPanel
-                                                place={{ region: line.region, side: line.side }}
-                                                fallback={doseResolvedPlace}
-                                                options={regionChoices.options}
-                                                inNote={regionChoices.inNote}
-                                                testId={`exercise-region-${dose.type}-${idx}-popover`}
-                                                onPick={(next) =>
-                                                  patchLine({
-                                                    region: next.region,
-                                                    side: next.side,
-                                                  })
-                                                }
-                                                onClose={() => setOpenRegionKey(null)}
-                                              />
-                                            )}
 
                                             {!readOnly && (
                                               <div
@@ -1867,6 +1610,16 @@ export function InterventionSection({
                                         >
                                           + Exercise
                                         </Button>
+                                        {visibleLines.some((l) => l.name.trim() && !hepNamesLower.has(l.name.trim().toLowerCase())) && (
+                                          <Button
+                                            type="button"
+                                            data-testid={`add-all-home-${dose.type}`}
+                                            onClick={() => addLinesToHome(visibleLines)}
+                                            className={`${revealChipCls} ml-2`}
+                                          >
+                                            Add all to Home
+                                          </Button>
+                                        )}
                                       </div>
                                     )}
                                   </div>

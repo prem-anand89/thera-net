@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgramItem } from '@/domain/hep';
-import { hepLineFromProgramItem, importProgramItems } from './hepImport';
+import type { Exercise } from '@/domain/hep';
+import { addInterventionExercisesToHome, hepLineFromProgramItem, importProgramItems } from './hepImport';
 
 const item = (over: Partial<ProgramItem> & { title: string }): ProgramItem =>
   ({
@@ -78,5 +79,38 @@ describe('importProgramItems', () => {
     const blank = [{ name: '' }];
     expect(importProgramItems([item({ title: 'Squat' })], blank).lines.map((l) => l.name)).toEqual(['Squat']);
     expect(importProgramItems([], blank).lines).toEqual(blank);
+  });
+});
+
+describe('addInterventionExercisesToHome', () => {
+  const bridge = {
+    id: 'lib-1', title: 'Bridge', otherNames: [], doseType: 'hold', defaultSets: 3, defaultReps: 10, defaultHoldSeconds: 5,
+    defaultDurationSeconds: null, defaultSessionsPerDay: 1,
+  } as unknown as Exercise;
+
+  it('keeps the typed dose, and a library match adds the link, the empty dose and the frequency', () => {
+    const r = addInterventionExercisesToHome([{ name: 'Bridge', sets: 5 }, { name: 'Clamshell', reps: 12, load: ' band ' }], [], [bridge]);
+    expect(r.added).toBe(2);
+    expect(r.lines).toEqual([
+      { name: 'Bridge', exerciseId: 'lib-1', sets: 5, reps: 10, hold: 5, frequency: 'Daily' },
+      { name: 'Clamshell', reps: 12, load: 'band' },
+    ]);
+  });
+
+  it('skips exercises already listed (by library id or name) and drops a blank placeholder row', () => {
+    const r = addInterventionExercisesToHome(
+      [{ name: 'bridge' }, { name: 'Squat' }],
+      [{ name: '' }, { name: 'Bridge', exerciseId: 'lib-1' }],
+      [bridge],
+    );
+    expect(r.skipped).toBe(1);
+    expect(r.lines.map((l) => l.name)).toEqual(['Bridge', 'Squat']);
+  });
+
+  it('returns the lines unchanged when nothing is added', () => {
+    const existing = [{ name: '' }];
+    const r = addInterventionExercisesToHome([{ name: '' }], existing);
+    expect(r.added).toBe(0);
+    expect(r.lines).toEqual(existing);
   });
 });

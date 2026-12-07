@@ -1,6 +1,8 @@
 import { useContext, useMemo, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
+import { addInterventionExercisesToHome } from '@/domain/assessment/hepImport';
+import { exerciseLines } from '@/domain/assessment/treatmentDose';
 import type {
   AssessmentPayloadV14,
   GoalV14,
@@ -242,6 +244,14 @@ export function PlanSection({
   }, [pl.durationWeeks]);
   const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
   const [library, setLibrary] = useState<Exercise[]>([]);
+  const interventionExercises = useMemo(
+    () =>
+      (payload.treatment?.interventionDosage ?? [])
+        .filter((d) => d.category === 'Therapeutic exercise')
+        .flatMap((d) => exerciseLines(d))
+        .filter((l) => l.name.trim()),
+    [payload.treatment?.interventionDosage],
+  );
   const libraryNames = useMemo(() => library.map((e) => e.title.trim()).filter(Boolean), [library]);
 
   const [showGoalDetail, setShowGoalDetail] = useState(
@@ -1003,6 +1013,24 @@ export function PlanSection({
               )
             }
           />
+        )}
+
+        {!readOnly && interventionExercises.length > 0 && (
+          <div>
+            <Button
+              type="button"
+              data-testid="copy-from-intervention"
+              onClick={() => {
+                const result = addInterventionExercisesToHome(interventionExercises, hepExercises, library);
+                if (result.added === 0) return;
+                updateHep(() => result.lines);
+                setShowHep(true);
+              }}
+              className={revealChipCls}
+            >
+              Copy from Intervention
+            </Button>
+          </div>
         )}
 
         {!readOnly && patientId && (
