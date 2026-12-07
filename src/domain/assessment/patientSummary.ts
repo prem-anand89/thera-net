@@ -3,6 +3,8 @@
 // and nothing in the clinical record changes when a block is reworded or hidden.
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { listThumbKey, type Exercise } from '@/domain/hep';
+import { normalizeExerciseName } from './exerciseName';
+import { homeExercises } from './homeExercises';
 import type { AssessmentPayloadV14, HepLineV14 } from './payload';
 
 export const SUMMARY_BLOCK_KEYS = ['findings', 'goals', 'exercises', 'dos', 'donts', 'plan', 'contact'] as const;
@@ -81,15 +83,7 @@ const splitLines = (s: string | null | undefined): string[] =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-/** Lower case, punctuation turned into spaces, spaces collapsed. "Bridge (double leg)" and "bridge double leg" are the same name; "clam-shell" and "clamshell" are not. */
-export function normalizeExerciseName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
+export { normalizeExerciseName };
 /**
  * The library exercise for a line of the assessment. An id on the line wins (exact); otherwise the typed name must
  * equal a library title or one of its other names. Nothing close-but-different matches, so a wrong picture is never shown.
@@ -181,7 +175,7 @@ export function buildPatientSummary(
     goals: { lines: goalLines(payload) },
     exercises: {
       lines: [],
-      exercises: (payload.hep?.exercises ?? [])
+      exercises: homeExercises(payload)
         .filter((l) => clean(l.name))
         .filter((l) => !(e.excludeExercises ?? []).includes(clean(l.name)))
         .map((l) => {

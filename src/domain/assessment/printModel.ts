@@ -9,6 +9,7 @@
  * generated rows it replaces.
  */
 import { activitiesOf } from './catalogs';
+import { homeExercises } from './homeExercises';
 import { outcomeLine } from './outcomes';
 import { jointMobilityText, mobilityTone, type FindingTone } from './jointMobilityScale';
 import { neuroTone, isBeightonScore, UMN_SIGNS } from './neuroScreen';
@@ -1186,7 +1187,7 @@ function planSection(p: AssessmentPayloadV14): PrintSection | null {
     }
   }
 
-  const hep = (p.hep.exercises ?? []).filter((e) => e.name.trim());
+  const hep = homeExercises(p);
   if (hep.length) {
     rows.push({
       label: 'Home program',

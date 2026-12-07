@@ -331,8 +331,19 @@ export interface ImpressionV14 {
 /** Where a treatment or exercise was applied: a region key, 'General', or (older notes) typed text. */
 export type TreatmentSide = 'R' | 'L' | 'Both';
 /** One exercise inside an exercise treatment ("Strengthening: clamshells 3 × 12, R hip"). */
+/** Present on an Intervention exercise line the therapist marked "Add to HEP" (an empty object = marked, nothing extra). */
+export interface ExerciseHomeV14 {
+  frequency?: HepLineV14['frequency'];
+  cue?: string;
+  progression?: string;
+  teachBack?: HepLineV14['teachBack'];
+}
 export interface ExerciseLineV14 {
   name: string;
+  /** The HEP library exercise this line was picked from or matched to. Cleared when the name is edited. */
+  exerciseId?: string;
+  /** Set = this exercise is for the patient's home program. */
+  home?: ExerciseHomeV14;
   sets?: number;
   reps?: number;
   /** Hold in seconds. */
@@ -400,7 +411,10 @@ export interface HepLineV14 {
   category?: string;
 }
 export interface HepV14 {
+  /** Older notes (and exercises typed straight into Home exercises): the home program lines. Newer notes mark Intervention exercise lines instead; read both through `homeExercises`. */
   exercises?: HepLineV14[];
+  /** One note on what may get in the way of the home program (time, space, pain). Older notes hold this per exercise. */
+  adherenceBarrier?: string;
 }
 
 export interface GoalV14 {

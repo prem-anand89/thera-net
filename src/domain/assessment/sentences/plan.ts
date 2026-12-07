@@ -1,3 +1,4 @@
+import { homeExercises } from '../homeExercises';
 import type { AssessmentPayloadV14 } from '../payload';
 import { cap, dmy, sentence } from './secondary';
 
@@ -27,7 +28,7 @@ export function planSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print'): s
 
   const phase = pl.phase ?? '';
   const goals = goalLines(p);
-  const hep = (p.hep.exercises ?? []).map((e) => e.name.trim()).filter(Boolean);
+  const hep = homeExercises(p).map((e) => e.name.trim()).filter(Boolean);
   const freq = pl.frequencyPerWeek ? `${pl.frequencyPerWeek}×/wk` : '';
   const dur = pl.durationWeeks ? `${pl.durationWeeks} wks` : '';
   const review = (pl.nextReview ?? '').trim();
