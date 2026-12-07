@@ -6,8 +6,17 @@ import type { RegionKey } from './payload';
  */
 export type DoseField = 'grade' | 'duration' | 'location' | 'parameters' | 'contraindications';
 
+export const JOINT_MOB_TECHNIQUES = [
+  'Maitland',
+  'Mulligan (MWM)',
+  'SNAG',
+  'Kaltenborn',
+  'HVT (thrust)',
+  'Other',
+] as const;
+
 export const MANUAL_TECHNIQUE_FIELDS: Readonly<Record<string, readonly DoseField[]>> = {
-  'Joint mobilisation': ['grade', 'location', 'duration'],
+  'Joint mobilisation': ['grade', 'location', 'duration', 'parameters'],
   Manipulation: ['location', 'contraindications'],
   'Taping/KT': ['parameters', 'location'],
   'Dry needling': ['location', 'parameters', 'contraindications'],

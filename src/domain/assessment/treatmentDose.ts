@@ -275,11 +275,12 @@ export function settingSelected(parameters: string | undefined, option: string):
 
 const CHECKED_MANUAL = new Set(['Manipulation', 'Dry needling']);
 
-/** Every modality, plus Manipulation and Dry needling, asks "Contraindications checked". */
+/** Every modality, Manipulation, Dry needling, and Joint mobilisation with HVT (thrust) asks "Contraindications checked". */
 export function asksContraindicationCheck(
-  d: Pick<InterventionDoseV14, 'category' | 'type'>
+  d: Pick<InterventionDoseV14, 'category' | 'type' | 'technique'>
 ): boolean {
   if (d.category === 'Modality') return true;
   const full = findTreatment(d.type)?.full ?? d.type;
+  if (full === 'Joint mobilisation' && d.technique === 'HVT (thrust)') return true;
   return CHECKED_MANUAL.has(full);
 }

@@ -391,6 +391,36 @@ describe('assessmentPrintModel', () => {
     expect(rowText(pl, 'Goal')).toBe('Run 5 km (revised; reason: knee flare)');
   });
 
+  it('prints Joint mobilisation technique with and without grade, keeping older notes unchanged', () => {
+    const p = sample();
+    p.treatment = {
+      interventionDosage: [
+        {
+          category: 'Manual therapy',
+          type: 'Joint mobilisation',
+          region: 'R knee',
+          technique: 'Maitland',
+          grade: 'III',
+          duration: '5 mins',
+        },
+        {
+          category: 'Manual therapy',
+          type: 'Joint mobilisation',
+          region: 'L knee',
+          technique: 'Mulligan (MWM)',
+          duration: '5 mins',
+          parameters: 'lateral glide 3×10',
+        },
+      ],
+    };
+    const tr = section(p, 'treatment');
+    const lines = tr?.rows.find((r) => r.label === 'Manual therapy')?.lines.map(text);
+    expect(lines).toEqual([
+      'Joint mobilisation (R knee) — Maitland grade III, 5 mins',
+      'Joint mobilisation (L knee) — Mulligan (MWM), 5 mins, lateral glide 3×10',
+    ]);
+  });
+
   it('treatment: exercise lines, regions only when one differs, responses per category and visit', () => {
     const p = sample();
     p.chiefComplaint.anatomicalRegion = 'Knee';

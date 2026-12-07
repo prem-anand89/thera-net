@@ -362,6 +362,8 @@ export interface InterventionDoseV14 {
   side?: TreatmentSide;
   /** Exercise treatments: one line per exercise. Older notes use the single `exercise` / `sets` / `reps` / `load`. */
   exercises?: ExerciseLineV14[];
+  /** Joint mobilisation technique (e.g. Maitland, Mulligan (MWM), SNAG, Kaltenborn, HVT (thrust), Other). */
+  technique?: string;
   grade?: 'I' | 'II' | 'III' | 'IV' | 'V';
   duration?: string;
   parameters?: string;

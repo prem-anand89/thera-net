@@ -24,6 +24,7 @@ export function CreateHomeProgramButton({
   startDate,
   canLink,
   label = 'Create home program',
+  accent = false,
   onLink,
 }: {
   patientId: string;
@@ -34,6 +35,8 @@ export function CreateHomeProgramButton({
   canLink: boolean;
   /** Button text. */
   label?: string;
+  /** Subtle teal accent when lines are ready to save to HEP. */
+  accent?: boolean;
   /** Normalized line name -> library exercise id. */
   onLink: (linked: Record<string, string>) => void;
 }) {
@@ -86,7 +89,16 @@ export function CreateHomeProgramButton({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button type="button" className={revealChipCls} disabled={busy} onClick={() => void start()}>
+      <Button
+        type="button"
+        className={
+          accent
+            ? 'inline-flex min-h-8 items-center gap-1 rounded-full border border-[var(--teal)] bg-[var(--teal-mist)] px-3 py-1 text-xs font-semibold text-[var(--teal-strong)] transition-colors hover:bg-[var(--teal-light)] disabled:opacity-50'
+            : revealChipCls
+        }
+        disabled={busy}
+        onClick={() => void start()}
+      >
         {busy ? 'Opening…' : label}
       </Button>
       {message && (

@@ -991,9 +991,12 @@ function doseLine(p: AssessmentPayloadV14, d: InterventionDoseV14, showPlace: bo
       });
   const showHeadPlace = place && (lineTexts.length === 0 || typedRegion);
   const head = `${d.type.trim()}${showHeadPlace ? ` (${place})` : ''}${lineTexts.length ? `: ${lineTexts.join('; ')}` : ''}`;
+  const tech = trimmed(d.technique);
+  const techGrade =
+    tech && d.grade ? `${tech} grade ${d.grade}` : tech ? tech : d.grade ? `grade ${d.grade}` : '';
   const bits = [
     unnamedSingle ? exerciseDoseText(lines[0]!) : '',
-    d.grade ? `grade ${d.grade}` : '',
+    techGrade,
     trimmed(d.duration),
     d.rpe !== undefined ? `RPE ${d.rpe}` : '',
     trimmed(d.assistance),

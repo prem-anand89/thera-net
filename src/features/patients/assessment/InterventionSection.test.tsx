@@ -675,9 +675,10 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
     const mfrDur = screen.getByLabelText('MFR duration');
-    expect(mfrDur.className).toContain('!w-auto');
+    expect(mfrDur.className).toContain('!w-28');
     expect(mfrDur.className).toContain('min-w-[6.5rem]');
-    expect(mfrDur.className).toContain('flex-1');
+    expect(mfrDur.className).not.toContain('flex-1');
+    expect(mfrDur.className).not.toContain('text-xs');
     expect(mfrDur.parentElement?.parentElement?.className).toContain('tab:col-span-2');
 
     // Manual with Grade (Joint mob): Duration does NOT span 2 columns
@@ -780,22 +781,32 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.click(screen.getByRole('button', { name: /^\+ Notes$/ }));
 
     const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
-    expect(headings).toEqual(['Treatment today', 'Added today', 'Response & load', 'Notes']);
+    expect(headings).toEqual(['Treatment today', 'Response & load', 'Notes']);
 
-    // Only exercise cards (and the dashed "+ Exercise" button) use rounded-xl border
+    // Only exercise cards, opened dose panels (and the dashed "+ Exercise" button) use rounded-xl border
     const nonExerciseCards = Array.from(container.querySelectorAll('[class*="rounded-xl border"]')).filter(
-      (el) =>
-        el.tagName !== 'BUTTON' &&
-        !(el.getAttribute('data-testid') ?? '').startsWith('exercise-line-'),
+      (el) => {
+        const tid = el.getAttribute('data-testid') ?? '';
+        return (
+          el.tagName !== 'BUTTON' &&
+          !tid.startsWith('exercise-line-') &&
+          !tid.startsWith('dose-panel-')
+        );
+      },
     );
     expect(nonExerciseCards).toHaveLength(0);
 
-    // Only exercise cards use a bg-[var(--paper)] panel background
+    // Only exercise cards and opened dose panels use a bg-[var(--paper)] panel background
     const paperPanels = Array.from(container.querySelectorAll('[class*="bg-[var(--paper)]"]')).filter(
-      (el) =>
-        el.tagName !== 'BUTTON' &&
-        !(el.getAttribute('data-testid') ?? '').startsWith('exercise-line-') &&
-        el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]')),
+      (el) => {
+        const tid = el.getAttribute('data-testid') ?? '';
+        return (
+          el.tagName !== 'BUTTON' &&
+          !tid.startsWith('exercise-line-') &&
+          !tid.startsWith('dose-panel-') &&
+          el.className.split(/\s+/).some((cls) => cls.startsWith('bg-[var(--paper)]'))
+        );
+      },
     );
     expect(paperPanels).toHaveLength(0);
 
@@ -1162,5 +1173,86 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: originalWidth });
     }
+  });
+
+  it('places each category pills and doses in one band, and offers "+ Add another type" under Exercise with independent More state', () => {
+    const initial = emptyPayloadV14();
+    initial.history.allergies = 'Adhesive';
+    const { rerender } = render(<Harness initial={initial} />);
+
+    const manualBand = screen.getByTestId('treatment-row-Manual therapy');
+    const modBand = screen.getByTestId('treatment-row-Modality');
+    const exBand = screen.getByTestId('treatment-row-Therapeutic exercise');
+
+    // Empty state: only pills, no selected-category blocks or "+ Add another type"
+    expect(within(manualBand).queryByTestId('selected-category-Manual therapy')).toBeNull();
+    expect(within(exBand).queryByTestId('exercise-add-another-btn')).toBeNull();
+
+    // Pick Taping/KT in Manual band -> dose and taping-caution render inside Manual band
+    fireEvent.click(within(manualBand).getByRole('button', { name: 'Taping / KT' }));
+    expect(within(manualBand).getByTestId('selected-category-Manual therapy')).toBeTruthy();
+    expect(within(manualBand).getByTestId('taping-caution')).toBeTruthy();
+
+    // Pick IFC in Modality band -> dose renders inside Modality band with "Target / area" label and 14px inputs
+    fireEvent.click(within(modBand).getByRole('button', { name: 'IFC' }));
+    fireEvent.click(within(modBand).getByRole('button', { name: 'Add dose for IFC' }));
+    expect(within(modBand).getByText('Target / area')).toBeTruthy();
+    expect(within(modBand).getByLabelText('IFC parameters').className).not.toContain('text-xs');
+    expect(within(modBand).getByLabelText('IFC location').className).not.toContain('text-xs');
+
+    // Pick Strengthening in Exercise band -> "+ Add another type" appears at bottom of Exercise band
+    fireEvent.click(within(exBand).getByRole('button', { name: 'Strengthening' }));
+    const addAnotherBtn = within(exBand).getByTestId('exercise-add-another-btn');
+    fireEvent.click(addAnotherBtn);
+    const bottomPicker = within(exBand).getByTestId('exercise-add-another-picker');
+    // Already-added type shows selected
+    expect(within(bottomPicker).getByRole('button', { name: 'Strengthening' }).getAttribute('aria-pressed')).toBe('true');
+    // Toggling "+ N more" in bottom picker does NOT open top picker's More
+    fireEvent.click(within(bottomPicker).getByRole('button', { name: /^\+ \d+ more$/ }));
+    expect(within(bottomPicker).getByTestId('treatment-more-Therapeutic exercise-bottom')).toBeTruthy();
+    expect(screen.queryByTestId('treatment-more-Therapeutic exercise')).toBeNull();
+    // Adding Stretching creates its slot inside Exercise band and collapses the bottom picker
+    fireEvent.click(within(bottomPicker).getByRole('button', { name: 'Stretching' }));
+    expect(within(exBand).getByTestId('dose-slot-Stretching')).toBeTruthy();
+    expect(within(exBand).queryByTestId('exercise-add-another-picker')).toBeNull();
+
+    // Read-only hides "+ Add another type"
+    rerender(<Harness initial={initial} readOnly />);
+    expect(screen.queryByTestId('exercise-add-another-btn')).toBeNull();
+  });
+
+  it('Joint mobilisation offers Technique chips (including HVT), gates Grade on Maitland/empty/existing, and shows Contraindications for HVT', () => {
+    render(<Harness />);
+    const manualBand = screen.getByTestId('treatment-row-Manual therapy');
+
+    // MFR does NOT show Technique chips
+    fireEvent.click(within(manualBand).getByRole('button', { name: 'MFR' }));
+    fireEvent.click(within(manualBand).getByRole('button', { name: 'Add dose for MFR' }));
+    expect(screen.queryByRole('group', { name: 'Joint mobilisation technique' })).toBeNull();
+
+    // Joint mobilisation shows Technique chips, Grade (when empty), and Technique / glide (14px)
+    fireEvent.click(within(manualBand).getByRole('button', { name: 'Joint mob' }));
+    fireEvent.click(within(manualBand).getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+    const techGroup = screen.getByRole('group', { name: 'Joint mobilisation technique' });
+    expect(within(techGroup).getByRole('button', { name: 'Maitland' })).toBeTruthy();
+    expect(within(techGroup).getByRole('button', { name: 'Mulligan (MWM)' })).toBeTruthy();
+    expect(within(techGroup).getByRole('button', { name: 'HVT (thrust)' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Joint mobilisation grade' })).toBeTruthy();
+    expect(screen.getByText('Technique / glide')).toBeTruthy();
+    expect(screen.getByLabelText('Joint mobilisation parameters').className).not.toContain('text-xs');
+    expect(screen.queryByTestId('dose-contra-Joint mobilisation')).toBeNull();
+
+    // Choosing Mulligan (MWM) hides Grade (when no grade set) and keeps contraindications hidden
+    fireEvent.click(within(techGroup).getByRole('button', { name: 'Mulligan (MWM)' }));
+    expect(screen.queryByRole('group', { name: 'Joint mobilisation grade' })).toBeNull();
+    expect(screen.queryByTestId('dose-contra-Joint mobilisation')).toBeNull();
+
+    // Choosing HVT (thrust) shows Contraindications checked
+    fireEvent.click(within(techGroup).getByRole('button', { name: 'HVT (thrust)' }));
+    expect(screen.getByTestId('dose-contra-Joint mobilisation')).toBeTruthy();
+
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    const jm = p.treatment.interventionDosage?.find((d) => d.type === 'Joint mobilisation');
+    expect(jm?.technique).toBe('HVT (thrust)');
   });
 });
