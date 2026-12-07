@@ -2170,6 +2170,8 @@ function AssessmentEditorInner() {
                 payload={editor.payload}
                 previous={editor.previous ?? null}
                 usual={editor.usual ?? null}
+                patientId={patientId}
+                visitDate={editor.visitDate ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />
@@ -2188,7 +2190,6 @@ function AssessmentEditorInner() {
               <PlanSection
                 payload={editor.payload}
                 previous={editor.previous ?? null}
-                patientId={patientId}
                 visitDate={editor.visitDate ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}

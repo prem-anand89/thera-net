@@ -1,14 +1,16 @@
 // Bring the patient's current home exercise program into the assessment's "Home exercises" lines.
 // Pure: no reading or writing of the program itself; the program is not changed.
-import type { Exercise, ProgramItem } from '@/domain/hep';
-import { fillEmptyDose, libraryDoseFor } from './libraryDose';
-import { matchLibraryExercise, normalizeExerciseName } from './patientSummary';
+import type { DoseFields, ExercisePhase, ProgramItem } from '@/domain/hep';
+import { normalizeExerciseName } from './exerciseName';
 import type { ExerciseLineV14, HepLineV14 } from './payload';
+
+/** The part of a program or template item an assessment line is made from. */
+export type ProgramLineSource = DoseFields & Pick<ProgramItem, 'title' | 'sourceExerciseId'> & { specialInstructions?: string };
 
 const FREQUENCY: Partial<Record<number, NonNullable<HepLineV14['frequency']>>> = { 1: 'Daily', 2: '2x/day' };
 
 /** One program item as an assessment line. Three sessions a day has no matching option, so frequency is left empty. */
-export function hepLineFromProgramItem(item: ProgramItem): HepLineV14 {
+export function hepLineFromProgramItem(item: ProgramLineSource): HepLineV14 {
   const line: HepLineV14 = { name: item.title.trim() };
   if (item.sourceExerciseId) line.exerciseId = item.sourceExerciseId;
   if (item.sets > 0) line.sets = item.sets;
@@ -17,89 +19,50 @@ export function hepLineFromProgramItem(item: ProgramItem): HepLineV14 {
   if (hold != null && hold > 0) line.hold = hold;
   const freq = FREQUENCY[item.sessionsPerDay];
   if (freq) line.frequency = freq;
-  const cue = item.specialInstructions.trim();
+  const cue = (item.specialInstructions ?? '').trim();
   if (cue) line.cue = cue;
   return line;
 }
 
-export interface HepImportResult {
-  lines: HepLineV14[];
-  added: number;
-  /** Items already in the assessment (same library exercise, or same name). */
-  skipped: number;
+/** The Intervention treatment an imported exercise is filed under, from its library phase. */
+export const TREATMENT_FOR_PHASE: Readonly<Record<ExercisePhase, string>> = {
+  warm_up: 'ROM exercises',
+  mobility: 'ROM exercises',
+  stretching: 'Stretching',
+  activation: 'Motor control/stabilization',
+  strengthening: 'Strengthening (general)',
+  balance: 'Proprioception/balance training',
+  functional: 'Strengthening (general)',
+  cool_down: 'ROM exercises',
+  other: 'Strengthening (general)',
+};
+
+export interface ImportedExerciseLine {
+  /** Treatment the line goes under. */
+  type: string;
+  line: ExerciseLineV14;
 }
 
-/**
- * The assessment's lines with the program's current exercises added after them. Removed items are left out, and an
- * exercise already listed (same library id or the same name) is not added again; existing lines are never changed.
- * A blank placeholder line (the empty row the editor opens with) is dropped when something is added.
- */
-export function importProgramItems(items: readonly ProgramItem[], existing: readonly HepLineV14[]): HepImportResult {
-  const current = existing.filter((l) => l.name.trim() !== '' || l.exerciseId);
-  const ids = new Set(current.map((l) => l.exerciseId).filter(Boolean) as string[]);
-  const names = new Set(current.map((l) => normalizeExerciseName(l.name)));
-  const added: HepLineV14[] = [];
-  let skipped = 0;
-  for (const it of [...items].filter((i) => i.removedOn == null).sort((a, b) => a.sortOrder - b.sortOrder)) {
-    const line = hepLineFromProgramItem(it);
-    if (!line.name) continue;
-    const key = normalizeExerciseName(line.name);
-    if ((line.exerciseId && ids.has(line.exerciseId)) || names.has(key)) {
-      skipped += 1;
-      continue;
-    }
-    if (line.exerciseId) ids.add(line.exerciseId);
-    names.add(key);
-    added.push(line);
-  }
-  return { lines: added.length > 0 ? [...current, ...added] : [...existing], added: added.length, skipped };
+/** A program or template item as an Intervention exercise line. Program items are already the patient's home exercises, so `marked` sets the home mark. */
+export function exerciseLineFromItem(
+  item: ProgramLineSource & { phase: ExercisePhase },
+  marked: boolean,
+): ImportedExerciseLine | null {
+  const h = hepLineFromProgramItem(item);
+  if (!h.name) return null;
+  const line: ExerciseLineV14 = { name: h.name };
+  if (h.exerciseId) line.exerciseId = h.exerciseId;
+  if (h.sets !== undefined) line.sets = h.sets;
+  if (h.reps !== undefined) line.reps = h.reps;
+  if (h.hold !== undefined) line.hold = h.hold;
+  if (marked) line.home = { ...(h.frequency ? { frequency: h.frequency } : {}), ...(h.cue ? { cue: h.cue } : {}) };
+  return { type: TREATMENT_FOR_PHASE[item.phase] ?? 'Strengthening (general)', line };
 }
 
-export interface HomeFromInterventionResult {
-  lines: HepLineV14[];
-  added: number;
-  /** Exercises already in Home exercises (same library id or the same name). */
-  skipped: number;
-}
-
-/**
- * Intervention exercise lines added to Home exercises. Each keeps its own sets, reps, hold and load; the library
- * exercise (matched by name) supplies the link and any dose or daily frequency the line left empty. Nothing already
- * listed is added again, and a blank placeholder row is dropped when something is added.
- */
-export function addInterventionExercisesToHome(
-  exercises: readonly ExerciseLineV14[],
-  existing: readonly HepLineV14[],
-  library: readonly Exercise[] = [],
-): HomeFromInterventionResult {
-  const current = existing.filter((l) => l.name.trim() !== '' || l.exerciseId);
-  const ids = new Set(current.map((l) => l.exerciseId).filter(Boolean) as string[]);
-  const names = new Set(current.map((l) => normalizeExerciseName(l.name)));
-  const added: HepLineV14[] = [];
-  let skipped = 0;
-  for (const ex of exercises) {
-    const name = ex.name.trim();
-    if (!name) continue;
-    const lib = matchLibraryExercise({ name }, library);
-    const key = normalizeExerciseName(name);
-    if ((lib && ids.has(lib.id)) || names.has(key)) {
-      skipped += 1;
-      continue;
-    }
-    const base: HepLineV14 = {
-      name,
-      ...(ex.sets !== undefined ? { sets: ex.sets } : {}),
-      ...(ex.reps !== undefined ? { reps: ex.reps } : {}),
-      ...(ex.hold !== undefined ? { hold: ex.hold } : {}),
-      ...(ex.load?.trim() ? { load: ex.load.trim() } : {}),
-    };
-    const line: HepLineV14 = lib
-      ? { ...base, exerciseId: lib.id, ...fillEmptyDose(base, libraryDoseFor(lib), { frequency: true }) }
-      : base;
-    if (lib) ids.add(lib.id);
-    names.add(key);
-    added.push(line);
-  }
-  if (added.length === 0) return { lines: [...existing], added: 0, skipped };
-  return { lines: [...current, ...added], added: added.length, skipped };
+/** Everything in the note's exercise lines, to tell which imported exercises are already listed. */
+export function listedExerciseKeys(exercises: readonly ExerciseLineV14[]): { ids: Set<string>; names: Set<string> } {
+  return {
+    ids: new Set(exercises.map((l) => l.exerciseId).filter(Boolean) as string[]),
+    names: new Set(exercises.map((l) => normalizeExerciseName(l.name)).filter(Boolean)),
+  };
 }

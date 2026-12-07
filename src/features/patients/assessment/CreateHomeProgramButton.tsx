@@ -23,6 +23,7 @@ export function CreateHomeProgramButton({
   lines,
   startDate,
   canLink,
+  label = 'Create home program',
   onLink,
 }: {
   patientId: string;
@@ -31,6 +32,8 @@ export function CreateHomeProgramButton({
   startDate?: string | null;
   /** The note can be edited, so matched lines may get their library id saved on them. */
   canLink: boolean;
+  /** Button text. */
+  label?: string;
   /** Normalized line name -> library exercise id. */
   onLink: (linked: Record<string, string>) => void;
 }) {
@@ -84,7 +87,7 @@ export function CreateHomeProgramButton({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" className={revealChipCls} disabled={busy} onClick={() => void start()}>
-        {busy ? 'Opening…' : 'Create home program'}
+        {busy ? 'Opening…' : label}
       </Button>
       {message && (
         <span role="status" className="text-xs text-[var(--muted)]">

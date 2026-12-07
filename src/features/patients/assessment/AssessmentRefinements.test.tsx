@@ -31,7 +31,7 @@ vi.mock('@/features/followUp/PatientFollowUpLine', () => ({
 }));
 
 // The import button needs a clinic provider; these tests are not about it.
-vi.mock('./ImportHomeProgramButton', () => ({ ImportHomeProgramButton: () => null }));
+vi.mock('./ImportExercisesButton', () => ({ ImportExercisesButton: () => null }));
 
 vi.mock('./useAssessmentEditor', () => ({
   useAssessmentEditor: () => {
@@ -284,16 +284,13 @@ describe('P3 slice 6 part 1 — Undo after ✕', { timeout: 60_000 }, () => {
     expect(doses[0]).toMatchObject({ region: 'IT band', duration: '10 mins' });
   });
 
-  it('restores removed Plan goals and HEP lines at their exact index, replaces toast on new removal, and auto-dismisses after 6 s', () => {
+  it('restores removed Plan goals at their exact index, replaces toast on new removal, and auto-dismisses after 6 s', () => {
     vi.useFakeTimers();
     const initial = emptyPayloadV14();
     initial.plan.goals = [
       { description: 'Climb stairs', term: 'Short-term', status: 'Active', target: 'NRS 2/10' },
       { description: 'Run 5 km', term: 'Long-term', status: 'Active' },
-    ];
-    initial.hep.exercises = [
-      { name: 'Quad sets', sets: 3, reps: 10, hold: 5 },
-      { name: 'Heel slides', sets: 2, reps: 15 },
+      { description: 'Squat to parallel', term: 'Long-term', status: 'Active' },
     ];
 
     render(
@@ -305,34 +302,59 @@ describe('P3 slice 6 part 1 — Undo after ✕', { timeout: 60_000 }, () => {
       />,
     );
 
-    // Remove first goal, then immediately remove first HEP line — only one toast is shown (replaces earlier)
+    // Remove first goal, then immediately remove the next — only one toast is shown (replaces earlier)
     fireEvent.click(screen.getByRole('button', { name: 'Remove goal 1' }));
     expect(screen.getByTestId('undo-toast').textContent).toContain('Removed Climb stairs');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove exercise 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove goal 1' }));
     const toasts = screen.getAllByTestId('undo-toast');
     expect(toasts).toHaveLength(1);
-    expect(toasts[0].textContent).toContain('Removed Quad sets');
+    expect(toasts[0].textContent).toContain('Removed Run 5 km');
 
-    // Undo restores Quad sets at index 0; earlier goal removal stays removed
+    // Undo restores Run 5 km at index 0; the earlier removal stays removed
     fireEvent.click(within(toasts[0]).getByRole('button', { name: 'Undo' }));
     const afterUndo = JSON.parse(screen.getByTestId('payload-json').textContent!);
-    expect(afterUndo.hep.exercises.map((e: { name: string }) => e.name)).toEqual([
-      'Quad sets',
-      'Heel slides',
-    ]);
-    expect(afterUndo.hep.exercises[0]).toMatchObject({ sets: 3, reps: 10, hold: 5 });
     expect(afterUndo.plan.goals.map((g: { description: string }) => g.description)).toEqual([
       'Run 5 km',
+      'Squat to parallel',
     ]);
 
     // Auto-dismiss after 6 seconds
-    fireEvent.click(screen.getByRole('button', { name: 'Remove exercise 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove goal 2' }));
     expect(screen.getByTestId('undo-toast')).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(6000);
     });
     expect(screen.queryByTestId('undo-toast')).toBeNull();
+  });
+
+  it('restores a removed Intervention exercise line at its exact index with its dose and home mark', () => {
+    const initial = emptyPayloadV14();
+    initial.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercises: [
+          { name: 'Quad sets', sets: 3, reps: 10, hold: 5, home: { frequency: 'Daily' } },
+          { name: 'Heel slides', sets: 2, reps: 15 },
+        ],
+      },
+    ];
+    render(
+      <StatefulSectionHarness
+        initial={initial}
+        renderSection={(p, onChange) => (
+          <InterventionSection payload={p} previous={null} usual={null} onChange={onChange} readOnly={false} />
+        )}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove exercise 1 from Strengthening (general)' }));
+    const toast = screen.getByTestId('undo-toast');
+    expect(toast.textContent).toContain('Removed Quad sets');
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    const lines = JSON.parse(screen.getByTestId('payload-json').textContent!).treatment.interventionDosage[0].exercises;
+    expect(lines.map((e: { name: string }) => e.name)).toEqual(['Quad sets', 'Heel slides']);
+    expect(lines[0]).toMatchObject({ sets: 3, reps: 10, hold: 5, home: { frequency: 'Daily' } });
   });
 
   it('restores a removed body-chart mark at the exact position via Undo', () => {
@@ -554,13 +576,10 @@ describe('P3 slice 6 part 5 — Enter moves to the next number field', () => {
     expect(enterEvent.defaultPrevented).toBe(false);
   });
 
-  it('navigates across Plan visits/wk, duration, and HEP sets/reps/hold with Enter and Shift+Enter', () => {
-    const initial = emptyPayloadV14();
-    initial.hep.exercises = [{ name: 'Quad sets' }];
-
+  it('navigates across Plan visits/wk and duration with Enter and Shift+Enter', () => {
     render(
       <StatefulSectionHarness
-        initial={initial}
+        initial={emptyPayloadV14()}
         renderSection={(p, onChange) => (
           <PlanSection payload={p} onChange={onChange} readOnly={false} />
         )}
@@ -569,23 +588,36 @@ describe('P3 slice 6 part 5 — Enter moves to the next number field', () => {
 
     const freq = screen.getByLabelText('Visits per week') as HTMLInputElement;
     const dur = screen.getByLabelText('Duration in weeks') as HTMLInputElement;
-    const sets = screen.getByLabelText('Exercise 1 sets') as HTMLInputElement;
-    const reps = screen.getByLabelText('Exercise 1 reps') as HTMLInputElement;
-    const hold = screen.getByLabelText('Exercise 1 hold') as HTMLInputElement;
 
     freq.focus();
     fireEvent.keyDown(freq, { key: 'Enter' });
     expect(document.activeElement).toBe(dur);
 
-    fireEvent.keyDown(dur, { key: 'Enter' });
-    expect(document.activeElement).toBe(sets);
+    fireEvent.keyDown(dur, { key: 'Enter', shiftKey: true });
+    expect(document.activeElement).toBe(freq);
+  });
 
+  it('navigates across Intervention exercise sets, reps and hold with Enter and Shift+Enter', () => {
+    const initial = emptyPayloadV14();
+    initial.treatment.interventionDosage = [
+      { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercises: [{ name: 'Quad sets' }] },
+    ];
+    render(
+      <StatefulSectionHarness
+        initial={initial}
+        renderSection={(p, onChange) => (
+          <InterventionSection payload={p} previous={null} usual={null} onChange={onChange} readOnly={false} />
+        )}
+      />,
+    );
+    const sets = screen.getByLabelText('Strengthening (general) exercise 1 sets') as HTMLInputElement;
+    const reps = screen.getByLabelText('Strengthening (general) exercise 1 reps') as HTMLInputElement;
+    const hold = screen.getByLabelText('Strengthening (general) exercise 1 hold') as HTMLInputElement;
+    sets.focus();
     fireEvent.keyDown(sets, { key: 'Enter' });
     expect(document.activeElement).toBe(reps);
-
     fireEvent.keyDown(reps, { key: 'Enter' });
     expect(document.activeElement).toBe(hold);
-
     fireEvent.keyDown(hold, { key: 'Enter', shiftKey: true });
     expect(document.activeElement).toBe(reps);
   });

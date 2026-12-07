@@ -1,22 +1,14 @@
 import { useContext, useMemo, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
-import { addInterventionExercisesToHome } from '@/domain/assessment/hepImport';
-import { exerciseLines } from '@/domain/assessment/treatmentDose';
 import type {
   AssessmentPayloadV14,
   GoalV14,
-  HepLineV14,
   PlanV14,
 } from '@/domain/assessment/payload';
-import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
-import { ImportHomeProgramButton } from './ImportHomeProgramButton';
-import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
-import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
-import type { Exercise } from '@/domain/hep';
-import { fillEmptyDose, libraryDoseFor } from '@/domain/assessment/libraryDose';
-import { CreateHomeProgramButton } from './CreateHomeProgramButton';
-import { matchLibraryExercise, normalizeExerciseName } from '@/domain/assessment/patientSummary';
+import { normalizeExerciseName } from '@/domain/assessment/exerciseName';
+import { markedExerciseLines } from '@/domain/assessment/homeExercises';
+import { exerciseDetail } from '@/domain/assessment/patientSummary';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -27,7 +19,6 @@ import {
   InlinePlusToggle,
   noSpinnerCls,
   revealChipCls,
-  SegmentedChoice,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { formatDateDM } from '@/domain/fiscalYear';
@@ -78,38 +69,6 @@ const GOAL_REVIEW_PILLS = [
 const GOAL_TERMS = ['Short-term', 'Long-term'] as const;
 const GOAL_STATUSES = ['Active', 'Progressing', 'Met', 'Revised', 'Discontinued'] as const;
 
-const HEP_FREQ_OPTIONS = [
-  { key: 'Daily' as const, label: 'Daily' },
-  { key: '2x/day' as const, label: '2x/day' },
-  { key: 'EOD' as const, label: 'EOD' },
-  { key: 'PRN' as const, label: 'PRN' },
-] as const;
-
-const HEP_TEACHBACK_OPTIONS = [
-  { key: 'Correct' as const, label: 'Correct', tone: 'clear' as const },
-  { key: 'Needed cues' as const, label: 'Needed cues', tone: 'caution' as const },
-  { key: 'Unable' as const, label: 'Unable', tone: 'concern' as const },
-] as const;
-
-const HEP_CATEGORY_TAGS = [
-  'Strengthening (general)',
-  'Eccentric loading',
-  'Isometric loading',
-  'Closed-chain',
-  'Open-chain',
-  'Stretching',
-  'ROM exercises',
-  'Neuromuscular re-education',
-  'Motor control/stabilization',
-  'Proprioception/balance training',
-  'Plyometric',
-  'Agility/change-of-direction',
-  'Sport-specific/return-to-activity drills',
-  'Aerobic conditioning',
-  'Breathing exercises',
-  'Airway clearance techniques',
-] as const;
-
 const SINCE_TO_PHASE: Readonly<Record<string, NonNullable<PlanV14['phase']>>> = {
   '<1 week': 'Acute',
   '1-4 weeks': 'Acute',
@@ -139,16 +98,6 @@ function goalHasDetail(g: GoalV14): boolean {
     g.term === 'Long-term' ||
     g.status !== 'Active' ||
     g.reason?.trim()
-  );
-}
-
-function hepRowHasMore(e: HepLineV14): boolean {
-  return Boolean(
-    e.load?.trim() ||
-    e.progression?.trim() ||
-    e.teachBack ||
-    e.adherenceBarrier?.trim() ||
-    e.category?.trim()
   );
 }
 
@@ -215,14 +164,12 @@ function OtherNumber({
 export function PlanSection({
   payload,
   previous,
-  patientId,
   visitDate,
   onChange,
   readOnly,
 }: {
   payload: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
-  patientId?: string;
   visitDate?: string | null;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
@@ -242,24 +189,19 @@ export function PlanSection({
       base.push({ label: 'End of plan', days: endDays });
     return base;
   }, [pl.durationWeeks]);
-  const hepExercises = useMemo(() => payload.hep.exercises ?? [], [payload.hep.exercises]);
-  const [library, setLibrary] = useState<Exercise[]>([]);
-  const interventionExercises = useMemo(
-    () =>
-      (payload.treatment?.interventionDosage ?? [])
-        .filter((d) => d.category === 'Therapeutic exercise')
-        .flatMap((d) => exerciseLines(d))
-        .filter((l) => l.name.trim()),
-    [payload.treatment?.interventionDosage],
-  );
-  const libraryNames = useMemo(() => library.map((e) => e.title.trim()).filter(Boolean), [library]);
+  const olderHomeLines = useMemo(() => {
+    const marked = markedExerciseLines(payload);
+    const ids = new Set(marked.map((l) => l.exerciseId).filter(Boolean) as string[]);
+    const names = new Set(marked.map((l) => normalizeExerciseName(l.name)));
+    return (payload.hep.exercises ?? []).filter(
+      (l) => l.name.trim() && !(l.exerciseId && ids.has(l.exerciseId)) && !names.has(normalizeExerciseName(l.name)),
+    );
+  }, [payload]);
 
   const [showGoalDetail, setShowGoalDetail] = useState(
     () => goals.length > 1 || goals.some(goalHasDetail)
   );
   const [goalsCarried, setGoalsCarried] = useState(false);
-  const [showHep, setShowHep] = useState(false);
-  const [openHepMoreIdx, setOpenHepMoreIdx] = useState<Set<number>>(() => new Set());
   const [showCriteria, setShowCriteria] = useState(false);
   const [showEducation, setShowEducation] = useState(false);
   const [showMemo, setShowMemo] = useState(false);
@@ -271,7 +213,6 @@ export function PlanSection({
 
   const isDischarge = pl.phase === 'Discharge';
   const goalDetailOpen = readOnly ? goals.length > 1 || goals.some(goalHasDetail) : showGoalDetail;
-  const hepOpen = showHep || hepExercises.length > 0;
   const criteriaOpen = showCriteria || Boolean(pl.criteria?.trim()) || hasRedFlagYes || isDischarge;
   const educationOpen = showEducation || Boolean(pl.education?.length);
   const memoOpen = showMemo || Boolean(pl.nextVisitMemo?.trim());
@@ -328,16 +269,6 @@ export function PlanSection({
     );
   }
 
-  function updateHep(updater: (rows: HepLineV14[]) => HepLineV14[]) {
-    onChange((prev) => {
-      const next = updater(prev.hep.exercises ?? []);
-      return {
-        ...prev,
-        hep: { ...prev.hep, exercises: next.length ? next : undefined },
-      };
-    });
-  }
-
   function handleFastGoalChange(raw: string) {
     updatePlan((cur) => {
       const existing = cur.goals ?? [];
@@ -392,41 +323,6 @@ export function PlanSection({
     }
   }
 
-  function removeHepRow(idx: number) {
-    const removed = hepExercises[idx];
-    updateHep((rows) => rows.filter((_, i) => i !== idx));
-    if (removed) {
-      const label = removed.name.trim() || `Exercise ${idx + 1}`;
-      notifyRemove(label, () => {
-        updateHep((rows) => {
-          const list = [...rows];
-          list.splice(Math.min(idx, list.length), 0, removed);
-          return list;
-        });
-      });
-    }
-  }
-
-  function patchHepRow(idx: number, patch: Partial<HepLineV14>) {
-    updateHep((rows) =>
-      rows.map((r, i) => {
-        if (i !== idx) return r;
-        const merged: HepLineV14 = { ...r, ...patch };
-        if (merged.sets === undefined || !Number.isFinite(merged.sets)) delete merged.sets;
-        if (merged.reps === undefined || !Number.isFinite(merged.reps)) delete merged.reps;
-        if (merged.hold === undefined || !Number.isFinite(merged.hold)) delete merged.hold;
-        if (!merged.load?.trim()) delete merged.load;
-        if (!merged.frequency) delete merged.frequency;
-        if (!merged.exerciseId) delete merged.exerciseId;
-        if (!merged.cue?.trim()) delete merged.cue;
-        if (!merged.progression?.trim()) delete merged.progression;
-        if (!merged.teachBack) delete merged.teachBack;
-        if (!merged.adherenceBarrier?.trim()) delete merged.adherenceBarrier;
-        if (!merged.category?.trim()) delete merged.category;
-        return merged;
-      })
-    );
-  }
 
   function handleCarryForwardGoals() {
     if (readOnly || prevGoals.length === 0) return;
@@ -991,336 +887,23 @@ export function PlanSection({
         </div>
       </Block>
 
-      {/* 3. Home exercises */}
-      <Block title="Home exercises" testId="plan-block-hep">
-        {clinic && !readOnly && <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setLibrary} />}
-        {patientId && clinic && (
-          <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />
-        )}
-
-        {patientId && hepExercises.some((l) => l.name.trim()) && (
-          <CreateHomeProgramButton
-            patientId={patientId}
-            lines={hepExercises}
-            startDate={visitDate ?? null}
-            canLink={!readOnly}
-            onLink={(linked) =>
-              updateHep((rows) =>
-                rows.map((r) => {
-                  const id = linked[normalizeExerciseName(r.name)];
-                  return id && !r.exerciseId ? { ...r, exerciseId: id } : r;
-                }),
-              )
-            }
-          />
-        )}
-
-        {!readOnly && interventionExercises.length > 0 && (
-          <div>
-            <Button
-              type="button"
-              data-testid="copy-from-intervention"
-              onClick={() => {
-                const result = addInterventionExercisesToHome(interventionExercises, hepExercises, library);
-                if (result.added === 0) return;
-                updateHep(() => result.lines);
-                setShowHep(true);
-              }}
-              className={revealChipCls}
-            >
-              Copy from Intervention
-            </Button>
-          </div>
-        )}
-
-        {!readOnly && patientId && (
-          <ImportHomeProgramButton
-            patientId={patientId}
-            existing={hepExercises}
-            onImport={(lines) => {
-              updateHep(() => lines);
-              setShowHep(true);
-            }}
-          />
-        )}
-
-        {!readOnly && (
-          <div>
-            <InlinePlusToggle
-              open={hepOpen}
-              label="Home exercises"
-              count={hepExercises.length}
-              onToggle={() => {
-                if (!hepOpen && hepExercises.length === 0) {
-                  updateHep(() => [{ name: '' }]);
-                }
-                setShowHep((v) => !v);
-              }}
-            />
-          </div>
-        )}
-
-        {hepOpen && (
-          <div className="flex flex-col gap-2.5">
-            <div className="divide-y divide-[var(--border)]/55">
-              {hepExercises.map((ex, idx) => {
-                const moreOpen = openHepMoreIdx.has(idx) || hepRowHasMore(ex);
-                return (
-                  <div
-                    key={idx}
-                    className="flex flex-col gap-2.5 py-2.5 first:pt-0"
-                    data-testid={`hep-row-${idx}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-                        Exercise {idx + 1}
-                      </span>
-                      {!readOnly && (
-                        <Button
-                          type="button"
-                          aria-label={`Remove exercise ${idx + 1}`}
-                          onClick={() => removeHepRow(idx)}
-                          className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:text-[var(--rust)]"
-                        >
-                          ✕
-                        </Button>
-                      )}
-                    </div>
-
-                    {/* Speed 1: Name, Sets, Reps, Hold, Frequency, Cue */}
-                    <div className="grid grid-cols-3 gap-2.5 tab:grid-cols-[1.6fr_repeat(3,minmax(64px,0.5fr))]">
-                      <div className="col-span-3 tab:col-span-1">
-                        <FieldLabel htmlFor={`hep-name-${idx}`}>Exercise name</FieldLabel>
-                        <ExerciseNameTypeahead
-                          id={`hep-name-${idx}`}
-                          ariaLabel={`Exercise ${idx + 1} name`}
-                          value={ex.name}
-                          disabled={readOnly}
-                          suggestions={libraryNames}
-                          // Typing a different name breaks the link to a library exercise picked earlier.
-                          onChange={(name) => patchHepRow(idx, { name, exerciseId: undefined })}
-                          onPick={(name) => {
-                            // A library exercise brings its saved dose and its library id; numbers already typed stay.
-                            const lib = matchLibraryExercise({ name }, library);
-                            patchHepRow(idx, {
-                              name,
-                              ...(lib ? { exerciseId: lib.id, ...fillEmptyDose(ex, libraryDoseFor(lib), { frequency: true }) } : { exerciseId: undefined }),
-                            });
-                          }}
-                          placeholder="e.g. Quad sets"
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel htmlFor={`hep-sets-${idx}`}>Sets</FieldLabel>
-                        <input
-                          id={`hep-sets-${idx}`}
-                          type="number"
-                          min={1}
-                          inputMode="numeric"
-                          disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} sets`}
-                          value={ex.sets ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const n = raw === '' ? undefined : Number(raw);
-                            patchHepRow(idx, {
-                              sets: n !== undefined && Number.isFinite(n) ? n : undefined,
-                            });
-                          }}
-                          placeholder="3"
-                          className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel htmlFor={`hep-reps-${idx}`}>Reps</FieldLabel>
-                        <input
-                          id={`hep-reps-${idx}`}
-                          type="number"
-                          min={1}
-                          inputMode="numeric"
-                          disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} reps`}
-                          value={ex.reps ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const n = raw === '' ? undefined : Number(raw);
-                            patchHepRow(idx, {
-                              reps: n !== undefined && Number.isFinite(n) ? n : undefined,
-                            });
-                          }}
-                          placeholder="10"
-                          className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel htmlFor={`hep-hold-${idx}`}>Hold (s)</FieldLabel>
-                        <input
-                          id={`hep-hold-${idx}`}
-                          type="number"
-                          min={1}
-                          inputMode="numeric"
-                          disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} hold`}
-                          value={ex.hold ?? ''}
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const n = raw === '' ? undefined : Number(raw);
-                            patchHepRow(idx, {
-                              hold: n !== undefined && Number.isFinite(n) ? n : undefined,
-                            });
-                          }}
-                          placeholder="5"
-                          className={`${assessmentInputCls} ${noSpinnerCls} font-num !px-2 text-center text-xs tabular-nums`}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-2">
-                      <div>
-                        <FieldLabel>Frequency</FieldLabel>
-                        <SegmentedChoice
-                          ariaLabel={`Exercise ${idx + 1} frequency`}
-                          disabled={readOnly}
-                          value={ex.frequency}
-                          options={HEP_FREQ_OPTIONS}
-                          onChange={(frequency) => patchHepRow(idx, { frequency })}
-                        />
-                      </div>
-                      <div>
-                        <FieldLabel htmlFor={`hep-cue-${idx}`}>Key cue / safety</FieldLabel>
-                        <input
-                          id={`hep-cue-${idx}`}
-                          type="text"
-                          disabled={readOnly}
-                          aria-label={`Exercise ${idx + 1} cue`}
-                          value={ex.cue ?? ''}
-                          onChange={(e) => patchHepRow(idx, { cue: e.target.value || undefined })}
-                          placeholder="e.g. Keep knee straight"
-                          className={`${assessmentInputCls} text-xs`}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Speed 2: "+ More" as a chip */}
-                    {!readOnly && (
-                      <div>
-                        <Button
-                          type="button"
-                          aria-expanded={moreOpen}
-                          onClick={() =>
-                            setOpenHepMoreIdx((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(idx)) next.delete(idx);
-                              else next.add(idx);
-                              return next;
-                            })
-                          }
-                          className={revealChipCls}
-                        >
-                          {moreOpen ? '− Fewer' : '+ More (load, progression, teach-back…)'}
-                        </Button>
-                      </div>
-                    )}
-
-                    {moreOpen && (
-                      <div className="grid grid-cols-1 gap-2.5 border-t border-[var(--border)]/55 pt-2.5 tab:grid-cols-2">
-                        <div>
-                          <FieldLabel htmlFor={`hep-load-${idx}`}>Load</FieldLabel>
-                          <input
-                            id={`hep-load-${idx}`}
-                            type="text"
-                            disabled={readOnly}
-                            aria-label={`Exercise ${idx + 1} load`}
-                            value={ex.load ?? ''}
-                            onChange={(e) =>
-                              patchHepRow(idx, { load: e.target.value || undefined })
-                            }
-                            placeholder="e.g. 2 kg ankle weight"
-                            className={`${assessmentInputCls} text-xs`}
-                          />
-                        </div>
-                        <div>
-                          <FieldLabel htmlFor={`hep-prog-${idx}`}>
-                            Progression / regression
-                          </FieldLabel>
-                          <input
-                            id={`hep-prog-${idx}`}
-                            type="text"
-                            disabled={readOnly}
-                            aria-label={`Exercise ${idx + 1} progression`}
-                            value={ex.progression ?? ''}
-                            onChange={(e) =>
-                              patchHepRow(idx, { progression: e.target.value || undefined })
-                            }
-                            placeholder="e.g. Add 1 kg when 3×15 is easy"
-                            className={`${assessmentInputCls} text-xs`}
-                          />
-                        </div>
-                        <div>
-                          <FieldLabel>Teach-back</FieldLabel>
-                          <SegmentedChoice
-                            ariaLabel={`Exercise ${idx + 1} teach-back`}
-                            disabled={readOnly}
-                            value={ex.teachBack}
-                            options={HEP_TEACHBACK_OPTIONS}
-                            onChange={(teachBack) => patchHepRow(idx, { teachBack })}
-                          />
-                        </div>
-                        <div>
-                          <FieldLabel htmlFor={`hep-barrier-${idx}`}>Adherence barrier</FieldLabel>
-                          <input
-                            id={`hep-barrier-${idx}`}
-                            type="text"
-                            disabled={readOnly}
-                            aria-label={`Exercise ${idx + 1} adherence barrier`}
-                            value={ex.adherenceBarrier ?? ''}
-                            onChange={(e) =>
-                              patchHepRow(idx, { adherenceBarrier: e.target.value || undefined })
-                            }
-                            placeholder="e.g. No time in the morning"
-                            className={`${assessmentInputCls} text-xs`}
-                          />
-                        </div>
-                        <div className="tab:col-span-2">
-                          <FieldLabel>Category</FieldLabel>
-                          <div className="flex flex-wrap gap-1.5">
-                            {HEP_CATEGORY_TAGS.map((cat) => (
-                              <ChipButton
-                                key={cat}
-                                selected={ex.category === cat}
-                                disabled={readOnly}
-                                onClick={() =>
-                                  patchHepRow(idx, {
-                                    category: ex.category === cat ? undefined : cat,
-                                  })
-                                }
-                              >
-                                {cat}
-                              </ChipButton>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {!readOnly && (
-              <div>
-                <Button
-                  type="button"
-                  onClick={() => updateHep((rows) => [...rows, { name: '' }])}
-                  className={revealChipCls}
-                >
-                  + Add exercise
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-      </Block>
+      {/* 3. Home exercises: now entered on the Intervention exercise lines; only lines saved on an older note show here. */}
+      {olderHomeLines.length > 0 && (
+        <Block title="Home exercises (older note)" testId="plan-block-hep">
+          <ul className="space-y-1 text-sm text-[var(--ink)]" data-testid="older-home-exercises">
+            {olderHomeLines.map((l, i) => (
+              <li key={`${l.name}-${i}`}>
+                <span className="font-medium">{l.name}</span>
+                {exerciseDetail(l) ? <span className="text-[var(--muted)]"> — {exerciseDetail(l)}</span> : null}
+                {l.cue?.trim() ? <span className="text-[var(--muted)]"> · {l.cue.trim()}</span> : null}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-[var(--muted)]">
+            Home exercises are now marked on the Intervention exercise lines. These stay on the note and still print.
+          </p>
+        </Block>
+      )}
 
       {/* 4. More — Criteria & next steps, Education, Next-visit memo, each a FieldRow behind its "+" */}
       <Block title="More" testId="plan-block-more">

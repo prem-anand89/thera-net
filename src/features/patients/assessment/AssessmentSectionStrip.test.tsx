@@ -37,7 +37,7 @@ vi.mock('@/features/followUp/PatientFollowUpLine', () => ({
 }));
 
 // The import button needs a clinic provider; these tests are not about it.
-vi.mock('./ImportHomeProgramButton', () => ({ ImportHomeProgramButton: () => null }));
+vi.mock('./ImportExercisesButton', () => ({ ImportExercisesButton: () => null }));
 
 vi.mock('./useAssessmentEditor', () => ({
   useAssessmentEditor: () => ({

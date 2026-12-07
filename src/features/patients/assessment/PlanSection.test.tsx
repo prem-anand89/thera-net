@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import fs from 'node:fs';
 import path from 'node:path';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ClinicContext } from '@/app/clinicContext';
 import { clinicToday } from '@/features/hep/useHepData';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
@@ -14,68 +14,19 @@ import type { Clinic } from '@/domain/types';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 import { PlanSection } from './PlanSection';
 
-let canUseExercises = true;
-const listPatientPrograms = vi.fn().mockResolvedValue([]);
-const listCachedExercises = vi.fn().mockResolvedValue([]);
-
-vi.mock('@/services/hepService', () => ({
-  hepService: {
-    listPatientPrograms: (...args: unknown[]) => listPatientPrograms(...args),
-    listCachedExercises: (...args: unknown[]) => listCachedExercises(...args),
-  },
-}));
-vi.mock('@/app/usePermissions', () => ({
-  usePermissions: () => ({ canUseExercises }),
-}));
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
-}));
-vi.mock('@/features/hep/ProgramSheet', () => ({
-  ProgramSheet: ({
-    open,
-    patientId,
-    startDate,
-    onClose,
-  }: {
-    open: boolean;
-    patientId?: string;
-    startDate?: string;
-    onClose: () => void;
-  }) =>
-    open ? (
-      <div role="dialog" aria-label="Home program sheet">
-        <span>
-          {patientId} {startDate ?? ''}
-        </span>
-        <button type="button" onClick={onClose}>
-          Close program sheet
-        </button>
-      </div>
-    ) : null,
-}));
-
 const testClinic = { id: 'c1', name: 'Test Clinic', timezone: 'UTC' } as unknown as Clinic;
-
-beforeEach(() => {
-  canUseExercises = true;
-  listPatientPrograms.mockReset().mockResolvedValue([]);
-  listCachedExercises.mockReset().mockResolvedValue([]);
-  Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
-});
 
 afterEach(cleanup);
 
 function Harness({
   initial,
   previous,
-  patientId,
   visitDate,
   readOnly = false,
   onChangeSpy,
 }: {
   initial?: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
-  patientId?: string;
   visitDate?: string | null;
   readOnly?: boolean;
   onChangeSpy?: () => void;
@@ -88,7 +39,6 @@ function Harness({
           <PlanSection
             payload={payload}
             previous={previous}
-            patientId={patientId}
             visitDate={visitDate}
             onChange={(updater) => {
               onChangeSpy?.();
@@ -114,7 +64,10 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
       ),
     ) as { export: { sections: { 'sec-plan-goals': { fold: string; print: string } } } };
 
-    render(<Harness />);
+    // Home exercises are no longer typed in Plan; the note carries the older-format line the golden record expects.
+    const withHep = emptyPayloadV14();
+    withHep.hep.exercises = [{ name: 'Quad sets', sets: 3, reps: 10, frequency: 'Daily', cue: 'Keep knee straight' }];
+    render(<Harness initial={withHep} />);
 
     // Fast goal + expand Goal detail
     fireEvent.change(screen.getByLabelText('Goal'), {
@@ -137,20 +90,6 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: '6 wks' }));
     fireEvent.change(screen.getByLabelText('Next review date'), {
       target: { value: '2026-12-10' },
-    });
-
-    // HEP: Quad sets 3×10 Daily, cue "Keep knee straight"
-    fireEvent.click(screen.getByRole('button', { name: '+ Home exercises' }));
-    fireEvent.change(screen.getByLabelText('Exercise 1 name'), { target: { value: 'Quad sets' } });
-    fireEvent.change(screen.getByLabelText('Exercise 1 sets'), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText('Exercise 1 reps'), { target: { value: '10' } });
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Exercise 1 frequency' })).getByRole('button', {
-        name: 'Daily',
-      }),
-    );
-    fireEvent.change(screen.getByLabelText('Exercise 1 cue'), {
-      target: { value: 'Keep knee straight' },
     });
 
     // Criteria & next steps
@@ -287,24 +226,6 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
     expect(
       (screen.getByLabelText('Goal') as HTMLInputElement).value,
     ).toBe('Walk 45 minutes pain-free');
-  });
-
-  it('renders the Home Program doorway for a permitted online user and leaves the payload unchanged when opened and closed', async () => {
-    const onChangeSpy = vi.fn();
-    render(<Harness patientId="pt-1" visitDate="2026-11-10" onChangeSpy={onChangeSpy} />);
-
-    const line = await screen.findByTestId('home-program-note-line');
-    fireEvent.click(within(line).getByRole('button', { name: 'Home program' }));
-
-    const dialog = screen.getByRole('dialog', { name: 'Home program sheet' });
-    expect(dialog.textContent).toContain('pt-1 2026-11-10');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close program sheet' }));
-    expect(screen.queryByRole('dialog', { name: 'Home program sheet' })).toBeNull();
-    expect(onChangeSpy).not.toHaveBeenCalled();
-
-    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises).toBeUndefined();
   });
 
   it("shows Last plan's memo only when a previous memo exists and never on read-only notes", () => {
@@ -478,14 +399,12 @@ describe('PlanSection (P3 slice 10)', { timeout: 60_000 }, () => {
 
     // Open all disclosure blocks so every sub-area is mounted and checked
     fireEvent.click(screen.getByRole('button', { name: '+ Goal detail & more goals' }));
-    fireEvent.click(screen.getByRole('button', { name: /^\+ Home exercises/ }));
-    fireEvent.click(screen.getByRole('button', { name: /\+ More \(load/ }));
     fireEvent.click(screen.getByRole('button', { name: /^\+ Criteria & next steps/ }));
     fireEvent.click(screen.getByRole('button', { name: /^\+ Education/ }));
     fireEvent.click(screen.getByRole('button', { name: /^\+ Next-visit memo/ }));
 
     const headings = Array.from(container.querySelectorAll('h3')).map((h) => h.textContent?.trim());
-    expect(headings).toEqual(['Goals', 'Schedule', 'Home exercises', 'More']);
+    expect(headings).toEqual(['Goals', 'Schedule', 'More']);
 
     // No inner rounded-xl bordered cards
     expect(container.querySelectorAll('[class*="rounded-xl border"]').length).toBe(0);
@@ -598,54 +517,28 @@ describe('PlanSection — carried goals review (A1)', () => {
   });
 });
 
-describe('PlanSection: Home exercises library pick', () => {
-  const lib = (over: Record<string, unknown>) => ({
-    id: 'lib-1', title: 'Bridge', otherNames: [], doseType: 'reps', defaultSets: 3, defaultReps: 12, defaultHoldSeconds: null,
-    defaultDurationSeconds: null, defaultSessionsPerDay: 2, ...over,
-  });
-
-  it('picking a library exercise fills its name, saved dose, frequency and library id', async () => {
-    listCachedExercises.mockResolvedValue([lib({})]);
-    render(<Harness patientId="p1" />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Home exercises' }));
-    const name = screen.getByLabelText('Exercise 1 name');
-    fireEvent.focus(name);
-    fireEvent.change(name, { target: { value: 'Brid' } });
-    fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
-    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises?.[0]).toEqual({ name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 12, frequency: '2x/day' });
-  });
-
-  it('keeps numbers already typed and drops the library link when the name is edited afterwards', async () => {
-    listCachedExercises.mockResolvedValue([lib({})]);
-    render(<Harness patientId="p1" />);
-    fireEvent.click(screen.getByRole('button', { name: '+ Home exercises' }));
-    fireEvent.change(screen.getByLabelText('Exercise 1 sets'), { target: { value: '5' } });
-    const name = screen.getByLabelText('Exercise 1 name');
-    fireEvent.focus(name);
-    fireEvent.change(name, { target: { value: 'Brid' } });
-    fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
-    let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises?.[0]).toMatchObject({ name: 'Bridge', exerciseId: 'lib-1', sets: 5, reps: 12 });
-    fireEvent.change(screen.getByLabelText('Exercise 1 name'), { target: { value: 'Bridge on ball' } });
-    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises?.[0].exerciseId).toBeUndefined();
-    expect(p.hep.exercises?.[0].name).toBe('Bridge on ball');
-  });
-
-  it('Copy from Intervention fills Home exercises from the Intervention exercise lines', () => {
-    const initial = emptyPayloadV14();
-    initial.treatment.interventionDosage = [
-      { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercises: [{ name: 'Wall squat', sets: 3, reps: 10 }] },
-    ];
-    render(<Harness initial={initial} />);
-    fireEvent.click(screen.getByTestId('copy-from-intervention'));
-    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises).toEqual([{ name: 'Wall squat', sets: 3, reps: 10 }]);
-  });
-
-  it('has no Copy from Intervention button when Intervention has no exercises', () => {
+describe('PlanSection: home exercises moved to Intervention', () => {
+  it('has no Home exercises list, and a new note shows no older-note block', () => {
     render(<Harness />);
-    expect(screen.queryByTestId('copy-from-intervention')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Home exercises/ })).toBeNull();
+    expect(screen.queryByTestId('plan-block-hep')).toBeNull();
+  });
+
+  it('lists home exercises saved on an older note read-only, and not ones already marked in Intervention', () => {
+    const p = emptyPayloadV14();
+    p.hep.exercises = [
+      { name: 'Quad sets', sets: 3, reps: 10, frequency: 'Daily', cue: 'Keep knee straight' },
+      { name: 'Bridge' },
+    ];
+    p.treatment.interventionDosage = [
+      { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercises: [{ name: 'bridge', home: {} }] },
+    ];
+    render(<Harness initial={p} />);
+    const list = screen.getByTestId('older-home-exercises');
+    expect(list.textContent).toContain('Quad sets');
+    expect(list.textContent).toContain('3 × 10, daily');
+    expect(list.textContent).toContain('Keep knee straight');
+    expect(list.textContent).not.toContain('Bridge');
+    expect(within(list).queryAllByRole('textbox')).toHaveLength(0);
   });
 });

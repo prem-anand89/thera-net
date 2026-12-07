@@ -3,6 +3,8 @@ import { ClinicContext } from '@/app/clinicContext';
 import { readFm } from '@/domain/fm/fmPayload';
 import { fmCounts } from '@/domain/fm/fmRemaining';
 import { Button } from '@/components/Button';
+import { normalizeExerciseName } from '@/domain/assessment/exerciseName';
+import type { ImportedExerciseLine } from '@/domain/assessment/hepImport';
 import type {
   AssessmentPayloadV14,
   ExerciseHomeV14,
@@ -45,6 +47,11 @@ import {
   type LoadField,
 } from '@/domain/assessment/treatmentFields';
 import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
+import { CreateHomeProgramButton } from './CreateHomeProgramButton';
+import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
+import { ImportExercisesButton } from './ImportExercisesButton';
+import { CurrentProgramLoader } from './CurrentProgramLoader';
+import type { ProgramBundle } from '@/services/hepService';
 import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
 import type { Exercise } from '@/domain/hep';
 import { homeExercises, markedExerciseLines } from '@/domain/assessment/homeExercises';
@@ -322,12 +329,17 @@ export function InterventionSection({
   payload,
   previous,
   usual,
+  patientId,
+  visitDate,
   onChange,
   readOnly,
 }: {
   payload: AssessmentPayloadV14;
   previous?: AssessmentPayloadV14 | null;
   usual?: Record<TreatmentCategory, string[]> | null;
+  /** Lets exercise lines read and fill the patient's home program. Absent in tests and previews. */
+  patientId?: string;
+  visitDate?: string | null;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
 }) {
@@ -341,6 +353,23 @@ export function InterventionSection({
     [doses]
   );
   const hasTreatments = doses.length > 0;
+  const [programRefresh, setProgramRefresh] = useState(0);
+  const [program, setProgram] = useState<ProgramBundle | null>(null);
+  const onProgram = useMemo(() => {
+    const ids = new Set<string>();
+    const names = new Set<string>();
+    for (const i of program?.program.items ?? []) {
+      if (i.removedOn != null) continue;
+      if (i.sourceExerciseId) ids.add(i.sourceExerciseId);
+      names.add(normalizeExerciseName(i.title));
+    }
+    return { ids, names };
+  }, [program]);
+  const homeLines = useMemo(() => homeExercises(payload), [payload]);
+  const allExerciseLines = useMemo(
+    () => doses.filter((d) => d.category === 'Therapeutic exercise').flatMap((d) => exerciseLines(d)),
+    [doses],
+  );
   const anyForHep = useMemo(() => markedExerciseLines(payload).length > 0, [payload]);
 
   const [query, setQuery] = useState('');
@@ -678,6 +707,64 @@ export function InterventionSection({
     });
   }
 
+  /** Imported exercises go under their treatment (made when missing); duplicates of what is listed are skipped. */
+  function applyImported(imported: ImportedExerciseLine[]) {
+    if (readOnly || imported.length === 0) return;
+    updateTreatment((cur) => {
+      const doses = [...(cur.interventionDosage ?? [])];
+      for (const { type, line } of imported) {
+        const at = doses.findIndex((d) => d.category === 'Therapeutic exercise' && d.type === type);
+        if (at < 0) {
+          doses.push({ category: 'Therapeutic exercise', type, exercises: [cleanExerciseLine(line)] });
+          continue;
+        }
+        const d = doses[at];
+        const base = (d.exercises !== undefined ? d.exercises : exerciseLines(d)).filter((l) => l.name.trim() !== '' || l.exerciseId);
+        const next: InterventionDoseV14 = { ...d, exercises: [...base, cleanExerciseLine(line)] };
+        delete next.exercise;
+        delete next.sets;
+        delete next.reps;
+        delete next.load;
+        doses[at] = next;
+      }
+      return { ...cur, interventionDosage: doses };
+    });
+  }
+
+  /** After saving to the program: marked lines (and older Home exercises) get the library id they matched. */
+  function linkExercises(linked: Record<string, string>) {
+    if (readOnly) return;
+    onChange((prev) => ({
+      ...prev,
+      treatment: {
+        ...prev.treatment,
+        interventionDosage: prev.treatment.interventionDosage?.map((d) =>
+          d.category !== 'Therapeutic exercise' || !d.exercises
+            ? d
+            : {
+                ...d,
+                exercises: d.exercises.map((l) => {
+                  const id = linked[normalizeExerciseName(l.name)];
+                  return id && !l.exerciseId && l.home ? { ...l, exerciseId: id } : l;
+                }),
+              },
+        ),
+      },
+      hep: {
+        ...prev.hep,
+        ...(prev.hep.exercises
+          ? {
+              exercises: prev.hep.exercises.map((l) => {
+                const id = linked[normalizeExerciseName(l.name)];
+                return id && !l.exerciseId ? { ...l, exerciseId: id } : l;
+              }),
+            }
+          : {}),
+      },
+    }));
+    setProgramRefresh((n) => n + 1);
+  }
+
   function patchLoad(patch: Partial<NonNullable<TreatmentV14['loadManagement']>>) {
     updateTreatment((cur) => ({
       ...cur,
@@ -708,6 +795,9 @@ export function InterventionSection({
     <div onKeyDown={handleNumberEnterNav}>
       {clinic && !readOnly && (
         <ClinicExerciseLibraryLoader clinicId={clinic.id} onLoaded={setClinicLibrary} />
+      )}
+      {clinic && patientId && (
+        <CurrentProgramLoader patientId={patientId} refreshKey={programRefresh} onLoaded={setProgram} />
       )}
 
       {/* Fascial Manipulation is shown here, derived from the FM tab's treated points — never ticked or written into
@@ -1392,7 +1482,12 @@ export function InterventionSection({
                                                     }
                                                     className={`${revealChipCls} min-h-8 disabled:opacity-40`}
                                                   >
-                                                    {forHep ? '✓ For HEP' : 'Add to HEP'}
+                                                    {forHep
+                                                      ? (line.exerciseId && onProgram.ids.has(line.exerciseId)) ||
+                                                        onProgram.names.has(normalizeExerciseName(line.name))
+                                                        ? '✓ In program'
+                                                        : '✓ For HEP'
+                                                      : 'Add to HEP'}
                                                   </Button>
                                                   <Button
                                                     type="button"
@@ -1851,6 +1946,33 @@ export function InterventionSection({
               );
             })}
           </div>
+
+        {patientId && (
+                    <div className="mt-2.5 flex flex-col gap-2 pl-2.5" data-testid="home-program-tools">
+                      {clinic && <HomeProgramNoteLine patientId={patientId} startDate={visitDate ?? null} />}
+                      {patientId && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {homeLines.length > 0 && (
+                            <CreateHomeProgramButton
+                              patientId={patientId}
+                              lines={homeLines}
+                              startDate={visitDate ?? null}
+                              canLink={!readOnly}
+                              label="Review and save to HEP"
+                              onLink={linkExercises}
+                            />
+                          )}
+                          {!readOnly && (
+                            <ImportExercisesButton
+                              patientId={patientId}
+                              existing={allExerciseLines}
+                              onImport={applyImported}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
         </Block>
       )}
 
