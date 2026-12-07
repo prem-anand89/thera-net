@@ -5,6 +5,7 @@ import { fmCounts } from '@/domain/fm/fmRemaining';
 import { Button } from '@/components/Button';
 import type {
   AssessmentPayloadV14,
+  ExerciseHomeV14,
   ExerciseLineV14,
   InterventionDoseV14,
   Response3,
@@ -46,7 +47,7 @@ import {
 import { ExerciseNameTypeahead } from './ExerciseNameTypeahead';
 import { ClinicExerciseLibraryLoader } from './ClinicExerciseLibraryLoader';
 import type { Exercise } from '@/domain/hep';
-import { addInterventionExercisesToHome } from '@/domain/assessment/hepImport';
+import { homeExercises, markedExerciseLines } from '@/domain/assessment/homeExercises';
 import { fillEmptyDose, libraryDoseFor } from '@/domain/assessment/libraryDose';
 import { matchLibraryExercise } from '@/domain/assessment/patientSummary';
 import {
@@ -104,6 +105,9 @@ const RESPONSE_OPTIONS = [
   { key: 'Same' as const, label: 'Same', tone: 'quiet' as const },
   { key: 'Worse' as const, label: 'Worse', tone: 'concern' as const },
 ] as const;
+
+const HOME_FREQUENCIES = ['Daily', '2x/day', 'EOD', 'PRN'] as const;
+const TEACH_BACK_OPTIONS = ['Correct', 'Needed cues', 'Unable'] as const;
 
 const RPE_OPTIONS = [
   { key: '4', label: 'RPE 3–4 (Light)' },
@@ -218,8 +222,19 @@ function collapsedDoseSummary(d: InterventionDoseV14): string {
   return parts.join(' · ');
 }
 
+function cleanExerciseHome(home: ExerciseHomeV14): ExerciseHomeV14 {
+  const next: ExerciseHomeV14 = {};
+  if (home.frequency) next.frequency = home.frequency;
+  if (home.cue?.trim()) next.cue = home.cue.trim();
+  if (home.progression?.trim()) next.progression = home.progression.trim();
+  if (home.teachBack) next.teachBack = home.teachBack;
+  return next;
+}
+
 function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
   const next: ExerciseLineV14 = { name: line.name };
+  if (line.exerciseId) next.exerciseId = line.exerciseId;
+  if (line.home) next.home = cleanExerciseHome(line.home);
   if (line.sets !== undefined && Number.isFinite(line.sets)) next.sets = line.sets;
   if (line.reps !== undefined && Number.isFinite(line.reps)) next.reps = line.reps;
   if (line.hold !== undefined && Number.isFinite(line.hold)) next.hold = line.hold;
@@ -326,12 +341,14 @@ export function InterventionSection({
     [doses]
   );
   const hasTreatments = doses.length > 0;
+  const anyForHep = useMemo(() => markedExerciseLines(payload).length > 0, [payload]);
 
   const [query, setQuery] = useState('');
   const [openMore, setOpenMore] = useState<Set<TreatmentCategory>>(() => new Set());
   const [openDoseTypes, setOpenDoseTypes] = useState<Set<string>>(() => new Set());
   const [openAssistanceTypes, setOpenAssistanceTypes] = useState<Set<string>>(() => new Set());
   const [collapsedDoseTypes, setCollapsedDoseTypes] = useState<Set<string>>(() => new Set());
+  const [openHomeMore, setOpenHomeMore] = useState<Set<string>>(() => new Set());
   const [dismissedStarter, setDismissedStarter] = useState<Set<string>>(() => new Set());
   const [clinicLibrary, setClinicLibrary] = useState<Exercise[]>([]);
   const cachedExerciseNames = useMemo(
@@ -374,14 +391,6 @@ export function InterventionSection({
   const tapingSelected = selectedLower.has('taping/kt');
 
 
-  const hepNamesLower = useMemo(
-    () =>
-      new Set(
-        (payload.hep.exercises ?? []).map((e) => e.name.trim().toLowerCase()).filter(Boolean)
-      ),
-    [payload.hep.exercises]
-  );
-
   // Exercise name suggestions in priority order: this note's HEP -> previous assessment's HEP -> cached clinic library.
   const exerciseNameSuggestions = useMemo(() => {
     const out: string[] = [];
@@ -394,11 +403,11 @@ export function InterventionSection({
       seen.add(key);
       out.push(name);
     };
-    for (const e of payload.hep.exercises ?? []) add(e.name);
-    for (const e of previous?.hep.exercises ?? []) add(e.name);
+    for (const e of homeExercises(payload)) add(e.name);
+    if (previous) for (const e of homeExercises(previous)) add(e.name);
     for (const title of cachedExerciseNames) add(title);
     return out;
-  }, [payload.hep.exercises, previous?.hep.exercises, cachedExerciseNames]);
+  }, [payload, previous, cachedExerciseNames]);
 
   const dosesByCategory = useMemo(
     () =>
@@ -667,19 +676,6 @@ export function InterventionSection({
       });
       return { ...cur, interventionDosage: next.length ? next : undefined };
     });
-  }
-
-  function addLinesToHome(lines: readonly ExerciseLineV14[]) {
-    if (readOnly) return;
-    onChange((prev) => {
-      const result = addInterventionExercisesToHome(lines, prev.hep.exercises ?? [], clinicLibrary);
-      if (result.added === 0) return prev;
-      return { ...prev, hep: { ...prev.hep, exercises: result.lines } };
-    });
-  }
-
-  function addLineToHome(line: ExerciseLineV14) {
-    addLinesToHome([line]);
   }
 
   function patchLoad(patch: Partial<NonNullable<TreatmentV14['loadManagement']>>) {
@@ -1308,10 +1304,7 @@ export function InterventionSection({
                                     <div className="divide-y divide-[var(--border)]/55">
                                       {visibleLines.map((line, idx) => {
                                         const trimmedName = line.name.trim();
-                                        const inHome = Boolean(
-                                          trimmedName &&
-                                          hepNamesLower.has(trimmedName.toLowerCase())
-                                        );
+                                        const forHep = Boolean(line.home);
 
                                         const patchLine = (patch: Partial<ExerciseLineV14>) => {
                                           if (usingStarter) {
@@ -1389,20 +1382,18 @@ export function InterventionSection({
 
                                               {!readOnly && (
                                                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                                                  {inHome ? (
-                                                    <span className="text-hint font-medium text-[var(--moss-strong)]">
-                                                      ✓ In home exercises
-                                                    </span>
-                                                  ) : (
-                                                    <Button
-                                                      type="button"
-                                                      disabled={!trimmedName}
-                                                      onClick={() => addLineToHome(line)}
-                                                      className={`${revealChipCls} min-h-8 disabled:opacity-40`}
-                                                    >
-                                                      + Home
-                                                    </Button>
-                                                  )}
+                                                  <Button
+                                                    type="button"
+                                                    aria-pressed={forHep}
+                                                    disabled={!trimmedName && !forHep}
+                                                    data-testid={`add-to-hep-${dose.type}-${idx}`}
+                                                    onClick={() =>
+                                                      patchLine({ home: forHep ? undefined : {} })
+                                                    }
+                                                    className={`${revealChipCls} min-h-8 disabled:opacity-40`}
+                                                  >
+                                                    {forHep ? '✓ For HEP' : 'Add to HEP'}
+                                                  </Button>
                                                   <Button
                                                     type="button"
                                                     aria-label={`Remove exercise ${idx + 1} from ${dose.type}`}
@@ -1459,12 +1450,13 @@ export function InterventionSection({
                                                   value={line.name}
                                                   disabled={readOnly}
                                                   suggestions={exerciseNameSuggestions}
-                                                  onChange={(name) => patchLine({ name })}
+                                                  onChange={(name) => patchLine({ name, exerciseId: undefined })}
                                                   onPick={(name) => {
                                                     // A library exercise brings its saved dose; numbers already typed stay.
                                                     const lib = matchLibraryExercise({ name }, clinicLibrary);
                                                     patchLine({
                                                       name,
+                                                      exerciseId: lib?.id,
                                                       ...(lib ? fillEmptyDose(line, libraryDoseFor(lib)) : {}),
                                                     });
                                                   }}
@@ -1578,6 +1570,98 @@ export function InterventionSection({
                                                 />
                                               </div>
                                             </div>
+
+                                            {forHep && (
+                                              <div
+                                                data-testid={`home-details-${dose.type}-${idx}`}
+                                                className="flex flex-col gap-2 border-l-2 border-[var(--teal)]/30 pl-3"
+                                              >
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                  <span className="text-hint font-medium text-[var(--muted)]">
+                                                    At home:
+                                                  </span>
+                                                  {HOME_FREQUENCIES.map((f) => (
+                                                    <ChipButton
+                                                      key={f}
+                                                      selected={line.home?.frequency === f}
+                                                      disabled={readOnly}
+                                                      onClick={() =>
+                                                        patchLine({
+                                                          home: {
+                                                            ...line.home,
+                                                            frequency: line.home?.frequency === f ? undefined : f,
+                                                          },
+                                                        })
+                                                      }
+                                                    >
+                                                      {f}
+                                                    </ChipButton>
+                                                  ))}
+                                                </div>
+                                                <input
+                                                  type="text"
+                                                  disabled={readOnly}
+                                                  aria-label={`${dose.type} exercise ${idx + 1} home cue`}
+                                                  value={line.home?.cue ?? ''}
+                                                  onChange={(e) =>
+                                                    patchLine({ home: { ...line.home, cue: e.target.value } })
+                                                  }
+                                                  placeholder="Cue for the patient, e.g. keep the back flat"
+                                                  className={`${assessmentInputCls} text-xs`}
+                                                />
+                                                {(line.home?.teachBack || line.home?.progression?.trim() || openHomeMore.has(`${dose.type}:${idx}`)) ? (
+                                                  <>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                      <span className="text-hint font-medium text-[var(--muted)]">
+                                                        Teach-back:
+                                                      </span>
+                                                      {TEACH_BACK_OPTIONS.map((t) => (
+                                                        <ChipButton
+                                                          key={t}
+                                                          selected={line.home?.teachBack === t}
+                                                          disabled={readOnly}
+                                                          onClick={() =>
+                                                            patchLine({
+                                                              home: {
+                                                                ...line.home,
+                                                                teachBack: line.home?.teachBack === t ? undefined : t,
+                                                              },
+                                                            })
+                                                          }
+                                                        >
+                                                          {t}
+                                                        </ChipButton>
+                                                      ))}
+                                                    </div>
+                                                    <input
+                                                      type="text"
+                                                      disabled={readOnly}
+                                                      aria-label={`${dose.type} exercise ${idx + 1} home progression`}
+                                                      value={line.home?.progression ?? ''}
+                                                      onChange={(e) =>
+                                                        patchLine({ home: { ...line.home, progression: e.target.value } })
+                                                      }
+                                                      placeholder="Progression or regression"
+                                                      className={`${assessmentInputCls} text-xs`}
+                                                    />
+                                                  </>
+                                                ) : (
+                                                  !readOnly && (
+                                                    <div>
+                                                      <Button
+                                                        type="button"
+                                                        onClick={() =>
+                                                          setOpenHomeMore((prev) => new Set(prev).add(`${dose.type}:${idx}`))
+                                                        }
+                                                        className={revealChipCls}
+                                                      >
+                                                        + Teach-back, progression
+                                                      </Button>
+                                                    </div>
+                                                  )
+                                                )}
+                                              </div>
+                                            )}
                                           </div>
                                         );
                                       })}
@@ -1610,16 +1694,6 @@ export function InterventionSection({
                                         >
                                           + Exercise
                                         </Button>
-                                        {visibleLines.some((l) => l.name.trim() && !hepNamesLower.has(l.name.trim().toLowerCase())) && (
-                                          <Button
-                                            type="button"
-                                            data-testid={`add-all-home-${dose.type}`}
-                                            onClick={() => addLinesToHome(visibleLines)}
-                                            className={`${revealChipCls} ml-2`}
-                                          >
-                                            Add all to Home
-                                          </Button>
-                                        )}
                                       </div>
                                     )}
                                   </div>
@@ -1750,6 +1824,29 @@ export function InterventionSection({
                       );
                     })}
                   </div>
+
+                  {category === 'Therapeutic exercise' && anyForHep && (
+                    <div className="mt-2.5 pl-2.5" data-testid="home-advice">
+                      <FieldLabel htmlFor="hep-adherence-barrier">What may get in the way at home</FieldLabel>
+                      <input
+                        id="hep-adherence-barrier"
+                        type="text"
+                        disabled={readOnly}
+                        value={payload.hep.adherenceBarrier ?? ''}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          onChange((prev) => {
+                            const hep = { ...prev.hep };
+                            if (v.trim()) hep.adherenceBarrier = v;
+                            else delete hep.adherenceBarrier;
+                            return { ...prev, hep };
+                          });
+                        }}
+                        placeholder="e.g. no time in the morning, no space"
+                        className={`${assessmentInputCls} text-xs`}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}

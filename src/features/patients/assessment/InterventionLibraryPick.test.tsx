@@ -44,7 +44,7 @@ describe('InterventionSection: picking a library exercise', () => {
     fireEvent.change(name, { target: { value: 'Brid' } });
     fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.treatment.interventionDosage?.[0].exercises?.[0]).toEqual({ name: 'Bridge', sets: 3, reps: 10, hold: 5 });
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0]).toEqual({ name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 10, hold: 5 });
   });
 
   it('leaves numbers already typed alone', async () => {
@@ -58,19 +58,20 @@ describe('InterventionSection: picking a library exercise', () => {
     fireEvent.change(name, { target: { value: 'Brid' } });
     fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.treatment.interventionDosage?.[0].exercises?.[0]).toEqual({ name: 'Bridge', sets: 5, reps: 10, hold: 5 });
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0]).toEqual({ name: 'Bridge', exerciseId: 'lib-1', sets: 5, reps: 10, hold: 5 });
   });
 
-  it('Add all to Home copies every exercise with its library link, once', async () => {
+  it('editing the name afterwards drops the library id', async () => {
     listCachedExercises.mockResolvedValue([bridge]);
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
-    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 name'), { target: { value: 'Bridge' } });
-    await screen.findByTestId('add-all-home-Strengthening (general)');
-    fireEvent.click(screen.getByTestId('add-all-home-Strengthening (general)'));
+    const name = screen.getByLabelText('Strengthening (general) exercise 1 name');
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: 'Brid' } });
+    fireEvent.click(await within(await screen.findByTestId('exercise-name-suggestions')).findByRole('button', { name: 'Bridge' }));
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 name'), { target: { value: 'Bridge on ball' } });
     const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises).toEqual([{ name: 'Bridge', exerciseId: 'lib-1', sets: 3, reps: 10, hold: 5, frequency: 'Daily' }]);
-    expect(screen.queryByTestId('add-all-home-Strengthening (general)')).toBeNull();
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0].exerciseId).toBeUndefined();
   });
 });

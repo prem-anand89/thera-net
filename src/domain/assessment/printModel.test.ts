@@ -134,6 +134,8 @@ function sample(): AssessmentPayloadV14 {
   return p;
 }
 
+const EX_LABEL = 'Exercises (in clinic and/or home program)';
+
 describe('assessmentPrintModel', () => {
   it('builds for every golden case without throwing, sections in print order', () => {
     const order = ['chief-complaint', 'history-safety', 'objective', 'treatment', 'plan'];
@@ -305,8 +307,8 @@ describe('assessmentPrintModel', () => {
   it('treatment and plan rows', () => {
     const p = sample();
     const tr = section(p, 'treatment');
-    expect(tr?.rows.find((r) => r.label === 'Exercise')?.list).toBe('bullet');
-    expect(rowText(tr, 'Exercise')).toBe(
+    expect(tr?.rows.find((r) => r.label === EX_LABEL)?.list).toBe('bullet');
+    expect(rowText(tr, EX_LABEL)).toBe(
       'Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12'
     );
     // The treatment response is recorded but never printed (owner, 2026-11-27).
@@ -371,7 +373,7 @@ describe('assessmentPrintModel', () => {
       { description: 'Run 5 km', term: 'Short-term', status: 'Revised', reason: 'knee flare' },
     ];
     const tr = section(p, 'treatment');
-    expect(rowText(tr, 'Exercise')).toBe(
+    expect(rowText(tr, EX_LABEL)).toBe(
       'Strengthening (general): Quad sets — 3 × 12, light band · RPE 6, Assisted'
     );
     expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
@@ -428,7 +430,7 @@ describe('assessmentPrintModel', () => {
       'Joint mobilisation (R knee) — grade III, 5 min | Muscle Energy Technique (METs) (R hip)'
     );
     expect(rowText(tr, 'Modalities')).toBe('IFC (lumbar spine) — 15 min, 4 kHz, 80–150 Hz');
-    expect(rowText(tr, 'Exercise')).toBe(
+    expect(rowText(tr, EX_LABEL)).toBe(
       'Strengthening (general): Clamshells — 3 × 12 (R hip); Step-ups — 2 × 10, 5 kg (R knee); Wall sit — 3 sets, hold 30 s (R knee) · RPE 6 | Aerobic conditioning (general) — 10 min'
     );
     expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
@@ -450,7 +452,7 @@ describe('assessmentPrintModel', () => {
     };
     const tr = section(p, 'treatment');
     expect(rowText(tr, 'Manual therapy')).toBe('Joint mobilisation');
-    expect(rowText(tr, 'Exercise')).toBe('Strengthening (general): Squats — 3 × 10');
+    expect(rowText(tr, EX_LABEL)).toBe('Strengthening (general): Squats — 3 × 10');
   });
 
   it('print review fixes: aggravating-only label, grade beside dynamometer, observation vs palpation, test regions, neuro screen, pain-only cell', () => {
@@ -717,7 +719,7 @@ describe('assessmentPrintModel', () => {
       [{ text: 'Fascial Manipulation (FM)' }],
     ]);
 
-    const exercise = tr?.rows.find((r) => r.label === 'Exercise');
+    const exercise = tr?.rows.find((r) => r.label === EX_LABEL);
     expect(exercise?.lines[0]?.[0]).toEqual({ text: 'Strengthening (general)', strong: true });
     expect(exercise?.lines[1]).toEqual([{ text: 'Isometric loading' }]);
   });

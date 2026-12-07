@@ -535,7 +535,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(p.treatment.interventionDosage?.[0]?.exercises).toEqual([{ name: 'Heel slides' }]);
   });
 
-  it('"+ Home" appends a copy to hep.exercises and switches to "✓ In home exercises"', () => {
+  it('"Add to HEP" marks the exercise line, keeps one copy, and takes home details', () => {
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
@@ -550,29 +550,34 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 reps'), {
       target: { value: '12' },
     });
-    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 hold'), {
-      target: { value: '5' },
-    });
-    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 load'), {
-      target: { value: 'yellow band' },
-    });
 
     const line = screen.getByTestId('exercise-line-Strengthening (general)-0');
-    fireEvent.click(within(line).getByRole('button', { name: '+ Home' }));
+    expect(screen.queryByTestId('home-advice')).toBeNull();
+    fireEvent.click(within(line).getByRole('button', { name: 'Add to HEP' }));
 
     let p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises).toEqual([
-      { name: 'Clamshells', sets: 3, reps: 12, hold: 5, load: 'yellow band' },
-    ]);
-    expect(within(line).queryByRole('button', { name: '+ Home' })).toBeNull();
-    expect(within(line).getByText('✓ In home exercises')).toBeTruthy();
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0]).toEqual({ name: 'Clamshells', sets: 3, reps: 12, home: {} });
+    // No second copy is written to hep.exercises; the note reads it from the marked line.
+    expect(p.hep.exercises).toBeUndefined();
+    expect(within(line).getByRole('button', { name: '✓ For HEP' })).toBeTruthy();
 
-    // Copy, not a link: later edits to the treatment line do not mutate hep.exercises
-    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 sets'), {
-      target: { value: '4' },
-    });
+    fireEvent.click(within(line).getByRole('button', { name: 'Daily' }));
+    fireEvent.change(within(line).getByLabelText('Strengthening (general) exercise 1 home cue'), { target: { value: 'slow' } });
+    fireEvent.change(screen.getByLabelText('What may get in the way at home'), { target: { value: 'no time' } });
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(p.hep.exercises?.[0]?.sets).toBe(3);
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0].home).toEqual({ frequency: 'Daily', cue: 'slow' });
+    expect(p.hep.adherenceBarrier).toBe('no time');
+
+    // One line: a later dose edit is the dose the home program sees.
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 sets'), { target: { value: '4' } });
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0].sets).toBe(4);
+
+    // Unmarking removes the home details and the barrier box.
+    fireEvent.click(within(line).getByRole('button', { name: '✓ For HEP' }));
+    p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.treatment.interventionDosage?.[0].exercises?.[0].home).toBeUndefined();
+    expect(screen.queryByTestId('home-advice')).toBeNull();
   });
 
   it('duration preset fills and clears', () => {
@@ -703,7 +708,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
 
     // + Home and exercise remove button meet min-h-8 inside ml-auto shrink-0 group
     const exLine = screen.getByTestId('exercise-line-Strengthening (general)-0');
-    const addHomeBtn = within(exLine).getByRole('button', { name: '+ Home' });
+    const addHomeBtn = within(exLine).getByRole('button', { name: 'Add to HEP' });
     const removeExBtn = within(exLine).getByRole('button', {
       name: 'Remove exercise 1 from Strengthening (general)',
     });

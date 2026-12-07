@@ -966,7 +966,7 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
 const CATEGORY_LABEL: Readonly<Record<InterventionDoseV14['category'], string>> = {
   'Manual therapy': 'Manual therapy',
   Modality: 'Modalities',
-  'Therapeutic exercise': 'Exercise',
+  'Therapeutic exercise': 'Exercises (in clinic and/or home program)',
 };
 
 /**
