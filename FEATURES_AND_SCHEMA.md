@@ -315,7 +315,19 @@ vocabulary — the same list the heavy editor's Treatment section uses, kept
 in one place so `dashboardService.ts`'s Modality-usage report recognizes
 picks from either note kind), Assessment and Plan (single-choice chip
 groups). No PSFS, no red-flag screening — `psfsMean`/`redFlagCount` are
-written `null`/`0` for a session note by design.
+written `null`/`0` for a session note by design. **Reopen completed session
+notes (2026-12-07):** matching the Assessment editor, a completed session note
+stays `status = 'completed'` and opens locked until its author or an admin taps
+**Edit** (one tap, no dialog; shown in the header, `⋯` menu, and locked notice
+bar when `canReopen`, calling `consultationNoteService.reopen`). While reopened
+(`reopened = isNoteReopened(...)`), `readOnlyReason` clears so all sections —
+including "Since last session" and tracked-symptom values — become editable, the
+header status chip reads **Completed · editing**, a quiet bar says "Editing a
+completed note. Changes save as you go." with **Finish editing** (replacing
+**Complete**), and every autosave, `Save now`, or exit flush writes
+`status: 'completed'` carrying `reopenedAt` (never reverting to `'draft'`).
+**Finish editing** saves with `{ finishEditing: true }` (clearing `reopenedAt`),
+locks the editor again, and shows the **Session note completed** banner.
 
 **No heavy-first gate.** A light session note can be written for any visit
 at any time — there is no requirement for a completed heavy (initial/

@@ -245,6 +245,10 @@ export function SessionNoteEditorView({
     previousReview,
     justCompleted,
     setJustCompleted,
+    reopened,
+    canReopen,
+    reopen,
+    finishEditing,
     completeVisitAppointment,
     canPrintNotes,
     canUseExercises,
@@ -344,6 +348,8 @@ export function SessionNoteEditorView({
     void confirmAndComplete();
   }
 
+  const inProgressSaveStatus: 'draft' | 'completed' = reopened ? 'completed' : 'draft';
+
   async function confirmAndComplete() {
     setChecklistMissing(null);
     // Clear carried markers on measures synchronously before persisting so the completed note never keeps carried: true.
@@ -355,7 +361,11 @@ export function SessionNoteEditorView({
         }
       : undefined;
     setCarriedTx(new Set());
-    await save('completed', cleanedPayload);
+    if (reopened) {
+      await finishEditing(cleanedPayload);
+    } else {
+      await save('completed', cleanedPayload);
+    }
   }
 
   async function scheduleNextFollowUp(days: number, label: string) {
@@ -438,7 +448,26 @@ export function SessionNoteEditorView({
             </div>
           )}
 
-          {justCompleted && !batchMode && (
+          {reopened && (
+            <div
+              role="status"
+              data-testid="session-reopened-bar"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-light)]/70 px-3.5 py-2 text-xs text-[var(--amber-strong)]"
+            >
+              <span>Editing a completed note. Changes save as you go.</span>
+              <Button
+                type="button"
+                data-testid="session-reopened-finish-btn"
+                disabled={busy}
+                onClick={handleCompleteClick}
+                className={pillSmPrimary}
+              >
+                Finish editing
+              </Button>
+            </div>
+          )}
+
+          {justCompleted && !reopened && !batchMode && (
             <div
               role="status"
               data-testid="session-completed-banner"
@@ -502,8 +531,23 @@ export function SessionNoteEditorView({
           )}
 
           {readOnlyReason === 'completed' && !justCompleted && (
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3.5 py-2 text-xs text-[var(--muted)]">
-              ⚠ This note is completed and read-only. Corrections need a new dated addendum note.
+            <div
+              role="status"
+              data-testid="session-completed-lock-notice"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3.5 py-2 text-xs text-[var(--muted)]"
+            >
+              <span>This note is completed and locked.</span>
+              {canReopen && (
+                <Button
+                  type="button"
+                  data-testid="session-body-reopen-btn"
+                  disabled={busy}
+                  onClick={() => void reopen()}
+                  className={pillSmPrimary}
+                >
+                  Edit
+                </Button>
+              )}
             </div>
           )}
 
@@ -1462,7 +1506,7 @@ export function SessionNoteEditorView({
                 >
                   <span>Not answered yet: {checklistMissing.join(' · ')} (optional)</span>
                   <Button type="button" className={pillSmPrimary} onClick={() => void confirmAndComplete()}>
-                    Complete anyway
+                    {reopened ? 'Finish editing anyway' : 'Complete anyway'}
                   </Button>
                 </div>
               )}
@@ -1491,17 +1535,18 @@ export function SessionNoteEditorView({
                   type="button"
                   className="btn-secondary"
                   disabled={busy}
-                  onClick={() => void save('draft')}
+                  onClick={() => void save(inProgressSaveStatus)}
                 >
-                  {secondaryActionLabel}
+                  {reopened ? 'Save now' : secondaryActionLabel}
                 </Button>
                 <Button
                   type="button"
+                  data-testid="session-complete-btn"
                   className="btn-primary"
                   disabled={busy}
                   onClick={handleCompleteClick}
                 >
-                  {primaryActionLabel}
+                  {reopened ? 'Finish editing' : primaryActionLabel}
                 </Button>
               </div>
             </div>

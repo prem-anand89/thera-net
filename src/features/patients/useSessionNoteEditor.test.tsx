@@ -16,7 +16,9 @@ let mockOutboxEntries: OutboxEntry[] = [];
 let mockNotes: ConsultationNote[] = [];
 let mockPatientVisits: Visit[] = [];
 const saveSessionNoteMock = vi.fn();
+const reopenMock = vi.fn();
 const putEnrollmentMock = vi.fn();
+const onSavedMock = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   useBlocker: () => undefined,
@@ -108,18 +110,22 @@ vi.mock('@/services', () => ({
     getOrCreateActiveEnrollment: async () => ({ id: 'enr-1' }),
     listByPatient: async () => mockNotes,
     saveSessionNote: (...args: unknown[]) => saveSessionNoteMock(...args),
+    reopen: (...args: unknown[]) => reopenMock(...args),
   },
 }));
 
-import { useSessionNoteEditor } from './useSessionNoteEditor';
+import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
+
+let lastEditor: SessionNoteEditor | null = null;
 
 function Harness({ visitId = null, noteId }: { visitId?: string | null; noteId?: string }) {
   const editor = useSessionNoteEditor({
     patientId: 'p1',
     visitId,
     noteId,
-    onSaved: () => {},
+    onSaved: (...args) => onSavedMock(...args),
   });
+  lastEditor = editor;
   return (
     <div>
       <div data-testid="ready">{String(editor.ready)}</div>
@@ -350,5 +356,211 @@ describe('useSessionNoteEditor authorship & self-lockout protection', () => {
     render(<Harness />);
     await waitFor(() => expect(screen.getByTestId('save-indicator').textContent).toBe('failed'));
     expect(screen.getByTestId('sync-error').textContent).not.toBe('');
+  });
+
+  describe('reopening a completed session note (Part 4)', () => {
+    beforeEach(() => {
+      reopenMock.mockReset();
+      onSavedMock.mockReset();
+      lastEditor = null;
+    });
+
+    function completedNote(overrides: Partial<ConsultationNote> = {}): ConsultationNote {
+      return {
+        id: 'sn-done',
+        clinicId: 'c1',
+        patientId: 'p1',
+        therapistId: 'th-1',
+        visitId: 'v1',
+        enrollmentId: 'enr-1',
+        authorizedSessionCount: null,
+        notesText: 'Session summary',
+        assessmentPayload: {
+          version: '1.1',
+          kind: 'session',
+          noteDepth: 'visit',
+          sinceLast: 'improved',
+          subjective: { painNrs: 3, oneLiner: 'Less stiffness' },
+          objective: 'Full ROM',
+          intervention: { treatments: ['IFT'] },
+          safety: { ok: true, flags: [] },
+        },
+        noteMode: 'session',
+        nrsScore: 3,
+        psfsMean: null,
+        redFlagCount: 0,
+        status: 'completed',
+        reopenedAt: null,
+        editedAfterCompletionAt: null,
+        updatedAt: '2026-12-01T10:00:00Z',
+        ...overrides,
+      };
+    }
+
+    it('opens locked with canReopen=true for the author and admin, and false for a colleague', async () => {
+      mockTherapists = [
+        { id: 'th-1', name: 'Dr. Author' } as Therapist,
+        { id: 'th-2', name: 'Dr. Colleague' } as Therapist,
+      ];
+      mockExistingNote = completedNote();
+
+      // Author
+      mockIsAdmin = false;
+      mockMyTherapistId = 'th-1';
+      const { unmount: unmountAuthor } = render(<Harness noteId="sn-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(lastEditor!.readOnly).toBe(true);
+      expect(lastEditor!.readOnlyReason).toBe('completed');
+      expect(lastEditor!.reopened).toBe(false);
+      expect(lastEditor!.canReopen).toBe(true);
+      unmountAuthor();
+
+      // Admin (not the author)
+      mockIsAdmin = true;
+      mockMyTherapistId = 'th-2';
+      const { unmount: unmountAdmin } = render(<Harness noteId="sn-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(lastEditor!.readOnly).toBe(true);
+      expect(lastEditor!.canReopen).toBe(true);
+      unmountAdmin();
+
+      // Colleague (non-admin, not the author)
+      mockIsAdmin = false;
+      mockMyTherapistId = 'th-2';
+      render(<Harness noteId="sn-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(lastEditor!.readOnly).toBe(true);
+      expect(lastEditor!.canReopen).toBe(false);
+    });
+
+    it('reopen makes the note editable, autosave and explicit save stay completed and keep reopenedAt, and finishEditing re-locks', async () => {
+      mockIsAdmin = false;
+      mockMyTherapistId = 'th-1';
+      mockExistingNote = completedNote();
+      reopenMock.mockResolvedValueOnce({
+        ...mockExistingNote,
+        reopenedAt: '2026-12-07T08:30:00.000Z',
+        updatedAt: '2026-12-07T08:30:00.000Z',
+      });
+
+      render(<Harness noteId="sn-done" />);
+      await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+      expect(lastEditor!.readOnly).toBe(true);
+
+      await act(async () => {
+        const ok = await lastEditor!.reopen();
+        expect(ok).toBe(true);
+      });
+
+      expect(reopenMock).toHaveBeenCalledWith('sn-done', {
+        isAdmin: false,
+        therapistId: 'th-1',
+      });
+      expect(lastEditor!.status).toBe('completed');
+      expect(lastEditor!.reopened).toBe(true);
+      expect(lastEditor!.readOnly).toBe(false);
+      expect(lastEditor!.readOnlyReason).toBeNull();
+      expect(lastEditor!.canReopen).toBe(false);
+
+      // Edit a field and save (even if a caller passed 'draft', persistDraft clamps to 'completed')
+      saveSessionNoteMock.mockResolvedValueOnce({
+        ...mockExistingNote,
+        reopenedAt: '2026-12-07T08:30:00.000Z',
+        editedAfterCompletionAt: '2026-12-07T08:31:00.000Z',
+        updatedAt: '2026-12-07T08:31:00.000Z',
+      });
+      act(() => {
+        lastEditor!.update('sinceLast', 'unchanged');
+      });
+      await act(async () => {
+        await lastEditor!.save('draft');
+      });
+
+      expect(saveSessionNoteMock).toHaveBeenCalledTimes(1);
+      const [metaArg, payloadArg, statusArg, optsArg] = saveSessionNoteMock.mock.calls[0];
+      expect(statusArg).toBe('completed');
+      expect(metaArg.reopenedAt).toBe('2026-12-07T08:30:00.000Z');
+      expect(payloadArg.sinceLast).toBe('unchanged');
+      expect(optsArg).toBeUndefined();
+      // Mid-reopen save does not navigate away or trigger the completed banner
+      expect(onSavedMock).not.toHaveBeenCalled();
+      expect(lastEditor!.justCompleted).toBe(false);
+      expect(lastEditor!.reopened).toBe(true);
+
+      // flushDraft while reopened also stays completed
+      saveSessionNoteMock.mockResolvedValueOnce({
+        ...mockExistingNote,
+        reopenedAt: '2026-12-07T08:30:00.000Z',
+        editedAfterCompletionAt: '2026-12-07T08:32:00.000Z',
+        updatedAt: '2026-12-07T08:32:00.000Z',
+      });
+      act(() => {
+        lastEditor!.update('objective', 'ROM 125 deg');
+      });
+      await act(async () => {
+        const flushed = await lastEditor!.flushDraft();
+        expect(flushed).toBe(true);
+      });
+      expect(saveSessionNoteMock.mock.calls[1][2]).toBe('completed');
+      expect(saveSessionNoteMock.mock.calls[1][0].reopenedAt).toBe('2026-12-07T08:30:00.000Z');
+
+      // Finish editing clears reopenedAt, re-locks, and triggers justCompleted + onSaved('completed')
+      saveSessionNoteMock.mockResolvedValueOnce({
+        ...mockExistingNote,
+        reopenedAt: null,
+        editedAfterCompletionAt: '2026-12-07T08:33:00.000Z',
+        updatedAt: '2026-12-07T08:33:00.000Z',
+      });
+      await act(async () => {
+        const ok = await lastEditor!.finishEditing();
+        expect(ok).toBe(true);
+      });
+
+      const finishCall = saveSessionNoteMock.mock.calls[2];
+      expect(finishCall[2]).toBe('completed');
+      expect(finishCall[3]).toEqual({ finishEditing: true });
+      expect(lastEditor!.status).toBe('completed');
+      expect(lastEditor!.reopened).toBe(false);
+      expect(lastEditor!.readOnly).toBe(true);
+      expect(lastEditor!.readOnlyReason).toBe('completed');
+      expect(lastEditor!.justCompleted).toBe(true);
+      expect(onSavedMock).toHaveBeenCalledWith('completed');
+    });
+
+    it('autosave timer while reopened persists with status completed and keeps reopenedAt', async () => {
+      vi.useFakeTimers();
+      try {
+        mockIsAdmin = false;
+        mockMyTherapistId = 'th-1';
+        mockExistingNote = completedNote({ reopenedAt: '2026-12-07T08:30:00.000Z' });
+        saveSessionNoteMock.mockResolvedValueOnce({
+          ...mockExistingNote,
+          reopenedAt: '2026-12-07T08:30:00.000Z',
+          updatedAt: '2026-12-07T08:31:00.000Z',
+        });
+
+        render(<Harness noteId="sn-done" />);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.getByTestId('ready').textContent).toBe('true');
+        expect(lastEditor!.reopened).toBe(true);
+        expect(lastEditor!.readOnly).toBe(false);
+
+        act(() => {
+          lastEditor!.update('objective', 'Updated objective');
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2600);
+        });
+
+        expect(saveSessionNoteMock).toHaveBeenCalledTimes(1);
+        expect(saveSessionNoteMock.mock.calls[0][2]).toBe('completed');
+        expect(saveSessionNoteMock.mock.calls[0][0].reopenedAt).toBe('2026-12-07T08:30:00.000Z');
+        expect(saveSessionNoteMock.mock.calls[0][3]).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

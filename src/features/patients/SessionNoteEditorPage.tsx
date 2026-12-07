@@ -121,7 +121,7 @@ export function SessionNoteEditorPage() {
             type="button"
             disabled={editor.busy}
             aria-label={`Back to ${editor.patient.name}`}
-            title="Back (saves draft)"
+            title={editor.reopened ? 'Back (saves changes)' : 'Back (saves draft)'}
             onClick={() => void handleExit()}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-medium text-[var(--ink)] hover:border-[var(--teal)]"
           >
@@ -135,6 +135,18 @@ export function SessionNoteEditorPage() {
             <span className="font-num shrink-0 rounded-full bg-[var(--paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted)]">
               Visit {editor.visitNumber} · {dateLabel}
             </span>
+            {editor.status === 'completed' && (
+              <span
+                data-testid="session-status-chip"
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  editor.reopened
+                    ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
+                    : 'bg-[var(--moss-light)] text-[var(--moss-strong)]'
+                }`}
+              >
+                {editor.reopened ? 'Completed · editing' : 'Completed'}
+              </span>
+            )}
             {editor.careSetting === 'home' && (
               <span className="shrink-0 rounded-full bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)]">
                 Home
@@ -159,7 +171,23 @@ export function SessionNoteEditorPage() {
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {exitToast && (
-              <span className="text-[11px] font-medium text-[var(--moss-strong)]">Draft saved</span>
+              <span className="text-[11px] font-medium text-[var(--moss-strong)]">
+                {editor.reopened ? 'Changes saved' : 'Draft saved'}
+              </span>
+            )}
+            {editor.canReopen && (
+              <Button
+                type="button"
+                data-testid="session-header-reopen-btn"
+                disabled={editor.busy}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void editor.reopen();
+                }}
+                className="inline-flex min-h-8 items-center rounded-lg border border-[var(--teal)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--teal-mist)] disabled:opacity-50"
+              >
+                Edit
+              </Button>
             )}
             <Button
               type="button"
@@ -218,6 +246,21 @@ export function SessionNoteEditorPage() {
                         ))}
                       </select>
                     </label>
+                  )}
+                  {editor.canReopen && (
+                    <Button
+                      type="button"
+                      role="menuitem"
+                      data-testid="session-menu-reopen-btn"
+                      disabled={editor.busy}
+                      className="flex min-h-9 w-full items-center rounded-lg px-2.5 text-left text-xs font-semibold text-[var(--teal-strong)] hover:bg-[var(--paper)] disabled:opacity-50"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void editor.reopen();
+                      }}
+                    >
+                      Edit
+                    </Button>
                   )}
                   {!editor.readOnly && (
                     <Button
