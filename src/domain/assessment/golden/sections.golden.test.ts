@@ -103,8 +103,19 @@ describe('Five-section sentence edge cases', () => {
 
   it('caps HEP list at 3 items in Plan fold and lists multiple goals in print', () => {
     const p = empty({
-      hep: {
-        exercises: [{ name: 'Ex 1' }, { name: 'Ex 2' }, { name: 'Ex 3' }, { name: 'Ex 4' }],
+      treatment: {
+        interventionDosage: [
+          {
+            category: 'Therapeutic exercise',
+            type: 'Strengthening (general)',
+            exercises: [
+              { name: 'Ex 1', home: {} },
+              { name: 'Ex 2', home: {} },
+              { name: 'Ex 3', home: {} },
+              { name: 'Ex 4', home: {} },
+            ],
+          },
+        ],
       },
       plan: {
         goals: [

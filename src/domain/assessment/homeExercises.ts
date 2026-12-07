@@ -1,6 +1,6 @@
-// The exercises that are for the patient's home program, read from one place. A therapist marks an Intervention exercise
-// line "Add to HEP" (`line.home`); older notes, and exercises typed straight into Home exercises, are in `hep.exercises`.
-// This merges both, once per exercise, so the Visit Summary, the print and the program sheet never list one twice.
+// The exercises that are for the patient's home program, read from one place: the Intervention exercise lines marked
+// "Add to HEP" (`line.home`). De-duplicated once per exercise so the Visit Summary, the print and the program sheet
+// never list the same exercise twice when marked under two treatment types.
 import type { AssessmentPayloadV14, ExerciseLineV14, HepLineV14 } from './payload';
 import { normalizeExerciseName } from './exerciseName';
 import { exerciseLines } from './treatmentDose';
@@ -37,15 +37,12 @@ export function markedExerciseLines(p: Pick<AssessmentPayloadV14, 'treatment'>):
 }
 
 /**
- * Every home exercise on the note: marked Intervention lines first, then lines typed into Home exercises on older
- * notes. The same exercise (same library id, or same name) is listed once; of two copies the fuller one is kept, and
- * on a tie the Intervention line.
+ * Every home exercise on the note: the Intervention exercise lines marked "Add to HEP".
+ * The same exercise (same library id, or same name — e.g. marked under both Strengthening and Stretching) is listed
+ * once; of two copies the fuller one is kept.
  */
-export function homeExercises(p: Pick<AssessmentPayloadV14, 'treatment' | 'hep'>): HepLineV14[] {
-  const candidates: HepLineV14[] = [
-    ...markedExerciseLines(p).map(hepLineFromExercise),
-    ...(p.hep?.exercises ?? []).filter((l) => l.name.trim()),
-  ];
+export function homeExercises(p: Pick<AssessmentPayloadV14, 'treatment'> & Partial<Pick<AssessmentPayloadV14, 'hep'>>): HepLineV14[] {
+  const candidates: HepLineV14[] = markedExerciseLines(p).map(hepLineFromExercise);
   const out: HepLineV14[] = [];
   const byKey = new Map<string, number>();
   for (const line of candidates) {

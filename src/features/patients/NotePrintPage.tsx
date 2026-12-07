@@ -373,16 +373,9 @@ export function NoteContent({
             <Row label="Notes" value={payload.treatment.notes} />
           </Section>
 
-          {payload.hep.exercises.length > 0 && (
+          {payload.hep.compliance && (
             <Section title="Home Exercise Program">
-              {payload.hep.exercises.map((ex, i) => (
-                <Row
-                  key={i}
-                  label={ex.name}
-                  value={`${ex.sets} × ${ex.reps} ${ex.unit}, ${ex.frequency}`}
-                />
-              ))}
-              <Row label="Compliance" value={payload.hep.compliance || null} />
+              <Row label="Compliance" value={payload.hep.compliance} />
             </Section>
           )}
 

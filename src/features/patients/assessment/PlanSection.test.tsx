@@ -64,9 +64,15 @@ describe('PlanSection (P3 slice 4)', { timeout: 60_000 }, () => {
       ),
     ) as { export: { sections: { 'sec-plan-goals': { fold: string; print: string } } } };
 
-    // Home exercises are no longer typed in Plan; the note carries the older-format line the golden record expects.
+    // Home exercises live on marked Intervention lines.
     const withHep = emptyPayloadV14();
-    withHep.hep.exercises = [{ name: 'Quad sets', sets: 3, reps: 10, frequency: 'Daily', cue: 'Keep knee straight' }];
+    withHep.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercises: [{ name: 'Quad sets', sets: 3, reps: 10, home: { frequency: 'Daily', cue: 'Keep knee straight' } }],
+      },
+    ];
     render(<Harness initial={withHep} />);
 
     // Fast goal + expand Goal detail
@@ -524,21 +530,14 @@ describe('PlanSection: home exercises moved to Intervention', () => {
     expect(screen.queryByTestId('plan-block-hep')).toBeNull();
   });
 
-  it('lists home exercises saved on an older note read-only, and not ones already marked in Intervention', () => {
+  it('shows nothing in Plan for a note that only has older hep.exercises', () => {
     const p = emptyPayloadV14();
     p.hep.exercises = [
       { name: 'Quad sets', sets: 3, reps: 10, frequency: 'Daily', cue: 'Keep knee straight' },
       { name: 'Bridge' },
     ];
-    p.treatment.interventionDosage = [
-      { category: 'Therapeutic exercise', type: 'Strengthening (general)', exercises: [{ name: 'bridge', home: {} }] },
-    ];
     render(<Harness initial={p} />);
-    const list = screen.getByTestId('older-home-exercises');
-    expect(list.textContent).toContain('Quad sets');
-    expect(list.textContent).toContain('3 × 10, daily');
-    expect(list.textContent).toContain('Keep knee straight');
-    expect(list.textContent).not.toContain('Bridge');
-    expect(within(list).queryAllByRole('textbox')).toHaveLength(0);
+    expect(screen.queryByTestId('plan-block-hep')).toBeNull();
+    expect(screen.queryByTestId('older-home-exercises')).toBeNull();
   });
 });

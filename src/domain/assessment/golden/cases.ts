@@ -398,6 +398,14 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
             {
               category: 'Therapeutic exercise',
               type: 'Strengthening (general)',
+              exercises: [
+                {
+                  name: 'Quad sets',
+                  sets: 3,
+                  reps: 10,
+                  home: { frequency: 'Daily', cue: 'Keep knee straight' },
+                },
+              ],
             },
           ],
           loadManagement: {
@@ -405,17 +413,7 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
             romLimit: '0–110° pain-free',
           },
         },
-        hep: {
-          exercises: [
-            {
-              name: 'Quad sets',
-              sets: 3,
-              reps: 10,
-              frequency: 'Daily',
-              cue: 'Keep knee straight',
-            },
-          ],
-        },
+        hep: {},
         plan: {
           goals: [
             {

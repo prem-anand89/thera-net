@@ -27,12 +27,16 @@ function base(): AssessmentPayloadV14 {
     education: ['Apply ice for 10 minutes after exercise'],
     nextVisitMemo: 'Progress to single-leg squats',
   };
-  p.hep = {
-    exercises: [
-      { name: 'Straight leg raise', sets: 3, reps: 10, frequency: 'Daily' },
-      { name: 'Clamshell', sets: 2, reps: 15, hold: 5, frequency: '2x/day', cue: 'Keep feet together' },
-    ],
-  };
+  p.treatment.interventionDosage = [
+    {
+      category: 'Therapeutic exercise',
+      type: 'Strengthening (general)',
+      exercises: [
+        { name: 'Straight leg raise', sets: 3, reps: 10, home: { frequency: 'Daily' } },
+        { name: 'Clamshell', sets: 2, reps: 15, hold: 5, home: { frequency: '2x/day', cue: 'Keep feet together' } },
+      ],
+    },
+  ];
   return p;
 }
 
@@ -144,7 +148,13 @@ describe('exercises and library pictures', () => {
 describe('buildPatientSummary: home program printed with the summary', () => {
   const payload = () => {
     const p = emptyPayloadV14('enr-1');
-    p.hep = { exercises: [{ name: 'Clamshell', sets: 2, reps: 15 }] };
+    p.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercises: [{ name: 'Clamshell', sets: 2, reps: 15, home: {} }],
+      },
+    ];
     return p;
   };
 

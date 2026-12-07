@@ -88,8 +88,12 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
       }),
     );
 
-    // Select Strengthening (general) (short pill "Strengthening") without dose
+    // Select Strengthening (general) (short pill "Strengthening") and enter Quad sets
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
+    fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 name'), {
+      target: { value: 'Quad sets' },
+    });
 
     // Session-level response (whole visit): Better
     fireEvent.click(
@@ -484,9 +488,8 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(screen.queryByText('C5–C6 facet')).toBeNull();
   });
 
-  it('supports multiple exercise lines with Hold, converts older single exercise on first edit without duplicating, and suggests this note HEP exercises', () => {
+  it('supports multiple exercise lines with Hold, converts older single exercise on first edit without duplicating, and suggests previous note HEP exercises', () => {
     const initial = emptyPayloadV14();
-    initial.hep.exercises = [{ name: 'Heel slides', sets: 2, reps: 15 }];
     initial.treatment.interventionDosage = [
       {
         category: 'Therapeutic exercise',
@@ -497,8 +500,16 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
         load: 'bodyweight',
       },
     ];
+    const prev = emptyPayloadV14();
+    prev.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'ROM exercises',
+        exercises: [{ name: 'Heel slides', sets: 2, reps: 15, home: {} }],
+      },
+    ];
 
-    render(<Harness initial={initial} />);
+    render(<Harness initial={initial} previous={prev} />);
 
     // Older single exercise displays as Exercise 1 and converts in one patch on first edit
     const holdInput = screen.getByLabelText('Strengthening (general) exercise 1 hold');
@@ -649,9 +660,16 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const initial = emptyPayloadV14();
     initial.chiefComplaint.anatomicalRegion = 'Knee';
     initial.chiefComplaint.side = 'Right';
-    initial.hep.exercises = [{ name: 'Heel slides' }];
+    const prev = emptyPayloadV14();
+    prev.treatment.interventionDosage = [
+      {
+        category: 'Therapeutic exercise',
+        type: 'ROM exercises',
+        exercises: [{ name: 'Heel slides', home: {} }],
+      },
+    ];
 
-    render(<Harness initial={initial} />);
+    render(<Harness initial={initial} previous={prev} />);
 
     // Manual without Grade (MFR): Duration spans 2 columns on tab and input has min-w-[6.5rem]
     fireEvent.click(screen.getByRole('button', { name: 'MFR' }));

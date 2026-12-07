@@ -108,11 +108,21 @@ function sample(): AssessmentPayloadV14 {
         reps: 12,
         load: 'light band',
       },
-      { category: 'Therapeutic exercise', type: 'Side-lying hip abduction', sets: 3, reps: 12 },
+      {
+        category: 'Therapeutic exercise',
+        type: 'Side-lying hip abduction',
+        sets: 3,
+        reps: 12,
+      },
+      {
+        category: 'Therapeutic exercise',
+        type: 'Strengthening (general)',
+        exercises: [{ name: 'Wall squat to 45°', sets: 3, reps: 10, home: { frequency: 'Daily' } }],
+      },
     ],
     session: { response: 'Better' },
   };
-  p.hep = { exercises: [{ name: 'Wall squat to 45°', sets: 3, reps: 10, frequency: 'Daily' }] };
+  p.hep = {};
   p.plan = {
     phase: 'Subacute',
     frequencyPerWeek: 2,
@@ -309,7 +319,7 @@ describe('assessmentPrintModel', () => {
     const tr = section(p, 'treatment');
     expect(tr?.rows.find((r) => r.label === EX_LABEL)?.list).toBe('bullet');
     expect(rowText(tr, EX_LABEL)).toBe(
-      'Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12'
+      'Quadriceps strengthening — 3 × 12, light band | Side-lying hip abduction — 3 × 12 | Strengthening (general): Wall squat to 45° — 3 × 10'
     );
     // The treatment response is recorded but never printed (owner, 2026-11-27).
     expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
@@ -346,10 +356,10 @@ describe('assessmentPrintModel', () => {
         {
           category: 'Therapeutic exercise',
           type: 'Strengthening (general)',
-          exercise: 'Quad sets',
-          sets: 3,
-          reps: 12,
-          load: 'light band',
+          exercises: [
+            { name: 'Quad sets', sets: 3, reps: 12, load: 'light band' },
+            { name: 'Wall squat', sets: 3, reps: 10, home: { frequency: 'Daily', cue: 'knees over toes' } },
+          ],
           rpe: 6,
           assistance: 'Assisted',
           response: 'Better',
@@ -364,17 +374,13 @@ describe('assessmentPrintModel', () => {
         },
       ],
     };
-    p.hep = {
-      exercises: [
-        { name: 'Wall squat', sets: 3, reps: 10, frequency: 'Daily', cue: 'knees over toes' },
-      ],
-    };
+    p.hep = {};
     p.plan.goals = [
       { description: 'Run 5 km', term: 'Short-term', status: 'Revised', reason: 'knee flare' },
     ];
     const tr = section(p, 'treatment');
     expect(rowText(tr, EX_LABEL)).toBe(
-      'Strengthening (general): Quad sets — 3 × 12, light band · RPE 6, Assisted'
+      'Strengthening (general): Quad sets — 3 × 12, light band; Wall squat — 3 × 10 · RPE 6, Assisted'
     );
     expect(tr?.rows.find((r) => r.label === 'Response')).toBeUndefined();
     expect(rowText(tr, 'Manual therapy')).toBe(
@@ -567,22 +573,23 @@ describe('assessmentPrintModel', () => {
       interventionDosage: [
         { category: 'Manual therapy', type: 'Joint mobilisation', grade: 'III' },
         { category: 'Manual therapy', type: 'MFR' },
+        {
+          category: 'Therapeutic exercise',
+          type: 'Strengthening (general)',
+          exercises: [
+            {
+              name: 'Clamshells',
+              sets: 3,
+              reps: 15,
+              home: { progression: 'add band', teachBack: 'Needed cues' },
+            },
+            { name: 'Wall sit', sets: 3, hold: 30, home: {} },
+          ],
+        },
       ],
       categoryResponse: { 'Manual therapy': 'Worse' },
     };
-    p.hep = {
-      exercises: [
-        {
-          name: 'Clamshells',
-          sets: 3,
-          reps: 15,
-          progression: 'add band',
-          teachBack: 'Needed cues',
-          adherenceBarrier: 'time',
-        },
-        { name: 'Wall sit', sets: 3, hold: 30 },
-      ],
-    };
+    p.hep = { adherenceBarrier: 'time' };
     p.plan.goals = [
       { description: 'Descend stairs without pain', term: 'Short-term', status: 'Met' },
     ];

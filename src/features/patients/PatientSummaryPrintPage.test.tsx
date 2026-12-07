@@ -34,7 +34,16 @@ function summary() {
   const p = emptyPayloadV14('enr-1');
   p.impression = { workingDiagnosis: 'Knee irritation from stairs.', precautions: 'No deep squats' };
   p.plan = { education: ['Ice after exercise'], frequencyPerWeek: 3, durationWeeks: 4, goals: [{ description: 'Climb stairs', term: 'Short-term', status: 'Active' }] };
-  p.hep = { exercises: [{ name: 'Straight leg raise', sets: 3, reps: 10 }, { name: 'Clamshell', sets: 2, reps: 15 }] };
+  p.treatment.interventionDosage = [
+    {
+      category: 'Therapeutic exercise',
+      type: 'Strengthening (general)',
+      exercises: [
+        { name: 'Straight leg raise', sets: 3, reps: 10, home: {} },
+        { name: 'Clamshell', sets: 2, reps: 15, home: {} },
+      ],
+    },
+  ];
   return buildPatientSummary(p, { phone: clinic.phone }, lib);
 }
 

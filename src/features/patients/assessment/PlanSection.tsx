@@ -6,9 +6,6 @@ import type {
   GoalV14,
   PlanV14,
 } from '@/domain/assessment/payload';
-import { normalizeExerciseName } from '@/domain/assessment/exerciseName';
-import { markedExerciseLines } from '@/domain/assessment/homeExercises';
-import { exerciseDetail } from '@/domain/assessment/patientSummary';
 import {
   assessmentInputCls,
   assessmentSelectCls,
@@ -189,14 +186,6 @@ export function PlanSection({
       base.push({ label: 'End of plan', days: endDays });
     return base;
   }, [pl.durationWeeks]);
-  const olderHomeLines = useMemo(() => {
-    const marked = markedExerciseLines(payload);
-    const ids = new Set(marked.map((l) => l.exerciseId).filter(Boolean) as string[]);
-    const names = new Set(marked.map((l) => normalizeExerciseName(l.name)));
-    return (payload.hep.exercises ?? []).filter(
-      (l) => l.name.trim() && !(l.exerciseId && ids.has(l.exerciseId)) && !names.has(normalizeExerciseName(l.name)),
-    );
-  }, [payload]);
 
   const [showGoalDetail, setShowGoalDetail] = useState(
     () => goals.length > 1 || goals.some(goalHasDetail)
@@ -887,25 +876,7 @@ export function PlanSection({
         </div>
       </Block>
 
-      {/* 3. Home exercises: now entered on the Intervention exercise lines; only lines saved on an older note show here. */}
-      {olderHomeLines.length > 0 && (
-        <Block title="Home exercises (older note)" testId="plan-block-hep">
-          <ul className="space-y-1 text-sm text-[var(--ink)]" data-testid="older-home-exercises">
-            {olderHomeLines.map((l, i) => (
-              <li key={`${l.name}-${i}`}>
-                <span className="font-medium">{l.name}</span>
-                {exerciseDetail(l) ? <span className="text-[var(--muted)]"> — {exerciseDetail(l)}</span> : null}
-                {l.cue?.trim() ? <span className="text-[var(--muted)]"> · {l.cue.trim()}</span> : null}
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-[var(--muted)]">
-            Home exercises are now marked on the Intervention exercise lines. These stay on the note and still print.
-          </p>
-        </Block>
-      )}
-
-      {/* 4. More — Criteria & next steps, Education, Next-visit memo, each a FieldRow behind its "+" */}
+      {/* 3. More — Criteria & next steps, Education, Next-visit memo, each a FieldRow behind its "+" */}
       <Block title="More" testId="plan-block-more">
         <div>
           {criteriaOpen ? (

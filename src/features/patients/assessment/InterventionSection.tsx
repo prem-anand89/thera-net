@@ -750,17 +750,6 @@ export function InterventionSection({
               },
         ),
       },
-      hep: {
-        ...prev.hep,
-        ...(prev.hep.exercises
-          ? {
-              exercises: prev.hep.exercises.map((l) => {
-                const id = linked[normalizeExerciseName(l.name)];
-                return id && !l.exerciseId ? { ...l, exerciseId: id } : l;
-              }),
-            }
-          : {}),
-      },
     }));
     setProgramRefresh((n) => n + 1);
   }
