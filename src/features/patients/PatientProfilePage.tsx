@@ -1209,7 +1209,7 @@ export function PatientProfilePage() {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]/80">
+    <div className="px-0.5 text-hint font-bold uppercase tracking-wider text-[var(--muted)]/80">
       {children}
     </div>
   );

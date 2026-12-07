@@ -704,10 +704,11 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const exHold = screen.getByLabelText('Strengthening (general) exercise 1 hold');
     const exLoad = screen.getByLabelText('Strengthening (general) exercise 1 load');
 
-    const grid = exSets.parentElement?.parentElement;
-    expect(grid?.className).toContain('grid-cols-3');
-    expect(exLoad.parentElement?.className).toContain('col-span-3');
-    expect(exLoad.parentElement?.className).toContain('tab:col-span-1');
+    const doseWrap = exSets.parentElement?.parentElement;
+    expect(doseWrap?.className).toContain('flex-wrap');
+    expect(exSets.className).toContain('!w-[4.5rem]');
+    expect(exSets.className).not.toContain('w-full');
+    expect(exLoad.className).toContain('tab:!w-32');
 
     for (const numInput of [exSets, exReps, exHold]) {
       expect(numInput.className).toContain('!px-2');
@@ -1103,5 +1104,63 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(within(card).getByTestId('home-frequency-label-Strengthening (general)-0').textContent).toBe(
       'EOD: every other day',
     );
+  });
+
+  it('uses legible 14px inputs, non-italic placeholders, and compact fixed-width Sets/Reps/Hold/Load across 390/800/1000px', () => {
+    const originalWidth = window.innerWidth;
+    try {
+      const initial = emptyPayloadV14();
+      initial.treatment.interventionDosage = [
+        {
+          category: 'Therapeutic exercise',
+          type: 'Strengthening (general)',
+          exercises: [
+            {
+              name: 'Bulgarian split squats',
+              sets: 12,
+              reps: 150,
+              hold: 120,
+              load: '10 kg',
+              home: { frequency: 'Daily', cue: 'Knee over toes' },
+            },
+          ],
+        },
+      ];
+
+      for (const width of [390, 800, 1280]) {
+        Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width });
+        const { unmount } = render(<Harness initial={initial} />);
+        const card = screen.getByTestId('exercise-line-Strengthening (general)-0');
+        const nameInput = within(card).getByLabelText('Strengthening (general) exercise 1 name') as HTMLInputElement;
+        const setsInput = within(card).getByLabelText('Strengthening (general) exercise 1 sets') as HTMLInputElement;
+        const repsInput = within(card).getByLabelText('Strengthening (general) exercise 1 reps') as HTMLInputElement;
+        const holdInput = within(card).getByLabelText('Strengthening (general) exercise 1 hold') as HTMLInputElement;
+        const loadInput = within(card).getByLabelText('Strengthening (general) exercise 1 load') as HTMLInputElement;
+
+        // Name input is 14px (text-sm), not text-xs
+        expect(nameInput.className).toContain('text-sm');
+        expect(nameInput.className).not.toContain('text-xs');
+
+        // Sets / Reps / Hold are fixed-width (no w-full or 1fr stretch), 14px, non-italic placeholder
+        for (const num of [setsInput, repsInput, holdInput]) {
+          expect(num.className).toContain('!w-[4.5rem]');
+          expect(num.className).toContain('text-sm');
+          expect(num.className).not.toContain('w-full');
+          expect(num.className).not.toContain('1fr');
+          expect(num.className).not.toContain('placeholder:italic');
+          expect(num.className).toContain('placeholder:text-[var(--muted)]/75');
+        }
+        expect(loadInput.className).toContain('text-sm');
+        expect(loadInput.className).toContain('tab:!w-32');
+        expect(setsInput.value).toBe('12');
+        expect(repsInput.value).toBe('150');
+        expect(holdInput.value).toBe('120');
+        expect(within(card).getByText('Quick fill')).toBeTruthy();
+        expect(within(card).getByText('At home')).toBeTruthy();
+        unmount();
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: originalWidth });
+    }
   });
 });

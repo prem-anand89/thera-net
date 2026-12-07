@@ -738,7 +738,7 @@ export function SegmentedBodyChart({
           Injury
         </span>
       </div>
-      <div className="flex items-center justify-between gap-2 text-[10px] leading-tight text-[var(--muted)]/85">
+      <div className="flex items-center justify-between gap-2 text-caption leading-tight text-[var(--muted)]/85">
         <span>Today strongest → older fainter</span>
         {layerFlags.findings && (
           <span className="inline-flex items-center gap-1">

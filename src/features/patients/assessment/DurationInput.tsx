@@ -61,8 +61,8 @@ export function DurationInput({
   const toDisplay = toDraft !== null ? toDraft : value?.to !== undefined ? String(value.to) : '';
 
   const numCls = compact
-    ? 'font-num h-8 max-tab:h-10 w-12 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/60 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
-    : 'font-num h-9 w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-sm tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/60 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
+    ? 'font-num h-8 max-tab:h-10 w-12 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1.5 text-center text-xs tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/75 focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
+    : 'font-num h-9 w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-sm tabular-nums text-[var(--ink)] placeholder:text-[var(--muted)]/75 focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';
   const selCls = compact
     ? 'h-8 max-tab:h-10 rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 text-xs text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none disabled:bg-[var(--paper)] disabled:opacity-70'
     : 'h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none focus:ring-2 focus:ring-[var(--teal)]/20 disabled:bg-[var(--paper)] disabled:opacity-70';

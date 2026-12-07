@@ -60,7 +60,7 @@ export function ExerciseNameTypeahead({
           onChange(e.target.value);
         }}
         placeholder={placeholder}
-        className={`${assessmentInputCls} text-xs`}
+        className={`${assessmentInputCls} font-medium`}
       />
       {matches.length > 0 && (
         <div
