@@ -1,7 +1,8 @@
 // Bring the patient's current home exercise program into the assessment's "Home exercises" lines.
 // Pure: no reading or writing of the program itself; the program is not changed.
-import type { DoseFields, ExercisePhase, ProgramItem } from '@/domain/hep';
+import type { DoseFields, Exercise, ExercisePhase, ProgramItem } from '@/domain/hep';
 import { normalizeExerciseName } from './exerciseName';
+import { libraryDoseFor } from './libraryDose';
 import type { ExerciseLineV14, HepLineV14 } from './payload';
 
 /** The part of a program or template item an assessment line is made from. */
@@ -57,6 +58,21 @@ export function exerciseLineFromItem(
   if (h.hold !== undefined) line.hold = h.hold;
   if (marked) line.home = { ...(h.frequency ? { frequency: h.frequency } : {}), ...(h.cue ? { cue: h.cue } : {}) };
   return { type: TREATMENT_FOR_PHASE[item.phase] ?? 'Strengthening (general)', line };
+}
+
+/** A clinic library exercise as an unmarked Intervention exercise line with its saved default dose. */
+export function exerciseLineFromLibrary(ex: Exercise): ImportedExerciseLine | null {
+  const name = ex.title.trim();
+  if (!name) return null;
+  const d = libraryDoseFor(ex);
+  const line: ExerciseLineV14 = {
+    name,
+    exerciseId: ex.id,
+    ...(d.sets !== undefined ? { sets: d.sets } : {}),
+    ...(d.reps !== undefined ? { reps: d.reps } : {}),
+    ...(d.hold !== undefined ? { hold: d.hold } : {}),
+  };
+  return { type: TREATMENT_FOR_PHASE[ex.phase] ?? 'Strengthening (general)', line };
 }
 
 /** Everything in the note's exercise lines, to tell which imported exercises are already listed. */

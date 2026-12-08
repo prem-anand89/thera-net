@@ -509,7 +509,11 @@ pattern: never read `registration_no` / `signature_path` / `signatory_name` dire
   precautions`, with `+ All load fields` on the band's title row; read-only notes show only filled values). The teal
   divider sits between bands only (never under a band's own pills); the HEP footer has its own thin top divider below
   `+ Add another type`; `HomeProgramNoteLine` shows one action (`Edit` when current, quiet `Open` when ended); and
-  `Response & load` uses the label `Visit response`.
+  `Response & load` uses the label `Visit response`. **Details toggle, dropdown & Import (2026-12-08):** Treatment
+  rows use **Details ▾ / Hide ▴** instead of `+ dose / − dose` and auto-open when added via a pill or search;
+  `ExerciseNameTypeahead` floats its suggestion list as an `absolute` overlay so the exercise card's number badge
+  and dose row never shift; `ImportExercisesButton` offers three tabs (**Current program**, **Templates**, and
+  searchable **Exercise library**, defaulting to Templates/Library when the patient has no current program).
 
 #### Assessment editor layout (2026-11-27)
 

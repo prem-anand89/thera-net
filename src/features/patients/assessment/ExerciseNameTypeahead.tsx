@@ -40,7 +40,7 @@ export function ExerciseNameTypeahead({
   }, [focused, disabled, suggestions, value]);
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="relative">
       <input
         id={id}
         type="text"
@@ -65,7 +65,7 @@ export function ExerciseNameTypeahead({
       {matches.length > 0 && (
         <div
           data-testid="exercise-name-suggestions"
-          className="w-full divide-y divide-[var(--border)]/70 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]"
+          className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 divide-y divide-[var(--border)]/70 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-md"
         >
           {matches.map((name) => (
             <Button
@@ -76,7 +76,7 @@ export function ExerciseNameTypeahead({
                 (onPick ?? onChange)(name);
                 setFocused(false);
               }}
-              className="block min-h-8 w-full px-2.5 py-1.5 text-left text-xs text-[var(--ink)] transition-colors hover:bg-[var(--teal-light)]/50"
+              className="block min-h-8 w-full px-2.5 py-1.5 text-left text-sm text-[var(--ink)] transition-colors hover:bg-[var(--teal-light)]/50"
             >
               {name}
             </Button>

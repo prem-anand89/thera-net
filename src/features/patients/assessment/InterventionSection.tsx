@@ -662,6 +662,13 @@ export function InterventionSection({
         interventionDosage: [...existing, initialDose],
       };
     });
+    setCollapsedDoseTypes((prev) => {
+      if (!prev.has(trimmed)) return prev;
+      const next = new Set(prev);
+      next.delete(trimmed);
+      return next;
+    });
+    setOpenDoseTypes((prev) => new Set(prev).add(trimmed));
   }
 
   function toggleTreatment(category: TreatmentCategory, type: string) {
@@ -1157,8 +1164,8 @@ export function InterventionSection({
                                       aria-expanded={isOpen}
                                       aria-label={
                                         isOpen
-                                          ? `Hide dose for ${dose.type}`
-                                          : `Add dose for ${dose.type}`
+                                          ? `Hide details for ${dose.type}`
+                                          : `Show details for ${dose.type}`
                                       }
                                       onClick={() => {
                                         if (isOpen) {
@@ -1183,7 +1190,7 @@ export function InterventionSection({
                                       }}
                                       className={`${revealChipCls} min-h-8`}
                                     >
-                                      {isOpen ? "− dose" : "+ dose"}
+                                      {isOpen ? "Hide ▴" : "Details ▾"}
                                     </Button>
                                     <Button
                                       type="button"

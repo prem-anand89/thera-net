@@ -7,11 +7,12 @@ const perms = vi.hoisted(() => ({ canUseExercises: true }));
 const online = vi.hoisted(() => ({ value: true }));
 const listPatientPrograms = vi.hoisted(() => vi.fn());
 const listTemplates = vi.hoisted(() => vi.fn());
+const listCachedExercises = vi.hoisted(() => vi.fn());
 
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Test Clinic', timezone: 'Asia/Kolkata' }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 vi.mock('@/features/hep/useHepData', () => ({ clinicToday: () => '2026-12-07', useOnline: () => online.value }));
-vi.mock('@/services/hepService', () => ({ hepService: { listPatientPrograms, listTemplates } }));
+vi.mock('@/services/hepService', () => ({ hepService: { listPatientPrograms, listTemplates, listCachedExercises } }));
 
 import { ImportExercisesButton } from './ImportExercisesButton';
 
@@ -26,6 +27,30 @@ beforeEach(() => {
   online.value = true;
   listPatientPrograms.mockReset().mockResolvedValue([bundle('active', [item('Bridge'), item('Cat-Camel', { phase: 'mobility', sortOrder: 1 })])]);
   listTemplates.mockReset().mockResolvedValue([{ id: 't1', title: 'Knee week 1', items: [item('Quad Sets', { phase: 'strengthening' })] }]);
+  listCachedExercises.mockReset().mockResolvedValue([
+    {
+      id: 'ex-1',
+      clinicId: 'c1',
+      title: 'Clamshells',
+      otherNames: [],
+      bodyRegion: 'Hip',
+      alsoRegions: [],
+      equipment: [],
+      phase: 'strengthening',
+      positions: [],
+      instructions: '',
+      mediaType: 'none',
+      mediaKeys: [],
+      mediaCaptions: [],
+      thumbKey: null,
+      doseType: 'reps',
+      defaultSets: 3,
+      defaultReps: 15,
+      defaultHoldSeconds: null,
+      defaultDurationSeconds: null,
+      defaultSessionsPerDay: 1,
+    },
+  ]);
 });
 afterEach(cleanup);
 
@@ -60,7 +85,7 @@ describe('ImportExercisesButton', () => {
 
   it('a template brings its exercises unmarked', async () => {
     const onImport = await openDialog();
-    fireEvent.change(screen.getByLabelText('Import from'), { target: { value: 't1' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Templates' }));
     await waitFor(() => expect(screen.getByText('Quad Sets')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 exercise' }));
     const [lines] = onImport.mock.calls[0];
@@ -69,11 +94,33 @@ describe('ImportExercisesButton', () => {
     expect(lines[0].line.home).toBeUndefined();
   });
 
-  it('says so when there is no current program', async () => {
+  it('imports from the Exercise library with search and saved default dose (unmarked)', async () => {
+    const onImport = await openDialog();
+    fireEvent.click(screen.getByRole('tab', { name: 'Exercise library' }));
+    const search = screen.getByLabelText('Search exercise library');
+    fireEvent.change(search, { target: { value: 'hip' } });
+    const list = screen.getByTestId('import-candidates');
+    expect(within(list).getByText('Clamshells')).toBeInTheDocument();
+    // Starts unticked
+    const box = within(list).getByRole('checkbox');
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 exercise' }));
+    expect(onImport).toHaveBeenCalledWith([
+      {
+        type: 'Strengthening (general)',
+        line: { name: 'Clamshells', exerciseId: 'ex-1', sets: 3, reps: 15 },
+      },
+    ]);
+  });
+
+  it('defaults to Templates when there is no current program, and shows the empty message on the Current program tab', async () => {
     listPatientPrograms.mockResolvedValue([bundle('completed', [item('Old')])]);
     render(<ImportExercisesButton patientId="p1" existing={[]} onImport={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Import exercises' }));
     await screen.findByTestId('import-candidates');
+    expect(screen.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Current program' }));
     expect(screen.getByText('This patient has no current home program.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add 0 exercises' })).toBeDisabled();
   });

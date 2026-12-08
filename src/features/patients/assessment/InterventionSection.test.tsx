@@ -71,9 +71,8 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
     expect(screen.getByTestId('tx-fold').textContent).toBe('');
     expect(screen.getByTestId('tx-print').textContent).toBe('');
 
-    // Select Joint mobilisation (short pill "Joint mob") + open "+ dose" -> Grade III, 5 mins; Manual therapy response: Better
+    // Select Joint mobilisation (short pill "Joint mob") -> auto-opens details -> Grade III, 5 mins; Manual therapy response: Better
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Joint mobilisation grade' })).getByRole('button', {
         name: 'III',
@@ -88,9 +87,8 @@ describe('InterventionSection (P3 slice 4)', { timeout: 60_000 }, () => {
       }),
     );
 
-    // Select Strengthening (general) (short pill "Strengthening") and enter Quad sets
+    // Select Strengthening (general) (short pill "Strengthening") -> auto-opens -> enter Quad sets
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
     fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 name'), {
       target: { value: 'Quad sets' },
     });
@@ -435,7 +433,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     const { unmount } = render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
 
     // Per-treatment response control is gone
     expect(screen.queryByRole('group', { name: 'Joint mobilisation response' })).toBeNull();
@@ -551,7 +548,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
 
     fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 name'), {
       target: { value: 'Clamshells' },
@@ -596,7 +592,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
 
     const slot = screen.getByTestId('dose-slot-MFR');
     fireEvent.click(within(slot).getByRole('button', { name: '10 min' }));
@@ -613,7 +608,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'IFC' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for IFC' }));
 
     const slot = screen.getByTestId('dose-slot-IFC');
     const paramInput = screen.getByLabelText('IFC parameters') as HTMLInputElement;
@@ -642,14 +636,12 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
 
     render(<Harness initial={initial} />);
 
-    // Add MFR and open dose -> no Contraindications checked
+    // Add MFR (auto-opens) -> no Contraindications checked
     fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
     expect(screen.queryByTestId('dose-contra-MFR')).toBeNull();
 
-    // Add Dry needling and open dose -> Contraindications checked with patient alerts beside it
+    // Add Dry needling (auto-opens) -> Contraindications checked with patient alerts beside it
     fireEvent.click(screen.getByRole('button', { name: 'Dry needling' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Dry needling' }));
     const contra = screen.getByTestId('dose-contra-Dry needling');
     expect(within(contra).getByLabelText('Contraindications checked')).toBeTruthy();
     expect(screen.getByTestId('dose-contra-alerts-Dry needling').textContent).toBe(
@@ -674,7 +666,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
 
     // Manual without Grade (MFR): Duration spans 2 columns on tab and input has min-w-[6.5rem]
     fireEvent.click(screen.getByRole('button', { name: 'MFR' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for MFR' }));
     const mfrDur = screen.getByLabelText('MFR duration');
     expect(mfrDur.className).toContain('!w-28');
     expect(mfrDur.className).toContain('min-w-[6.5rem]');
@@ -684,21 +675,19 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
 
     // Manual with Grade (Joint mob): Duration does NOT span 2 columns
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
     const jmDur = screen.getByLabelText('Joint mobilisation duration');
     expect(jmDur.parentElement?.parentElement?.className ?? '').not.toContain('tab:col-span-2');
 
     // Treatment action button group stays right-aligned and touch-sized
-    const hideDoseBtn = screen.getByRole('button', { name: 'Hide dose for Joint mobilisation' });
+    const hideDoseBtn = screen.getByRole('button', { name: 'Hide details for Joint mobilisation' });
     const removeDoseBtn = screen.getByRole('button', { name: 'Remove Joint mobilisation' });
     expect(hideDoseBtn.className).toContain('min-h-8');
     expect(removeDoseBtn.className).toContain('min-h-8');
     expect(hideDoseBtn.parentElement?.className).toContain('ml-auto');
     expect(hideDoseBtn.parentElement?.className).toContain('shrink-0');
 
-    // Exercise dose: 3-across Sets/Reps/Hold on phone, centered compact number boxes, inline suggestions, full-width RPE/Assistance, min-h-8 buttons
+    // Exercise dose: 3-across Sets/Reps/Hold on phone, centered compact number boxes, floating suggestions, full-width RPE/Assistance, min-h-8 buttons
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
 
     const exName = screen.getByLabelText('Strengthening (general) exercise 1 name');
     const exSets = screen.getByLabelText('Strengthening (general) exercise 1 sets');
@@ -721,9 +710,8 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     fireEvent.focus(exName);
     fireEvent.change(exName, { target: { value: 'Heel' } });
     const suggestions = screen.getByTestId('exercise-name-suggestions');
-    expect(suggestions.className).toContain('w-full');
-    expect(suggestions.className).not.toContain('absolute');
-    expect(suggestions.className).not.toContain('z-20');
+    expect(suggestions.className).toContain('absolute');
+    expect(suggestions.className).toContain('z-20');
 
     // Add to HEP and exercise remove button meet min-h-8
     const exLine = screen.getByTestId('exercise-line-Strengthening (general)-0');
@@ -771,8 +759,6 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     // search drawer, +more drawer, load management, and notes are all mounted
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
     const manualRow = screen.getByTestId('treatment-row-Manual therapy');
     fireEvent.click(within(manualRow).getByRole('button', { name: /^\+ \d+ more$/ }));
     fireEvent.change(screen.getByLabelText('Search or add a treatment'), {
@@ -817,11 +803,10 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(handmadePlusBtns).toHaveLength(0);
   });
 
-  it('folds a filled dose row to a muted one-line summary with "− dose" and reopens cleanly with "+ dose"', () => {
+  it('folds a filled dose row to a muted one-line summary with "Hide ▴" and reopens cleanly with "Details ▾"', () => {
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Joint mobilisation grade' })).getByRole('button', {
         name: 'III',
@@ -831,16 +816,16 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
       target: { value: '5 min' },
     });
 
-    // Clicking "− dose" collapses even when details exist and displays a one-line summary
-    fireEvent.click(screen.getByRole('button', { name: 'Hide dose for Joint mobilisation' }));
+    // Clicking "Hide ▴" collapses even when details exist and displays a one-line summary
+    fireEvent.click(screen.getByRole('button', { name: 'Hide details for Joint mobilisation' }));
     expect(screen.queryByRole('group', { name: 'Joint mobilisation grade' })).toBeNull();
     expect(screen.getByTestId('dose-summary-Joint mobilisation').textContent).toBe(
       'Grade III · 5 min',
     );
-    expect(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show details for Joint mobilisation' })).toBeTruthy();
 
     // Reopening restores the dose controls with stored values intact
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Joint mobilisation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for Joint mobilisation' }));
     expect(screen.getByRole('group', { name: 'Joint mobilisation grade' })).toBeTruthy();
     expect(screen.queryByTestId('dose-summary-Joint mobilisation')).toBeNull();
     expect((screen.getByLabelText('Joint mobilisation duration') as HTMLInputElement).value).toBe(
@@ -848,7 +833,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     );
   });
 
-  it('visually separates Added today categories with space-y-4 and soft-teal dividers while keeping the tinted + dose reveal chip (Slice 3 D2)', () => {
+  it('visually separates Added today categories with space-y-4 and soft-teal dividers while keeping the tinted Details reveal chip (Slice 3 D2)', () => {
     render(<Harness />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Joint mob' }));
@@ -864,9 +849,13 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
     expect(screen.getByTestId('selected-category-Manual therapy').className).not.toContain('border-t-2');
     expect(screen.getByTestId('selected-category-Therapeutic exercise').className).not.toContain('border-t-2');
 
-    // Tinted reveal chip remains "+ dose" (owner decision 2026-11-27)
-    const addDoseBtn = screen.getByRole('button', { name: 'Add dose for Joint mobilisation' });
-    expect(addDoseBtn.textContent).toBe('+ dose');
+    // Auto-opened on pill tap -> shows "Hide ▴"; clicking collapses to "Details ▾"
+    const hideBtn = screen.getByRole('button', { name: 'Hide details for Joint mobilisation' });
+    expect(hideBtn.textContent).toBe('Hide ▴');
+    fireEvent.click(hideBtn);
+    expect(screen.getByRole('button', { name: 'Show details for Joint mobilisation' }).textContent).toBe(
+      'Details ▾',
+    );
   });
 
   it('tailors manual therapy dose fields (preserving stored values), adds exercise presets & folded assistance (C8), and tailors load management by region (C9)', () => {
@@ -878,17 +867,17 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
       { category: 'Manual therapy', type: 'Dry needling' },
     ];
     const { unmount } = render(<Harness initial={manip} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Manipulation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for Manipulation' }));
     expect(screen.queryByLabelText('Manipulation duration')).toBeNull();
     expect(screen.getByLabelText('Manipulation location')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Taping/KT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for Taping/KT' }));
     expect(screen.queryByLabelText('Taping/KT duration')).toBeNull();
     expect(screen.getByLabelText('Taping/KT parameters').getAttribute('placeholder')).toBe(
       'Technique e.g. KT, rigid, unloading',
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Dry needling' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for Dry needling' }));
     expect(screen.queryByLabelText('Dry needling duration')).toBeNull();
     expect(screen.getByLabelText('Dry needling parameters').getAttribute('placeholder')).toBe(
       'Retention e.g. brief / 5 min / 10 min',
@@ -909,7 +898,7 @@ describe('InterventionSection — Treatment dose (P3 slice 12)', { timeout: 60_0
       { category: 'Therapeutic exercise', type: 'Strengthening (general)' },
     ];
     const { unmount: unmountEx } = render(<Harness initial={ex} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for Strengthening (general)' }));
     fireEvent.click(screen.getByRole('button', { name: '3×12' }));
     expect((screen.getByLabelText('Strengthening (general) exercise 1 sets') as HTMLInputElement).value).toBe('3');
     expect((screen.getByLabelText('Strengthening (general) exercise 1 reps') as HTMLInputElement).value).toBe('12');
@@ -1203,9 +1192,8 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     expect(within(manualBand).getByTestId('selected-category-Manual therapy')).toBeTruthy();
     expect(within(manualBand).getByTestId('taping-caution')).toBeTruthy();
 
-    // Pick IFC in Modality band -> dose renders inside Modality band with "Target / area" label and 14px inputs
+    // Pick IFC in Modality band -> auto-opens inside Modality band with "Target / area" label and 14px inputs
     fireEvent.click(within(modBand).getByRole('button', { name: 'IFC' }));
-    fireEvent.click(within(modBand).getByRole('button', { name: 'Add dose for IFC' }));
     expect(within(modBand).getByText('Target / area')).toBeTruthy();
     expect(within(modBand).getByLabelText('IFC parameters').className).not.toContain('text-xs');
     expect(within(modBand).getByLabelText('IFC location').className).not.toContain('text-xs');
@@ -1237,12 +1225,10 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
 
     // MFR does NOT show Technique chips
     fireEvent.click(within(manualBand).getByRole('button', { name: 'MFR' }));
-    fireEvent.click(within(manualBand).getByRole('button', { name: 'Add dose for MFR' }));
     expect(screen.queryByRole('group', { name: 'Joint mobilisation technique' })).toBeNull();
 
     // Joint mobilisation shows Technique chips, Grade (when empty), and Technique / glide (14px)
     fireEvent.click(within(manualBand).getByRole('button', { name: 'Joint mob' }));
-    fireEvent.click(within(manualBand).getByRole('button', { name: 'Add dose for Joint mobilisation' }));
     const techGroup = screen.getByRole('group', { name: 'Joint mobilisation technique' });
     expect(within(techGroup).getByRole('button', { name: 'Maitland' })).toBeTruthy();
     expect(within(techGroup).getByRole('button', { name: 'Mulligan (MWM)' })).toBeTruthy();
@@ -1277,7 +1263,6 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
 
     // Laser shows Low-level / High-intensity (HILT) and Settings (optional)
     fireEvent.click(within(modBand).getByRole('button', { name: 'Laser' }));
-    fireEvent.click(within(modBand).getByRole('button', { name: 'Add dose for Laser' }));
     const laserSlot = within(modBand).getByTestId('dose-slot-Laser');
     expect(within(laserSlot).getByText('Settings (optional)')).toBeTruthy();
     expect(within(laserSlot).getByRole('button', { name: 'Low-level' })).toBeTruthy();
@@ -1285,7 +1270,6 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
 
     // Ultrasound shows only Mode initially; Frequency appears after "+ more settings"
     fireEvent.click(within(modBand).getByRole('button', { name: 'Ultrasound' }));
-    fireEvent.click(within(modBand).getByRole('button', { name: 'Add dose for Ultrasound' }));
     const usSlot = within(modBand).getByTestId('dose-slot-Ultrasound');
     expect(within(usSlot).getByRole('button', { name: 'Continuous' })).toBeTruthy();
     expect(within(usSlot).queryByRole('button', { name: '1 MHz' })).toBeNull();
@@ -1297,9 +1281,6 @@ describe('InterventionSection — Fascial Manipulation (derived)', () => {
     const search = screen.getByPlaceholderText(/search or add a treatment/i);
     fireEvent.change(search, { target: { value: 'mrt' } });
     fireEvent.click(screen.getByRole('button', { name: /Matrix Rhythm Therapy \(MRT\)/i }));
-    fireEvent.click(
-      within(modBand).getByRole('button', { name: 'Add dose for Matrix Rhythm Therapy (MRT)' })
-    );
     const mrtSlot = within(modBand).getByTestId('dose-slot-Matrix Rhythm Therapy (MRT)');
     expect(within(mrtSlot).getByLabelText('Matrix Rhythm Therapy (MRT) duration')).toBeTruthy();
     expect(within(mrtSlot).getByText('Settings (optional)')).toBeTruthy();

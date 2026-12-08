@@ -38,7 +38,6 @@ describe('InterventionSection: picking a library exercise', () => {
     listCachedExercises.mockResolvedValue([bridge]);
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
     const name = screen.getByLabelText('Strengthening (general) exercise 1 name');
     fireEvent.focus(name);
     fireEvent.change(name, { target: { value: 'Brid' } });
@@ -51,7 +50,6 @@ describe('InterventionSection: picking a library exercise', () => {
     listCachedExercises.mockResolvedValue([bridge]);
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
     fireEvent.change(screen.getByLabelText('Strengthening (general) exercise 1 sets'), { target: { value: '5' } });
     const name = screen.getByLabelText('Strengthening (general) exercise 1 name');
     fireEvent.focus(name);
@@ -65,7 +63,6 @@ describe('InterventionSection: picking a library exercise', () => {
     listCachedExercises.mockResolvedValue([bridge]);
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Strengthening' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add dose for Strengthening (general)' }));
     const name = screen.getByLabelText('Strengthening (general) exercise 1 name');
     fireEvent.focus(name);
     fireEvent.change(name, { target: { value: 'Brid' } });
