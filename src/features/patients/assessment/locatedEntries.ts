@@ -47,6 +47,7 @@ export interface KindSpec {
 }
 
 export const BULK_GRADES = ['Mild atrophy', 'Marked atrophy', 'Hypertrophy'] as const;
+export const DEFORMITY_TYPES = ['Correctable', 'Fixed'] as const;
 export const TENDER_SEVERITY = ['I', 'II', 'III', 'IV'] as const;
 export const TENDER_SEVERITY_HINT: Readonly<Record<string, string>> = {
   I: 'Reports pain',
@@ -61,7 +62,7 @@ export const KIND_SPECS: readonly KindSpec[] = [
   { kind: 'edema', list: 'observation', label: 'Edema', ariaLabel: 'Pitting edema', siteKind: 'structure', siteRequired: false, grades: EDEMA_GRADES, gradeLabel: 'Grade', gradeField: 'grade', defaultGrade: '1+', finding: 'Pitting edema' },
   { kind: 'skin', list: 'observation', label: 'Skin colour', ariaLabel: 'Skin colour', siteKind: 'structure', siteRequired: false, subs: ['Bruising', 'Erythema', 'Discoloration'], finding: 'Bruising' },
   { kind: 'scar', list: 'observation', label: 'Scar', ariaLabel: 'Scarring', siteKind: 'structure', siteRequired: false, grades: SCAR_MOBILITY_GRADES, gradeLabel: 'Mobility', gradeField: 'grade', finding: 'Scarring' },
-  { kind: 'deformity', list: 'observation', label: 'Deformity', ariaLabel: 'Deformity', siteKind: 'deformity', siteRequired: true, finding: 'Deformity' },
+  { kind: 'deformity', list: 'observation', label: 'Deformity', ariaLabel: 'Deformity', siteKind: 'deformity', siteRequired: true, grades: DEFORMITY_TYPES, gradeLabel: 'Type', gradeField: 'grade', finding: 'Deformity' },
   { kind: 'tender', list: 'palpation', label: 'Tenderness', ariaLabel: 'Tenderness', siteKind: 'structure', siteRequired: true, grades: TENDER_SEVERITY, gradeLabel: 'Grade (optional)', gradeField: 'severity', finding: 'Tenderness' },
   { kind: 'trigger', list: 'palpation', label: 'Trigger points', ariaLabel: 'Trigger points', siteKind: 'muscle', siteRequired: true, finding: 'Trigger points' },
   { kind: 'spasm', list: 'palpation', label: 'Spasm', ariaLabel: 'Muscle spasm', siteKind: 'muscle', siteRequired: true, finding: 'Muscle spasm' },

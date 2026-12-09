@@ -167,4 +167,19 @@ describe('Located Observation and Palpation findings', () => {
     expect(container.querySelector('button[aria-label="Muscle bulk"]')!.hasAttribute('disabled')).toBe(true);
     expect(screen.queryByTestId('located-picker-observation')).toBeNull();
   });
+
+  it('records a hand deformity as fixed or correctable and offers region-specific deformities', () => {
+    const { container } = render(<Harness initial={wristNote()} />);
+    click(container, 'Deformity');
+    group(container, 'Deformity grade', 'Fixed');
+    click(container, 'Swan neck');
+    expect(objective().observation![0]).toMatchObject({
+      finding: 'Deformity',
+      grade: 'Fixed',
+      where: { region: 'Wrist / Hand', side: 'R', site: 'Swan neck' },
+    });
+    expect(screen.getByTestId('located-group-deformity').textContent).toContain('fixed');
+    group(container, 'Region', 'Shoulder / Scapula');
+    expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Popeye sign')).toBe(true);
+  });
 });

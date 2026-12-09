@@ -264,7 +264,9 @@ function printGroups(cat: Cat, list: Entry[]): string[] {
     for (const e of list) if (!sites.includes(deformityName(e).toLowerCase())) sites.push(deformityName(e).toLowerCase());
     return sites.map((s) => {
       const group = list.filter((e) => deformityName(e).toLowerCase() === s);
-      const places = group.map((e) => `${sidePrefix(e.side)}${regionWord(e)}`.trim()).filter(Boolean);
+      const places = group
+        .map((e) => `${sidePrefix(e.side)}${regionWord(e)}${e.grade ? ` (${e.grade.toLowerCase()})` : ''}`.trim())
+        .filter(Boolean);
       return `${upperFirst(s)}${places.length ? ` ${places.join(', ')}` : ''}`;
     });
   }

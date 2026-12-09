@@ -110,10 +110,49 @@ export const STRUCTURES_BY_REGION: Readonly<Record<string, readonly string[]>> =
 
 /** Local deformities stay in Observation, with a location (stored as `where.site`). */
 export const LOCAL_DEFORMITY_BY_REGION: Readonly<Record<string, readonly string[]>> = {
-  'Wrist / Hand': ['Swan neck', 'Boutonnière', 'Ulnar deviation', 'Dinner fork'],
-  Elbow: ['Cubitus varus', 'Cubitus valgus', 'Recurvatum'],
-  'Ankle / Foot': ['Hallux valgus'],
-  Knee: ['Genu recurvatum'],
+  'Head / Face': ['Facial asymmetry', 'Jaw deviation on opening', 'Nasal deviation'],
+  'Cervical Spine': ['Torticollis (head tilt)', 'Lateral shift'],
+  'Thoracic Spine': ['Rib hump', 'Gibbus (angular kyphosis)', 'Pectus excavatum', 'Pectus carinatum', 'Rib flare'],
+  'Lumbar Spine': ['Lateral shift', 'Step deformity', 'Gibbus (angular kyphosis)'],
+  Shoulder: [
+    'Squared shoulder',
+    'Step deformity (AC joint)',
+    'Prominent clavicle',
+    'Scapular winging',
+    'Popeye sign',
+    'Sulcus sign',
+  ],
+  Elbow: ['Cubitus varus', 'Cubitus valgus', 'Recurvatum', 'Fixed flexion deformity', 'Popeye sign'],
+  'Wrist / Hand': [
+    'Swan neck',
+    'Boutonnière',
+    'Mallet finger',
+    'Claw hand',
+    'Ulnar deviation',
+    'Dinner fork',
+    'Dupuytren contracture',
+    'Heberden / Bouchard nodes',
+    'Wrist drop',
+    'Z-thumb',
+  ],
+  Hip: ['Shortened and externally rotated limb', 'Fixed flexion deformity', 'Coxa vara', 'Coxa valga'],
+  Knee: [
+    'Genu varum',
+    'Genu valgum',
+    'Genu recurvatum',
+    'Fixed flexion deformity',
+    'Patella alta',
+    'Patella baja',
+  ],
+  'Ankle / Foot': [
+    'Hallux valgus',
+    'Hallux rigidus',
+    'Claw toes',
+    'Hammer toes',
+    'Bunionette',
+    'Equinus',
+    'Clubfoot',
+  ],
 };
 
 /** The pre-2026-12-09 whole list (local and whole-body mixed). Kept so old notes and the current editor read the same. */
