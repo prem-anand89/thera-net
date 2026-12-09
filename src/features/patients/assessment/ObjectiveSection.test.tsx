@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { keyFindings } from '@/domain/assessment/keyFindings';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
-import { findingsSummary, objectiveSentence } from '@/domain/assessment/sentences/objective';
+import { objectiveSentence } from '@/domain/assessment/sentences/objective';
 import { ObjectiveSection } from './ObjectiveSection';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
 
@@ -90,23 +90,21 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     initial.chiefComplaint.side = 'Right';
     initial.chiefComplaint.primaryComplaint = ['Numbness/tingling'];
     initial.chiefComplaint.onset = 'Insidious';
+    initial.objective.observation = [
+      { finding: 'Joint effusion', grade: 'Moderate' },
+      { finding: 'Muscle bulk', grade: 'Mild atrophy' },
+      { finding: 'Bruising' },
+    ];
+    initial.objective.palpation = [
+      { finding: 'Tenderness', grade: 'Localised', site: ['Joint line'] },
+      { finding: 'Warmth' },
+      { finding: 'Trigger points' },
+    ];
 
     const { container } = render(<Harness initial={initial} />);
 
-    // Observation: Joint effusion Moderate, Muscle bulk Mild atrophy, Bruising (one-tap)
-    clickTextBtn(container, 'Joint effusion');
-    clickGroupBtn(container, 'Joint effusion grade', 'Moderate');
-    clickTextBtn(container, 'Muscle bulk');
-    clickGroupBtn(container, 'Muscle bulk grade', 'Mild atrophy');
-    clickTextBtn(container, 'Bruising');
-
-    // Palpation: Tenderness Localised -> Joint line, Warmth, Trigger points
-    clickTextBtn(container, 'Tenderness');
-    clickGroupBtn(container, 'Tenderness grade', 'Localised');
-    clickTextBtn(container, 'Joint line');
-    clickTextBtn(container, 'Warmth');
-    clickTextBtn(container, 'Trigger points');
-
+    // Observation and Palpation: entries without a location (older notes) keep this golden wording, so they are
+    // seeded in the stored shape the old chips wrote. Located entries have their own golden case (located.golden).
     // ROM: Flexion R 110° active, 120° passive, Capsular end-feel, Pain; L Full; pinned
     clickTextBtn(container, '+ Flexion');
     fireEvent.change(screen.getByLabelText('Flexion R active degrees'), {
@@ -421,30 +419,25 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(kf.some((k) => k.kind === 'test' && /M-NDT.*positive/i.test(k.text))).toBe(true);
   });
 
-  it('shows Observation Recorded summary, keeps grade pickers open, reserves fixed widths without spinners, and keeps trials under each side with capped Position', () => {
+  it('adds located Observation findings through one picker (no Recorded line), reserves fixed widths without spinners, and keeps trials under each side with capped Position', () => {
     const initial = emptyPayloadV14();
     initial.chiefComplaint.anatomicalRegion = 'Knee';
     initial.chiefComplaint.side = 'Right';
 
     const { container } = render(<Harness initial={initial} />);
 
-    // Summary line is hidden when nothing is recorded
+    // The old "Recorded:" line is gone: the grouped tokens say the same thing
     expect(screen.queryByTestId('obs-palp-summary')).toBeNull();
 
-    // Selecting an Observation grade keeps the grade picker open (Amendment 1) and populates Recorded summary
-    clickTextBtn(container, 'Joint effusion');
-    clickGroupBtn(container, 'Joint effusion grade', 'Moderate');
-    expect(
-      container.querySelector('[role="group"][aria-label="Joint effusion grade"]')
-    ).not.toBeNull();
+    // A chip opens one picker; the region and side start from the complaint (R knee), and a place adds an entry
+    clickTextBtn(container, 'Effusion');
+    expect(screen.getByTestId('located-picker-observation')).toBeTruthy();
+    clickGroupBtn(container, 'Effusion grade', 'Moderate');
+    clickTextBtn(container, 'Add without a site');
     const effusionPill = container.querySelector('button[aria-label="Joint effusion"]')!;
     expect(effusionPill.textContent).toContain('✓');
-    expect(effusionPill.textContent).toContain('Moderate');
-
-    const p1 = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
-    expect(screen.getByTestId('obs-palp-summary').textContent).toBe(
-      `Recorded: ${findingsSummary(p1.objective)}`
-    );
+    expect(screen.getByTestId('located-group-effusion').textContent).toContain('R knee');
+    expect(screen.getByTestId('located-group-effusion').textContent).toContain('moderate');
 
     // ROM row: no native spinners, fixed-width diff column always rendered, L block does not jump when typing R degree + toggling Pain
     clickTextBtn(container, '+ Flexion');
@@ -544,7 +537,6 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     const postureBtn = container.querySelector('button[aria-label="Posture / alignment"]')!;
     expect(postureBtn).toBeTruthy();
     expect(postureBtn.textContent?.trim()).toBe('Posture / alignment');
-    expect(container.querySelector('button[aria-label="Deformity"]')).toBeNull();
 
     // Open Posture / alignment, verify no literal "Other" chip, and type "Left rib flare"
     fireEvent.click(postureBtn);

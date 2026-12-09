@@ -24,7 +24,7 @@ export function isLocatedItem(item: { where?: unknown; other?: unknown }): boole
   return Boolean(item.where || item.other);
 }
 
-const REGION_SHORT: Readonly<Record<string, string>> = {
+export const REGION_SHORT: Readonly<Record<string, string>> = {
   'Head / Face': 'face',
   'Cervical Spine': 'neck',
   'Thoracic Spine': 'thoracic spine',
