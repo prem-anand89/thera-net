@@ -1,0 +1,435 @@
+/**
+ * Gate engine (pure). A gate = metric + comparison + threshold, optionally a hurdle (must pass
+ * before the phase's testing), with an optional "or at least the healthy baseline" second route and
+ * manual tick. Results are `met | not_met | not_tested`, always derived from the readings and never
+ * stored; only a physio confirmation is stored (see `confirmationSnapshot`). The engine suggests,
+ * it never decides.
+ */
+import type { MeasureReading } from './readMeasure';
+import { effusionRank } from './readMeasure';
+import { latestReading, readingsOf, type EpisodeNote } from './episode';
+import { baselineFrom, lsiOf, lsiVsBaseline, otherSide, sideOf } from './derive';
+import { measureDef } from './measures';
+import type {
+  ConfirmationGateRecord, ConfirmationKind, ConfirmationSnapshot, LandingQuality, PhaseNumber, Side,
+} from './types';
+
+export type Comparison = 'gte' | 'gt' | 'lte' | 'lt' | 'between';
+export type GateStatus = 'met' | 'not_met' | 'not_tested';
+export type Band = 'green' | 'amber' | 'red';
+/** target = shown, never blocks (pre-op); hurdle = pass before testing; gate = decides moving on. */
+export type GateRole = 'gate' | 'hurdle' | 'target';
+
+export type Metric =
+  /** Limb symmetry (%) of one or more measures; the worst tested one counts. */
+  | { type: 'lsi'; measureIds: string[]; fatigued?: boolean }
+  /** The measure's own number (score, effusion rank, ...). */
+  | { type: 'value'; measureId: string }
+  /** Involved leg's own number (e.g. quad lag degrees, flexion range). */
+  | { type: 'involved'; measureId: string }
+  /** Difference between legs in the measure's unit. */
+  | { type: 'deficit'; measureId: string; direction: 'inv_minus_uninv' | 'uninv_minus_inv' }
+  /** Landing / squat rating of the involved leg (worst of the measures). */
+  | { type: 'landing'; measureIds: string[] }
+  /** At least `minCount` sport fitness tests passed. */
+  | { type: 'fitness'; measureIds: string[]; minCount: number }
+  /** A number the caller supplies (e.g. giving-way episodes). */
+  | { type: 'context'; key: 'givingWayEpisodes' };
+
+export interface GateDef {
+  id: string;
+  label: string;
+  role: GateRole;
+  /** Tried in order; the first one with data decides (e.g. prone hang, else knee extension degrees). */
+  metrics: Metric[];
+  comparison: Comparison;
+  threshold: number;
+  /** Upper bound for `between`. */
+  thresholdHigh?: number;
+  /** Below the threshold but at/above this is amber (not met, manual tick suggested); below is red. */
+  amberFrom?: number;
+  /** A better target than the minimum (e.g. quad 80 when 70 passes). Shown as a note when not reached. */
+  recommended?: number;
+  /** A harder optional target (e.g. hops 95 for pivoting / competitive sport). */
+  stretch?: number;
+  /** Second pass route: involved leg equal to or better than the healthy baseline (LSI metrics). */
+  baselineAlternative?: boolean;
+  /** Physio may tick it by hand with a reason. */
+  manualTickAllowed: boolean;
+}
+
+export interface GateContext {
+  involved: Side;
+  /** YYYY-MM or YYYY-MM-DD */
+  surgeryDate?: string;
+  /** Date of the check (YYYY-MM-DD). */
+  onDate: string;
+  episode: readonly EpisodeNote[];
+  /**
+   * Gates the physio has ticked by hand (from stored confirmations), as `${phase}:${gateId}`. Gate ids repeat
+   * across phases ("effusion", "quad"), so a tick is scoped to the phase it was given in.
+   */
+  manualTicks?: readonly string[];
+  givingWayEpisodes?: number | null;
+  /** Ignore readings before this date. */
+  sinceDate?: string;
+}
+
+export interface GateResult {
+  gateId: string;
+  label: string;
+  role: GateRole;
+  status: GateStatus;
+  band?: Band;
+  /** Numeric value used (worst across measures where several). */
+  value?: number;
+  valueText?: string;
+  /** Plain English, e.g. "Single-leg squat not yet rated Good". */
+  reason: string;
+  notes: string[];
+  viaBaseline: boolean;
+  /** Counted because the physio ticked it. */
+  manualTick: boolean;
+  manualTickAllowed: boolean;
+  /** A failed hurdle: testing pauses ("Proceed anyway" with a reason is allowed). */
+  pauses: boolean;
+  /** Does it count toward moving on? false for targets. */
+  blocking: boolean;
+}
+
+// ---------- helpers ----------
+
+function name(id: string): string {
+  return measureDef(id)?.name ?? id;
+}
+
+export function compare(v: number, c: Comparison, t: number, high?: number): boolean {
+  switch (c) {
+    case 'gte': return v >= t;
+    case 'gt': return v > t;
+    case 'lte': return v <= t;
+    case 'lt': return v < t;
+    case 'between': return v >= t && v <= (high ?? t);
+  }
+}
+
+function needsText(c: Comparison, t: number, unit: string, high?: number): string {
+  const u = unit ? (unit === '%' ? '%' : ` ${unit}`) : '';
+  switch (c) {
+    case 'gte': return `at least ${t}${u}`;
+    case 'gt': return `above ${t}${u}`;
+    case 'lte': return `${t}${u} or less`;
+    case 'lt': return `below ${t}${u}`;
+    case 'between': return `${t} to ${high ?? t}${u}`;
+  }
+}
+
+interface Partial_ {
+  status: GateStatus;
+  value?: number;
+  valueText?: string;
+  reason: string;
+  band?: Band;
+  notes?: string[];
+  viaBaseline?: boolean;
+}
+
+function notTested(reason: string): Partial_ {
+  return { status: 'not_tested', reason };
+}
+
+function judge(def: GateDef, value: number, unit: string, valueText: string, label: string): Partial_ {
+  const ok = compare(value, def.comparison, def.threshold, def.thresholdHigh);
+  const notes: string[] = [];
+  let band: Band = ok ? 'green' : 'red';
+  if (!ok && def.amberFrom !== undefined && value >= def.amberFrom) band = 'amber';
+  if (ok && def.recommended !== undefined && !compare(value, def.comparison, def.recommended)) {
+    notes.push(`Meets the minimum; ${def.recommended}${unit === '%' ? '%' : ''} is recommended.`);
+  }
+  if (ok && def.stretch !== undefined && !compare(value, def.comparison, def.stretch)) {
+    notes.push(`${def.stretch}${unit === '%' ? '%' : ''} is the optional competitive target.`);
+  }
+  return {
+    status: ok ? 'met' : 'not_met',
+    value,
+    valueText,
+    band,
+    notes,
+    reason: ok
+      ? `${label} ${valueText}`
+      : `${label} ${valueText}; needs ${needsText(def.comparison, def.threshold, unit, def.thresholdHigh)}`,
+  };
+}
+
+function latest(ctx: GateContext, id: string, fatigued = false): MeasureReading | null {
+  return latestReading(ctx.episode, id, ctx.sinceDate, fatigued);
+}
+
+// ---------- per-metric evaluation ----------
+
+function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateContext): Partial_ {
+  const fatigued = m.fatigued === true;
+  let worst: { id: string; lsi: number } | null = null;
+  let failing: { id: string; lsi: number } | null = null;
+  const missing: string[] = [];
+  const notes: string[] = [];
+  let viaBaseline = false;
+  let upper = false;
+
+  for (const id of m.measureIds) {
+    const r = latest(ctx, id, fatigued);
+    const label = fatigued ? `${name(id)} (fatigued)` : name(id);
+    if (!r) { missing.push(`${label} not yet tested`); continue; }
+    const l = lsiOf(r, ctx.involved);
+    const base = baselineFrom(readingsOf(ctx.episode, id), ctx.involved, ctx.surgeryDate);
+    const vsBase = lsiVsBaseline(r, ctx.involved, base);
+    if (l.lsi === null) {
+      // No like-with-like LSI. The baseline route can still pass.
+      if (def.baselineAlternative && vsBase !== null && vsBase >= 100) { viaBaseline = true; worst = worst && worst.lsi < vsBase ? worst : { id, lsi: vsBase }; continue; }
+      const why =
+        l.status === 'one_leg_missing' ? 'one leg not recorded'
+        : l.status === 'tool_mismatch' ? 'tool differs between the legs, so no limb comparison'
+        : l.status === 'position_mismatch' ? 'position differs between the legs, so no limb comparison'
+        : l.status === 'unit_mismatch' ? 'unit differs between the legs, so no limb comparison'
+        : 'other leg reads zero';
+      missing.push(`${label}: ${why}`);
+      continue;
+    }
+    let value = l.lsi;
+    if (l.upperFlag) upper = true;
+    if (!compare(value, def.comparison, def.threshold, def.thresholdHigh) &&
+        def.baselineAlternative && vsBase !== null && vsBase >= 100) {
+      viaBaseline = true;
+      value = vsBase;
+      notes.push(`${label}: counted because it equals or beats the healthy baseline (${vsBase}%).`);
+    }
+    if (!worst || value < worst.lsi) worst = { id, lsi: value };
+    if (!compare(value, def.comparison, def.threshold, def.thresholdHigh) && (!failing || value < failing.lsi)) {
+      failing = { id, lsi: value };
+    }
+  }
+  if (upper) notes.push('Uninvolved leg may also be weak (above 110%): read with care.');
+  if (failing) {
+    const j = judge(def, failing.lsi, '%', `${failing.lsi}%`, name(failing.id));
+    return { ...j, notes: [...(j.notes ?? []), ...notes] };
+  }
+  if (missing.length > 0) return notTested(missing.join('; '));
+  if (!worst) return notTested('Not yet tested');
+  const j = judge(def, worst.lsi, '%', `${worst.lsi}%`, m.measureIds.length > 1 ? 'Lowest limb symmetry' : name(worst.id));
+  return { ...j, viaBaseline, notes: [...(j.notes ?? []), ...notes] };
+}
+
+function evalValue(def: GateDef, id: string, ctx: GateContext): Partial_ {
+  const r = latest(ctx, id);
+  if (!r) return notTested(`${name(id)} not yet tested`);
+  const v = r.value;
+  if (v === undefined) return notTested(`${name(id)} has no value yet`);
+  const unit = measureDef(id)?.unit ?? '';
+  const isEff = id === 'knee.effusion';
+  const text = isEff ? (r.grade ?? String(v)) : String(v);
+  const j = judge(def, v, isEff ? '' : unit, text, name(id));
+  if (isEff && j.status === 'not_met') {
+    const grade = ['0', 'Trace', '1+', '2+', '3+'][def.threshold] ?? String(def.threshold);
+    return { ...j, reason: `${name(id)} ${text}; needs ${grade} or less` };
+  }
+  return j;
+}
+
+function evalInvolved(def: GateDef, id: string, ctx: GateContext): Partial_ {
+  const r = latest(ctx, id);
+  const s = r ? sideOf(r, ctx.involved) : undefined;
+  if (!r || !s) return notTested(`${name(id)} not yet recorded on the injured leg`);
+  return judge(def, s.value, measureDef(id)?.unit ?? '', String(s.value), name(id));
+}
+
+function evalDeficit(def: GateDef, m: Extract<Metric, { type: 'deficit' }>, ctx: GateContext): Partial_ {
+  const r = latest(ctx, m.measureId);
+  const inv = r ? sideOf(r, ctx.involved) : undefined;
+  const un = r ? sideOf(r, otherSide(ctx.involved)) : undefined;
+  if (!r || !inv || !un) return notTested(`${name(m.measureId)} not yet measured on both legs`);
+  if ((inv.unit ?? null) !== (un.unit ?? null)) return notTested(`${name(m.measureId)}: units differ between the legs`);
+  const d = Math.round((m.direction === 'inv_minus_uninv' ? inv.value - un.value : un.value - inv.value) * 10) / 10;
+  const unit = inv.unit ?? measureDef(m.measureId)?.unit ?? '';
+  return judge(def, d, unit, `${d} ${unit} difference`.trim(), `${name(m.measureId)}`);
+}
+
+const Q_RANK: Record<LandingQuality, number> = { good: 2, fair: 1, poor: 0 };
+const Q_TEXT: Record<LandingQuality, string> = { good: 'Good', fair: 'Fair', poor: 'Poor' };
+
+function evalLanding(m: Extract<Metric, { type: 'landing' }>, ctx: GateContext): Partial_ {
+  let worst: { id: string; q: LandingQuality } | null = null;
+  const missing: string[] = [];
+  for (const id of m.measureIds) {
+    const r = latest(ctx, id);
+    const q = r ? sideOf(r, ctx.involved)?.landing?.quality : undefined;
+    if (!q) { missing.push(`${name(id)} not yet rated Good`); continue; }
+    if (!worst || Q_RANK[q] < Q_RANK[worst.q]) worst = { id, q };
+  }
+  if (worst && worst.q !== 'good') {
+    const band: Band = worst.q === 'fair' ? 'amber' : 'red';
+    return {
+      status: 'not_met', band, valueText: Q_TEXT[worst.q],
+      reason: `${name(worst.id)} rated ${Q_TEXT[worst.q]}; needs Good` +
+        (worst.q === 'fair' ? ' (amber: a manual tick with a reason is allowed)' : ''),
+    };
+  }
+  if (missing.length > 0) return notTested(missing.join('; '));
+  return { status: 'met', band: 'green', valueText: 'Good', reason: 'Landing rated Good' };
+}
+
+/** Did this reading pass? pre-injury value when there is one, else the physio's pass / fail grade. */
+function fitnessPassed(r: MeasureReading, all: MeasureReading[]): boolean | null {
+  const def = measureDef(r.measureId);
+  const pre = all.filter((x) => x.date < r.date && x.value !== undefined).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (pre && r.value !== undefined && pre.value !== undefined && def) {
+    // 10% tolerance either way, an assumption to confirm in the physio review.
+    return def.higherIsBetter ? r.value >= pre.value * 0.9 : r.value <= pre.value * 1.1;
+  }
+  const g = r.grade?.toLowerCase();
+  if (g === 'pass') return true;
+  if (g === 'fail') return false;
+  return null;
+}
+
+function evalFitness(m: Extract<Metric, { type: 'fitness' }>, ctx: GateContext): Partial_ {
+  let passed = 0;
+  let tested = 0;
+  for (const id of m.measureIds) {
+    const all = readingsOf(ctx.episode, id).filter((r) => !r.fatigued);
+    const r = latest(ctx, id);
+    if (!r) continue;
+    const p = fitnessPassed(r, all);
+    if (p === null) continue;
+    tested += 1;
+    if (p) passed += 1;
+  }
+  const text = `${passed} of ${m.minCount} sport fitness tests passed`;
+  if (passed >= m.minCount) return { status: 'met', value: passed, valueText: text, band: 'green', reason: text };
+  if (tested >= m.minCount) return { status: 'not_met', value: passed, valueText: text, band: 'red', reason: text };
+  return notTested(`${tested} of ${m.minCount} sport fitness tests recorded`);
+}
+
+function evalContext(def: GateDef, ctx: GateContext): Partial_ {
+  const n = ctx.givingWayEpisodes;
+  if (n === undefined || n === null) return notTested('Giving-way episodes not yet asked');
+  return judge(def, n, '', String(n), 'Giving-way episodes');
+}
+
+function evalOne(def: GateDef, m: Metric, ctx: GateContext): Partial_ {
+  switch (m.type) {
+    case 'lsi': return evalLsi(def, m, ctx);
+    case 'value': return evalValue(def, m.measureId, ctx);
+    case 'involved': return evalInvolved(def, m.measureId, ctx);
+    case 'deficit': return evalDeficit(def, m, ctx);
+    case 'landing': return evalLanding(m, ctx);
+    case 'fitness': return evalFitness(m, ctx);
+    case 'context': return evalContext(def, ctx);
+  }
+}
+
+/** Evaluate one gate. */
+export function evaluateGate(def: GateDef, ctx: GateContext, phase?: PhaseNumber): GateResult {
+  let r: Partial_ | null = null;
+  let firstReason: string | null = null;
+  for (const m of def.metrics) {
+    const x = evalOne(def, m, ctx);
+    firstReason ??= x.reason;
+    if (x.status !== 'not_tested') { r = x; break; }
+  }
+  const base: Partial_ = r ?? notTested(firstReason ?? 'Not yet tested');
+  const tickKey = phase === undefined ? def.id : `${phase}:${def.id}`;
+  const ticked = base.status !== 'met' && !!ctx.manualTicks?.includes(tickKey) && def.manualTickAllowed;
+  const status: GateStatus = ticked ? 'met' : base.status;
+  const blocking = def.role !== 'target';
+  return {
+    gateId: def.id,
+    label: def.label,
+    role: def.role,
+    status,
+    ...(base.band ? { band: base.band } : {}),
+    ...(base.value !== undefined ? { value: base.value } : {}),
+    ...(base.valueText !== undefined ? { valueText: base.valueText } : {}),
+    reason: ticked ? `${base.reason} (ticked by the physio)` : base.reason,
+    notes: base.notes ?? [],
+    viaBaseline: base.viaBaseline === true,
+    manualTick: ticked,
+    manualTickAllowed: def.manualTickAllowed,
+    pauses: def.role === 'hurdle' && status !== 'met',
+    blocking,
+  };
+}
+
+export interface PhaseLike {
+  phase: PhaseNumber;
+  gates: readonly GateDef[];
+}
+
+/** Evaluate every gate of a phase (template phase in, results out). */
+export function evaluateGates(phase: PhaseLike, ctx: GateContext): GateResult[] {
+  return phase.gates.map((g) => evaluateGate(g, ctx, phase.phase));
+}
+
+export interface PhaseSummary {
+  /** Hurdles not met: testing pauses ("Proceed anyway" with a reason is allowed). */
+  paused: boolean;
+  pauseReasons: string[];
+  metCount: number;
+  blockingCount: number;
+  notTestedCount: number;
+  /** All blocking gates met and no hurdle paused: the next phase is SUGGESTED, never applied. */
+  suggestAdvance: boolean;
+}
+
+export function summarisePhase(results: readonly GateResult[]): PhaseSummary {
+  const blocking = results.filter((r) => r.blocking && r.role === 'gate');
+  const hurdles = results.filter((r) => r.role === 'hurdle');
+  const pauseReasons = hurdles.filter((r) => r.status !== 'met').map((r) => r.reason);
+  const metCount = blocking.filter((r) => r.status === 'met').length;
+  return {
+    paused: pauseReasons.length > 0,
+    pauseReasons,
+    metCount,
+    blockingCount: blocking.length,
+    notTestedCount: results.filter((r) => r.status === 'not_tested').length,
+    suggestAdvance: blocking.length > 0 && metCount === blocking.length && pauseReasons.length === 0,
+  };
+}
+
+// ---------- confirmation snapshot ----------
+
+export interface ConfirmationInput {
+  kind: ConfirmationKind;
+  phase: PhaseNumber;
+  toPhase?: PhaseNumber;
+  results: readonly GateResult[];
+  thresholdVersion: string;
+  by: string;
+  /** ISO timestamp. */
+  at: string;
+  reason?: string;
+}
+
+/** Built only when the physio confirms (phase change, step-back, clearance, tick, proceed anyway). */
+export function confirmationSnapshot(i: ConfirmationInput): ConfirmationSnapshot {
+  const gates: ConfirmationGateRecord[] = i.results.map((r) => ({
+    gateId: r.gateId,
+    label: r.label,
+    status: r.status,
+    ...(r.valueText !== undefined ? { value: r.valueText } : r.value !== undefined ? { value: String(r.value) } : {}),
+  }));
+  return {
+    kind: i.kind,
+    phase: i.phase,
+    ...(i.toPhase !== undefined ? { toPhase: i.toPhase } : {}),
+    gates,
+    thresholdVersion: i.thresholdVersion,
+    by: i.by,
+    at: i.at,
+    ...(i.reason ? { reason: i.reason } : {}),
+  };
+}
+
+/** Effusion grade helper for templates: threshold rank from a grade name. */
+export function effusionThreshold(grade: '0' | 'Trace' | '1+' | '2+' | '3+'): number {
+  return effusionRank(grade) ?? 0;
+}

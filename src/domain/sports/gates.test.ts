@@ -1,0 +1,287 @@
+import { describe, expect, it } from 'vitest';
+import { confirmationSnapshot, evaluateGate, evaluateGates, summarisePhase, type GateContext } from './gates';
+import { loadEpisodeNotes } from './episode';
+import {
+  ACL_TEMPLATE_V1, aclRsiBand, aclRsiRealChange, keyTiles, phaseDef, resolveTemplate, rtsTargetsTrack,
+  tsk11Warns,
+} from './aclTemplate';
+import { ENROLLMENT, SURGERY, landing, note, row, tests } from './__fixtures__/aclEpisode';
+import { FULL_EPISODE, P1, P2, P3A, P3B, RTS1, RTS2 } from './__fixtures__/fullEpisode';
+import { PRE_OP_NOTE } from './__fixtures__/aclEpisode';
+import type { NoteLike } from './readMeasure';
+import type { PathwayKind, PhaseNumber } from './types';
+
+function ctx(notes: NoteLike[], onDate: string, extra: Partial<GateContext> = {}): GateContext {
+  return { involved: 'R', surgeryDate: SURGERY, onDate, episode: loadEpisodeNotes(notes, ENROLLMENT), ...extra };
+}
+function run(kind: PathwayKind, phase: PhaseNumber, c: GateContext) {
+  return evaluateGates(phaseDef(kind, phase), c);
+}
+const byId = (rs: ReturnType<typeof run>, id: string) => rs.find((r) => r.gateId === id)!;
+
+describe('golden: full primary ACLR episode, pre-op to clearance', () => {
+  it('pre-op: targets are shown but never block, and the uninvolved leg is the baseline', () => {
+    const rs = run('aclr', 0, ctx([PRE_OP_NOTE], '2025-12-20'));
+    expect(rs.every((r) => r.role === 'target' && !r.blocking)).toBe(true);
+    expect(byId(rs, 'hop')).toMatchObject({ status: 'met', value: 90 }); // 180 / 200
+    expect(byId(rs, 'quad').status).toBe('not_met'); // 300 / 340 = 88%
+    expect(summarisePhase(rs).suggestAdvance).toBe(false); // nothing blocks, nothing to advance
+  });
+
+  it('phase 1 gates met by week 2', () => {
+    const rs = run('aclr', 1, ctx([PRE_OP_NOTE, P1], '2026-01-26'));
+    expect(rs.map((r) => r.status)).toEqual(['met', 'met', 'met', 'met']);
+    expect(summarisePhase(rs).suggestAdvance).toBe(true);
+  });
+
+  it('phase 2: endurance 88% passes (above 85), squat Good, effusion 0', () => {
+    const rs = run('aclr', 2, ctx([PRE_OP_NOTE, P1, P2], '2026-04-06'));
+    expect(rs.every((r) => r.status === 'met')).toBe(true);
+  });
+
+  it('phase 3: quad 75% passes the 70 milestone with a "80 recommended" note; hops 85% not met', () => {
+    const rs = run('aclr', 3, ctx([PRE_OP_NOTE, P1, P2, P3A], '2026-06-15'));
+    expect(byId(rs, 'quad')).toMatchObject({ status: 'met', value: 75 });
+    expect(byId(rs, 'quad').notes.join(' ')).toMatch(/80% is recommended/);
+    expect(byId(rs, 'hops')).toMatchObject({ status: 'not_met', band: 'amber' });
+    expect(byId(rs, 'hops').reason).toMatch(/needs at least 90%/);
+    expect(summarisePhase(rs).suggestAdvance).toBe(false);
+  });
+
+  it('phase 3 met a month later (hops 93%, landing Good), 95% shown as the optional target', () => {
+    const rs = run('aclr', 3, ctx([PRE_OP_NOTE, P1, P2, P3A, P3B], '2026-07-20'));
+    expect(byId(rs, 'hops').status).toBe('met');
+    expect(byId(rs, 'hops').notes.join(' ')).toMatch(/95%/);
+    expect(byId(rs, 'landing').status).toBe('met');
+    expect(summarisePhase(rs).suggestAdvance).toBe(true);
+  });
+
+  it('phase 4: fatigued hops and fitness are not_tested until session 2, then everything is met', () => {
+    const s1 = run('aclr', 4, ctx([PRE_OP_NOTE, P1, P2, P3A, P3B, RTS1], '2026-10-20'));
+    expect(byId(s1, 'fatigued_hops').status).toBe('not_tested');
+    expect(byId(s1, 'fitness').status).toBe('not_tested');
+    expect(byId(s1, 'quad')).toMatchObject({ status: 'met', value: 94.1 });
+    expect(summarisePhase(s1).suggestAdvance).toBe(false);
+
+    const s2 = run('aclr', 4, ctx(FULL_EPISODE, '2026-10-24'));
+    expect(s2.map((r) => `${r.gateId}:${r.status}`).filter((x) => !x.endsWith(':met'))).toEqual([]);
+    const sum = summarisePhase(s2);
+    expect(sum.suggestAdvance).toBe(true);
+    expect(sum.notTestedCount).toBe(0);
+    // Fatigued hop: 183/200 = 91.5 (single), 550/600 = 91.7 (triple); worst counts.
+    expect(byId(s2, 'fatigued_hops').value).toBe(91.5);
+  });
+
+  it('clearance: confirmation snapshot records gates, values, version, who, when, reason', () => {
+    const rs = run('aclr', 4, ctx(FULL_EPISODE, '2026-10-24'));
+    const snap = confirmationSnapshot({
+      kind: 'clearance', phase: 4, toPhase: 5, results: rs, thresholdVersion: ACL_TEMPLATE_V1,
+      by: 'physio-1', at: '2026-10-24T11:00:00Z', reason: 'All criteria met',
+    });
+    expect(snap).toMatchObject({ kind: 'clearance', phase: 4, toPhase: 5, thresholdVersion: 'aclTemplate@1', by: 'physio-1' });
+    expect(snap.gates).toHaveLength(rs.length);
+    expect(snap.gates.find((g) => g.gateId === 'quad')).toMatchObject({ status: 'met', value: '94.1%' });
+  });
+
+  it('the RTS-targets track joins tests as they become safe', () => {
+    const early = rtsTargetsTrack(ctx([PRE_OP_NOTE, P1], '2026-01-26'), 1);
+    expect(early.find((t) => t.id === 'quad')).toMatchObject({ joined: false, waitingText: 'from ~week 6 to 8' });
+    expect(early.find((t) => t.id === 'fitness')!.waitingText).toBe('from phase 4');
+    const late = rtsTargetsTrack(ctx(FULL_EPISODE, '2026-10-24'), 4);
+    expect(late.every((t) => t.joined)).toBe(true);
+    const quad = late.find((t) => t.id === 'quad')!;
+    expect(quad.latest).toBe(94.1);
+    expect(quad.previous).toBe(83.8);
+  });
+
+  it('the four key tiles come per phase', () => {
+    expect(keyTiles('aclr', 1, ctx([PRE_OP_NOTE, P1], '2026-01-26')).map((t) => t.label)).toEqual(['Extension', 'Effusion', 'Quad lag', 'Pain']);
+    const t3 = keyTiles('aclr', 3, ctx([PRE_OP_NOTE, P1, P2, P3A, P3B], '2026-07-20'));
+    expect(t3.map((t) => t.label)).toEqual(['Quad', 'Single hop', 'ACL-RSI', 'Effusion']);
+    expect(t3[1]).toMatchObject({ value: 93, vsBaseline: 93 });
+    expect(t3[3]!.text).toBe('Trace');
+  });
+});
+
+describe('mid-rehab join: no baseline', () => {
+  const joined = note('j1', '2026-06-15', tests(row('acl.hop.single', [170], [200], landing('good'))));
+  it('evaluates LSI against the other leg only; baseline route cannot rescue', () => {
+    const r = evaluateGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'hops')!, ctx([joined], '2026-06-15'));
+    expect(r).toMatchObject({ status: 'not_met', value: 85, viaBaseline: false });
+  });
+  it('the hop gate passes via baseline when LSI is low but the leg equals the pre-op healthy value', () => {
+    // Injured leg 172 vs a current other leg of 200 (86%) but a pre-op healthy leg of 170: beats baseline.
+    const pre = note('b', '2025-12-20', tests(row('acl.hop.single', [150], [170]), row('acl.hop.triple', [450], [510])));
+    const now = note('c', '2026-06-15', tests(row('acl.hop.single', [172], [200]), row('acl.hop.triple', [520], [600])));
+    const hopsGate = phaseDef('aclr', 3).gates.find((g) => g.id === 'hops')!;
+    const r = evaluateGate(hopsGate, ctx([pre, now], '2026-06-15'));
+    expect(r.status).toBe('met');
+    expect(r.viaBaseline).toBe(true);
+  });
+});
+
+describe('not_tested vs not_met, and like-with-like', () => {
+  const quadGate = phaseDef('aclr', 4).gates.find((g) => g.id === 'quad')!;
+  it('no reading at all is not_tested with a plain reason', () => {
+    const r = evaluateGate(quadGate, ctx([], '2026-10-01'));
+    expect(r).toMatchObject({ status: 'not_tested', reason: 'Quadriceps strength not yet tested' });
+  });
+  it('a reading below target is not_met, a missing leg is not_tested', () => {
+    const low = note('a', '2026-10-01', tests(row('strength.quad', [200], [340], { tool: 'hhd', unit: 'N', position: 'seated' })));
+    expect(evaluateGate(quadGate, ctx([low], '2026-10-01'))).toMatchObject({ status: 'not_met', value: 58.8, band: 'red' });
+    const oneLeg = note('b', '2026-10-01', tests(row('strength.quad', [200], undefined)));
+    expect(evaluateGate(quadGate, ctx([oneLeg], '2026-10-01')).status).toBe('not_tested');
+  });
+  it('tool or position mismatch gives no LSI, so the gate is not_tested with the reason', () => {
+    const n = note('m', '2026-10-01', {
+      objective: { strength: [
+        { muscle: 'Quadriceps', side: 'R', peak: 320, unit: 'N', position: 'seated' },
+        { muscle: 'Quadriceps', side: 'L', peak: 340, unit: 'N', position: 'supine' },
+      ] },
+    });
+    const r = evaluateGate(quadGate, ctx([n], '2026-10-01'));
+    expect(r.status).toBe('not_tested');
+    expect(r.reason).toMatch(/position differs between the legs/);
+  });
+  it('Fair landing is amber and tickable; Poor is red; a manual tick counts', () => {
+    const squatGate = phaseDef('aclr', 2).gates.find((g) => g.id === 'squat')!;
+    const fair = note('f', '2026-04-01', { objective: { functionalScreen: [{ name: 'Single-leg squat', side: 'R', value: 'Fair' }] } });
+    const r = evaluateGate(squatGate, ctx([fair], '2026-04-01'));
+    expect(r).toMatchObject({ status: 'not_met', band: 'amber' });
+    expect(r.reason).toMatch(/rated Fair; needs Good/);
+    const ticked = evaluateGate(squatGate, ctx([fair], '2026-04-01', { manualTicks: ['squat'] }));
+    expect(ticked).toMatchObject({ status: 'met', manualTick: true });
+    const poor = note('p', '2026-04-01', { objective: { functionalScreen: [{ name: 'Single-leg squat', side: 'R', value: 'Poor' }] } });
+    expect(evaluateGate(squatGate, ctx([poor], '2026-04-01'))).toMatchObject({ status: 'not_met', band: 'red' });
+    expect(evaluateGate(squatGate, ctx([], '2026-04-01')).reason).toBe('Single-leg squat rating not yet rated Good');
+  });
+  it('a manual tick counts only in the phase it was given in', () => {
+    const fair = note('f', '2026-04-01', { objective: { functionalScreen: [{ name: 'Single-leg squat', side: 'R', value: 'Fair' }] } });
+    expect(byId(run('aclr', 2, ctx([fair], '2026-04-01', { manualTicks: ['2:squat'] })), 'squat').status).toBe('met');
+    expect(byId(run('aclr', 2, ctx([fair], '2026-04-01', { manualTicks: ['3:squat'] })), 'squat').status).toBe('not_met');
+    expect(byId(run('aclr', 3, ctx([fair], '2026-04-01', { manualTicks: ['2:squat'] })), 'squat').status).toBe('not_met');
+  });
+  it('when no metric has data, the reason is the first metric\'s', () => {
+    const ext = phaseDef('aclr', 1).gates.find((g) => g.id === 'extension')!;
+    const firstOnly = evaluateGate({ ...ext, metrics: [ext.metrics[0]] }, ctx([], '2026-04-01'));
+    const both = evaluateGate(ext, ctx([], '2026-04-01'));
+    expect(both.status).toBe('not_tested');
+    expect(both.reason).toBe(firstOnly.reason);
+  });
+  it('an LSI above 110% passes but carries the upper-flag note', () => {
+    const n = note('u', '2026-10-01', tests(row('strength.quad', [400], [340], { tool: 'hhd', unit: 'N' })));
+    const r = evaluateGate(quadGate, ctx([n], '2026-10-01'));
+    expect(r.status).toBe('met');
+    expect(r.notes.join(' ')).toMatch(/above 110%/);
+  });
+});
+
+describe('effusion grades', () => {
+  const eff = (g: string) => note('e', '2026-02-01', { objective: { swellingIncision: { sweepTest: g } } });
+  it('phase 1 allows trace or 1+, phase 2 allows 0 or trace', () => {
+    const p1 = phaseDef('aclr', 1).gates.find((g) => g.id === 'effusion')!;
+    const p2 = phaseDef('aclr', 2).gates.find((g) => g.id === 'effusion')!;
+    expect(evaluateGate(p1, ctx([eff('1+')], '2026-02-01')).status).toBe('met');
+    expect(evaluateGate(p1, ctx([eff('2+')], '2026-02-01')).status).toBe('not_met');
+    expect(evaluateGate(p2, ctx([eff('1+')], '2026-02-01'))).toMatchObject({ status: 'not_met', reason: 'Knee effusion (sweep test) 1+; needs Trace or less' });
+    expect(evaluateGate(p2, ctx([eff('Trace')], '2026-02-01')).status).toBe('met');
+  });
+});
+
+describe('step back', () => {
+  it('a flare after phase 3 shows the hurdle failing and a step_back snapshot is built with the reason', () => {
+    const flare = note('flare', '2026-08-10', { objective: { swellingIncision: { sweepTest: '2+' } } });
+    const c = ctx([PRE_OP_NOTE, P1, P2, P3A, P3B, flare], '2026-08-10');
+    const rs = run('aclr', 3, c);
+    expect(byId(rs, 'effusion')).toMatchObject({ role: 'hurdle', status: 'not_met', pauses: true });
+    const sum = summarisePhase(rs);
+    expect(sum.paused).toBe(true);
+    expect(sum.suggestAdvance).toBe(false);
+    const snap = confirmationSnapshot({
+      kind: 'step_back', phase: 3, toPhase: 2, results: rs, thresholdVersion: ACL_TEMPLATE_V1,
+      by: 'physio-1', at: '2026-08-10T09:00:00Z', reason: 'Effusion flare',
+    });
+    expect(snap).toMatchObject({ kind: 'step_back', phase: 3, toPhase: 2, reason: 'Effusion flare' });
+  });
+});
+
+describe('psychological readiness', () => {
+  const tskGate = phaseDef('aclr', 4).gates.find((g) => g.id === 'tsk11')!;
+  it('TSK-11 above 18 is a hurdle that pauses (proceed anyway is a physio choice)', () => {
+    const n = note('t', '2026-10-20', { outcomes: [{ id: 'tsk11', score: 21 }] });
+    const r = evaluateGate(tskGate, ctx([n], '2026-10-20'));
+    expect(r).toMatchObject({ role: 'hurdle', status: 'not_met', pauses: true });
+    expect(summarisePhase([r]).paused).toBe(true);
+    expect(tsk11Warns(18)).toBe(false);
+    expect(tsk11Warns(19)).toBe(true);
+    const ok = evaluateGate(tskGate, ctx([note('t2', '2026-10-20', { outcomes: [{ id: 'tsk11', score: 18 }] })], '2026-10-20'));
+    expect(ok.status).toBe('met');
+  });
+  it('ACL-RSI bands: below 56 red (pause), 56 to 75 amber, above 75 green', () => {
+    expect(aclRsiBand(55, 9)).toMatchObject({ band: 'red', pause: true });
+    expect(aclRsiBand(56, 9)).toMatchObject({ band: 'amber', pause: false });
+    expect(aclRsiBand(75, 9).band).toBe('amber');
+    expect(aclRsiBand(76, 9).band).toBe('green');
+  });
+  it('ACL-RSI six-month flag below 62, and real change at 12 points', () => {
+    expect(aclRsiBand(60, 6).behindOnConfidence).toBe(true);
+    expect(aclRsiBand(62, 6).behindOnConfidence).toBe(false);
+    expect(aclRsiBand(60, 9).behindOnConfidence).toBe(false);
+    expect(aclRsiRealChange(60, 72)).toBe(true);
+    expect(aclRsiRealChange(60, 71)).toBe(false);
+  });
+  it('the ACL-RSI gate: amber for 56-75 (tickable), green above 75, never clears alone', () => {
+    const g = phaseDef('aclr', 4).gates.find((x) => x.id === 'rsi')!;
+    const amber = evaluateGate(g, ctx([note('r', '2026-10-20', { outcomes: [{ id: 'acl-rsi', score: 68 }] })], '2026-10-20'));
+    expect(amber).toMatchObject({ status: 'not_met', band: 'amber', manualTickAllowed: true });
+    const green = evaluateGate(g, ctx([note('r', '2026-10-20', { outcomes: [{ id: 'acl-rsi', score: 80 }] })], '2026-10-20'));
+    expect(green.status).toBe('met');
+    expect(phaseDef('aclr', 4).gates.length).toBeGreaterThan(1);
+  });
+});
+
+describe('configs: revision and non-operative', () => {
+  it('primary has a 9-month floor, revision 12, non-op none', () => {
+    expect(resolveTemplate('aclr').config.floorMonths).toBe(9);
+    expect(resolveTemplate('revision').config.floorMonths).toBe(12);
+    expect(resolveTemplate('nonop').config.floorMonths).toBeNull();
+    expect(resolveTemplate('revision').config.postOpProtection).toBe(true);
+    expect(resolveTemplate('nonop').config.postOpProtection).toBe(false);
+    expect(resolveTemplate('aclr').version).toBe('aclTemplate@1');
+  });
+  it('non-op adds a "no giving-way episodes" gate to phases 3 and 4; others do not have it', () => {
+    for (const p of [3, 4] as const) {
+      expect(phaseDef('nonop', p).gates.some((g) => g.id === 'giving_way')).toBe(true);
+      expect(phaseDef('aclr', p).gates.some((g) => g.id === 'giving_way')).toBe(false);
+      expect(phaseDef('revision', p).gates.some((g) => g.id === 'giving_way')).toBe(false);
+    }
+    const g = phaseDef('nonop', 4).gates.find((x) => x.id === 'giving_way')!;
+    expect(evaluateGate(g, ctx([], '2026-10-01', { givingWayEpisodes: null })).status).toBe('not_tested');
+    expect(evaluateGate(g, ctx([], '2026-10-01', { givingWayEpisodes: 1 })).status).toBe('not_met');
+    expect(evaluateGate(g, ctx([], '2026-10-01', { givingWayEpisodes: 0 })).status).toBe('met');
+  });
+  it('revision and primary share the same criteria (only the time note differs)', () => {
+    const a = resolveTemplate('aclr').phases.map((p) => p.gates.map((g) => g.id));
+    const b = resolveTemplate('revision').phases.map((p) => p.gates.map((g) => g.id));
+    expect(b).toEqual(a);
+  });
+});
+
+describe('phase shape matches the spec', () => {
+  it('phase 5 has no gates; phase 4 has two hurdles and seven gates', () => {
+    expect(phaseDef('aclr', 5).gates).toHaveLength(0);
+    const p4 = phaseDef('aclr', 4).gates;
+    expect(p4.filter((g) => g.role === 'hurdle')).toHaveLength(2);
+    expect(p4.filter((g) => g.role === 'gate')).toHaveLength(7);
+  });
+  it('phase 3 keeps full extension as a hurdle', () => {
+    expect(phaseDef('aclr', 3).gates.find((g) => g.id === 'extension')?.role).toBe('hurdle');
+  });
+  it('every phase has four key tiles', () => {
+    for (const p of resolveTemplate('aclr').phases) expect(p.tiles).toHaveLength(4);
+  });
+  it('RTS2 (fatigued) never pollutes the fresh hop reading', () => {
+    const rs = run('aclr', 3, ctx([PRE_OP_NOTE, P3B, RTS2], '2026-10-24'));
+    expect(byId(rs, 'hops').value).toBe(93);
+  });
+});
