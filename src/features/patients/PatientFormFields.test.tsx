@@ -248,14 +248,32 @@ describe('Date of birth and Plays sport (sports Step 0)', () => {
     updatedAt: '',
   } as unknown as Patient;
 
-  it('opens a date of birth under Age and shows age from it, read-only', () => {
+  it('always shows day / month / year boxes; typing moves on and age follows, read-only', () => {
     render(<FieldsHarness mode="add" />);
-    expect(screen.queryByLabelText('Date of birth (optional)')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '+ Date of birth' }));
-    fireEvent.change(screen.getByLabelText('Date of birth (optional)'), { target: { value: '2000-01-01' } });
+    expect(screen.queryByRole('button', { name: '+ Date of birth' })).toBeNull();
+    const day = screen.getByLabelText('Day');
+    const month = screen.getByLabelText('Month');
+    const year = screen.getByLabelText('Year');
+    fireEvent.change(day, { target: { value: '14' } });
+    expect(month).toHaveFocus();
+    fireEvent.change(month, { target: { value: '03' } });
+    expect(year).toHaveFocus();
+    fireEvent.change(year, { target: { value: '1998' } });
     const age = screen.getByLabelText('Age (from date of birth)');
-    expect(Number((age as HTMLInputElement).value)).toBeGreaterThanOrEqual(26);
+    expect(Number((age as HTMLInputElement).value)).toBeGreaterThanOrEqual(27);
     expect(age).toHaveAttribute('readonly');
+    expect(screen.getByText(/^Age \d+$/)).toBeInTheDocument();
+  });
+
+  it('refuses impossible and future dates with a message, and keeps no date of birth', () => {
+    render(<FieldsHarness mode="add" />);
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '31' } });
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '02' } });
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2000' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('not a valid date');
+    expect(screen.getByLabelText('Age')).not.toHaveAttribute('readonly');
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2999' } });
+    expect(screen.getByRole('alert')).toHaveTextContent("hasn't happened yet");
   });
 
   it('Sport & training shows sport, level and position; a sport with no level shows Recreational', () => {
@@ -278,8 +296,9 @@ describe('Date of birth and Plays sport (sports Step 0)', () => {
     expect(screen.getByLabelText('Sport')).toHaveValue('Football');
     expect(screen.getByRole('button', { name: 'State' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'National' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Date of birth' }));
-    fireEvent.change(screen.getByLabelText('Date of birth (optional)'), { target: { value: '2008-12-10' } });
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2008' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() =>
       expect(updateMock).toHaveBeenCalledWith(

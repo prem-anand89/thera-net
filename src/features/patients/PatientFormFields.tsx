@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, type KeyboardEvent, type ReactNode } from 'react';
 import { PhoneField } from '@/components/PhoneField';
 import { Field, inputCls } from '@/components/ui';
 import { homeCareOn } from '@/domain/careLocations';
@@ -7,6 +7,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import type { Clinic, ReferringSourceItem } from '@/domain/types';
 import { ReferringPatientPicker } from './ReferringPatientPicker';
+import { DateOfBirthField } from './DateOfBirthField';
 import {
   ageFromDateOfBirth,
   localDateStr,
@@ -101,8 +102,6 @@ export function PatientFormFields({
       sportStarted
   );
   const today = localDateStr();
-  const [dobOpen, setDobOpen] = useState(Boolean(value.dateOfBirth));
-  const showDob = dobOpen || Boolean(value.dateOfBirth);
   const dobAge = ageFromDateOfBirth(value.dateOfBirth, today);
 
   return (
@@ -178,28 +177,14 @@ export function PatientFormFields({
         </div>
       </div>
 
-      {showDob ? (
-        <Field label="Date of birth (optional)" htmlFor={id('dob')}>
-          <input
-            id={id('dob')}
-            type="date"
-            className={inputCls}
-            max={today}
-            value={value.dateOfBirth}
-            onChange={(e) => patch({ dateOfBirth: e.target.value })}
-            disabled={disabled}
-          />
-        </Field>
-      ) : (
-        <button
-          type="button"
-          className="-mt-1 self-start min-h-9 rounded-md px-1 text-sm font-medium text-[var(--teal-strong)] hover:underline disabled:opacity-50"
-          onClick={() => setDobOpen(true)}
+      <Field label="Date of birth (optional)" htmlFor={id('dob')}>
+        <DateOfBirthField
+          id={id('dob')}
+          value={value.dateOfBirth}
+          onChange={(dateOfBirth) => patch({ dateOfBirth })}
           disabled={disabled}
-        >
-          + Date of birth
-        </button>
-      )}
+        />
+      </Field>
 
       <Field label="Current condition" htmlFor={id('condition')}>
         <input
