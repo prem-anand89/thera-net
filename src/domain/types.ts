@@ -1,5 +1,6 @@
 import type { Paise } from './money';
 import type { TdsBasis } from './split';
+import type { AthleteProfile } from './athleteProfile';
 
 export type UUID = string;
 
@@ -571,6 +572,10 @@ export interface Patient {
   mrnoSource: MrnoSource;
   name: string;
   age: number | null;
+  /** Optional date of birth (YYYY-MM-DD). When set, age is shown from it (`patientAge`) and `age` is kept in step on save. */
+  dateOfBirth?: string | null;
+  /** Sport, level, position and the physio's athlete fields (`domain/athleteProfile.ts`); null when not an athlete. */
+  athleteProfile?: AthleteProfile | null;
   sex: 'M' | 'F' | 'Other' | null;
   phone: string | null;
   /** Optional contact details (Patients form → More details). */

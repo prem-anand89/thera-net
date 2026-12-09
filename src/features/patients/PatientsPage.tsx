@@ -52,6 +52,7 @@ import { ToolbarSearchInput } from '@/components/ToolbarControls';
 import { patientIdentityLine, CardDetailRow } from '@/components/VisitCard';
 import { applySort, byNumber, byString, SortHeader, useSort } from '@/components/sortable';
 import { toFriendlyMessage } from '@/lib/errors';
+import { patientAge } from '@/domain/athleteProfile';
 
 /** Just the source label ("Doctor referral"), not the "— Dr. Mehta" detail
  *  PatientProfilePage's own `referral` line adds — this is a roster-glance
@@ -72,7 +73,7 @@ type PatientSortKey = 'name' | 'mrno' | 'age' | 'condition' | 'lastVisit';
 const PATIENT_COMPARATORS = {
   name: byString<Patient>((p) => p.name),
   mrno: byString<Patient>((p) => p.mrno),
-  age: byNumber<Patient>((p) => p.age ?? -1),
+  age: byNumber<Patient>((p) => patientAge(p) ?? -1),
   condition: byString<Patient>((p) => p.primaryCondition ?? ''),
 };
 
@@ -632,11 +633,11 @@ export function PatientsList() {
                         >
                           {p.name}
                         </Link>
-                        {(p.age || p.sex || p.phone) && (
+                        {(patientAge(p) || p.sex || p.phone) && (
                           <div className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
-                            {(p.age || p.sex) && (
+                            {(patientAge(p) || p.sex) && (
                               <span>
-                                {p.age ?? '-'} / {p.sex ?? '-'}
+                                {patientAge(p) ?? '-'} / {p.sex ?? '-'}
                               </span>
                             )}
                             {p.phone && (
@@ -905,7 +906,7 @@ function PatientCard({
           <div className="min-w-0 flex-1">
             <div className="font-display text-sm font-medium text-[var(--ink)]">{p.name}</div>
             <div className="text-xs leading-snug text-[var(--muted)]">
-              {patientIdentityLine(p.mrno, p.age, p.sex)}
+              {patientIdentityLine(p.mrno, patientAge(p), p.sex)}
             </div>
           </div>
         </Link>

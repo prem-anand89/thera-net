@@ -72,6 +72,7 @@ import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueI
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { BulkCollectDialog } from '@/components/BulkCollectDialog';
 import { BookSlotSheet } from '@/components/BookSlotSheet';
+import { patientAge } from '@/domain/athleteProfile';
 
 /**
  * Patient Hub — the patient-centric home of the app. One patient's identity,
@@ -425,6 +426,7 @@ export function PatientProfilePage() {
     return ids;
   }, [visits]);
 
+  const ageNow = patientAge(patient);
   const visitCardRows: VisitCardData[] = useMemo(
     () =>
       visitRows.map((v) => {
@@ -438,7 +440,7 @@ export function PatientProfilePage() {
           patientId,
           patientName: patient?.name ?? '—',
           mrno: patient?.mrno ?? '—',
-          age: patient?.age,
+          age: ageNow,
           sex: patient?.sex,
           condition: v.condition ?? null,
           serviceName: serviceName.get(v.serviceCatalogId) ?? '—',
@@ -491,7 +493,7 @@ export function PatientProfilePage() {
       patientId,
       patient?.name,
       patient?.mrno,
-      patient?.age,
+      ageNow,
       patient?.sex,
       serviceName,
       therapistName,

@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { PhoneField } from '@/components/PhoneField';
 import { Field, inputCls } from '@/components/ui';
 import { homeCareOn } from '@/domain/careLocations';
@@ -7,6 +7,16 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import type { Clinic, ReferringSourceItem } from '@/domain/types';
 import { ReferringPatientPicker } from './ReferringPatientPicker';
+import {
+  ageFromDateOfBirth,
+  localDateStr,
+  POSITION_MAX_LENGTH,
+  SPORT_LEVEL_LABELS,
+  SPORT_LEVELS,
+  SPORT_MAX_LENGTH,
+  SPORT_SUGGESTIONS,
+  type SportLevel,
+} from '@/domain/athleteProfile';
 
 export interface PatientFormValue {
   name: string;
@@ -22,6 +32,12 @@ export interface PatientFormValue {
   altPhone: string;
   address: string;
   mrno: string;
+  /** YYYY-MM-DD or ''. When set, Age is worked out from it. */
+  dateOfBirth: string;
+  /** Athlete profile (More details → Plays sport). `sportLevel === ''` means Plays sport is off. */
+  sport: string;
+  sportLevel: SportLevel | '';
+  sportPosition: string;
 }
 
 const SEX_OPTIONS = ['M', 'F', 'Other'] as const;
@@ -29,7 +45,8 @@ const SEX_OPTIONS = ['M', 'F', 'Other'] as const;
 /**
  * Shared patient fields used by both AddPatientSheet and EditPatientModal.
  * Order: Name *, Phone (+ optional afterPhone slot), Age + Sex (chips), Current condition,
- * Referral source (+ detail), then More details (optional): Email, Alternate phone, Address (home care), Patient ID.
+ * Referral source (+ detail), then More details (optional): Email, Alternate phone, Address (home care), Patient ID,
+ * Plays sport (sport, level, position). An optional Date of birth opens under Age.
  */
 export function PatientFormFields({
   value,
@@ -72,12 +89,18 @@ export function PatientFormFields({
   const clinicPatients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
   const detailSuggestions = referralDetailSuggestions(clinicPatients ?? [], value.referringSourceId);
   const showHomeAddress = homeCareOn(clinic);
+  const playsSport = value.sportLevel !== '';
   const moreDetailsDefaultOpen = Boolean(
     value.email ||
       value.altPhone ||
       (showHomeAddress && value.address) ||
-      (mode === 'add' && value.mrno)
+      (mode === 'add' && value.mrno) ||
+      playsSport
   );
+  const today = localDateStr();
+  const [dobOpen, setDobOpen] = useState(Boolean(value.dateOfBirth));
+  const showDob = dobOpen || Boolean(value.dateOfBirth);
+  const dobAge = ageFromDateOfBirth(value.dateOfBirth, today);
 
   return (
     <div className="grid grid-cols-1 gap-3">
@@ -108,7 +131,7 @@ export function PatientFormFields({
       {afterPhone}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Age" htmlFor={id('age')}>
+        <Field label={dobAge != null ? 'Age (from date of birth)' : 'Age'} htmlFor={id('age')}>
           <input
             id={id('age')}
             type="number"
@@ -116,10 +139,11 @@ export function PatientFormFields({
             max={150}
             className={inputCls}
             placeholder="Optional"
-            value={value.age}
+            value={dobAge != null ? String(dobAge) : value.age}
             onChange={(e) => patch({ age: e.target.value })}
             onKeyDown={handleKeyDown}
             disabled={disabled}
+            readOnly={dobAge != null}
           />
         </Field>
 
@@ -150,6 +174,29 @@ export function PatientFormFields({
           </div>
         </div>
       </div>
+
+      {showDob ? (
+        <Field label="Date of birth (optional)" htmlFor={id('dob')}>
+          <input
+            id={id('dob')}
+            type="date"
+            className={inputCls}
+            max={today}
+            value={value.dateOfBirth}
+            onChange={(e) => patch({ dateOfBirth: e.target.value })}
+            disabled={disabled}
+          />
+        </Field>
+      ) : (
+        <button
+          type="button"
+          className="-mt-1 self-start min-h-9 rounded-md px-1 text-sm font-medium text-[var(--teal-strong)] hover:underline disabled:opacity-50"
+          onClick={() => setDobOpen(true)}
+          disabled={disabled}
+        >
+          + Date of birth
+        </button>
+      )}
 
       <Field label="Current condition" htmlFor={id('condition')}>
         <input
@@ -298,6 +345,90 @@ export function PatientFormFields({
             <p className="mt-1 text-xs text-[var(--muted)]">
               Set automatically. Change only to override.
             </p>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              aria-pressed={playsSport}
+              disabled={disabled}
+              onClick={() =>
+                patch(playsSport ? { sport: '', sportLevel: '', sportPosition: '' } : { sportLevel: 'recreational' })
+              }
+              className={`self-start min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
+                playsSport
+                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
+              }`}
+            >
+              Plays sport
+            </button>
+            {playsSport && (
+              <>
+                <Field label="Sport" htmlFor={id('sport')}>
+                  <input
+                    id={id('sport')}
+                    type="text"
+                    className={inputCls}
+                    placeholder="e.g. Football"
+                    maxLength={SPORT_MAX_LENGTH}
+                    value={value.sport}
+                    onChange={(e) => patch({ sport: e.target.value })}
+                    onKeyDown={handleKeyDown}
+                    disabled={disabled}
+                    list={id('sport-suggest')}
+                    autoComplete="off"
+                  />
+                  <datalist id={id('sport-suggest')}>
+                    {SPORT_SUGGESTIONS.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                  {!value.sport.trim() && (
+                    <p className="mt-1 text-xs text-[var(--muted)]">Enter the sport to save the athlete details.</p>
+                  )}
+                </Field>
+                <div>
+                  <span id={id('level-label')} className="mb-1 block text-label font-medium text-[var(--muted)]">
+                    Level
+                  </span>
+                  <div role="group" aria-labelledby={id('level-label')} className="flex flex-wrap gap-1.5">
+                    {SPORT_LEVELS.map((lvl) => {
+                      const selected = value.sportLevel === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          aria-pressed={selected}
+                          disabled={disabled}
+                          onClick={() => patch({ sportLevel: lvl })}
+                          className={`min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
+                            selected
+                              ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
+                          }`}
+                        >
+                          {SPORT_LEVEL_LABELS[lvl]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <Field label="Position (optional)" htmlFor={id('position')}>
+                  <input
+                    id={id('position')}
+                    type="text"
+                    className={inputCls}
+                    placeholder="e.g. Winger, fast bowler"
+                    maxLength={POSITION_MAX_LENGTH}
+                    value={value.sportPosition}
+                    onChange={(e) => patch({ sportPosition: e.target.value })}
+                    onKeyDown={handleKeyDown}
+                    disabled={disabled}
+                  />
+                </Field>
+              </>
+            )}
           </div>
         </div>
       </details>

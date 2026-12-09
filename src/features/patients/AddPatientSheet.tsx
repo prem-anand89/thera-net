@@ -12,6 +12,7 @@ import { askConfirm } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { PatientFormFields, type PatientFormValue } from './PatientFormFields';
+import { athleteProfileFromForm } from '@/domain/athleteProfile';
 
 export interface AddPatientSheetProps {
   open: boolean;
@@ -50,6 +51,10 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
     referringSourceId: '',
     referringSourceDetail: '',
     referredByPatientId: '',
+    dateOfBirth: '',
+    sport: '',
+    sportLevel: '',
+    sportPosition: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +96,7 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
     if (similar.length > 0 && !differentConfirmed) {
       return setError('This patient may already be on file. Choose "Use this patient" or "Different person".');
     }
-    if (differentConfirmed && (!newPatient.age || !newPatient.sex)) {
+    if (differentConfirmed && (!(newPatient.age || newPatient.dateOfBirth) || !newPatient.sex)) {
       return setError('Add age and sex so this patient can be told apart from the similar one.');
     }
     if (busy) return;
@@ -102,6 +107,12 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
         name: newPatient.name,
         mrno: newPatient.mrno || undefined,
         age: newPatient.age ? Number(newPatient.age) : null,
+        dateOfBirth: newPatient.dateOfBirth || null,
+        athleteProfile: athleteProfileFromForm({
+          sport: newPatient.sport,
+          level: newPatient.sportLevel,
+          position: newPatient.sportPosition,
+        }),
         sex: (newPatient.sex || null) as Patient['sex'],
         phone: newPatient.phone || null,
         email: newPatient.email || null,

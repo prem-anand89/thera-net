@@ -45,6 +45,7 @@ import { ObjectiveSection } from './ObjectiveSection';
 import { PlanSection } from './PlanSection';
 import { SafetySection } from './SafetySection';
 import { useAssessmentEditor, type AssessmentSectionKey } from './useAssessmentEditor';
+import { patientAge } from '@/domain/athleteProfile';
 
 const RAIL_STORAGE_KEY = 'theranet.assessment.railOpen';
 const PHONE_MAX_WIDTH = 743;
@@ -893,7 +894,7 @@ function AssessmentEditorInner() {
         : `${activeLensLabels[0]} +${activeLensLabels.length - 1}`;
 
   const ageSex = [
-    editor.patient.age != null ? String(editor.patient.age) : null,
+    patientAge(editor.patient) != null ? String(patientAge(editor.patient)) : null,
     editor.patient.sex ?? null,
   ]
     .filter(Boolean)

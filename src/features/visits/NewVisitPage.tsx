@@ -96,6 +96,7 @@ import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
 import { visitDateHint } from './visitDateHint';
 import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
+import { patientAge } from '@/domain/athleteProfile';
 
 // UPI first — the most common collection method at an Indian clinic front
 // desk, so it's both the default (see paymentMethod's useState below) and
@@ -161,8 +162,8 @@ export function formatPatientSearchResultSubtitle(patient: Pick<Patient, 'phone'
   } else if (digits.length > 0) {
     parts.push(digits);
   }
-  if (patient.age != null) {
-    parts.push(`${patient.age}y`);
+  if (patientAge(patient) != null) {
+    parts.push(`${patientAge(patient)}y`);
   }
   return parts.join(' · ');
 }
@@ -1559,7 +1560,7 @@ export function NewVisitPage() {
               </div>
               <div className="mt-0.5 text-xs text-[var(--muted)]">
                 Patient ID <span className="font-num font-medium text-[var(--ink)]">{patient.mrno}</span>
-                {patient.age != null && ` · ${patient.age}y`}
+                {patientAge(patient) != null && ` · ${patientAge(patient)}y`}
                 {patient.sex && ` · ${patient.sex}`}
               </div>
             </div>

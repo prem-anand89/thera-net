@@ -48,6 +48,10 @@ const blankValue: PatientFormValue = {
   altPhone: '',
   address: '',
   mrno: '',
+  dateOfBirth: '',
+  sport: '',
+  sportLevel: '',
+  sportPosition: '',
 };
 
 function FieldsHarness({ mode = 'add' as 'add' | 'edit', initial = blankValue }) {
@@ -225,5 +229,76 @@ describe('EditPatientModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('Date of birth and Plays sport (sports Step 0)', () => {
+  const athlete = {
+    id: 'p2',
+    clinicId: 'c1',
+    mrno: 'A-1',
+    mrnoSource: 'manual',
+    name: 'Kiran',
+    age: 15,
+    sex: 'M',
+    phone: null,
+    primaryCondition: null,
+    dateOfBirth: null,
+    athleteProfile: { sport: 'Football', level: 'state', position: 'Winger', legDominance: 'right' },
+    updatedAt: '',
+  } as unknown as Patient;
+
+  it('opens a date of birth under Age and shows age from it, read-only', () => {
+    render(<FieldsHarness mode="add" />);
+    expect(screen.queryByLabelText('Date of birth (optional)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Date of birth' }));
+    fireEvent.change(screen.getByLabelText('Date of birth (optional)'), { target: { value: '2000-01-01' } });
+    const age = screen.getByLabelText('Age (from date of birth)');
+    expect(Number((age as HTMLInputElement).value)).toBeGreaterThanOrEqual(26);
+    expect(age).toHaveAttribute('readonly');
+  });
+
+  it('Plays sport reveals sport, level (Recreational by default) and position; off clears them', () => {
+    render(<FieldsHarness mode="add" />);
+    const toggle = screen.getByRole('button', { name: 'Plays sport' });
+    expect(screen.queryByLabelText('Sport')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Recreational' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Enter the sport to save the athlete details.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Sport'), { target: { value: 'Cricket' } });
+    expect(screen.queryByText('Enter the sport to save the athlete details.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Club' }));
+    expect(screen.getByRole('button', { name: 'Club' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toggle);
+    expect(screen.queryByLabelText('Sport')).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText('Sport')).toHaveValue('');
+  });
+
+  it('edit saves the date of birth and the profile, keeping the physio fields', async () => {
+    render(<EditPatientModal patient={athlete} open onClose={vi.fn()} />);
+    expect(screen.getByLabelText('Sport')).toHaveValue('Football');
+    expect(screen.getByRole('button', { name: 'State' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'National' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Date of birth' }));
+    fireEvent.change(screen.getByLabelText('Date of birth (optional)'), { target: { value: '2008-12-10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith(
+        'p2',
+        expect.objectContaining({
+          dateOfBirth: '2008-12-10',
+          athleteProfile: { sport: 'Football', level: 'national', position: 'Winger', legDominance: 'right' },
+        })
+      )
+    );
+  });
+
+  it('edit with Plays sport turned off clears the profile', async () => {
+    render(<EditPatientModal patient={athlete} open onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Plays sport' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledWith('p2', expect.objectContaining({ athleteProfile: null })));
   });
 });

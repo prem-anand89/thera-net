@@ -317,3 +317,62 @@ describe('patientService.setFollowUp', () => {
     await expect(svc.setFollowUp('nope', { on: '2026-10-30' }, '2026-10-28')).rejects.toThrow(/not found/);
   });
 });
+
+describe('date of birth and athlete profile (sports Step 0)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 9, 12));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('create works out age from the date of birth and stores both, plus the profile', async () => {
+    const fake = makeFakeRepos();
+    const svc = createPatientService(fake.repos);
+    const p = await svc.create({
+      clinicId: 'clinic-1',
+      mrno: 'A-1',
+      name: 'Kiran',
+      age: 30,
+      dateOfBirth: '2008-12-10',
+      athleteProfile: { sport: 'Football', level: 'state' },
+    });
+    expect(p.age).toBe(17);
+    expect(p.dateOfBirth).toBe('2008-12-10');
+    expect(p.athleteProfile).toEqual({ sport: 'Football', level: 'state' });
+  });
+
+  it('create leaves both keys off the row when unset', async () => {
+    const fake = makeFakeRepos();
+    const p = await createPatientService(fake.repos).create({ clinicId: 'clinic-1', mrno: 'A-2', name: 'Asha', age: 40 });
+    expect(p.age).toBe(40);
+    expect('dateOfBirth' in p).toBe(false);
+    expect('athleteProfile' in p).toBe(false);
+  });
+
+  it('update sets, keeps and clears the date of birth and the profile', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients, { age: 30 });
+    const svc = createPatientService(fake.repos);
+
+    let p = await svc.update('pat-1', { dateOfBirth: '2000-06-15', athleteProfile: { sport: 'Cricket', level: 'club' } });
+    expect(p.age).toBe(26);
+    expect(p.dateOfBirth).toBe('2000-06-15');
+
+    p = await svc.update('pat-1', { name: 'Anita R' });
+    expect(p.dateOfBirth).toBe('2000-06-15');
+    expect(p.athleteProfile).toEqual({ sport: 'Cricket', level: 'club' });
+
+    p = await svc.update('pat-1', { dateOfBirth: null, age: 27, athleteProfile: null });
+    expect(p.dateOfBirth).toBeNull();
+    expect(p.age).toBe(27);
+    expect(p.athleteProfile).toBeNull();
+  });
+
+  it('update leaves the keys off a patient who never had them', async () => {
+    const fake = makeFakeRepos();
+    seedPatient(fake.patients);
+    const p = await createPatientService(fake.repos).update('pat-1', { dateOfBirth: null, athleteProfile: null });
+    expect('dateOfBirth' in p).toBe(false);
+    expect('athleteProfile' in p).toBe(false);
+  });
+});

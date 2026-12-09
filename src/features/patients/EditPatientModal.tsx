@@ -11,6 +11,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { patientService, repos } from '@/services';
 import { PatientFormFields, type PatientFormValue } from './PatientFormFields';
+import { athleteProfileFromForm } from '@/domain/athleteProfile';
 
 interface EditPatientModalProps {
   patient: Patient;
@@ -41,6 +42,10 @@ function snapshotFor(patient: Patient, referringSources: readonly ReferringSourc
     referringSourceId: matchedLegacyId,
     referringSourceDetail: patient.referringSourceDetail ?? '',
     referredByPatientId: patient.referredByPatientId ?? '',
+    dateOfBirth: patient.dateOfBirth ?? '',
+    sport: patient.athleteProfile?.sport ?? '',
+    sportLevel: patient.athleteProfile?.level ?? '',
+    sportPosition: patient.athleteProfile?.position ?? '',
   };
 }
 
@@ -113,6 +118,11 @@ export function EditPatientModal({ patient, open, onClose, onSave }: EditPatient
         name: formData.name,
         mrno: formData.mrno,
         age: formData.age === '' ? null : Number(formData.age),
+        dateOfBirth: formData.dateOfBirth || null,
+        athleteProfile: athleteProfileFromForm(
+          { sport: formData.sport, level: formData.sportLevel, position: formData.sportPosition },
+          patient.athleteProfile
+        ),
         sex: (formData.sex as Patient['sex']) || null,
         phone: formData.phone || null,
         email: formData.email || null,

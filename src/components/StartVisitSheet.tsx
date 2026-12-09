@@ -17,6 +17,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService, patientService, repos } from '@/services';
 import type { Appointment, Patient, UUID } from '@/domain/types';
+import { patientAge } from '@/domain/athleteProfile';
 
 /**
  * Start seeing a patient before deciding the service:
@@ -241,7 +242,7 @@ export function StartVisitSheet({
                   {targetPatient?.mrno && (
                     <span>Patient ID <span className="font-num font-medium text-[var(--ink)]">{targetPatient.mrno}</span></span>
                   )}
-                  {targetPatient?.age != null && ` · ${targetPatient.age}y`}
+                  {patientAge(targetPatient) != null && ` · ${patientAge(targetPatient)}y`}
                   {targetPatient?.sex && ` · ${targetPatient.sex}`}
                   {targetPatient?.phone && ` · ${targetPatient.phone}`}
                 </div>

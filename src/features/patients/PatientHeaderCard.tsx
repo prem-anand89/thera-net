@@ -11,6 +11,7 @@ import { splitPhone } from '@/domain/countryCodes';
 import type { HeaderNoteAction } from '@/domain/noteEntry';
 import type { Patient } from '@/domain/types';
 import { PatientAddressLine } from './PatientAddressLine';
+import { patientAge } from '@/domain/athleteProfile';
 
 const iconBtnCls =
   'inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)] hover:border-[var(--teal)]/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--teal)]';
@@ -323,9 +324,9 @@ export function PatientHeaderCard({
 
             {/* Line 2 (who): age · sex · phone · ID + walk-in */}
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--muted)]" data-testid="patient-header-who">
-              {patient.age != null && (
+              {patientAge(patient) != null && (
                 <>
-                  <span className="font-num">{patient.age} yrs</span>
+                  <span className="font-num">{patientAge(patient)} yrs</span>
                   <span aria-hidden="true">·</span>
                 </>
               )}

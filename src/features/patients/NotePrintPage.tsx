@@ -36,6 +36,7 @@ import {
   YELLOW_FLAG_ITEMS,
   type CoreAssessmentPayload,
 } from '@/domain/coreAssessment';
+import { patientAge } from '@/domain/athleteProfile';
 
 /** One label/value row; omitted entirely when value is empty — printed
  *  documents shouldn't carry blank placeholders for fields nobody filled. */
@@ -161,9 +162,9 @@ export function NoteContent({
         <div>
           <p className="font-display font-semibold text-[var(--ink)]">{patient.name}</p>
           <p className="text-[var(--muted)]">Patient ID: {patient.mrno}</p>
-          {(patient.age != null || patient.sex) && (
+          {(patientAge(patient) != null || patient.sex) && (
             <p className="text-[var(--muted)]">
-              {[patient.age != null ? `${patient.age}y` : null, patient.sex]
+              {[patientAge(patient) != null ? `${patientAge(patient)}y` : null, patient.sex]
                 .filter(Boolean)
                 .join(' / ')}
             </p>

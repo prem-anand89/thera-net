@@ -25,6 +25,7 @@ import { editedAfterCompletionLine } from '@/domain/notePrintTitle';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { clinicToday } from '@/features/hep/useHepData';
 import { hasPrintableBodyMarks, PrintBodyMap } from './PrintBodyMap';
+import { patientAge } from '@/domain/athleteProfile';
 
 function formatSexShort(sex: Patient['sex']): string | null {
   if (!sex) return null;
@@ -36,7 +37,7 @@ function formatSexShort(sex: Patient['sex']): string | null {
 
 function formatAgeSex(patient: Patient): string {
   const parts = [
-    patient.age != null ? String(patient.age) : null,
+    patientAge(patient) != null ? String(patientAge(patient)) : null,
     formatSexShort(patient.sex),
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : '—';

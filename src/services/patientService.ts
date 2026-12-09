@@ -3,12 +3,16 @@ import type { Repos } from '@/repositories/types';
 import { getSupabase } from '@/lib/supabase';
 import { formatWalkInMrno, maxWalkInSeq } from '@/domain/walkInMrno';
 import { toLocalDateStr } from '@/domain/schedule';
+import { ageFromDateOfBirth, localDateStr, type AthleteProfile } from '@/domain/athleteProfile';
 
 export interface NewPatientInput {
   clinicId: UUID;
   mrno?: string;
   name: string;
   age?: number | null;
+  /** YYYY-MM-DD; when set, `age` is worked out from it. */
+  dateOfBirth?: string | null;
+  athleteProfile?: AthleteProfile | null;
   sex?: 'M' | 'F' | 'Other' | null;
   phone?: string | null;
   email?: string | null;
@@ -25,6 +29,10 @@ export interface UpdatePatientInput {
   mrno?: string;
   name?: string;
   age?: number | null;
+  /** YYYY-MM-DD; null clears; omitted leaves it. */
+  dateOfBirth?: string | null;
+  /** The whole profile; null clears; omitted leaves it. */
+  athleteProfile?: AthleteProfile | null;
   sex?: 'M' | 'F' | 'Other' | null;
   phone?: string | null;
   email?: string | null;
@@ -35,6 +43,21 @@ export interface UpdatePatientInput {
   referringSourceDetail?: string | null;
   /** A patient id links; null clears an existing link; omitted leaves it as is. */
   referredByPatientId?: UUID | null;
+}
+
+/**
+ * Age and date of birth after an update. A date of birth sets `age` (so screens that read `age` stay right); clearing
+ * it keeps the typed age. The date-of-birth key is left off the row unless it is set or being cleared.
+ */
+function datedAge(
+  patient: Patient,
+  patch: UpdatePatientInput
+): { age: number | null; dateOfBirth?: string | null } {
+  const dob = patch.dateOfBirth !== undefined ? patch.dateOfBirth || null : patient.dateOfBirth ?? null;
+  const typed = patch.age !== undefined ? patch.age : patient.age;
+  const age = ageFromDateOfBirth(dob, localDateStr()) ?? typed;
+  if (dob) return { age, dateOfBirth: dob };
+  return patient.dateOfBirth ? { age, dateOfBirth: null } : { age };
 }
 
 /**
@@ -107,7 +130,10 @@ export function createPatientService(repos: Repos) {
         mrno,
         mrnoSource,
         name: input.name.trim(),
-        age: input.age ?? null,
+        age: ageFromDateOfBirth(input.dateOfBirth, localDateStr()) ?? input.age ?? null,
+        // Left off the row when unset (as referredByPatientId below).
+        ...(input.dateOfBirth ? { dateOfBirth: input.dateOfBirth } : {}),
+        ...(input.athleteProfile ? { athleteProfile: input.athleteProfile } : {}),
         sex: input.sex ?? null,
         phone: input.phone?.trim() || null,
         email: input.email?.trim() || null,
@@ -176,7 +202,12 @@ export function createPatientService(repos: Repos) {
             : {}),
         mrno,
         name: patch.name !== undefined ? patch.name.trim() : patient.name,
-        age: patch.age !== undefined ? patch.age : patient.age,
+        ...datedAge(patient, patch),
+        ...(patch.athleteProfile !== undefined
+          ? patch.athleteProfile || patient.athleteProfile
+            ? { athleteProfile: patch.athleteProfile ?? null }
+            : {}
+          : {}),
         sex: patch.sex !== undefined ? patch.sex : patient.sex,
         phone: patch.phone !== undefined ? patch.phone?.trim() || null : patient.phone,
         email: patch.email !== undefined ? patch.email?.trim() || null : patient.email ?? null,

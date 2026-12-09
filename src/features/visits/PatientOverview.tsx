@@ -6,6 +6,7 @@ import { formatAmount } from '@/domain/money';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { REFERRING_SOURCE_LABELS, type Patient } from '@/domain/types';
 import { Pill, SectionCard, StatTile } from '@/components/ui';
+import { patientAge } from '@/domain/athleteProfile';
 
 /**
  * At-a-glance summary of one patient, shown above the Visits table when it's
@@ -56,7 +57,7 @@ export function PatientOverview({ patient }: { patient: Patient }) {
           </div>
           <div className="mt-1 text-xs text-[var(--muted)]">
             {[
-              patient.age != null ? `${patient.age}y` : null,
+              patientAge(patient) != null ? `${patientAge(patient)}y` : null,
               patient.sex,
               patient.phone,
               patient.primaryCondition,
