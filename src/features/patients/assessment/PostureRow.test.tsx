@@ -85,6 +85,19 @@ describe('Posture row', () => {
   });
 });
 
+describe('Posture measures', () => {
+  it('says which leg is shorter and flags an implausible value', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    render(<Harness initial={p} />);
+    fireEvent.change(screen.getByLabelText('Leg length (true) R'), { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText('Leg length (true) L'), { target: { value: '91.5' } });
+    expect(screen.getByTestId('posture-leg-difference').textContent).toBe('R leg shorter by 1.5 cm');
+    fireEvent.change(screen.getByLabelText('Leg length (true) R'), { target: { value: '900' } });
+    expect(screen.getByLabelText('Leg length (true) R').className).toContain('amber');
+  });
+});
+
 describe('Scapular control in Functional screening', () => {
   it('is a shoulder task with its own faults', () => {
     expect(FUNC_SCREEN_BY_REGION.Shoulder).toContain('Scapular control (arm raise)');

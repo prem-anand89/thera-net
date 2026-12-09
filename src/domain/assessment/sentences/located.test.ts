@@ -223,3 +223,20 @@ describe('hints.ts adherentScar with several entries', () => {
     expect(intakeSignals(p).adherentScar).toBe(true);
   });
 });
+
+describe('deformity with a digit, degrees and type', () => {
+  it('prints the finger, the degrees and fixed or correctable', () => {
+    const p = mk(
+      {
+        observation: [
+          { finding: 'Deformity', grade: 'Fixed', where: { region: 'Wrist / Hand', side: 'R', site: 'Swan neck', digit: 'Index finger' } },
+          { finding: 'Deformity', where: { region: 'Knee', side: 'L', site: 'Fixed flexion deformity', degrees: 12 } },
+        ],
+      },
+      'Wrist / Hand'
+    );
+    const text = locatedObservationPrint(p.objective).join(' ');
+    expect(text).toContain('Swan-neck deformity R index finger (fixed)');
+    expect(text).toContain('Fixed flexion deformity L knee 12°');
+  });
+});

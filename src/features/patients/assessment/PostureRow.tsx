@@ -52,6 +52,18 @@ const PAIR_KEY: Readonly<Record<'scap' | 'leg' | 'fpi' | 'nav' | 'q', PairKey>> 
   q: 'qAngle',
 };
 
+/** Plausible values; outside them the box is flagged (a typo, not a rule). */
+const RANGE: Readonly<Record<MeasureDef['id'], readonly [number, number]>> = {
+  scap: [0, 25],
+  cva: [20, 80],
+  leg: [40, 120],
+  fpi: [-12, 12],
+  nav: [0, 30],
+  q: [0, 40],
+};
+const outOfRange = (id: MeasureDef['id'], n: number | undefined) =>
+  typeof n === 'number' && (n < RANGE[id][0] || n > RANGE[id][1]);
+
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Findings as the row shows them: the posture object's, then old Observation posture items not yet moved over. */
@@ -289,6 +301,11 @@ export function PostureRow({
         </div>
       )}
 
+      {legDifference(m) && (
+        <p data-testid="posture-leg-difference" className="text-label text-[var(--muted)]">
+          {legDifference(m)}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {shownMeasures.map((d) => (
           <MeasureInput key={d.id} def={d} m={m} setPair={setPair} setCva={setCva} />
@@ -324,6 +341,14 @@ export function PostureRow({
   );
 }
 
+function legDifference(m: Measures): string {
+  const r = m.legTrue?.R;
+  const l = m.legTrue?.L;
+  if (typeof r !== 'number' || typeof l !== 'number' || r === l) return '';
+  const diff = Math.round(Math.abs(r - l) * 10) / 10;
+  return `${r < l ? 'R' : 'L'} leg shorter by ${diff} cm`;
+}
+
 function hasMeasure(m: Measures, id: MeasureDef['id']): boolean {
   if (id === 'cva') return typeof m.cva === 'number';
   const v = m[PAIR_KEY[id]];
@@ -341,7 +366,8 @@ function MeasureInput({
   setPair: (key: PairKey, side: 'R' | 'L', raw: string) => void;
   setCva: (raw: string) => void;
 }) {
-  const box = `${assessmentInputCls} !w-16 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`;
+  const boxBase = `${assessmentInputCls} !w-16 text-center [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`;
+  const flag = ' !border-[var(--amber-strong)]';
   const unit = def.unit ? <span className="text-hint text-[var(--muted)]">{def.unit}</span> : null;
   if (def.id === 'cva') {
     return (
@@ -351,7 +377,8 @@ function MeasureInput({
           type="number"
           inputMode="decimal"
           aria-label="CVA degrees"
-          className={box}
+          className={boxBase + (outOfRange('cva', m.cva) ? flag : '')}
+          title={outOfRange('cva', m.cva) ? 'Unusual value, please check' : undefined}
           value={m.cva ?? ''}
           onChange={(e) => setCva(e.target.value)}
         />
@@ -371,7 +398,8 @@ function MeasureInput({
             type="number"
             inputMode="decimal"
             aria-label={`${def.label} ${side}`}
-            className={box}
+            className={boxBase + (outOfRange(def.id as MeasureDef['id'], v[side]) ? flag : '')}
+            title={outOfRange(def.id as MeasureDef['id'], v[side]) ? 'Unusual value, please check' : undefined}
             value={v[side] ?? ''}
             onChange={(e) => setPair(key, side, e.target.value)}
           />

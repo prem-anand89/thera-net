@@ -127,7 +127,7 @@ const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
 /** One entry per place: the same finding at the same region, side and site is the same entry. */
 export function entryKey(item: FindingItem): string {
   const w = item.where;
-  return [norm(item.finding), w?.region ?? '', w?.side ?? '', norm(w?.site)].join('|');
+  return [norm(item.finding), w?.region ?? '', w?.side ?? '', norm(w?.site), norm(w?.digit)].join('|');
 }
 
 export function sideFromComplaint(side: Side | undefined): FindingSide | undefined {
@@ -142,6 +142,8 @@ export interface PickContext {
   side?: FindingSide;
   grade?: string;
   sub?: string;
+  digit?: string;
+  degrees?: number;
 }
 
 export function buildItem(spec: KindSpec, ctx: PickContext, site?: string, diffuse?: boolean): FindingItem {
@@ -150,6 +152,8 @@ export function buildItem(spec: KindSpec, ctx: PickContext, site?: string, diffu
     ...(ctx.region ? { region: ctx.region } : {}),
     ...(ctx.side ? { side: ctx.side } : {}),
     ...(site ? { site } : {}),
+    ...(spec.kind === 'deformity' && ctx.digit ? { digit: ctx.digit } : {}),
+    ...(spec.kind === 'deformity' && site && FIXED_FLEXION.test(site) && ctx.degrees ? { degrees: ctx.degrees } : {}),
   };
   const out: FindingItem = { finding, where };
   if (diffuse) return { ...out, grade: 'Diffuse' };
@@ -158,6 +162,53 @@ export function buildItem(spec: KindSpec, ctx: PickContext, site?: string, diffu
     else out.grade = ctx.grade;
   }
   return out;
+}
+
+export const FIXED_FLEXION = /fixed flexion/i;
+
+/** Fingers and toes a hand or foot deformity can name. */
+export const DIGITS_BY_REGION: Readonly<Record<string, readonly string[]>> = {
+  'Wrist / Hand': ['Thumb', 'Index finger', 'Middle finger', 'Ring finger', 'Little finger'],
+  'Ankle / Foot': ['Great toe', '2nd toe', '3rd toe', '4th toe', '5th toe'],
+};
+/** Regions where a fixed flexion deformity is measured in degrees. */
+export const DEGREES_REGIONS: ReadonlySet<string> = new Set(['Elbow', 'Hip', 'Knee']);
+
+export interface EntryChange {
+  side?: FindingSide | null;
+  grade?: string | null;
+  digit?: string | null;
+  degrees?: number | null;
+}
+
+/** Change one stored entry in place (the token editor). Another entry that lands on the same place is merged away. */
+export function patchEntry(
+  list: readonly FindingItem[],
+  idx: number,
+  change: EntryChange,
+  gradeField: 'grade' | 'severity' = 'grade'
+): { list: FindingItem[]; idx: number } {
+  const cur = list[idx];
+  if (!cur) return { list: [...list], idx };
+  const where: FindingWhereV14 = { ...(cur.where ?? {}) };
+  const setOrDrop = <K extends 'side' | 'digit' | 'degrees'>(k: K, v: FindingWhereV14[K] | null | undefined) => {
+    if (v === undefined) return;
+    if (v === null) delete where[k];
+    else where[k] = v;
+  };
+  setOrDrop('side', change.side);
+  setOrDrop('digit', change.digit);
+  setOrDrop('degrees', change.degrees);
+  const next: FindingItem = { ...cur, where };
+  if (change.grade !== undefined) {
+    const field = gradeField === 'severity' ? 'severity' : 'grade';
+    const rec = next as unknown as Record<string, unknown>;
+    if (change.grade === null || change.grade === '') delete rec[field];
+    else rec[field] = change.grade;
+  }
+  const key = entryKey(next);
+  const merged = list.map((x, i) => (i === idx ? next : x)).filter((x, i) => i === idx || entryKey(x) !== key);
+  return { list: merged, idx: merged.indexOf(next) };
 }
 
 /** The grade an entry carries, whichever field it lives in. */
@@ -200,6 +251,9 @@ export interface Token {
   bare: boolean;
   /** Limb muscle: offers "Measure girth". */
   girth: boolean;
+  /** A located entry can be edited in place. */
+  editable: boolean;
+  kind: FindingKind | 'other';
 }
 export interface TokenGroup {
   heading: string;
@@ -238,7 +292,8 @@ function placeText(e: Entry): string {
   const side = w?.side ? (w.side === 'Both' ? 'Both' : w.side) : '';
   const legacySites = (e.item as PalpItem).site?.length ? (e.item as PalpItem).site!.join(', ') : '';
   const place = w?.site?.trim() || legacySites || (w?.region ? (REGION_SHORT[w.region] ?? w.region.toLowerCase()) : '');
-  return [side, place].filter(Boolean).join(' ');
+  const extra = [w?.digit ? w.digit.toLowerCase() : '', w?.degrees ? `${w.degrees}°` : ''].filter(Boolean).join(' ');
+  return [side, place, extra].filter(Boolean).join(' ');
 }
 
 export function groupTokens(entries: readonly Entry[]): TokenGroup[] {
@@ -259,6 +314,8 @@ export function groupTokens(entries: readonly Entry[]): TokenGroup[] {
       id: `${e.idx}`,
       text,
       bare: !raw,
+      editable: e.located,
+      kind: e.kind,
       girth: e.kind === 'bulk' && Boolean(e.item.where?.region && LIMB_REGIONS.has(e.item.where.region)),
     });
   }

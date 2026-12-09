@@ -47,6 +47,10 @@ const SITE_FOLD_SHORT: Readonly<Record<string, string>> = {
   ...SITE_SHORT,
   'anatomical snuffbox': 'snuffbox',
 };
+/** Names that already say what they are, so "deformity" is not added ("Popeye sign", not "Popeye sign deformity"). */
+const NAMED_COMPLETE =
+  /deformity|sign|contracture|nodes|drop|winging|limb|shift|hump|asymmetry|deviation|flare|excavatum|carinatum|alta|baja|clavicle|shoulder|tilt|gibbus|toes|bunionette|foot/i;
+
 const DEFORMITY_WORD: Readonly<Record<string, string>> = {
   'dinner fork': 'dinner-fork',
   'swan neck': 'swan-neck',
@@ -132,6 +136,8 @@ interface Entry {
   side?: FindingSide;
   region?: string;
   site: string;
+  digit?: string;
+  degrees?: number;
   diffuse: boolean;
   idx: number;
 }
@@ -181,6 +187,8 @@ function toEntries(
       side: item.where?.side,
       region: item.where?.region,
       site: item.where?.site?.trim() ?? '',
+      digit: item.where?.digit?.trim() ?? '',
+      degrees: item.where?.degrees,
       diffuse: cat === 'tenderness' && /^diffuse$/i.test(item.grade?.trim() ?? ''),
       idx,
     });
@@ -244,7 +252,7 @@ function siteName(e: Entry, shortMap: Readonly<Record<string, string>>): string 
 const deformityName = (e: Entry): string => {
   const site = e.site || e.finding;
   const word = DEFORMITY_WORD[site.toLowerCase()] ?? site;
-  return `${word} deformity`;
+  return NAMED_COMPLETE.test(word) ? word : `${word} deformity`;
 };
 const upperFirst = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const place = (e: Entry, shortMap: Readonly<Record<string, string>>): string =>
@@ -265,7 +273,9 @@ function printGroups(cat: Cat, list: Entry[]): string[] {
     return sites.map((s) => {
       const group = list.filter((e) => deformityName(e).toLowerCase() === s);
       const places = group
-        .map((e) => `${sidePrefix(e.side)}${regionWord(e)}${e.grade ? ` (${e.grade.toLowerCase()})` : ''}`.trim())
+        .map((e) =>
+          `${sidePrefix(e.side)}${e.digit ? e.digit.toLowerCase() : regionWord(e)}${e.degrees ? ` ${e.degrees}°` : ''}${e.grade ? ` (${e.grade.toLowerCase()})` : ''}`.trim()
+        )
         .filter(Boolean);
       return `${upperFirst(s)}${places.length ? ` ${places.join(', ')}` : ''}`;
     });

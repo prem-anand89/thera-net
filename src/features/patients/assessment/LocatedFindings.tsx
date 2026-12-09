@@ -14,7 +14,13 @@ import { regionLabel } from '@/domain/assessment/regions';
 import { ChipButton, SegmentedChoice } from './AssessmentControls';
 import {
   buildItem,
+  DEGREES_REGIONS,
+  DIGITS_BY_REGION,
   entriesOf,
+  FIXED_FLEXION,
+  gradeOf,
+  patchEntry,
+  type EntryChange,
   groupTokens,
   isOn,
   specFor,
@@ -90,6 +96,7 @@ export function LocatedFindings({
   const [ctx, setCtx] = useState<PickContext>({});
   const [extraRegion, setExtraRegion] = useState<RegionKey | undefined>(undefined);
   const [customSite, setCustomSite] = useState('');
+  const [editIdx, setEditIdx] = useState<number | null>(null);
   const [otherText, setOtherText] = useState('');
   const [otherSide, setOtherSide] = useState<FindingSide | undefined>(undefined);
 
@@ -108,6 +115,7 @@ export function LocatedFindings({
   }
 
   function openKind(kind: FindingKind | 'other') {
+    setEditIdx(null);
     if (open === kind) {
       setOpen(null);
       return;
@@ -127,6 +135,7 @@ export function LocatedFindings({
   }
 
   function removeAt(idx: number) {
+    setEditIdx(null);
     write((cur) => (cur ?? []).filter((_, i) => i !== idx));
   }
 
@@ -145,6 +154,15 @@ export function LocatedFindings({
     };
     write((cur) => upsertEntry(cur, item));
     setOtherText('');
+  }
+
+  const editEntry = editIdx === null ? undefined : entries.find((e) => e.idx === editIdx);
+  const editSpec = editEntry && editEntry.kind !== 'other' ? specFor(editEntry.kind) : null;
+  function change(c: EntryChange) {
+    if (editIdx === null) return;
+    const r = patchEntry(stored, editIdx, c, editSpec?.gradeField ?? 'grade');
+    write(() => r.list);
+    setEditIdx(r.idx);
   }
 
   // The examined regions as tabs, plus one more picked from the "Other region" list (a long row of ten tabs wraps).
@@ -267,7 +285,7 @@ export function LocatedFindings({
                     allowDeselect={false}
                     options={pickerRegions.map((r) => ({ key: r, label: regionLabel(r) }))}
                     value={ctx.region}
-                    onChange={(r) => r && setCtx((c) => ({ ...c, region: r }))}
+                    onChange={(r) => r && setCtx((c) => ({ ...c, region: r, digit: undefined, degrees: undefined }))}
                   />
                 ) : (
                   ctx.region && (
@@ -282,7 +300,7 @@ export function LocatedFindings({
                       const r = e.target.value as RegionKey;
                       if (!r) return;
                       setExtraRegion(r);
-                      setCtx((c) => ({ ...c, region: r }));
+                      setCtx((c) => ({ ...c, region: r, digit: undefined, degrees: undefined }));
                     }}
                     className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-label font-semibold text-[var(--teal)]"
                   >
@@ -313,6 +331,33 @@ export function LocatedFindings({
                   />
                 )}
               </div>
+              {openSpec.kind === 'deformity' && ctx.region && DIGITS_BY_REGION[ctx.region] && (
+                <SegmentedChoice
+                  ariaLabel="Digit"
+                  options={DIGITS_BY_REGION[ctx.region]!.map((d) => ({ key: d, label: d }))}
+                  value={ctx.digit}
+                  onChange={(digit) => setCtx((c) => ({ ...c, digit }))}
+                />
+              )}
+              {openSpec.kind === 'deformity' && ctx.region && DEGREES_REGIONS.has(ctx.region) && (
+                <label className="inline-flex items-center gap-1.5 text-label text-[var(--muted)]">
+                  Fixed flexion
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={90}
+                    aria-label="Degrees"
+                    value={ctx.degrees ?? ''}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setCtx((c) => ({ ...c, degrees: e.target.value && Number.isFinite(n) && n > 0 ? n : undefined }));
+                    }}
+                    className="min-h-8 !w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-label"
+                  />
+                  °
+                </label>
+              )}
               {openSpec.kind === 'tender' && ctx.grade && (
                 <p className="text-hint text-[var(--muted)]">
                   {TENDER_SEVERITY_HINT[ctx.grade]}
@@ -385,7 +430,22 @@ export function LocatedFindings({
                   key={t.id}
                   className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] py-0.5 pl-2 pr-1"
                 >
-                  {!t.bare && <span>{t.text}</span>}
+                  {t.editable && !readOnly ? (
+                    <Button
+                      type="button"
+                      aria-label={`Edit ${g.heading} ${t.text}`}
+                      aria-expanded={editIdx === t.idx}
+                      onClick={() => {
+                        setOpen(null);
+                        setEditIdx(editIdx === t.idx ? null : t.idx);
+                      }}
+                      className="min-h-6 rounded text-left hover:underline"
+                    >
+                      {t.bare ? 'Edit' : t.text}
+                    </Button>
+                  ) : (
+                    !t.bare && <span>{t.text}</span>
+                  )}
                   {t.girth && !readOnly && onMeasureGirth && (
                     <Button
                       type="button"
@@ -409,6 +469,72 @@ export function LocatedFindings({
               ))}
             </span>
           ))}
+        </div>
+      )}
+      {!readOnly && editEntry && (
+        <div
+          data-testid={`located-edit-${list}`}
+          className="flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-2.5"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-label font-semibold text-[var(--ink)]">
+              Editing: {groups.find((g) => g.tokens.some((t) => t.idx === editEntry.idx))?.heading}{' '}
+              {groups.flatMap((g) => g.tokens).find((t) => t.idx === editEntry.idx)?.text}
+            </span>
+            <Button
+              type="button"
+              onClick={() => setEditIdx(null)}
+              className="min-h-8 text-label font-semibold text-[var(--teal)]"
+            >
+              Done
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedChoice
+              ariaLabel="Edit side"
+              options={SIDES}
+              value={editEntry.item.where?.side}
+              onChange={(side) => change({ side: side ?? null })}
+            />
+            {editSpec?.grades && !(editSpec.kind === 'tender' && editEntry.item.grade === 'Diffuse') && (
+              <SegmentedChoice
+                ariaLabel={`Edit ${editSpec.label} grade`}
+                allowDeselect={!editSpec.defaultGrade}
+                options={editSpec.grades.map((g) => ({ key: g, label: g }))}
+                value={gradeOf(editEntry.item) || undefined}
+                onChange={(grade) => change({ grade: grade ?? null })}
+              />
+            )}
+            {editSpec?.kind === 'deformity' &&
+              editEntry.item.where?.region &&
+              DIGITS_BY_REGION[editEntry.item.where.region] && (
+                <SegmentedChoice
+                  ariaLabel="Edit digit"
+                  options={DIGITS_BY_REGION[editEntry.item.where.region]!.map((d) => ({ key: d, label: d }))}
+                  value={editEntry.item.where.digit}
+                  onChange={(digit) => change({ digit: digit ?? null })}
+                />
+              )}
+            {editSpec?.kind === 'deformity' && FIXED_FLEXION.test(editEntry.item.where?.site ?? '') && (
+              <label className="inline-flex items-center gap-1.5 text-label text-[var(--muted)]">
+                Degrees
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={90}
+                  aria-label="Edit degrees"
+                  value={editEntry.item.where?.degrees ?? ''}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    change({ degrees: e.target.value && Number.isFinite(n) && n > 0 ? n : null });
+                  }}
+                  className="min-h-8 !w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-label"
+                />
+                °
+              </label>
+            )}
+          </div>
         </div>
       )}
       {children}

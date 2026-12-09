@@ -182,4 +182,58 @@ describe('Located Observation and Palpation findings', () => {
     group(container, 'Region', 'Shoulder / Scapula');
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Popeye sign')).toBe(true);
   });
+
+  it('names the finger on a hand deformity and prints it', () => {
+    const { container } = render(<Harness initial={wristNote()} />);
+    click(container, 'Deformity');
+    group(container, 'Digit', 'Index finger');
+    click(container, 'Swan neck');
+    expect(objective().observation![0]).toMatchObject({
+      where: { region: 'Wrist / Hand', side: 'R', site: 'Swan neck', digit: 'Index finger' },
+    });
+    expect(screen.getByTestId('located-group-deformity').textContent).toContain('index finger');
+  });
+
+  it('stores degrees on a fixed flexion deformity at the knee', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.chiefComplaint.side = 'Left';
+    const { container } = render(<Harness initial={p} />);
+    click(container, 'Deformity');
+    fireEvent.change(screen.getByLabelText('Degrees'), { target: { value: '12' } });
+    click(container, 'Fixed flexion deformity');
+    expect(objective().observation![0]).toMatchObject({
+      where: { region: 'Knee', side: 'L', site: 'Fixed flexion deformity', degrees: 12 },
+    });
+    expect(screen.getByTestId('located-group-deformity').textContent).toContain('12°');
+  });
+
+  it('edits a token in place: side, grade and digit, without adding a second entry', () => {
+    const p = wristNote();
+    p.objective.observation = [
+      { finding: 'Deformity', where: { region: 'Wrist / Hand', side: 'R', site: 'Swan neck' } },
+    ];
+    const { container } = render(<Harness initial={p} />);
+    fireEvent.click(container.querySelector('button[aria-label^="Edit Deformity"]')!);
+    const editor = screen.getByTestId('located-edit-observation');
+    expect(editor).toBeTruthy();
+    group(container, 'Edit side', 'L');
+    group(container, 'Edit Deformity grade', 'Fixed');
+    group(container, 'Edit digit', 'Ring finger');
+    expect(objective().observation).toEqual([
+      {
+        finding: 'Deformity',
+        grade: 'Fixed',
+        where: { region: 'Wrist / Hand', side: 'L', site: 'Swan neck', digit: 'Ring finger' },
+      },
+    ]);
+  });
+
+  it('does not offer editing on an older entry with no location', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.objective.observation = [{ finding: 'Joint effusion', grade: 'Mild' }];
+    const { container } = render(<Harness initial={p} />);
+    expect(container.querySelector('button[aria-label^="Edit Effusion"]')).toBeNull();
+  });
 });

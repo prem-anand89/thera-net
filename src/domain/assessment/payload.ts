@@ -272,6 +272,10 @@ export interface FindingWhereV14 {
   region?: RegionKey;
   side?: FindingSide;
   site?: string;
+  /** Which finger or toe (hand and foot deformities), e.g. 'Index finger', 'Great toe'. */
+  digit?: string;
+  /** Degrees of a fixed flexion deformity. */
+  degrees?: number;
 }
 
 export interface PostureV14 {
