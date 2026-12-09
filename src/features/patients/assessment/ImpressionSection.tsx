@@ -18,7 +18,8 @@ import {
   SegmentedChoice,
 } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
-import { extractPostureFindings, formatMovementFaults } from './objectiveCatalogs';
+import { impressionObservedLine } from '@/domain/assessment/sentences/located';
+import { formatMovementFaults } from './objectiveCatalogs';
 import type { AssessmentSectionKey } from './useAssessmentEditor';
 
 const IRRITABILITY_OPTIONS = [
@@ -88,10 +89,8 @@ export function ImpressionSection({
 
   const findings = useMemo(() => keyFindings(payload), [payload]);
   const observedLine = useMemo(() => {
-    const posture = extractPostureFindings(payload.objective);
-    const faults = formatMovementFaults(payload.objective.functionalScreen);
-    return [posture.length ? posture.join(', ') : '', faults].filter(Boolean).join(' · ');
-  }, [payload.objective]);
+    return impressionObservedLine(payload, formatMovementFaults(payload.objective.functionalScreen));
+  }, [payload]);
 
   const templateLabel = payload.template?.id ? TEMPLATE_LABEL[payload.template.id] : '';
   const suggestedDiagnoses = useMemo(() => diagnosisChips(payload), [payload]);

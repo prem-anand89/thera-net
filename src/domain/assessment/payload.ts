@@ -265,6 +265,38 @@ export interface NamedFindingV14 {
    *  valgus). Each fault keeps its own side. A "Gait" row holds gait observations. (Owner, 2026-11-25.) */
   faults?: { fault: string; side?: 'R' | 'L' | 'Bilateral' }[];
 }
+export type FindingSide = 'R' | 'L' | 'Both';
+/** Where a finding is. `site` is a muscle (Muscle bulk, Trigger points, Spasm) or a structure (Tenderness, Effusion,
+ *  Warmth, Crepitus, Texture), or a local deformity name (Deformity). */
+export interface FindingWhereV14 {
+  region?: RegionKey;
+  side?: FindingSide;
+  site?: string;
+}
+
+export interface PostureV14 {
+  normal?: boolean;
+  seen?: 'Standing' | 'Sitting';
+  findings?: { item: string; side?: FindingSide; sub?: string; other?: true }[];
+  measures?: {
+    legTrue?: { R?: number; L?: number };
+    legApparent?: { R?: number; L?: number };
+    /** Only when no numbers are typed. */
+    legShortSide?: 'R' | 'L';
+    /** -12..+12 */
+    fpi?: { R?: number; L?: number };
+    /** mm */
+    navicularDrop?: { R?: number; L?: number };
+    /** degrees */
+    qAngle?: { R?: number; L?: number };
+    /** cm */
+    scapularDistance?: { R?: number; L?: number };
+    /** degrees */
+    cva?: number;
+  };
+  relevant?: boolean;
+}
+
 export interface ObjectiveV14 {
   rom?: RomRowV14[];
   strength?: StrengthRowV14[];
@@ -275,8 +307,22 @@ export interface ObjectiveV14 {
     note?: string;
     region?: RegionKey;
   }[];
-  observation?: { finding: string; grade?: string }[];
-  palpation?: { finding: string; site?: string[]; grade?: string }[];
+  /** One entry per place: the same finding at different places makes separate entries (key: finding + where). */
+  observation?: { finding: string; grade?: string; where?: FindingWhereV14; other?: true }[];
+  palpation?: {
+    finding: string;
+    /** Legacy only: read, never written again. */
+    site?: string[];
+    /** 'Diffuse' for diffuse tenderness; legacy 'Localised' is still read. */
+    grade?: string;
+    /** Tenderness grade, optional, per site. */
+    severity?: 'I' | 'II' | 'III' | 'IV';
+    where?: FindingWhereV14;
+    /** A typed "+ Other…" entry: `finding` holds the typed text. */
+    other?: true;
+  }[];
+  /** Static alignment and a few measures (the Posture row). */
+  posture?: PostureV14;
   jointMobility?: NamedFindingV14[];
   muscleLength?: NamedFindingV14[];
   functionalScreen?: NamedFindingV14[];

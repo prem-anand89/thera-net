@@ -29,6 +29,11 @@ import { safetyAlerts, type SafetyAlert } from './safetyAlerts';
 import { chiefComplaintParts } from './sentences/chiefComplaint';
 import { historyParts } from './sentences/history';
 import { TEMPLATE_LABEL } from './sentences/impression';
+import {
+  locatedObservationPrint,
+  locatedPalpationPrint,
+  posturePrintSentences,
+} from './sentences/located';
 import { findingsParts } from './sentences/objective';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondaryItems, sentence } from './sentences/secondary';
@@ -813,10 +818,19 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
 
   // Observation and palpation are separate rows (print review, 2026-11-27).
   const { observed, palpated } = findingsParts(obj);
-  if (observed.length)
-    rows.push({ label: 'Observation', lines: one(t(asValue(andList(observed.map(lowerFirst))))) });
-  if (palpated.length)
-    rows.push({ label: 'Palpation', lines: one(t(asValue(andList(palpated.map(lowerFirst))))) });
+  // Old entries print as before; located ones follow as sentences, one place per entry, the side on each.
+  const locatedRow = (old: string[], located: string[]): string =>
+    located.length
+      ? `${[old.length ? asValue(andList(old.map(lowerFirst))) : '', ...located].filter(Boolean).join('. ')}.`
+      : asValue(andList(old.map(lowerFirst)));
+  const obsLocated = locatedObservationPrint(obj);
+  const palpLocated = locatedPalpationPrint(obj);
+  if (observed.length || obsLocated.length)
+    rows.push({ label: 'Observation', lines: one(t(locatedRow(observed, obsLocated))) });
+  if (palpated.length || palpLocated.length)
+    rows.push({ label: 'Palpation', lines: one(t(locatedRow(palpated, palpLocated))) });
+  const postureLines = posturePrintSentences(obj.posture);
+  if (postureLines.length) rows.push({ label: 'Posture', lines: one(t(`${postureLines.join('. ')}.`)) });
 
   // Special tests: one line per region, the region in bold ("Knee (R): patellar grind positive, Lachman negative").
   const tests = (obj.specialTests ?? []).filter((s) => trimmed(s.test) && s.result);

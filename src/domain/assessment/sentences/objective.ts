@@ -12,6 +12,11 @@ import type {
   RomRowV14,
   StrengthRowV14,
 } from '../payload';
+import {
+  locatedObservationFold,
+  locatedPalpationFold,
+  postureFoldItems,
+} from './located';
 import { andList, lowerFirst, sentence } from './secondary';
 
 const SKIN_ORDER = ['Bruising', 'Erythema', 'Scarring', 'Discoloration'] as const;
@@ -47,7 +52,9 @@ export function findingsSummary(obj: ObjectiveV14): string[] {
   const scarMob: string[] = [];
   const deform: string[] = [];
 
+  // Located and "Other…" entries are worded by `located.ts`; the old entries keep this code word for word.
   for (const item of obj.observation ?? []) {
+    if (item.where || item.other) continue;
     const finding = item.finding.trim();
     const grade = item.grade?.trim() ?? '';
     if (!finding) continue;
@@ -79,6 +86,7 @@ export function findingsSummary(obj: ObjectiveV14): string[] {
   const palpOther: string[] = [];
 
   for (const item of obj.palpation ?? []) {
+    if (item.where || item.other) continue;
     const finding = item.finding.trim();
     const grade = item.grade?.trim() ?? '';
     if (!finding) continue;
@@ -232,10 +240,16 @@ export function objectiveSentence(p: AssessmentPayloadV14, mode: 'fold' | 'print
   const notesText = (p.notes?.objective ?? '').trim();
   const hasNotes = Boolean(notesText);
   const faultText = movementFaultsText(obj.functionalScreen);
+  const locatedObserved = locatedObservationFold(obj);
+  const locatedPalpated = locatedPalpationFold(obj);
+  const postureItems = postureFoldItems(obj.posture);
+  const observedAll = [f.length ? andList(f.map(lowerFirst)) : '', ...locatedObserved].filter(Boolean);
 
   return sentence([
     lead,
-    f.length ? `observed: ${andList(f.map(lowerFirst))}` : '',
+    observedAll.length ? `observed: ${observedAll.join('; ')}` : '',
+    locatedPalpated.length ? `palpation: ${locatedPalpated.join('; ')}` : '',
+    postureItems.length ? `posture: ${postureItems.join(', ')}` : '',
     counted.length ? `recorded: ${andList(counted)}${kf.length ? '' : '; nothing flagged'}` : '',
     neuroRecorded ? 'neuro screen recorded' : '',
     screened ? 'screened — no other deficits' : '',

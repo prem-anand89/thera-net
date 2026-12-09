@@ -536,3 +536,80 @@ export const GOLDEN_CASES: Readonly<Record<string, { file: string; payload: Asse
     ),
   },
 };
+
+/**
+ * Located findings and posture (owner plan 2026-12-09, the approved mock-up's sentence board). Not in `GOLDEN_CASES`:
+ * the prototype has no export of it, so its expected strings are asserted in `located.golden.test.ts`.
+ * R wrist is the main complaint; Shoulder and Cervical Spine are also examined.
+ */
+export const GOLDEN_LOCATED_CASE: AssessmentPayloadV14 = makeCase(
+  {
+    presentingProblem: 'Right wrist pain after a fall',
+    anatomicalRegion: 'Wrist / Hand',
+    side: 'Right',
+    primaryComplaint: ['Pain'],
+    secondaryComplaints: [
+      { id: 's1', region: 'Shoulder' },
+      { id: 's2', region: 'Cervical Spine' },
+    ],
+  },
+  {
+    objective: {
+      observation: [
+        { finding: 'Joint effusion', grade: 'Mild', where: { region: 'Wrist / Hand', side: 'R' } },
+        { finding: 'Erythema', where: { region: 'Wrist / Hand', side: 'R', site: 'dorsal wrist' } },
+        { finding: 'Deformity', where: { region: 'Wrist / Hand', side: 'R', site: 'Dinner fork' } },
+        {
+          finding: 'Muscle bulk',
+          grade: 'Mild atrophy',
+          where: { region: 'Shoulder', side: 'R', site: 'deltoid' },
+        },
+        {
+          finding: 'Muscle bulk',
+          grade: 'Marked atrophy',
+          where: { region: 'Wrist / Hand', side: 'R', site: 'thenar eminence' },
+        },
+        {
+          finding: 'Muscle bulk',
+          grade: 'Mild atrophy',
+          where: { region: 'Cervical Spine', side: 'R', site: 'upper trapezius' },
+        },
+      ],
+      palpation: [
+        {
+          finding: 'Tenderness',
+          where: { region: 'Cervical Spine', side: 'R', site: 'upper trapezius' },
+        },
+        {
+          finding: 'Tenderness',
+          severity: 'II',
+          where: { region: 'Wrist / Hand', side: 'R', site: 'anatomical snuffbox' },
+        },
+        {
+          finding: 'Trigger points',
+          where: { region: 'Cervical Spine', side: 'R', site: 'upper trapezius' },
+        },
+        {
+          finding: 'Trigger points',
+          where: { region: 'Cervical Spine', side: 'R', site: 'levator scapulae' },
+        },
+      ],
+      posture: {
+        normal: true,
+        seen: 'Standing',
+        findings: [
+          { item: 'Forward head' },
+          { item: 'Protracted shoulders' },
+          { item: 'Shoulder elevated', side: 'R' },
+          { item: 'head held in slight R rotation and side-flexion', other: true },
+        ],
+        measures: {
+          scapularDistance: { R: 11, L: 9 },
+          cva: 48,
+          legTrue: { R: 82.1, L: 83.3 },
+        },
+        relevant: true,
+      },
+    },
+  },
+);

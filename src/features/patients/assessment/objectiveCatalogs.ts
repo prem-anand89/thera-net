@@ -1,5 +1,5 @@
 import { KALTENBORN_GRADES } from '@/domain/assessment/jointMobilityScale';
-import type { ObjectiveV14, RegionKey } from '@/domain/assessment/payload';
+import type { RegionKey } from '@/domain/assessment/payload';
 
 export const PIN_CAP = 6;
 
@@ -52,54 +52,20 @@ export const TENDERNESS_GRADES = ['Localised', 'Diffuse'] as const;
 export const PALP_TEXTURE_CHIPS = ['Thickened', 'Fibrotic', 'Oedematous'] as const;
 export const PALP_OTHER_CHIPS = ['Trigger points', 'Muscle spasm', 'Warmth', 'Crepitus'] as const;
 
-export const DEFORMITY_BY_REGION: Readonly<Record<string, readonly string[]>> = {
-  'Head / Face': ['Facial asymmetry', 'Torticollis'],
-  'Cervical Spine': ['Torticollis', 'Loss of cervical lordosis', 'Lateral shift'],
-  'Thoracic Spine': ['Hyperkyphosis', 'Scoliosis', 'Rib hump'],
-  'Lumbar Spine': ['Hyperlordosis', 'Flatback', 'Scoliosis', 'Lateral shift'],
-  Shoulder: ['Scapular winging', 'Protracted', 'Elevated', 'Sulcus sign'],
-  Elbow: ['Varus (cubitus)', 'Valgus (cubitus)', 'Recurvatum'],
-  'Wrist / Hand': ['Ulnar deviation', 'Swan neck', 'Boutonniere', 'Dinner fork (Colles)'],
-  Hip: ['Coxa vara', 'Coxa valga', 'Leg length discrepancy (apparent)'],
-  Knee: ['Varus', 'Valgus', 'Recurvatum', 'Patella alta/baja'],
-  'Ankle / Foot': ['Pes planus (flat foot)', 'Pes cavus (high arch)', 'Hallux valgus'],
-};
-
-const ALL_POSTURE_FINDINGS: ReadonlySet<string> = new Set(
-  Object.values(DEFORMITY_BY_REGION)
-    .flat()
-    .map((item) => item.toLowerCase()),
-);
-
-const NON_POSTURE_OBS_FINDINGS: ReadonlySet<string> = new Set([
-  'joint effusion',
-  'effusion',
-  'swelling / effusion',
-  'muscle bulk',
-  'muscle wasting',
-  'wasting',
-  'pitting edema',
-  'pitting oedema',
-  'oedema',
-  'edema',
-  'scar mobility',
-  ...OBS_SKIN_CHIPS.map((s) => s.toLowerCase()),
-]);
-
-/** True only for posture/alignment items (known regional items or ungraded custom items typed under Posture). */
-export function isPostureObservation(item: { finding: string; grade?: string }): boolean {
-  const low = item.finding.trim().toLowerCase();
-  if (!low || NON_POSTURE_OBS_FINDINGS.has(low)) return false;
-  if (ALL_POSTURE_FINDINGS.has(low)) return true;
-  return !item.grade;
-}
-
-export function extractPostureFindings(obj: ObjectiveV14): string[] {
-  return (obj.observation ?? [])
-    .filter((o) => isPostureObservation(o))
-    .map((o) => o.finding.trim())
-    .filter(Boolean);
-}
+// Where findings can be (muscles, structures, local deformities, posture items) and the old posture recognition live in
+// the domain so the sentence writers can use them; the editor imports them from here.
+export {
+  DEFORMITY_BY_REGION,
+  LOCAL_DEFORMITY_BY_REGION,
+  MUSCLES_BY_REGION,
+  POSTURE_GROUPS_FIRST,
+  POSTURE_ITEMS,
+  STRUCTURES_BY_REGION,
+  extractPostureFindings,
+  isPostureObservation,
+  postureGroupsForRegion,
+  wastingOutsideComplaint,
+} from '@/domain/assessment/objectiveFindings';
 
 export const TENDER_SITES_BY_REGION: Readonly<Record<string, readonly string[]>> = {
   Knee: ['Patellar tendon', 'Joint line', 'Patellar border', 'Pes anserine'],
