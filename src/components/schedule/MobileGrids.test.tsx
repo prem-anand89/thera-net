@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Appointment } from '@/domain/types';
 import { localDateTime } from '@/domain/schedule';
-import type { GridTherapist } from './TimeGrid';
+import { ResourceDayGrid, type GridTherapist } from './TimeGrid';
 import { MobileDayGrid, MobileThreeDayGrid } from './MobileGrids';
 
 const OPEN = { closed: false, kind: null, label: null } as const;
@@ -274,6 +274,16 @@ describe('MobileThreeDayGrid', () => {
     const many = Array.from({ length: 4 }, (_, i) => ({ ...therapists[0], id: `t-many-${i}`, name: `Therapist ${i}` }));
     const wide = render(<MobileDayGrid {...dayProps({ therapists: many, appointments: [] })} />);
     expect(wide.container.querySelector<HTMLElement>('[data-schedule-grid]')!.className).toContain('overflow-auto');
+  });
+
+  it('a wide-screen grid that fits its width scrolls with the page; one too narrow keeps a box', () => {
+    setColumnWidth(1400);
+    const fits = render(<ResourceDayGrid {...dayProps()} phone={false} />);
+    expect(fits.container.querySelector<HTMLElement>('[data-schedule-grid]')!.className).not.toContain('overflow-auto');
+    cleanup();
+    setColumnWidth(300);
+    const narrow = render(<ResourceDayGrid {...dayProps()} phone={false} />);
+    expect(narrow.container.querySelector<HTMLElement>('[data-schedule-grid]')!.className).toContain('overflow-auto');
   });
 
   it('page scroll: positions the page once when the grid opens, not again on a date change', () => {

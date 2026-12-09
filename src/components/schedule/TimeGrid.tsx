@@ -9,6 +9,7 @@ import { LoadLine, type LoadSummary } from './LoadLine';
 import { type PatientFlagContext } from '@/domain/patientFlags';
 import { PX_PER_MINUTE, GridHours, PHONE_STICKY_TOP, PHONE_BOTTOM_NAV, GridColumn, GridDragOptions } from './gridShared';
 import { DayColumn } from './DayColumn';
+import { useElementWidth } from './useElementWidth';
 import type { RequestGhost } from './RequestGhostBlock';
 import { useGridDrag } from './useGridDrag';
 export { PX_PER_MINUTE } from './gridShared';
@@ -87,17 +88,19 @@ function useInitialScroll(
   pageScroll = false
 ) {
   const positionedFor = useRef<string | null>(null);
+  const pagePositioned = useRef(false);
   useEffect(() => {
     const element = ref.current;
-    if (!element || positionedFor.current === key) return;
-    const firstTime = positionedFor.current === null;
-    positionedFor.current = key;
+    const stamp = `${key}|${pageScroll}`;
+    if (!element || positionedFor.current === stamp) return;
+    positionedFor.current = stamp;
     // Column headers take the top of the scroll box.
     const header = element.querySelector<HTMLElement>('[data-grid-header]')?.offsetHeight ?? 0;
     if (pageScroll) {
       // The page scrolls, not the grid: position once when the grid opens, never on a
       // later date change (that would scroll the date strip the user just tapped out of view).
-      if (!firstTime) return;
+      if (pagePositioned.current) return;
+      pagePositioned.current = true;
       const headerTop = appHeaderHeight(PHONE_STICKY_TOP);
       const visible = window.innerHeight - headerTop - PHONE_BOTTOM_NAV - header;
       const offset = compute(visible);
@@ -159,8 +162,13 @@ export function GridFrame({
       initialScrollTop(hours, { nowMinutes: focusNow, firstStart: firstStart ?? null, viewportHeight, pxPerMinute }),
     [hours, focusNow, firstStart, pxPerMinute]
   );
-  // Phone grids up to three columns fit the screen width, so the page scrolls and the grid has no box of its own.
-  const pageScroll = phone && columns.length <= 3;
+  // A grid that fits the width lets the page scroll, with no box of its own (a scroll inside a scroll is awkward).
+  // Phone: up to three columns. Larger screens: when every column keeps its minimum width. Otherwise it keeps a box
+  // so it can scroll sideways. Unmeasured (and in tests) it starts as a box.
+  const [probe, setProbe] = useState<HTMLDivElement | null>(null);
+  const probeWidth = useElementWidth(probe, 0);
+  const fitsWidth = probeWidth >= (phone ? 52 : 56) + columns.length * minColumnWidth;
+  const pageScroll = phone ? columns.length <= 3 : fitsWidth;
   useInitialScroll(scrollRef, scrollKey, computeScroll, pageScroll);
   const stickyTop = pageScroll ? { top: `var(--app-header-h, calc(${PHONE_STICKY_TOP}px + env(safe-area-inset-top)))` } : undefined;
   // One-column phone Day: no axis column — the hour rail lives inside the column so the cards get the width.
@@ -189,6 +197,7 @@ export function GridFrame({
         </button>
       </div>
     )}
+    <div ref={setProbe}>
     <div
       ref={scrollRef}
       className={`rounded-2xl border border-[var(--border)] bg-[var(--surface)] ${
@@ -248,6 +257,7 @@ export function GridFrame({
           />
         ))}
       </div>
+    </div>
     </div>
     </>
   );
