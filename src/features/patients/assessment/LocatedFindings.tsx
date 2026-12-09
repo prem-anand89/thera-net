@@ -88,7 +88,7 @@ export function LocatedFindings({
 }) {
   const [open, setOpen] = useState<FindingKind | 'other' | null>(null);
   const [ctx, setCtx] = useState<PickContext>({});
-  const [showAllRegions, setShowAllRegions] = useState(false);
+  const [extraRegion, setExtraRegion] = useState<RegionKey | undefined>(undefined);
   const [customSite, setCustomSite] = useState('');
   const [otherText, setOtherText] = useState('');
   const [otherSide, setOtherSide] = useState<FindingSide | undefined>(undefined);
@@ -119,7 +119,7 @@ export function LocatedFindings({
       grade: spec?.defaultGrade,
       sub: spec?.subs?.[0],
     });
-    setShowAllRegions(regions.length === 0);
+    setExtraRegion(undefined);
     setCustomSite('');
     setOtherText('');
     setOtherSide(defaultSide);
@@ -147,7 +147,10 @@ export function LocatedFindings({
     setOtherText('');
   }
 
-  const pickerRegions: readonly RegionKey[] = showAllRegions ? REGION_KEYS : regions;
+  // The examined regions as tabs, plus one more picked from the "Other region" list (a long row of ten tabs wraps).
+  const pickerRegions: readonly RegionKey[] =
+    extraRegion && !regions.includes(extraRegion) ? [...regions, extraRegion] : regions;
+  const moreRegions = REGION_KEYS.filter((r) => !pickerRegions.includes(r));
   // Ordered by the complaint area, but each site keeps the catalog's own spelling (it is what prints).
   const orderedSites = (() => {
     if (!openSpec || !ctx.region) return [] as string[];
@@ -163,7 +166,8 @@ export function LocatedFindings({
       <div className="flex flex-wrap items-center gap-1.5">
         {specs.map((spec) => {
           const n = entries.filter((e) => e.kind === spec.kind).length;
-          const on = n > 0 || open === spec.kind;
+          const on = n > 0;
+          const isOpen = open === spec.kind;
           return (
             <Button
               key={spec.kind}
@@ -175,7 +179,9 @@ export function LocatedFindings({
               className={`${chipCls} ${
                 on
                   ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                  : 'border-[var(--border)] bg-[var(--paper)] text-[#5c6469] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                  : isOpen
+                    ? 'border-[var(--teal)] bg-[var(--surface)] text-[var(--teal)]'
+                    : 'border-[var(--border)] bg-[var(--paper)] text-[#5c6469] hover:border-[var(--teal)] hover:text-[var(--ink)]'
               }`}
             >
               <span>{n > 0 ? `✓ ${spec.label}` : spec.label}</span>
@@ -234,6 +240,16 @@ export function LocatedFindings({
             </div>
           ) : openSpec ? (
             <>
+              <div className="flex items-center justify-between">
+                <span className="text-label font-semibold text-[var(--ink)]">{openSpec.label}: where?</span>
+                <Button
+                  type="button"
+                  onClick={() => setOpen(null)}
+                  className="min-h-8 text-label font-semibold text-[var(--teal)]"
+                >
+                  Done
+                </Button>
+              </div>
               {openSpec.subs && (
                 <SegmentedChoice
                   ariaLabel={`${openSpec.label} type`}
@@ -258,15 +274,25 @@ export function LocatedFindings({
                     <span className="text-label font-medium text-[var(--ink)]">{regionLabel(ctx.region)}</span>
                   )
                 )}
-                {!showAllRegions && (
-                  <Button
-                    type="button"
+                {moreRegions.length > 0 && (
+                  <select
                     aria-label="Other region"
-                    onClick={() => setShowAllRegions(true)}
-                    className="min-h-8 px-1 text-label font-semibold text-[var(--teal)]"
+                    value=""
+                    onChange={(e) => {
+                      const r = e.target.value as RegionKey;
+                      if (!r) return;
+                      setExtraRegion(r);
+                      setCtx((c) => ({ ...c, region: r }));
+                    }}
+                    className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-label font-semibold text-[var(--teal)]"
                   >
-                    Other ▾
-                  </Button>
+                    <option value="">{pickerRegions.length ? 'Other region ▾' : 'Region ▾'}</option>
+                    {moreRegions.map((r) => (
+                      <option key={r} value={r}>
+                        {regionLabel(r)}
+                      </option>
+                    ))}
+                  </select>
                 )}
                 <SegmentedChoice
                   ariaLabel="Side"
@@ -320,7 +346,7 @@ export function LocatedFindings({
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className={`flex flex-wrap items-center gap-3 ${openSpec.siteRequired && openSpec.kind !== 'tender' ? 'hidden' : ''}`}>
                 {!openSpec.siteRequired && (
                   <Button
                     type="button"
@@ -339,13 +365,6 @@ export function LocatedFindings({
                     Diffuse (no one site)
                   </Button>
                 )}
-                <Button
-                  type="button"
-                  onClick={() => setOpen(null)}
-                  className="ml-auto min-h-8 text-label font-semibold text-[var(--teal)]"
-                >
-                  Done
-                </Button>
               </div>
             </>
           ) : null}
@@ -358,7 +377,7 @@ export function LocatedFindings({
             <span
               key={g.heading}
               data-testid={`located-group-${g.heading.toLowerCase().replace(/\s+/g, '-')}`}
-              className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-[var(--teal-light)] bg-[var(--teal-mist)] px-2.5 py-1 text-label text-[var(--ink)]"
+              className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1 text-label text-[var(--ink)]"
             >
               <b className="font-semibold">{g.heading}</b>
               {g.tokens.map((t) => (
@@ -366,7 +385,7 @@ export function LocatedFindings({
                   key={t.id}
                   className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] py-0.5 pl-2 pr-1"
                 >
-                  <span>{t.text}</span>
+                  {!t.bare && <span>{t.text}</span>}
                   {t.girth && !readOnly && onMeasureGirth && (
                     <Button
                       type="button"

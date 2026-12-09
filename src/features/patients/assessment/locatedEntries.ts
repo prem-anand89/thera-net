@@ -195,6 +195,8 @@ export interface Token {
   /** Unique within the list. */
   id: string;
   text: string;
+  /** No place or grade: the token shows only its remove button. */
+  bare: boolean;
   /** Limb muscle: offers "Measure girth". */
   girth: boolean;
 }
@@ -249,11 +251,13 @@ export function groupTokens(entries: readonly Entry[]): TokenGroup[] {
     }
     const place = e.kind === 'other' ? [e.item.finding, placeText(e)].filter(Boolean).join(' · ') : placeText(e);
     const grade = e.kind === 'other' ? '' : gradeText(e);
-    const text = [place, grade].filter(Boolean).join(' · ') || 'noted';
+    const raw = [place, grade].filter(Boolean).join(' · ');
+    const text = raw || 'noted';
     g.tokens.push({
       idx: e.idx,
       id: `${e.idx}`,
       text,
+      bare: !raw,
       girth: e.kind === 'bulk' && Boolean(e.item.where?.region && LIMB_REGIONS.has(e.item.where.region)),
     });
   }
