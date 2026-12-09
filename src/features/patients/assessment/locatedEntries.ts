@@ -264,3 +264,55 @@ export function groupTokens(entries: readonly Entry[]): TokenGroup[] {
 export function examinedRegions(primary: RegionKey | '', secondary: readonly RegionKey[]): RegionKey[] {
   return [...(primary ? [primary] : []), ...secondary.filter((r) => r !== primary)];
 }
+
+/* ---- Last visit carry-forward (plan Part 3) ---- */
+
+export interface CarryItem {
+  /** Unique within the strip. */
+  id: string;
+  list: FindingList | 'posture';
+  /** Short wording for the strip and the Pick list ("atrophy R thenar eminence · marked"). */
+  label: string;
+  item?: FindingItem;
+}
+
+/** Last visit's observation, palpation and posture, one item per entry (older unlocated entries included). */
+export function carryItemsOf(prev: ObjectiveV14 | undefined): CarryItem[] {
+  if (!prev) return [];
+  const out: CarryItem[] = [];
+  for (const list of ['observation', 'palpation'] as const) {
+    const entries = entriesOf(prev, list);
+    for (const g of groupTokens(entries)) {
+      for (const t of g.tokens) {
+        const e = entries.find((x) => x.idx === t.idx)!;
+        out.push({ id: `${list}:${t.idx}`, list, label: `${g.heading.toLowerCase()} ${t.text}`.trim(), item: e.item });
+      }
+    }
+  }
+  if (prev.posture && (prev.posture.normal || prev.posture.findings?.length)) {
+    const p = prev.posture;
+    const names = (p.findings ?? []).map((f) => (f.side ? `${f.item} ${f.side}` : f.item));
+    out.push({ id: 'posture', list: 'posture', label: `posture: ${p.normal && !names.length ? 'normal' : names.join(', ')}` });
+  }
+  return out;
+}
+
+/** Copy the chosen items into the current objective, skipping any already there. Posture comes over only when empty. */
+export function applyCarry(
+  cur: ObjectiveV14,
+  prev: ObjectiveV14 | undefined,
+  items: readonly CarryItem[]
+): ObjectiveV14 {
+  let next = cur;
+  for (const list of ['observation', 'palpation'] as const) {
+    const add = items.filter((i) => i.list === list && i.item).map((i) => i.item!);
+    if (!add.length) continue;
+    const have = new Set((next[list] ?? []).map(entryKey));
+    const fresh = add.filter((i) => !have.has(entryKey(i)));
+    if (fresh.length) next = { ...next, [list]: [...(next[list] ?? []), ...fresh] } as ObjectiveV14;
+  }
+  if (items.some((i) => i.list === 'posture') && prev?.posture && !next.posture) {
+    next = { ...next, posture: prev.posture };
+  }
+  return next;
+}

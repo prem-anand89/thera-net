@@ -58,7 +58,8 @@ import {
   SECONDARY_REGION_OPTIONS,
 } from './objectiveCatalogs';
 import { LocatedFindings } from './LocatedFindings';
-import { examinedRegions, sideFromComplaint } from './locatedEntries';
+import { applyCarry, carryItemsOf, examinedRegions, sideFromComplaint } from './locatedEntries';
+import { ObjectiveCarryStrip } from './ObjectiveCarryStrip';
 import { ObjectiveRomCard } from './ObjectiveRomCard';
 import { ObjectiveStrengthCard } from './ObjectiveStrengthCard';
 
@@ -245,6 +246,12 @@ export function ObjectiveSection({
     [payload, dismissedHints]
   );
   const wasting = useMemo(() => wastingOutsideComplaint(payload), [payload]);
+  // Re-assessment: last visit's findings, offered until this note has any of its own (observation, palpation, posture).
+  const carryOffer = useMemo(() => {
+    if (readOnly || payload.noteMode !== 'followup') return [];
+    if (obj.observation?.length || obj.palpation?.length || obj.posture) return [];
+    return carryItemsOf(previous?.objective);
+  }, [readOnly, payload.noteMode, previous, obj.observation, obj.palpation, obj.posture]);
   const pinnedIds = payload.pinnedFindingIds ?? [];
 
   // C6: Smart "Also assess:" strip (secondary complaints -> past surgery/injury -> kinetic-chain neighbours; max 3)
@@ -479,6 +486,11 @@ export function ObjectiveSection({
 
       {/* Block 1: Observation & palpation */}
       <Block title="Observation & palpation" testId="objective-block-observation">
+        <ObjectiveCarryStrip
+          items={carryOffer}
+          previousDate={previousDate}
+          onKeep={(picked) => patchObjective((cur) => applyCarry(cur, previous?.objective, picked))}
+        />
         <FieldRow label="Observation">
           <LocatedFindings
             list="observation"
