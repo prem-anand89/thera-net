@@ -46,6 +46,7 @@ export const EXAM_ITEM_AREAS: Readonly<Record<string, readonly ComplaintAreaKey[
   Sternoclavicular: GH,
   Scapulothoracic: SCAP,
   'Pectoralis minor': SCAP,
+  'Pectoralis minor (table-to-acromion distance)': SCAP,
   'Posterior capsule (cross-body adduction)': GH,
   'Scapular winging': SCAP,
   Protracted: SCAP,

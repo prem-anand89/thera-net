@@ -210,7 +210,7 @@ export const MUSCLE_LENGTH_BY_REGION: Readonly<Record<string, readonly string[]>
   'Cervical Spine': ['Upper trapezius', 'Levator scapulae', 'Scalenes'],
   'Thoracic Spine': ['Pectoralis minor', 'Pectoralis major'],
   'Lumbar Spine': ['Hip flexors (Thomas test)', 'Hamstrings (90/90)'],
-  Shoulder: ['Pectoralis minor', 'Posterior capsule (cross-body adduction)'],
+  Shoulder: ['Pectoralis minor (table-to-acromion distance)', 'Posterior capsule (cross-body adduction)'],
   Elbow: ['Wrist flexors', 'Wrist extensors'],
   'Wrist / Hand': ['Wrist flexors', 'Wrist extensors'],
   Hip: ['Hip flexors (Thomas test)', "IT band (Ober's)", 'Piriformis (FAIR position)'],
@@ -220,7 +220,7 @@ export const MUSCLE_LENGTH_BY_REGION: Readonly<Record<string, readonly string[]>
 
 export const FUNC_SCREEN_BY_REGION: Readonly<Record<string, readonly string[]>> = {
   'Lumbar Spine': ['Squat pattern', 'Hip hinge quality'],
-  Shoulder: ['Overhead reach pattern'],
+  Shoulder: ['Overhead reach pattern', 'Scapular control (arm raise)'],
   Hip: ['Squat / sit-to-stand quality'],
   Knee: ['Single-leg squat quality'],
   'Ankle / Foot': ['Single-leg balance'],
@@ -270,6 +270,14 @@ export const FAULTS_OVERHEAD_REACH = [
   'Reduced thoracic extension',
 ] as const;
 
+export const FAULTS_SCAPULAR_CONTROL = [
+  'Dyskinesis type I',
+  'Dyskinesis type II',
+  'Dyskinesis type III',
+  'Winging',
+  'Early upper-trap elevation',
+] as const;
+
 /** Task-specific movement fault suggestions for Functional screening rows. */
 export function faultsForTask(taskName: string): readonly string[] {
   const low = taskName.trim().toLowerCase();
@@ -285,6 +293,9 @@ export function faultsForTask(taskName: string): readonly string[] {
   }
   if (low === 'gait' || low.includes('gait')) {
     return FAULTS_GAIT;
+  }
+  if (low.includes('scapular control')) {
+    return FAULTS_SCAPULAR_CONTROL;
   }
   if (low.includes('overhead reach')) {
     return FAULTS_OVERHEAD_REACH;

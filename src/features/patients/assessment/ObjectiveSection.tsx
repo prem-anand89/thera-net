@@ -48,8 +48,6 @@ import {
   ObjectiveSpecialTestsCard,
 } from './ObjectiveAuxCards';
 import {
-  DEFORMITY_BY_REGION,
-  extractPostureFindings,
   JOINT_MOBILITY_BY_REGION,
   JOINT_MOBILITY_GRADES,
   MUSCLE_LENGTH_BY_REGION,
@@ -58,6 +56,7 @@ import {
   SECONDARY_REGION_OPTIONS,
 } from './objectiveCatalogs';
 import { LocatedFindings } from './LocatedFindings';
+import { PostureRow } from './PostureRow';
 import { applyCarry, carryItemsOf, examinedRegions, sideFromComplaint } from './locatedEntries';
 import { ObjectiveCarryStrip } from './ObjectiveCarryStrip';
 import { ObjectiveRomCard } from './ObjectiveRomCard';
@@ -71,7 +70,6 @@ const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
   dns: false,
 };
 
-type GradedObsKey = 'Joint effusion' | 'Muscle bulk' | 'Pitting edema' | 'Posture / alignment';
 
 function countNeuroScreenLevels(ns: ObjectiveV14['neuroScreen']): number {
   if (!ns) return 0;
@@ -179,10 +177,6 @@ export function ObjectiveSection({
   // Shared region preview when Chief Complaint region is unset (never mutates Chief Complaint)
   const [previewRegion, setPreviewRegion] = useState<string>('');
   const effectiveRegion = primaryRegion || previewRegion;
-
-  // Which graded chip in Observation / Palpation currently has its grade strip open
-  const [openObsGrade, setOpenObsGrade] = useState<GradedObsKey | null>(null);
-  const [customPostureDraft, setCustomPostureDraft] = useState('');
 
   // Pin cap / validation message
   const [pinWarning, setPinWarning] = useState<string>('');
@@ -314,52 +308,7 @@ export function ObjectiveSection({
     });
   }
 
-  /* ---- Observation helpers ---- */
-  const obsList = obj.observation ?? [];
-  const findObs = (finding: string) =>
-    obsList.find((o) => o.finding.toLowerCase() === finding.toLowerCase());
-
-  function toggleOneTapObs(finding: string) {
-    patchObjective((cur) => {
-      const existing = cur.observation ?? [];
-      const has = existing.some((o) => o.finding.toLowerCase() === finding.toLowerCase());
-      const next = has
-        ? existing.filter((o) => o.finding.toLowerCase() !== finding.toLowerCase())
-        : [...existing, { finding }];
-      return { ...cur, observation: next };
-    });
-  }
-
   const headFaceProblems = payload.chiefComplaint.headFaceProblems;
-  const postureOptions = effectiveRegion
-    ? orderByArea(
-        DEFORMITY_BY_REGION[effectiveRegion] ?? [],
-        effectiveRegion,
-        complaintAreas,
-        headFaceProblems,
-        extractPostureFindings(obj)
-      )
-    : [];
-  const selectedPostures = extractPostureFindings(obj);
-  const postureOptionSet = new Set(postureOptions.map((p) => p.toLowerCase()));
-  const customSelectedPostures = selectedPostures.filter(
-    (p) => !postureOptionSet.has(p.toLowerCase())
-  );
-
-  function addCustomPosture() {
-    const trimmed = customPostureDraft.trim();
-    if (!trimmed) return;
-    setCustomPostureDraft('');
-    patchObjective((cur) => {
-      const existing = cur.observation ?? [];
-      if (existing.some((o) => o.finding.toLowerCase() === trimmed.toLowerCase())) {
-        return cur;
-      }
-      return { ...cur, observation: [...existing, { finding: trimmed }] };
-    });
-  }
-
-
   /* ---- Pin toggle (cap = 6) ---- */
   function handleTogglePin(pinId: string, hasName: boolean) {
     if (pinnedIds.includes(pinId)) {
@@ -519,24 +468,6 @@ export function ObjectiveSection({
                 >
                   Incision / girth…
                 </ChipButton>
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  aria-expanded={openObsGrade === 'Posture / alignment'}
-                  aria-label="Posture / alignment"
-                  onClick={() => setOpenObsGrade(openObsGrade === 'Posture / alignment' ? null : 'Posture / alignment')}
-                  className={`inline-flex min-h-[30px] max-w-[220px] items-center gap-1 rounded-full border px-2.5 py-1 text-label font-medium transition-colors disabled:opacity-50 ${
-                    selectedPostures.length > 0 || openObsGrade === 'Posture / alignment'
-                      ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
-                      : 'border-[var(--border)] bg-[var(--paper)] text-[#5c6469] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  <span className="truncate">
-                    {selectedPostures.length > 0
-                      ? `✓ Posture / alignment · ${selectedPostures.length === 1 ? selectedPostures[0] : selectedPostures.length}`
-                      : 'Posture / alignment'}
-                  </span>
-                </Button>
               </>
             }
           >
@@ -555,66 +486,6 @@ export function ObjectiveSection({
                 </Button>
               </p>
             )}
-            {openObsGrade === 'Posture / alignment' && (
-              <div className="flex flex-col gap-2 border-l-2 border-[var(--teal)]/45 pl-3 py-0.5">
-                <div className="text-xs font-semibold text-[var(--muted)]">Posture / alignment</div>
-                {postureOptions.length > 0 || customSelectedPostures.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {postureOptions.map((chip) => (
-                      <ChipButton
-                        key={chip}
-                        selected={Boolean(findObs(chip))}
-                        disabled={readOnly}
-                        onClick={() => toggleOneTapObs(chip)}
-                      >
-                        {chip}
-                      </ChipButton>
-                    ))}
-                    {customSelectedPostures.map((chip) => (
-                      <ChipButton
-                        key={chip}
-                        selected
-                        disabled={readOnly}
-                        onClick={() => toggleOneTapObs(chip)}
-                      >
-                        {chip}
-                      </ChipButton>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-[var(--muted)]">
-                    Select an anatomical region to see region-specific alignment options, or add
-                    your own below.
-                  </p>
-                )}
-                {!readOnly && (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      aria-label="Other posture or alignment"
-                      placeholder="Other posture / alignment (e.g. Left rib flare)…"
-                      value={customPostureDraft}
-                      onChange={(e) => setCustomPostureDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          addCustomPosture();
-                        }
-                      }}
-                      className={`${assessmentInputCls} max-w-xs !py-1 !text-xs`}
-                    />
-                    <Button
-                      type="button"
-                      disabled={!customPostureDraft.trim()}
-                      onClick={addCustomPosture}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)] hover:text-[var(--teal-strong)] disabled:opacity-40"
-                    >
-                      Add
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
           </LocatedFindings>
         </FieldRow>
 
@@ -629,6 +500,16 @@ export function ObjectiveSection({
             defaultSide={sideFromComplaint(complaintSide)}
             complaintAreas={complaintAreas}
             headFaceProblems={headFaceProblems}
+          />
+        </FieldRow>
+
+        <FieldRow label="Posture">
+          <PostureRow
+            obj={obj}
+            readOnly={readOnly}
+            patch={patchObjective}
+            region={effectiveRegion ?? ''}
+            defaultSide={sideFromComplaint(complaintSide)}
           />
         </FieldRow>
       </Block>

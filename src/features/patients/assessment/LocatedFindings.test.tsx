@@ -113,9 +113,8 @@ describe('Located Observation and Palpation findings', () => {
       { finding: 'Skin looks shiny', other: true, where: { side: 'R' } },
     ]);
     expect(screen.getByTestId('located-group-other').textContent).toContain('Skin looks shiny');
-    expect(container.querySelector('button[aria-label="Posture / alignment"]')!.textContent?.trim()).toBe(
-      'Posture / alignment'
-    );
+    // Posture is its own row now, so the typed finding is not mistaken for it
+    expect(objective().posture).toBeUndefined();
   });
 
   it('shows the neuro-screen hint for wasting outside the complaint region and opens the Neuro screen', () => {

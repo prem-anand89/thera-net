@@ -533,26 +533,15 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
       </AssessmentUndoProvider>
     );
 
-    // Pill is renamed to "Posture / alignment" and does not falsely count "Scar mobility"
-    const postureBtn = container.querySelector('button[aria-label="Posture / alignment"]')!;
-    expect(postureBtn).toBeTruthy();
-    expect(postureBtn.textContent?.trim()).toBe('Posture / alignment');
-
-    // Open Posture / alignment, verify no literal "Other" chip, and type "Left rib flare"
-    fireEvent.click(postureBtn);
-    expect(
-      Array.from(container.querySelectorAll('button')).some(
-        (b) => b.textContent?.trim() === 'Other'
-      )
-    ).toBe(false);
-    const postureInput = screen.getByLabelText('Other posture or alignment');
+    // Posture is its own row; "Scar mobility" is not a posture finding
+    expect(container.querySelector('button[aria-label="Posture / alignment"]')).toBeNull();
+    clickTextBtn(container, '+ Other…', -1);
+    const postureInput = screen.getByLabelText('Other posture finding text');
     fireEvent.change(postureInput, { target: { value: 'Left rib flare' } });
     fireEvent.keyDown(postureInput, { key: 'Enter' });
 
-    expect(postureBtn.textContent).toContain('✓ Posture / alignment · Left rib flare');
-    expect(screen.getByTestId('obj-print').textContent).toContain(
-      'Observed: scar mobile and left rib flare.'
-    );
+    expect(screen.getByTestId('posture-row').textContent).toContain('Left rib flare');
+    expect(screen.getByTestId('obj-print').textContent).toContain('scar mobile');
 
     // Open Functional screening: add custom "Single-leg squat" row + "+ Gait" row
     clickTextBtn(container, '+ Functional screening');
