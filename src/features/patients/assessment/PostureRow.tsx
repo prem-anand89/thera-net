@@ -167,6 +167,7 @@ export function PostureRow({
     setOtherText('');
   }
 
+  const readSummary = posturePrintSentences({ ...(posture ?? {}), ...(findings.length ? { findings } : {}) }).join('. ');
   const m = posture?.measures ?? {};
   const first = MEASURES_FIRST[region] ?? ['leg'];
   const shownMeasures = MEASURES.filter((d) => showMeasures || first.includes(d.id) || hasMeasure(m, d.id));
@@ -227,13 +228,19 @@ export function PostureRow({
             const selected = found.length > 0;
             const tail = found.map((f) => f.side ?? f.sub).filter(Boolean).join(', ');
             return (
-              <ChipButton key={def.name} selected={selected} onClick={() => tapItem(def)}>
+              <ChipButton key={def.name} selected={selected} open={pending?.name === def.name} onClick={() => tapItem(def)}>
                 {selected ? `✓ ${def.name}${tail ? ` ${tail}` : ''}` : def.name}
               </ChipButton>
             );
           })}
         </div>
       ))}
+
+      {readSummary && (
+        <p data-testid="posture-summary" className="text-label text-[var(--muted)]">
+          Reads: {readSummary}
+        </p>
+      )}
 
       {pending && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--paper)] px-2.5 py-1.5">

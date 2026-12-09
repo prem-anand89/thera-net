@@ -406,6 +406,7 @@ export function ChipButton({
   onClick,
   disabled,
   dashed,
+  open,
   warningMark,
   tone = 'neutral',
   title,
@@ -416,6 +417,8 @@ export function ChipButton({
   onClick: () => void;
   disabled?: boolean;
   dashed?: boolean;
+  /** Waiting for a choice (an outline, not the filled "selected" look). */
+  open?: boolean;
   warningMark?: boolean;
   /** Colour meaning when selected (see `assessmentColours.ts`). Default: neutral teal. */
   tone?: Tone;
@@ -428,13 +431,16 @@ export function ChipButton({
       type="button"
       disabled={disabled}
       aria-pressed={selected}
+      aria-expanded={open || undefined}
       aria-label={ariaLabel}
       title={title}
       data-tone={selected ? tone : undefined}
       onClick={onClick}
       className={`inline-flex min-h-[30px] items-center gap-1 rounded-full border px-2.5 py-1 text-label font-medium transition-colors disabled:opacity-50 ${
         dashed ? 'border-dashed' : ''
-      } ${toneClasses(tone, selected)}`}
+      } ${toneClasses(tone, selected)} ${
+        open && !selected ? '!border-[var(--teal)] !bg-[var(--surface)] !text-[var(--teal)]' : ''
+      }`}
     >
       {warningMark && (
         <span

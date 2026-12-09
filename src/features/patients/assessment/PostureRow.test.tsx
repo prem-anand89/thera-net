@@ -85,6 +85,26 @@ describe('Posture row', () => {
   });
 });
 
+describe('Posture summary and open chip', () => {
+  it('shows how the posture will read, including an old item not yet moved', () => {
+    const p = shoulderNote();
+    p.objective.observation = [{ finding: 'Forward head posture' }];
+    render(<Harness initial={p} />);
+    expect(screen.getByTestId('posture-summary').textContent).toContain('Forward head posture');
+    fireEvent.click(screen.getByLabelText('Posture normal'));
+    expect(screen.getByTestId('posture-summary').textContent).toContain('except');
+  });
+
+  it('marks a chip that is waiting for its side as open, not selected', () => {
+    render(<Harness initial={shoulderNote()} />);
+    const chip = Array.from(row().querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Shoulder elevated');
+    expect(chip).toBeTruthy();
+    fireEvent.click(chip!);
+    expect(chip!.getAttribute('aria-expanded')).toBe('true');
+    expect(chip!.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
 describe('Posture measures', () => {
   it('says which leg is shorter and flags an implausible value', () => {
     const p = emptyPayloadV14();
