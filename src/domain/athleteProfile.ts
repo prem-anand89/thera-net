@@ -65,16 +65,16 @@ export interface AthleteFormFields {
 }
 
 /**
- * The profile to save from the patient form. `level === ''` means "Plays sport" is off: no profile. A blank sport
- * also means no profile (the form says so). Fields the form does not show are carried over from `existing`.
+ * The profile to save from the patient form (More details → Sport & training). A blank sport means no profile; a sport
+ * with no level chosen counts as Recreational. Fields the form does not show are carried over from `existing`.
  */
 export function athleteProfileFromForm(form: AthleteFormFields, existing?: AthleteProfile | null): AthleteProfile | null {
   const sport = form.sport.trim().slice(0, SPORT_MAX_LENGTH);
-  if (!form.level || !sport) return null;
+  if (!sport) return null;
   const position = form.position.trim().slice(0, POSITION_MAX_LENGTH);
   const { position: _oldPosition, ...rest } = existing ?? ({} as Partial<AthleteProfile>);
   void _oldPosition;
-  return { ...rest, sport, level: form.level, ...(position ? { position } : {}) };
+  return { ...rest, sport, level: form.level || 'recreational', ...(position ? { position } : {}) };
 }
 
 /** True when two profiles hold the same values (key order ignored). */

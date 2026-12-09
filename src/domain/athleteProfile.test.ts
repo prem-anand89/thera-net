@@ -40,9 +40,15 @@ describe('patientAge', () => {
 });
 
 describe('athleteProfileFromForm', () => {
-  it('is null when Plays sport is off or the sport is blank', () => {
-    expect(athleteProfileFromForm({ sport: 'Football', level: '', position: '' })).toBeNull();
+  it('is null when the sport is blank', () => {
     expect(athleteProfileFromForm({ sport: '  ', level: 'club', position: 'Winger' })).toBeNull();
+    expect(athleteProfileFromForm({ sport: '', level: '', position: '' })).toBeNull();
+  });
+  it('counts a sport with no level as Recreational', () => {
+    expect(athleteProfileFromForm({ sport: 'Running', level: '', position: '' })).toEqual({
+      sport: 'Running',
+      level: 'recreational',
+    });
   });
   it('trims and keeps only filled fields', () => {
     expect(athleteProfileFromForm({ sport: ' Football ', level: 'state', position: ' ' })).toEqual({

@@ -258,22 +258,19 @@ describe('Date of birth and Plays sport (sports Step 0)', () => {
     expect(age).toHaveAttribute('readonly');
   });
 
-  it('Plays sport reveals sport, level (Recreational by default) and position; off clears them', () => {
+  it('Sport & training shows sport, level and position; a sport with no level shows Recreational', () => {
     render(<FieldsHarness mode="add" />);
-    const toggle = screen.getByRole('button', { name: 'Plays sport' });
-    expect(screen.queryByLabelText('Sport')).toBeNull();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Recreational' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Enter the sport to save the athlete details.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sport & training' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Plays sport' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Recreational' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.change(screen.getByLabelText('Position (optional)'), { target: { value: 'Winger' } });
+    expect(screen.getByText('Add the sport to save these details.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Sport'), { target: { value: 'Cricket' } });
-    expect(screen.queryByText('Enter the sport to save the athlete details.')).toBeNull();
+    expect(screen.queryByText('Add the sport to save these details.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Recreational' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Club' }));
     expect(screen.getByRole('button', { name: 'Club' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(toggle);
-    expect(screen.queryByLabelText('Sport')).toBeNull();
-    fireEvent.click(toggle);
-    expect(screen.getByLabelText('Sport')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Recreational' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('edit saves the date of birth and the profile, keeping the physio fields', async () => {
@@ -295,9 +292,9 @@ describe('Date of birth and Plays sport (sports Step 0)', () => {
     );
   });
 
-  it('edit with Plays sport turned off clears the profile', async () => {
+  it('edit with the sport cleared removes the profile', async () => {
     render(<EditPatientModal patient={athlete} open onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Plays sport' }));
+    fireEvent.change(screen.getByLabelText('Sport'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith('p2', expect.objectContaining({ athleteProfile: null })));
   });

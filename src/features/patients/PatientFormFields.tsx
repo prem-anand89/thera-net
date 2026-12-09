@@ -34,7 +34,7 @@ export interface PatientFormValue {
   mrno: string;
   /** YYYY-MM-DD or ''. When set, Age is worked out from it. */
   dateOfBirth: string;
-  /** Athlete profile (More details → Plays sport). `sportLevel === ''` means Plays sport is off. */
+  /** Athlete profile (More details → Sport & training). Saved only when a sport is entered; no level = Recreational. */
   sport: string;
   sportLevel: SportLevel | '';
   sportPosition: string;
@@ -46,7 +46,7 @@ const SEX_OPTIONS = ['M', 'F', 'Other'] as const;
  * Shared patient fields used by both AddPatientSheet and EditPatientModal.
  * Order: Name *, Phone (+ optional afterPhone slot), Age + Sex (chips), Current condition,
  * Referral source (+ detail), then More details (optional): Email, Alternate phone, Address (home care), Patient ID,
- * Plays sport (sport, level, position). An optional Date of birth opens under Age.
+ * Sport & training (sport, level, position). An optional Date of birth opens under Age.
  */
 export function PatientFormFields({
   value,
@@ -89,13 +89,16 @@ export function PatientFormFields({
   const clinicPatients = useLiveQuery(() => repos.patients.list(clinic.id), [clinic.id]);
   const detailSuggestions = referralDetailSuggestions(clinicPatients ?? [], value.referringSourceId);
   const showHomeAddress = homeCareOn(clinic);
-  const playsSport = value.sportLevel !== '';
+  const hasSport = value.sport.trim() !== '';
+  // A sport with no level tapped counts as Recreational (athleteProfileFromForm does the same on save).
+  const effectiveLevel = value.sportLevel || (hasSport ? 'recreational' : '');
+  const sportStarted = hasSport || value.sportLevel !== '' || value.sportPosition.trim() !== '';
   const moreDetailsDefaultOpen = Boolean(
     value.email ||
       value.altPhone ||
       (showHomeAddress && value.address) ||
       (mode === 'add' && value.mrno) ||
-      playsSport
+      sportStarted
   );
   const today = localDateStr();
   const [dobOpen, setDobOpen] = useState(Boolean(value.dateOfBirth));
@@ -347,89 +350,73 @@ export function PatientFormFields({
             </p>
           </div>
 
-          <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              aria-pressed={playsSport}
-              disabled={disabled}
-              onClick={() =>
-                patch(playsSport ? { sport: '', sportLevel: '', sportPosition: '' } : { sportLevel: 'recreational' })
-              }
-              className={`self-start min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
-                playsSport
-                  ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
-              }`}
-            >
-              Plays sport
-            </button>
-            {playsSport && (
-              <>
-                <Field label="Sport" htmlFor={id('sport')}>
-                  <input
-                    id={id('sport')}
-                    type="text"
-                    className={inputCls}
-                    placeholder="e.g. Football"
-                    maxLength={SPORT_MAX_LENGTH}
-                    value={value.sport}
-                    onChange={(e) => patch({ sport: e.target.value })}
-                    onKeyDown={handleKeyDown}
-                    disabled={disabled}
-                    list={id('sport-suggest')}
-                    autoComplete="off"
-                  />
-                  <datalist id={id('sport-suggest')}>
-                    {SPORT_SUGGESTIONS.map((s) => (
-                      <option key={s} value={s} />
-                    ))}
-                  </datalist>
-                  {!value.sport.trim() && (
-                    <p className="mt-1 text-xs text-[var(--muted)]">Enter the sport to save the athlete details.</p>
-                  )}
-                </Field>
-                <div>
-                  <span id={id('level-label')} className="mb-1 block text-label font-medium text-[var(--muted)]">
-                    Level
-                  </span>
-                  <div role="group" aria-labelledby={id('level-label')} className="flex flex-wrap gap-1.5">
-                    {SPORT_LEVELS.map((lvl) => {
-                      const selected = value.sportLevel === lvl;
-                      return (
-                        <button
-                          key={lvl}
-                          type="button"
-                          aria-pressed={selected}
-                          disabled={disabled}
-                          onClick={() => patch({ sportLevel: lvl })}
-                          className={`min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
-                            selected
-                              ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                              : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
-                          }`}
-                        >
-                          {SPORT_LEVEL_LABELS[lvl]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <Field label="Position (optional)" htmlFor={id('position')}>
-                  <input
-                    id={id('position')}
-                    type="text"
-                    className={inputCls}
-                    placeholder="e.g. Winger, fast bowler"
-                    maxLength={POSITION_MAX_LENGTH}
-                    value={value.sportPosition}
-                    onChange={(e) => patch({ sportPosition: e.target.value })}
-                    onKeyDown={handleKeyDown}
-                    disabled={disabled}
-                  />
-                </Field>
-              </>
-            )}
-          </div>
+          <section aria-labelledby={id('sport-heading')} className="flex flex-col gap-3 border-t border-[var(--border)] pt-3">
+            <h3 id={id('sport-heading')} className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+              Sport &amp; training
+            </h3>
+            <Field label="Sport" htmlFor={id('sport')}>
+              <input
+                id={id('sport')}
+                type="text"
+                className={inputCls}
+                placeholder="e.g. Football, running, gym"
+                maxLength={SPORT_MAX_LENGTH}
+                value={value.sport}
+                onChange={(e) => patch({ sport: e.target.value })}
+                onKeyDown={handleKeyDown}
+                disabled={disabled}
+                list={id('sport-suggest')}
+                autoComplete="off"
+              />
+              <datalist id={id('sport-suggest')}>
+                {SPORT_SUGGESTIONS.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+              {!hasSport && sportStarted && (
+                <p className="mt-1 text-xs text-[var(--muted)]">Add the sport to save these details.</p>
+              )}
+            </Field>
+            <div>
+              <span id={id('level-label')} className="mb-1 block text-label font-medium text-[var(--muted)]">
+                Level
+              </span>
+              <div role="group" aria-labelledby={id('level-label')} className="flex flex-wrap gap-1.5">
+                {SPORT_LEVELS.map((lvl) => {
+                  const selected = effectiveLevel === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={disabled}
+                      onClick={() => patch({ sportLevel: lvl })}
+                      className={`min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors disabled:opacity-50 ${
+                        selected
+                          ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]'
+                          : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)]/50'
+                      }`}
+                    >
+                      {SPORT_LEVEL_LABELS[lvl]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <Field label="Position (optional)" htmlFor={id('position')}>
+              <input
+                id={id('position')}
+                type="text"
+                className={inputCls}
+                placeholder="e.g. Winger, fast bowler"
+                maxLength={POSITION_MAX_LENGTH}
+                value={value.sportPosition}
+                onChange={(e) => patch({ sportPosition: e.target.value })}
+                onKeyDown={handleKeyDown}
+                disabled={disabled}
+              />
+            </Field>
+          </section>
         </div>
       </details>
     </div>
