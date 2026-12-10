@@ -28,7 +28,9 @@ Reviewed 2026-12-10 against the code and a Gemini review; every point below was 
 - Services form: two optional price boxes ("Price at home", "Price on the ward"), shown only for places the clinic offers and only for single-session services; the Services list shows them under the OP price.
 - Migration + FEATURES_AND_SCHEMA.md.
 
-## Part 3. Therapist pay rules and the monthly earnings statement
+## Part 3. Therapist pay rules and the monthly earnings statement (built, not pushed; migration `20261210120000_therapist_pay.sql` not applied live)
+
+Not built yet: a CSV / PDF of the earnings, a therapist's own read-only view, and a screen to edit or delete a recorded payment (the service has `removePayment`).
 
 **Rule shape.** Table `therapist_pay_rules`: `therapist_id`, `effective_from` (always the 1st of a month, see below), optional `monthly_salary_paise`, and per place (clinic / home / ward) one component: `covered` (salary covers it) / `percent` (+ basis: `clinic_share` | `post_tax`) / `per_visit` (+ amount).
 

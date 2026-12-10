@@ -39,6 +39,7 @@ const clinic = {
   careLocations: ['clinic', 'home'],
   placeSplits: { home: { mode: 'keep_all' } },
 };
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ isAdmin: false }) }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: ReactNode }) => <a href="#">{children}</a> }));
 

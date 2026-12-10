@@ -1,0 +1,71 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { useEffect, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+vi.mock('dexie-react-hooks', () => ({
+  useLiveQuery: <T,>(fn: () => Promise<T> | T, deps: unknown[] = []) => {
+    const [value, setValue] = useState<T | undefined>(undefined);
+    useEffect(() => {
+      let live = true;
+      void Promise.resolve(fn()).then((v) => live && setValue(v));
+      return () => { live = false; };
+    }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+    return value;
+  },
+}));
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', careLocations: ['clinic', 'home'] }) }));
+
+const saveRule = vi.fn(async (r: unknown) => r);
+const earnings = vi.fn(async () => [
+  {
+    therapistId: 't1', name: 'Asha', hasRule: true, totalPaise: 3004000, paidPaise: 1000000, duePaise: 2004000,
+    lines: [
+      { kind: 'salary', amountPaise: 3000000 },
+      { kind: 'percent', place: 'home', basis: 'post_tax', pct: 40, basePaise: 20000, amountPaise: 8000 },
+      { kind: 'package_adjustment', place: 'home', basis: 'post_tax', pct: 40, basePaise: -10000, amountPaise: -4000 },
+    ],
+  },
+]);
+vi.mock('@/services', () => ({
+  repos: { therapists: { list: async () => [{ id: 't1', name: 'Asha', active: true }] } },
+  therapistPayService: { earnings: () => earnings(), listRules: async () => [], saveRule: (r: unknown) => saveRule(r), addPayment: vi.fn(), removeRule: vi.fn() },
+}));
+
+import { TherapistEarningsCard, earningsLineText } from './TherapistEarningsCard';
+
+afterEach(cleanup);
+
+describe('TherapistEarningsCard', () => {
+  it('shows each line and the negative package adjustment as its own minus line', async () => {
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    expect(await screen.findByText('Monthly salary')).toBeInTheDocument();
+    expect(screen.getByText(/Package sessions run by colleagues/)).toBeInTheDocument();
+    expect(screen.getByText(/^−/, { selector: 'span.font-num' })).toBeInTheDocument();
+    expect(screen.getByText(/Still to pay/)).toBeInTheDocument();
+  });
+
+  it('saves a rule from the 1st of the chosen month with a % for home', async () => {
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay rule' }));
+    fireEvent.change(screen.getByLabelText('Home pay'), { target: { value: 'percent' } });
+    fireEvent.change(screen.getByLabelText('Home percent'), { target: { value: '35' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
+    expect(saveRule.mock.calls[0][0]).toMatchObject({
+      therapistId: 't1',
+      effectiveFrom: '2026-05-01',
+      components: { home: { kind: 'percent', basis: 'post_tax', pct: 35 }, clinic: { kind: 'covered' } },
+    });
+  });
+});
+
+describe('earningsLineText', () => {
+  it('names package sessions and complimentary visits on a flat line', () => {
+    const t = earningsLineText({ kind: 'per_visit', place: 'clinic', count: 6, packageSessions: 4, complimentary: 1, unitPaise: 30000, amountPaise: 180000 });
+    expect(t).toContain('6 visits');
+    expect(t).toContain('4 package sessions');
+    expect(t).toContain('1 complimentary');
+  });
+});

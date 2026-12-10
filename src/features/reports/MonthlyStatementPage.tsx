@@ -24,10 +24,13 @@ import {
 import { MonthlyReportTable } from '@/components/MonthlyReportTable';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useDepartment } from '@/app/DepartmentContext';
+import { usePermissions } from '@/app/usePermissions';
+import { TherapistEarningsCard } from './TherapistEarningsCard';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 
 export function MonthlyStatementPage() {
   const clinic = useClinic();
+  const { isAdmin } = usePermissions();
   const { department } = useDepartment();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
@@ -361,6 +364,8 @@ export function MonthlyStatementPage() {
           showPostTax={showPostTax}
         />
       )}
+
+      {isAdmin && <TherapistEarningsCard month={selected} />}
     </div>
   );
 }
