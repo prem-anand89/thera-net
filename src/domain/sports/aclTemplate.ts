@@ -85,7 +85,20 @@ const enduranceFloors = (slrise: FloorDef): Record<string, FloorDef> => ({
 const enduranceGate = (slrise: FloorDef): GateDef =>
   gate('endurance', 'Endurance LSI above 85%', [{ type: 'lsi', measureIds: ENDURANCE, minTested: 3, floors: enduranceFloors(slrise) }], 'gt', 85, { amberFrom: 80 });
 const gEndurance = enduranceGate({ min: 10 });
-const gEndurance3 = enduranceGate({ min: 22, inclusive: true });
+// Phase 3 hurdle is stricter (owner decision, 10 Dec 2026): the reference criterion is "no side-to-side difference" for
+// the single-leg bridge, calf raise and side bridge. >= 95% is our practical reading of "no side-to-side difference" -
+// owner's physio to confirm. A gate has one threshold, so the hurdle is two gates: symmetry (all tested of the three,
+// at least 2 tested, amber 90 to 94.9) and the single-leg rise on its own, unchanged rule (above 85, amber from 80).
+const SYMMETRY_IDS = ['endurance.bridge', 'endurance.calfraise', 'endurance.sidebridge'];
+const symmetryFloors = Object.fromEntries(Object.entries(enduranceFloors({ min: 22, inclusive: true })).filter(([id]) => SYMMETRY_IDS.includes(id)));
+const gEnduranceSymmetry3 = gate(
+  'endurance', 'Endurance symmetry (bridge, calf, side bridge) at least 95%',
+  [{ type: 'lsi', measureIds: SYMMETRY_IDS, minTested: 2, floors: symmetryFloors }], 'gte', 95, { amberFrom: 90 },
+);
+const gEnduranceRise3 = gate(
+  'endurance_rise', 'Single-leg rise LSI above 85%',
+  [{ type: 'lsi', measureIds: ['endurance.slrise'], floors: { 'endurance.slrise': { min: 22, inclusive: true } } }], 'gt', 85, { amberFrom: 80 },
+);
 const gGivingWay = gate('giving_way', 'No giving-way episodes', [{ type: 'context', key: 'givingWayEpisodes' }], 'lte', 0);
 
 export interface TileDef {
@@ -156,7 +169,7 @@ const PHASE_2: PhaseDef = {
 const PHASE_3: PhaseDef = {
   phase: 3, name: 'Running and landing', typical: 'about month 3 to 6',
   gates: [
-    asRole(gExtension, 'hurdle'), asRole(gFullFlexion, 'hurdle'), asRole(gEffusion2, 'hurdle'), asRole(gSquat, 'hurdle'), asRole(gEndurance3, 'hurdle'),
+    asRole(gExtension, 'hurdle'), asRole(gFullFlexion, 'hurdle'), asRole(gEffusion2, 'hurdle'), asRole(gSquat, 'hurdle'), asRole(gEnduranceSymmetry3, 'hurdle'), asRole(gEnduranceRise3, 'hurdle'),
     // Return-to-running milestone: 70 passes, 80 is recommended.
     gate('quad', 'Quad LSI 70 to 80% (return to running)', [lsi(['strength.quad'])], 'gte', 70, { recommended: 80, amberFrom: 60 }),
     gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true, rtsLsi: true }),

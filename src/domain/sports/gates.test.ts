@@ -340,7 +340,7 @@ describe('phase shape matches the spec', () => {
 describe('endurance absolute floors (amber note, never a block)', () => {
   const E = (v: Record<string, [number, number]>) =>
     note('f', '2026-04-01', tests(...Object.entries(v).map(([id, [r, l]]) => row(id, [r], [l]))));
-  const phase = (n: ReturnType<typeof E>, p: PhaseNumber) => byId(run('aclr', p, ctx([n], '2026-04-01')), 'endurance');
+  const phase = (n: ReturnType<typeof E>, p: PhaseNumber, id = 'endurance') => byId(run('aclr', p, ctx([n], '2026-04-01')), id);
   const good = { 'endurance.bridge': [30, 30], 'endurance.sidebridge': [40, 40], 'endurance.slrise': [25, 25] } as Record<string, [number, number]>;
 
   it('LSI passes but two weak calf raise legs (10 vs 11, 91%) stay met with an amber note', () => {
@@ -366,10 +366,10 @@ describe('endurance absolute floors (amber note, never a block)', () => {
   it('single-leg rise: phase 2 needs above 10, the phase 3 hurdle at least 22', () => {
     const v = { ...good, 'endurance.calfraise': [30, 30], 'endurance.slrise': [15, 15] } as Record<string, [number, number]>;
     expect(phase(E(v), 2).amber).toBe(false);
-    const h = phase(E(v), 3);
+    const h = phase(E(v), 3, 'endurance_rise');
     expect(h.amber).toBe(true);
     expect(h.notes.join(' ')).toMatch(/single-leg rise 15 \/ 15 reps \(aim ≥ 22\)/);
-    expect(phase(E({ ...v, 'endurance.slrise': [22, 22] }), 3).amber).toBe(false);
+    expect(phase(E({ ...v, 'endurance.slrise': [22, 22] }), 3, 'endurance_rise').amber).toBe(false);
     expect(phase(E({ ...v, 'endurance.slrise': [10, 10] }), 2).amber).toBe(true);
   });
   it('LSI failing stays not met and also carries the floor note', () => {
@@ -384,6 +384,38 @@ describe('endurance absolute floors (amber note, never a block)', () => {
     expect(lsiTargetFor('aclr', 2, 'endurance.sidebridge')!.floorText).toBe('aim ≥ 30 s');
     expect(lsiTargetFor('aclr', 2, 'endurance.slrise')!.floorText).toBe('aim > 10 reps');
     expect(lsiTargetFor('aclr', 3, 'endurance.slrise')!.floorText).toBe('aim ≥ 22 reps');
+    expect(lsiTargetFor('aclr', 3, 'endurance.slrise')!.text).toBe('> 85%');
+    expect(lsiTargetFor('aclr', 3, 'endurance.calfraise')).toMatchObject({ text: '≥ 95%', floorText: 'aim > 20 reps' });
     expect(lsiTargetFor('aclr', 4, 'acl.hop.single')!.floorText).toBeUndefined();
+  });
+});
+
+describe('phase 3 endurance symmetry hurdle (>= 95% on bridge, calf, side bridge)', () => {
+  const sym = (rows: ReturnType<typeof enduranceRows>, p: PhaseNumber) =>
+    run('aclr', p, ctx([note('s', '2026-04-01', tests(...rows))], '2026-04-01'));
+  it('92% LSI passes phase 2 but ambers (not met) the phase 3 symmetry hurdle', () => {
+    expect(byId(sym(enduranceRows(92, 100), 2), 'endurance').status).toBe('met');
+    const r = byId(sym(enduranceRows(92, 100), 3), 'endurance');
+    expect(r).toMatchObject({ status: 'not_met', band: 'amber', value: 92 });
+    expect(r.reason).toMatch(/needs at least 95%/);
+    // single-leg rise keeps its own rule
+    expect(byId(sym(enduranceRows(92, 100), 3), 'endurance_rise').status).toBe('met');
+  });
+  it('96% passes both phases', () => {
+    expect(byId(sym(enduranceRows(96, 100), 2), 'endurance').status).toBe('met');
+    expect(byId(sym(enduranceRows(96, 100), 3), 'endurance')).toMatchObject({ status: 'met', band: 'green' });
+  });
+  it('below 90% is red in phase 3', () => {
+    expect(byId(sym(enduranceRows(88, 100), 3), 'endurance')).toMatchObject({ status: 'not_met', band: 'red' });
+  });
+  it('symmetry needs at least 2 of the 3 tests; the single-leg rise does not count toward it', () => {
+    const rows = enduranceRows(100, 100);
+    expect(byId(sym([rows[0], rows[3]], 3), 'endurance').status).toBe('not_tested');
+    expect(byId(sym(rows.slice(0, 2), 3), 'endurance').status).toBe('met');
+  });
+  it('floors still apply: symmetric but weak legs stay met with an amber note', () => {
+    const r = byId(sym([row('endurance.bridge', [30], [30]), row('endurance.calfraise', [10], [10]), row('endurance.sidebridge', [40], [40])], 3), 'endurance');
+    expect(r).toMatchObject({ status: 'met', amber: true });
+    expect(r.notes.join(' ')).toMatch(/calf raise 10 \/ 10 reps \(aim > 20\)/);
   });
 });

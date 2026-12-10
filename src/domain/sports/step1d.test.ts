@@ -105,7 +105,8 @@ describe('3. per-patient LSI target', () => {
     expect(follows(3)).toEqual(['hops']);
     expect(follows(4)).toEqual(['quad', 'hamstring', 'hops', 'fatigued_hops']);
     expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'quad')!, 95).threshold).toBe(70);
-    expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'endurance')!, 95).threshold).toBe(85);
+    expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'endurance')!, 90).threshold).toBe(95);
+    expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'endurance_rise')!, 95).threshold).toBe(85);
     expect(phaseDef('aclr', 0).gates.some((g) => g.rtsLsi)).toBe(false);
   });
   it('strength gate in phase 4 uses the target on the peak LSI', () => {
