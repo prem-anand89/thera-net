@@ -100,9 +100,10 @@ describe('3. per-patient LSI target', () => {
     expect(g95.label).toBe('Hop LSI at least 95%');
     expect(g95.reason).toMatch(/needs at least 95%/);
   });
-  it('phase 4 quad, hamstring, hops and fatigued hops follow it; phase 3 hops follows it; others do not', () => {
+  it('phase 4 quad, hamstring, hops and fatigued hops follow it; phase 3 exit hops stay at 90; others do not', () => {
     const follows = (phase: 3 | 4) => phaseDef('aclr', phase).gates.filter((g) => g.rtsLsi).map((g) => g.id);
-    expect(follows(3)).toEqual(['hops']);
+    expect(follows(3)).toEqual([]);
+    expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'hops')!, 95).threshold).toBe(90);
     expect(follows(4)).toEqual(['quad', 'hamstring', 'hops', 'fatigued_hops']);
     expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'quad')!, 95).threshold).toBe(70);
     expect(effectiveGate(phaseDef('aclr', 3).gates.find((g) => g.id === 'endurance')!, 90).threshold).toBe(95);

@@ -73,10 +73,12 @@ describe('buildPathwayStatus', () => {
     expect(s.gates!.results.find((r) => r.gateId === 'hops')!.status).toBe('met');
   });
 
-  it('an lsiTarget of 95 changes the target in the text', () => {
-    const p90 = build(payload({}, hops(92, 100)));
+  it('an lsiTarget of 95 raises the phase 4 hops, not the phase 3 exit hops', () => {
+    const p3 = build(payload({ lsiTarget: 95 }, hops(92, 100)));
+    expect(p3.gates!.results.find((r) => r.gateId === 'hops')!.status).toBe('met');
+    const p90 = build(payload({ phase: 4 }, hops(92, 100)));
     expect(p90.gates!.results.find((r) => r.gateId === 'hops')!.status).toBe('met');
-    const p95 = build(payload({ lsiTarget: 95 }, hops(92, 100)));
+    const p95 = build(payload({ phase: 4, lsiTarget: 95 }, hops(92, 100)));
     const gate = p95.gates!.results.find((r) => r.gateId === 'hops')!;
     expect(gate.status).toBe('not_met');
     expect(gate.reason).toMatch(/95%/);
@@ -101,7 +103,7 @@ describe('phaseSummaryLine', () => {
   });
 
   it('names the next gate with its value and target', () => {
-    const line = phaseSummaryLine(build(payload({ lsiTarget: 95 }, hops(85, 100))).gates!)!;
+    const line = phaseSummaryLine(build(payload({ phase: 4, lsiTarget: 95 }, hops(85, 100))).gates!)!;
     expect(line.next).toMatch(/85%; needs at least 95%/);
   });
 

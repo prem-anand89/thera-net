@@ -1,7 +1,8 @@
 /**
  * ACL pathway template as versioned data (spec 6.1 to 6.4). `aclTemplate@1`. Thresholds live here
  * and nowhere else; a change of any threshold means a new version string, because confirmation
- * snapshots record it. Criteria decide, never dates (time notes are soft and never block).
+ * snapshots record it. **FROZEN 11 Dec 2026** (owner's threshold review signed off): any threshold change from here
+ * on is `aclTemplate@2`, never an edit of @1. Criteria decide, never dates (time notes are soft and never block).
  */
 import type { FloorDef, GateDef, GateContext, Metric } from './gates';
 import { effusionThreshold } from './gates';
@@ -172,7 +173,9 @@ const PHASE_3: PhaseDef = {
     asRole(gExtension, 'hurdle'), asRole(gFullFlexion, 'hurdle'), asRole(gEffusion2, 'hurdle'), asRole(gSquat, 'hurdle'), asRole(gEnduranceSymmetry3, 'hurdle'), asRole(gEnduranceRise3, 'hurdle'),
     // Return-to-running milestone: 70 passes, 80 is recommended.
     gate('quad', 'Quad LSI 70 to 80% (return to running)', [lsi(['strength.quad'])], 'gte', 70, { recommended: 80, amberFrom: 60 }),
-    gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true, rtsLsi: true }),
+    // Phase 3 exit stays at 90% even when the pathway's RTS target is 95 (owner, 11 Dec 2026): the athlete enters phase 4
+    // sport-specific training at 90% and pushes to 95% for the final RTS clearance. So no rtsLsi and no stretch note here.
+    gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, baselineAlternative: true }),
     gate('landing', 'Hop landing Good', [{ type: 'landing', measureIds: HOPS }], 'gte', 1),
   ],
   // Pivot shift is a phase 4 (return to sport) exam, not offered here.

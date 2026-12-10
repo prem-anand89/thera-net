@@ -49,10 +49,10 @@ describe('golden: full primary ACLR episode, pre-op to clearance', () => {
     expect(summarisePhase(rs).suggestAdvance).toBe(false);
   });
 
-  it('phase 3 met a month later (hops 93%, landing Good), 95% shown as the optional target', () => {
+  it('phase 3 met a month later (hops 93%, landing Good); the 95% note belongs to phase 4 only', () => {
     const rs = run('aclr', 3, ctx([PRE_OP_NOTE, P1, P2, P3A, P3B], '2026-07-20'));
     expect(byId(rs, 'hops').status).toBe('met');
-    expect(byId(rs, 'hops').notes.join(' ')).toMatch(/95%/);
+    expect(byId(rs, 'hops').notes.join(' ')).not.toMatch(/95%/);
     expect(byId(rs, 'landing').status).toBe('met');
     expect(summarisePhase(rs).suggestAdvance).toBe(true);
   });
