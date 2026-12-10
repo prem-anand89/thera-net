@@ -535,6 +535,8 @@ export interface AssessmentPayloadV14 {
   pathway?: import('../sports/pathway').PathwayRecord;
   packsDismissed?: string[];
   checkup?: boolean;
+  /** Check-up: the small niggles a person mentions ("Any niggles?"). A niggle's region also unlocks that region's pack. */
+  niggles?: { region: string; side?: 'Right' | 'Left' | 'Both'; nrs?: number; affectsTraining?: boolean }[];
   chiefComplaint: ChiefComplaintV14;
   history: HistoryV14;
   screening: ScreeningV14;

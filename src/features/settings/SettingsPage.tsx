@@ -20,6 +20,7 @@ import { PatientCommsSection } from './BookingSections';
 import { cleanDepartmentHours, DepartmentHoursSection } from './DepartmentHoursSection';
 import { clinicDepartments } from '@/domain/departments';
 import { HistoricalData, DataBackup, DangerZone } from './DataSections';
+import { SportsBetaCard } from './SportsBetaCard';
 import { Therapists } from './TeamSection';
 
 /** Sections that edit a slice of the clinic row and report unsaved edits.
@@ -600,6 +601,7 @@ export function SettingsPage() {
               <PlanSection />
               <DataBackup />
               <HistoricalData />
+              <SportsBetaCard />
               <DangerZone />
             </>
           )}

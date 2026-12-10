@@ -88,6 +88,7 @@ import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
 import { DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
 import { PartialDateLine } from './PartialDateLine';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
+import { CheckupCard, CheckupChoice } from './CheckupCard';
 
 /** Side choices: a midline main area (spine, head, trunk) also offers Central. */
 function sideChoices(
@@ -587,8 +588,12 @@ export function ChiefComplaintSection({
         ? deriveSinceFromIsoDate(cc.injuryDate, asOfDate)?.readout
         : null;
 
+  // Check-up: the complaint fields stay in the note but fold away behind one line (sports spec section 3).
+  if (payload.checkup) return <CheckupCard payload={payload} onChange={onChange} readOnly={readOnly} />;
+
   return (
     <div onKeyDown={handleNumberEnterNav}>
+      {!readOnly && <CheckupChoice onChange={onChange} />}
       {/* Re-assessment carry-forward summary (plain area, not a box, followed by a rule) */}
       {carried && (
         <div

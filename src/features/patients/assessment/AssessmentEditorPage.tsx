@@ -28,6 +28,7 @@ import {
 import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
+import { ContextCard } from './ContextCard';
 import {
   areaForRegion,
   secondaryFromArea,
@@ -2000,6 +2001,13 @@ function AssessmentEditorInner() {
         <main data-number-nav-root="1" onKeyDown={handleNumberEnterNav} className="min-w-0 flex-1">
           {/* One card per section (owner, 2026-11-27) — accordion by default, or all expanded/collapsed.
               No overflow clipping here: it would stop the open section's header from pinning. */}
+          <ContextCard
+            payload={editor.payload}
+            patient={editor.patient}
+            previous={editor.previous ?? null}
+            onChange={editor.updatePayload}
+            readOnly={editor.readOnly}
+          />
           {editor.previous && !baselineDismissed && (
             <AssessmentBaselineBar
               previous={editor.previous}
