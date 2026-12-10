@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeVisitSplit, placeSplitsVary, splitRatesFor, uninvoicedSplitRates, visitNeedsSplitUpdate } from './split';
+import { computeVisitSplit, partnerCutLabel, splitRatesFor, uninvoicedSplitRates, visitNeedsSplitUpdate } from './split';
 import { rupeesToPaise as rs } from './money';
 
 // Vectors taken directly from a real clinic and partner-hospital FY26-27
@@ -155,10 +155,10 @@ describe('uninvoicedSplitRates / visitNeedsSplitUpdate', () => {
   });
 });
 
-describe('placeSplitsVary', () => {
-  it('is true only when a place has a rule other than "same"', () => {
-    expect(placeSplitsVary(null)).toBe(false);
-    expect(placeSplitsVary({ home: { mode: 'same' } })).toBe(false);
-    expect(placeSplitsVary({ home: { mode: 'keep_all' } })).toBe(true);
+describe('partnerCutLabel', () => {
+  const clinic = { hasPartner: true, clinicSplitPct: 80, taxPct: 0, tdsBasis: 'gross_bill' as const };
+  it('says what the partner takes at a place, or that the clinic keeps it all', () => {
+    expect(partnerCutLabel(clinic, 'clinic')).toBe('20% contractual cut');
+    expect(partnerCutLabel({ ...clinic, placeSplits: { home: { mode: 'keep_all' } } }, 'home')).toBe('Clinic keeps 100%');
   });
 });

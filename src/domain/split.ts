@@ -123,12 +123,10 @@ export function splitRatesFor(
   return { clinicSplitPct: settings.clinicSplitPct, taxPct: settings.taxPct, tdsBasis: settings.tdsBasis };
 }
 
-/** True when Home or Inpatient has a rule other than "same" (so one clinic-wide percentage no longer describes the cut). */
-export function placeSplitsVary(placeSplits: PlaceSplits | null | undefined): boolean {
-  return (['home', 'ward'] as const).some((p) => {
-    const mode = placeSplits?.[p]?.mode;
-    return mode !== undefined && mode !== 'same';
-  });
+/** How a place's partner cut reads on a statement: "Clinic keeps 100%" or "20% contractual cut". */
+export function partnerCutLabel(settings: Parameters<typeof splitRatesFor>[0], place: SplitPlace = 'clinic'): string {
+  const rates = splitRatesFor(settings, place);
+  return rates.clinicSplitPct >= 100 ? 'Clinic keeps 100%' : `${100 - rates.clinicSplitPct}% contractual cut`;
 }
 
 /** The rates visits not yet invoiced take from the clinic's settings (OP, or `place`); see {@link splitRatesFor}. */

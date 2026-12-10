@@ -16,7 +16,7 @@ Reviewed 2026-12-10 against the code and a Gemini review; every point below was 
 - `splitRatesFor(settings, place)` in `domain/split.ts` picks a visit's rates (no partner = 100 / 0; OP = clinic rates; Home / Inpatient = their rule). Used by `visitService.create`, `recomputeUninvoicedSplits` and `countUninvoicedSplitChanges` (per visit, by its place).
 - Settings partner card: one row per offered extra place (Same / Clinic keeps 100% / A different split). Statement card: "x% of billed (varies by place)".
 
-**Follow-up 1a (small):** when `placeSplitsVary`, the Monthly statement partner card and its PDF show a compact per-place line, e.g. "OP ₹12,000 (20%) · Home ₹0 (clinic keeps 100%)", from `reportService.monthly(clinic, month, department)` (already per department; the CSV already has department sections). So the owner need not explain to the partner why their share is not a flat % of everything billed.
+**Follow-up 1a (built):** the statement is always scoped to one department, but settlement payments are per month, so the settlement card now reads every place and lists each place's share and cut; the department's partner card says its own cut. The PDF (`MonthlyLedgerPrintPage`) has no settlement section, so it is unchanged. Original note: when `placeSplitsVary`, the Monthly statement partner card and its PDF show a compact per-place line, e.g. "OP ₹12,000 (20%) · Home ₹0 (clinic keeps 100%)", from `reportService.monthly(clinic, month, department)` (already per department; the CSV already has department sections). So the owner need not explain to the partner why their share is not a flat % of everything billed.
 
 ## Part 2. Price per place on a service
 

@@ -1,4 +1,4 @@
-import { placeSplitsVary } from '@/domain/split';
+import { partnerCutLabel } from '@/domain/split';
 import { settlementBalance, type SettlementBalance } from '@/domain/partnerSettlement';
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -67,6 +67,32 @@ export function MonthlyStatementPage() {
   );
 
   const clinicDepts = useMemo(() => clinicDepartments(clinic), [clinic]);
+
+  // The partner is settled for the whole month (payments are recorded per month, not per place), so the settlement
+  // card reads every place's visits even while the page shows one department, and lists each place's share.
+  const multiPlace = clinicDepts.length > 1;
+  const allPlacesReport = useLiveQuery(
+    () => (partnerSplit && multiPlace ? reportService.monthly(clinic.id, selected) : Promise.resolve(null)),
+    [clinic.id, selected.year, selected.month, partnerSplit, multiPlace]
+  );
+  const allPlacesCollection = useLiveQuery(
+    () => (partnerSplit && multiPlace ? dashboardService.monthlyCollection(clinic.id, selected) : Promise.resolve(null)),
+    [clinic.id, selected.year, selected.month, partnerSplit, multiPlace]
+  );
+  const partnerByPlace = useLiveQuery(
+    async () =>
+      partnerSplit && multiPlace
+        ? Promise.all(
+            clinicDepts.map(async (d) => ({
+              place: d,
+              partnerSharePaise: (await reportService.monthly(clinic.id, selected, d)).total.partnerSharePaise,
+            }))
+          )
+        : null,
+    [clinic.id, selected.year, selected.month, partnerSplit, multiPlace, clinicDepts.join()]
+  );
+  const settlementReport = multiPlace ? allPlacesReport : report;
+  const settlementCollection = multiPlace ? allPlacesCollection : collection;
 
   async function downloadCsv() {
     if (!report) return;
@@ -243,9 +269,7 @@ export function MonthlyStatementPage() {
                 {report ? formatAmount(report.total.partnerSharePaise) : '—'}
               </div>
               <div className="mt-0.5 text-[11px] text-[var(--muted)] truncate">
-                {report && placeSplitsVary(clinic.placeSplits) && report.total.billPaise > 0
-                  ? `${Math.round((report.total.partnerSharePaise / report.total.billPaise) * 1000) / 10}% of billed (varies by place)`
-                  : `${100 - clinic.clinicSplitPct}% contractual cut`}
+                {partnerCutLabel(clinic, department)}
               </div>
             </div>
           )}
@@ -314,18 +338,25 @@ export function MonthlyStatementPage() {
           clinicId={clinic.id}
           month={selected}
           balance={
-            report && collection
+            settlementReport && settlementCollection
               ? settlementBalance({
                 partnerCollects: Boolean(clinic.partnerCollects),
-                totalPartnerSharePaise: report.total.partnerSharePaise,
-                totalPostTaxPaise: report.total.postTaxPaise,
-                visits: collection.settlementVisits,
+                totalPartnerSharePaise: settlementReport.total.partnerSharePaise,
+                totalPostTaxPaise: settlementReport.total.postTaxPaise,
+                visits: settlementCollection.settlementVisits,
               })
               : null
           }
           partnerCollects={Boolean(clinic.partnerCollects)}
-          partnerCollectedPaise={collection?.partnerCollectedPaise ?? 0}
-          partnerCollectedVisits={collection?.partnerCollectedVisitCount ?? 0}
+          partnerCollectedPaise={settlementCollection?.partnerCollectedPaise ?? 0}
+          partnerCollectedVisits={settlementCollection?.partnerCollectedVisitCount ?? 0}
+          byPlace={
+            partnerByPlace?.map((p) => ({
+              label: DEPARTMENT_LABELS[p.place],
+              partnerSharePaise: p.partnerSharePaise,
+              cut: partnerCutLabel(clinic, p.place),
+            })) ?? null
+          }
           labels={labels}
           showPostTax={showPostTax}
         />
@@ -353,6 +384,7 @@ function SettlementCard({
   partnerCollectedVisits,
   labels,
   showPostTax,
+  byPlace,
 }: {
   clinicId: string;
   month: FyMonth;
@@ -367,6 +399,8 @@ function SettlementCard({
    *  just nothing was actually withheld from it — "Post Tax" would overstate
    *  that. */
   showPostTax: boolean;
+  /** Each place's partner share this month, when the clinic sees patients in more than one place. */
+  byPlace?: { label: string; partnerSharePaise: Paise; cut: string }[] | null;
 }) {
   const payments = useLiveQuery(
     () => settlementService.listPayments(clinicId, month.year, month.month),
@@ -404,6 +438,17 @@ function SettlementCard({
           {balance ? formatAmount(balance.usualPaise) : '—'}
         </span>
       </p>
+      {byPlace && byPlace.length > 1 && (
+        <p data-testid="settlement-by-place" className="text-xs text-[var(--muted)]">
+          All places this month:{' '}
+          {byPlace.map((p, i) => (
+            <span key={p.label}>
+              {i > 0 && ' · '}
+              {p.label} <span className="font-num text-[var(--ink)]">{formatAmount(p.partnerSharePaise)}</span> ({p.cut})
+            </span>
+          ))}
+        </p>
+      )}
       {partnerCollectedPaise > 0 && (
         <p className="text-sm text-[var(--muted)]">
           Collected by {partner} this month:{' '}
