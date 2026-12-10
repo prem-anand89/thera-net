@@ -579,6 +579,18 @@ describe('useAssessmentEditor review fixes', () => {
     expect(lastEditor!.payload.chiefComplaint.presentingProblem).toBe('typed text');
   });
 
+  it('a check-up note completes without a complaint area', async () => {
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    act(() => {
+      lastEditor!.updatePayload((prev) => ({ ...prev, checkup: true }));
+    });
+    await act(async () => {
+      expect(await lastEditor!.save('completed')).toBe(true);
+    });
+    expect(saveAssessmentV14Mock.mock.calls.at(-1)![2]).toBe('completed');
+  });
+
   it('completing stores the athlete profile as athleteSnapshot in the note', async () => {
     mockPatientRow = { athleteProfile: { sport: 'Football', level: 'state', legDominance: 'left' } };
     render(<Harness />);

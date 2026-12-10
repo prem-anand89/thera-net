@@ -39,6 +39,10 @@ export interface PathwayPrefill {
   graft: Graft | '';
   procedures: OtherProcedure[];
   surgeon: string;
+  /** A year-only date ('2025') from History: seeds the Year box only (not a usable date). */
+  surgeryYear: string;
+  /** The note shows ACL surgery already happened (History row or the complaint's post-surgical block). */
+  postOpEvidence: boolean;
 }
 
 const ACL_RE = /\b(acl|aclr)\b|anterior cruciate/i;
@@ -66,6 +70,8 @@ export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefil
       graft: rec.graft ?? '',
       procedures: rec.procedures ?? [],
       surgeon: rec.surgeon ?? '',
+      surgeryYear: '',
+      postOpEvidence: false,
     };
   }
   const cc = payload.chiefComplaint;
@@ -89,10 +95,17 @@ export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefil
         : /allograft|donor/i.test(text)
           ? 'allograft'
           : '';
+  const surgeryDate = usableDate(cc?.postSurgical?.surgeryDate) || usableDate(surgery?.date);
+  const yearOnly = [cc?.postSurgical?.surgeryDate, surgery?.date]
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .find((v) => /^\d{4}$/.test(v));
+  const ccSurgery = ACL_RE.test(`${cc?.postSurgical?.procedure ?? ''} ${cc?.postSurgical?.surgeryType ?? ''}`);
   return {
     kind: /revision/i.test(text) ? 'revision' : 'aclr',
     side: sideOf(cc?.side) || sideOf(surgery?.side),
-    surgeryDate: usableDate(cc?.postSurgical?.surgeryDate) || usableDate(surgery?.date),
+    surgeryDate,
+    surgeryYear: surgeryDate ? '' : (yearOnly ?? ''),
+    postOpEvidence: Boolean(surgery) || ccSurgery,
     graft,
     procedures,
     surgeon: '',
@@ -100,10 +113,20 @@ export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefil
 }
 
 /** Typed Day / Month / Year. The day is optional (month only). Emits '' | YYYY-MM | YYYY-MM-DD, '' while incomplete or invalid. */
-function SurgeryDateField({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
+function SurgeryDateField({
+  value,
+  onChange,
+  onInvalid,
+}: {
+  value: string;
+  onChange: (iso: string) => void;
+  /** True while month and year are filled but the date does not exist (31/02, month 13). */
+  onInvalid?: (invalid: boolean) => void;
+}) {
   const split = (v: string) => {
     const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(v);
-    return m ? { d: m[3] ?? '', m: m[2], y: m[1] } : { d: '', m: '', y: '' };
+    if (m) return { d: m[3] ?? '', m: m[2], y: m[1] };
+    return /^\d{4}$/.test(v) ? { d: '', m: '', y: v } : { d: '', m: '', y: '' };
   };
   const [parts, setParts] = useState(() => split(value));
   const monthRef = useRef<HTMLInputElement>(null);
@@ -114,7 +137,9 @@ function SurgeryDateField({ value, onChange }: { value: string; onChange: (iso: 
     setParts(next);
     const base = next.y.length === 4 && next.m ? `${next.y}-${next.m.padStart(2, '0')}` : '';
     const iso = base && next.d ? `${base}-${next.d.padStart(2, '0')}` : base;
-    onChange(iso && parseSurgeryDate(iso) ? iso : '');
+    const ok = Boolean(iso && parseSurgeryDate(iso));
+    onInvalid?.(Boolean(iso) && !ok);
+    onChange(ok ? iso : '');
   }
   const box = `${inputCls} text-center font-num`;
   return (
@@ -256,6 +281,7 @@ function SheetBody({
   const [statusPick, setStatusPick] = useState<PathwayStatus | null>(existing?.status ?? null);
   const [side, setSide] = useState<Side | ''>(initial.side);
   const [surgeryDate, setSurgeryDate] = useState(initial.surgeryDate);
+  const [dateInvalid, setDateInvalid] = useState(false);
   const [graft, setGraft] = useState<Graft | ''>(initial.graft);
   const [procedures, setProcedures] = useState<OtherProcedure[]>(initial.procedures);
   const [surgeon, setSurgeon] = useState(initial.surgeon);
@@ -263,7 +289,7 @@ function SheetBody({
   const [picking, setPicking] = useState(false);
 
   const nonop = kind === 'nonop';
-  const status: PathwayStatus = nonop ? 'active' : (statusPick ?? defaultStatus(surgeryDate, kind, today));
+  const status: PathwayStatus = nonop ? 'active' : (statusPick ?? defaultStatus(surgeryDate, kind, today, !existing && initial.postOpEvidence));
   const suggested = suggestedStartPhase(surgeryDate, kind, today);
   // Post-op with no usable date still starts in recovery, not pre-op.
   const autoPhase: PhaseNumber = status === 'planned_surgery' ? 0 : suggested === 0 ? 1 : suggested;
@@ -285,7 +311,7 @@ function SheetBody({
       ...(!nonop && surgeon.trim() ? { surgeon: surgeon.trim() } : {}),
       phase,
       templateVersion: ACL_TEMPLATE_V1,
-      attachedAt: new Date().toISOString(),
+      attachedAt: existing?.attachedAt ?? new Date().toISOString(),
       ...(existing?.milestones ? { milestones: existing.milestones } : {}),
       ...(existing?.events ? { events: existing.events } : {}),
     };
@@ -302,7 +328,7 @@ function SheetBody({
           <Button type="button" className="btn btn-secondary" onClick={onClose}>
             Not now
           </Button>
-          <Button type="button" className="btn btn-primary" disabled={!side} onClick={confirm}>
+          <Button type="button" className="btn btn-primary" disabled={!side || dateInvalid} onClick={confirm}>
             {`Confirm: start at phase ${phase}`}
           </Button>
         </>
@@ -343,12 +369,18 @@ function SheetBody({
           <>
             <Group label="Surgery date" hint={ago ?? 'Day can be left blank (month only).'}>
               <SurgeryDateField
-                value={surgeryDate}
+                value={surgeryDate || initial.surgeryYear}
+                onInvalid={setDateInvalid}
                 onChange={(d) => {
                   setSurgeryDate(d);
                   setPhasePick(null);
                 }}
               />
+              {dateInvalid && (
+                <p role="alert" className="mt-1 text-xs text-[var(--rust-text)]">
+                  Not a valid date
+                </p>
+              )}
             </Group>
             <Group label="Graft">
               <Chips label="Graft" options={GRAFTS} value={graft} onPick={(g) => setGraft(graft === g ? '' : g)} />

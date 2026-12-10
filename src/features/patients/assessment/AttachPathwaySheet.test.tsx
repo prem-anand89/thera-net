@@ -109,4 +109,42 @@ describe('AttachPathwaySheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 2' }));
     expect(onConfirm.mock.calls[0][0].phase).toBe(2);
   });
+
+  it('year-only History surgery defaults to post-op, phase 1, and prefills the Year box', () => {
+    const p = emptyPayloadV14();
+    p.history.surgeries = [{ procedure: 'ACL reconstruction', date: '2025', side: 'Right' } as never];
+    const { onConfirm } = setup(p);
+    expect(pressed('Post-op')).toBe('true');
+    expect((screen.getByLabelText('Year') as HTMLInputElement).value).toBe('2025');
+    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase 1/ }));
+    expect(onConfirm.mock.calls[0][0].status).toBe('active');
+  });
+
+  it('a brand-new attach with no surgery evidence and no date stays planned', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.presentingProblem = 'ACL tear';
+    setup(p);
+    expect(pressed('Planned surgery')).toBe('true');
+  });
+
+  it('Edit keeps the original attachedAt', () => {
+    const p = aclPayload();
+    p.pathway = { kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1', attachedAt: '2026-10-01T00:00:00.000Z' };
+    const { onConfirm } = setup(p);
+    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase/ }));
+    expect(onConfirm.mock.calls[0][0].attachedAt).toBe('2026-10-01T00:00:00.000Z');
+  });
+
+  it('an impossible date shows Not a valid date and disables Confirm', () => {
+    setup(aclPayload({ postSurgical: { procedure: 'ACL' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Right' }));
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '31' } });
+    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '02' } });
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2026' } });
+    expect(screen.getByRole('alert').textContent).toContain('Not a valid date');
+    expect((screen.getByRole('button', { name: /Confirm: start at phase/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '28' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByRole('button', { name: /Confirm: start at phase/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
 });

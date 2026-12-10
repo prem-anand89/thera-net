@@ -161,7 +161,7 @@ export function unlockedPacksDetailed(
   if (previous) {
     // Re-assessment: the same packs as last time (what last time dismissed stays gone).
     const last = compute(previous, patient, aclOn);
-    for (const pk of last.packs.filter((x) => !(previous.packsDismissed ?? []).some((d) => d === x.id || d === packKey(x)))) {
+    for (const pk of last.packs.filter((x) => x.id !== 'checkup' && !(previous.packsDismissed ?? []).some((d) => d === x.id || d === packKey(x)))) {
       if (!packs.some((x) => x.id === pk.id && x.region === pk.region)) {
         packs.push({ ...pk, reason: 'Same as last time' });
       }

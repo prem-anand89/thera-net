@@ -113,6 +113,15 @@ describe('unlockedPacks edge cases', () => {
   });
 });
 
+describe('checkup pack is per visit', () => {
+  it('is not carried over from the previous assessment', () => {
+    const prev = { chiefComplaint: {}, checkup: true } as never;
+    const r = unlockedPacks({ chiefComplaint: {} } as never, null, prev, { aclEnabled: true });
+    expect(r.some((p) => p.id === 'checkup')).toBe(false);
+    expect(unlockedPacks({ chiefComplaint: {}, checkup: true } as never, null, null, { aclEnabled: true }).some((p) => p.id === 'checkup')).toBe(true);
+  });
+});
+
 describe('pathway helpers', () => {
   const today = '2026-12-10';
   it('suggestedStartPhase', () => {
@@ -133,6 +142,8 @@ describe('pathway helpers', () => {
     expect(defaultStatus('2026-12-10', 'aclr', today)).toBe('active');
     expect(defaultStatus(undefined, 'aclr', today)).toBe('planned_surgery');
     expect(defaultStatus(undefined, 'nonop', today)).toBe('active');
+    expect(defaultStatus(undefined, 'aclr', today, true)).toBe('active'); // past surgery, no usable date
+    expect(defaultStatus('2027-01-15', 'aclr', today, true)).toBe('planned_surgery');
   });
 
   it('dismisses one region by its key, or all regions by the bare id', () => {

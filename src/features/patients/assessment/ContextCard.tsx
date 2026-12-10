@@ -1,6 +1,7 @@
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { athleteLine, type AthleteProfile } from '@/domain/athleteProfile';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { packKey, unlockedPacks, type PacksPatient, type UnlockedPack } from '@/domain/sports/packs';
 import { useUndoRemove } from './AssessmentRefinements';
 
@@ -42,6 +43,8 @@ export function ContextCard({
   onAttachPathway?: () => void;
 }) {
   const notifyRemove = useUndoRemove();
+  // Part of the sports beta: a general physio sees no change until the owner signs it off.
+  if (!isAclPathwayEnabled()) return null;
   const packs = unlockedPacks(payload, patient, previous);
   if (packs.length === 0) return null;
 
@@ -81,6 +84,8 @@ export function ContextCard({
           const note = pack.suggested ? 'suggested' : QUIET_REASONS.has(pack.reason) ? null : pack.reason;
           const acceptable = pack.id === 'pathway' && pack.suggested && !readOnly && Boolean(onAttachPathway);
           const editable = pack.id === 'pathway' && !pack.suggested && !readOnly && Boolean(onAttachPathway);
+          // An attached pathway is changed with Edit; the check-up is turned off with "There is a problem".
+          const removable = !readOnly && !(pack.id === 'checkup' || (pack.id === 'pathway' && !pack.suggested));
           const body = (
             <>
               <span>{label}</span>
@@ -117,7 +122,7 @@ export function ContextCard({
                     Edit
                   </Button>
                 )}
-                {!readOnly && (
+                {removable && (
                   <Button
                     type="button"
                     aria-label={`Remove ${label}`}

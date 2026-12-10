@@ -115,4 +115,38 @@ describe('ContextCard pathway edit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit the pathway' }));
     expect(onAttach).toHaveBeenCalled();
   });
+
+  it('an attached pathway chip has no remove cross', () => {
+    const attached = {
+      ...withKnee(),
+      pathway: { kind: 'aclr' as const, status: 'active' as const, side: 'R' as const, phase: 2 as const, templateVersion: 'aclTemplate@1', attachedAt: '2026-12-01T00:00:00Z' },
+    };
+    render(<Harness initial={attached} patient={{}} />);
+    expect(screen.queryByRole('button', { name: 'Remove ACL pathway' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove Knee' })).toBeTruthy();
+  });
+});
+
+describe('Sports beta switch off', () => {
+  it('Context card renders nothing and the check-up chip is hidden', () => {
+    setAclPathwayEnabled(false);
+    render(<Harness initial={withKnee()} patient={footballer} />);
+    expect(screen.queryByTestId('context-card')).toBeNull();
+    cleanup();
+    function Cc({ initial }: { initial: AssessmentPayloadV14 }) {
+      const [payload, setPayload] = useState(initial);
+      return <ChiefComplaintSection payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />;
+    }
+    render(<Cc initial={emptyPayloadV14()} />);
+    expect(screen.queryByRole('button', { name: 'No problem: check-up' })).toBeNull();
+    cleanup();
+    render(<Cc initial={{ ...emptyPayloadV14(), checkup: true }} />);
+    expect(screen.getByTestId('checkup-card')).toBeTruthy();
+  });
+
+  it('the check-up chip has no remove cross', () => {
+    render(<Harness initial={{ ...emptyPayloadV14(), checkup: true }} patient={{}} />);
+    expect(screen.getByTestId('context-chip-checkup')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove Check-up' })).toBeNull();
+  });
 });

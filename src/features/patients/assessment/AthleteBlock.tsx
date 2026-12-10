@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import {
   ATHLETE_NUMBER_RANGES,
@@ -29,6 +29,13 @@ const SEASON_LABELS: Record<SeasonPhase, string> = {
   in_season: 'In season',
   post_season: 'Post season',
 };
+
+/** YYYY-MM-DD with a 4-digit year that is a real calendar day. */
+function isRealIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 
 type DraftKey = 'sport' | 'position' | 'targetName' | 'targetDate' | AthleteNumberKey;
 type Draft = Record<DraftKey, string>;
@@ -93,29 +100,48 @@ export function AthleteBlock({
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // The latest profile we have committed (updated synchronously, before the save resolves), so two quick edits
+  // (blur plus a chip tap fire together on touch) each build on the other instead of on the last-rendered copy.
+  const latestRef = useRef<AthleteProfile | null>(live);
+  const pendingRef = useRef(0);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+
   // The patient record can change under us (front desk edit, or our own save): follow it.
   useEffect(() => {
     setDraft(draftFrom(shown));
     setErrors({});
+    if (pendingRef.current === 0) latestRef.current = live;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownKey]);
 
-  if (!unlocked || !shown || !patient) return null;
+  // Editable: needs the live Sport pack. Read-only: the note's own snapshot is shown whatever the patient does now.
+  if ((!readOnly && !unlocked) || !shown) return null;
   const base: AthleteProfile = shown;
+  const current = (): AthleteProfile => latestRef.current ?? base;
 
-  async function commit(next: AthleteProfile) {
+  /** `build` receives the latest committed profile and returns the next one; saves run one after another. */
+  function commit(build: (cur: AthleteProfile) => AthleteProfile) {
     if (readOnly || !patient) return;
-    const clean = compact(next);
-    if (sameAthleteProfile(clean, live)) return;
+    const patientId = patient.id;
+    const prior = latestRef.current;
+    const clean = compact(build(current()));
+    if (sameAthleteProfile(clean, prior)) return;
+    latestRef.current = clean;
+    pendingRef.current += 1;
     setSaveError(null);
-    try {
-      await patientService.update(patient.id, { athleteProfile: clean });
-      onChange((prev) => ({ ...prev, athleteSnapshot: clean }));
-      setSaved(true);
-    } catch (e) {
-      setSaved(false);
-      setSaveError(toFriendlyMessage(e));
-    }
+    queueRef.current = queueRef.current.then(async () => {
+      try {
+        await patientService.update(patientId, { athleteProfile: clean });
+        onChange((prev) => ({ ...prev, athleteSnapshot: clean }));
+        setSaved(true);
+      } catch (e) {
+        if (latestRef.current === clean) latestRef.current = prior;
+        setSaved(false);
+        setSaveError(toFriendlyMessage(e));
+      } finally {
+        pendingRef.current -= 1;
+      }
+    });
   }
 
   function setErr(key: DraftKey, msg?: string) {
@@ -133,14 +159,16 @@ export function AthleteBlock({
       return;
     }
     setErr('sport');
-    void commit({ ...base, sport });
+    commit((cur) => ({ ...cur, sport }));
   }
 
   function savePosition() {
     const position = draft.position.trim().slice(0, POSITION_MAX_LENGTH);
-    const { position: _old, ...rest } = base;
-    void _old;
-    void commit({ ...rest, ...(position ? { position } : {}) });
+    commit((cur) => {
+      const { position: _old, ...rest } = cur;
+      void _old;
+      return { ...rest, ...(position ? { position } : {}) };
+    });
   }
 
   function saveNumber(key: AthleteNumberKey) {
@@ -150,26 +178,36 @@ export function AthleteBlock({
       return;
     }
     setErr(key);
-    const { [key]: _old, ...rest } = base;
-    void _old;
-    void commit({ ...rest, ...(parsed.value !== undefined ? { [key]: parsed.value } : {}) } as AthleteProfile);
+    commit((cur) => {
+      const { [key]: _old, ...rest } = cur;
+      void _old;
+      return { ...rest, ...(parsed.value !== undefined ? { [key]: parsed.value } : {}) } as AthleteProfile;
+    });
   }
 
   function saveTarget(nextName: string, nextDate: string) {
     const name = nextName.trim().slice(0, TARGET_EVENT_NAME_MAX);
-    const { targetEvent: _old, ...rest } = base;
-    void _old;
+    if (nextDate && !isRealIsoDate(nextDate)) {
+      setErr('targetDate', 'Enter a valid date (day, month and a 4-digit year).');
+      return;
+    }
+    setErr('targetDate');
+    const dropTarget = (cur: AthleteProfile) => {
+      const { targetEvent: _old, ...rest } = cur;
+      void _old;
+      return rest;
+    };
     if (!name) {
       if (nextDate) {
         setErr('targetName', 'Add the event name to save its date.');
         return;
       }
       setErr('targetName');
-      void commit(rest);
+      commit(dropTarget);
       return;
     }
     setErr('targetName');
-    void commit({ ...rest, targetEvent: { name, ...(nextDate ? { date: nextDate } : {}) } });
+    commit((cur) => ({ ...dropTarget(cur), targetEvent: { name, ...(nextDate ? { date: nextDate } : {}) } }));
   }
 
   const dis = readOnly;
@@ -207,7 +245,7 @@ export function AthleteBlock({
         <FieldRow label="Level">
           <div role="group" aria-label="Level" className="flex flex-wrap gap-1.5">
             {SPORT_LEVELS.map((lvl) => (
-              <ChipButton key={lvl} selected={base.level === lvl} disabled={dis} onClick={() => void commit({ ...base, level: lvl })}>
+              <ChipButton key={lvl} selected={base.level === lvl} disabled={dis} onClick={() => commit((cur) => ({ ...cur, level: lvl }))}>
                 {SPORT_LEVEL_LABELS[lvl]}
               </ChipButton>
             ))}
@@ -224,9 +262,11 @@ export function AthleteBlock({
                 selected={base.legDominance === leg}
                 disabled={dis}
                 onClick={() => {
-                  const { legDominance: _old, ...rest } = base;
-                  void _old;
-                  void commit(base.legDominance === leg ? rest : { ...rest, legDominance: leg });
+                  commit((cur) => {
+                    const { legDominance: _old, ...rest } = cur;
+                    void _old;
+                    return cur.legDominance === leg ? rest : { ...rest, legDominance: leg };
+                  });
                 }}
               >
                 {LEG_LABELS[leg]}
@@ -242,9 +282,11 @@ export function AthleteBlock({
                 selected={base.seasonPhase === ph}
                 disabled={dis}
                 onClick={() => {
-                  const { seasonPhase: _old, ...rest } = base;
-                  void _old;
-                  void commit(base.seasonPhase === ph ? rest : { ...rest, seasonPhase: ph });
+                  commit((cur) => {
+                    const { seasonPhase: _old, ...rest } = cur;
+                    void _old;
+                    return cur.seasonPhase === ph ? rest : { ...rest, seasonPhase: ph };
+                  });
                 }}
               >
                 {SEASON_LABELS[ph]}
@@ -274,6 +316,7 @@ export function AthleteBlock({
             />
           </div>
           {errLine('targetName')}
+          {errLine('targetDate')}
         </FieldRow>
         {NUMBER_FIELDS.map((f) => (
           <FieldRow key={f.key} label={f.label} htmlFor={fid(f.key)}>

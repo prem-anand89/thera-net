@@ -61,14 +61,17 @@ export function suggestedStartPhase(
 
 /**
  * Default status for the attach sheet: non-operative is active; a future (or missing) surgery date is
- * planned surgery; a past date is active (post-op).
+ * planned surgery (unless the note shows past surgery with no usable date, then post-op); a past date is active (post-op).
  */
 export function defaultStatus(
   surgeryDate: string | undefined | null,
   kind: PathwayKind,
   today: string,
+  /** The note shows surgery already happened (a History row or the complaint's post-surgical block) but gives no usable date. */
+  postOpEvidence = false,
 ): PathwayStatus {
   if (kind === 'nonop') return 'active';
   const ahead = surgeryIsAhead(surgeryDate, today);
-  return ahead === null || ahead ? 'planned_surgery' : 'active';
+  if (ahead === null) return postOpEvidence ? 'active' : 'planned_surgery';
+  return ahead ? 'planned_surgery' : 'active';
 }

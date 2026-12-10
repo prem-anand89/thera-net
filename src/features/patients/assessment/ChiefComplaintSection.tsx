@@ -88,6 +88,7 @@ import { ComplaintAreaPicker, RadiatesToRow } from './ComplaintAreaPicker';
 import { DurationInput, FIRST_STARTED_UNITS } from './DurationInput';
 import { PartialDateLine } from './PartialDateLine';
 import { OutcomeMeasuresBlock } from './OutcomeMeasuresBlock';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { CheckupCard, CheckupChoice } from './CheckupCard';
 
 /** Side choices: a midline main area (spine, head, trunk) also offers Central. */
@@ -593,7 +594,7 @@ export function ChiefComplaintSection({
 
   return (
     <div onKeyDown={handleNumberEnterNav}>
-      {!readOnly && <CheckupChoice onChange={onChange} />}
+      {!readOnly && isAclPathwayEnabled() && <CheckupChoice onChange={onChange} />}
       {/* Re-assessment carry-forward summary (plain area, not a box, followed by a rule) */}
       {carried && (
         <div

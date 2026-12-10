@@ -555,7 +555,8 @@ export function useAssessmentEditor({
       if (explicit && isFinishing) {
         const hasRegion = Boolean(payload.chiefComplaint.anatomicalRegion || payload.chiefComplaint.complaintAreas?.length);
         const hasSystemic = Boolean(payload.chiefComplaint.systemicSymptoms?.length);
-        if (!hasRegion && !hasSystemic) {
+        // A check-up note has no presenting problem by design.
+        if (!payload.checkup && !hasRegion && !hasSystemic) {
           setError('Select a complaint area (or a systemic complaint) before completing.');
           return false;
         }

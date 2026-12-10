@@ -58,6 +58,8 @@ export function buildFreshAssessment(opts: {
       payload.historyCarried = { from, confirmed: false };
     }
     if (mode === 'followup') {
+      // The attached pathway (attachedAt, milestones, events, last confirmed phase) continues into the new visit.
+      if (previous.pathway) payload.pathway = structuredClone(previous.pathway);
       const carried = carryOutcomes(previous.outcomes);
       if (carried.length) payload.outcomes = carried;
       if (hasCarriableComplaint(previous.chiefComplaint)) {

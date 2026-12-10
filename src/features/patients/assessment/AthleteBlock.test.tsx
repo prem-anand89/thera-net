@@ -71,7 +71,7 @@ describe('AthleteBlock', () => {
     fireEvent.change(shank, { target: { value: '42.5' } });
     fireEvent.blur(shank);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
-    expect(updateMock.mock.calls[1][1]).toEqual({ athleteProfile: { ...footballer, shankLengthCm: 42.5 } });
+    expect(updateMock.mock.calls[1][1]).toEqual({ athleteProfile: { ...footballer, legDominance: 'left', shankLengthCm: 42.5 } });
     expect(await screen.findByText('Saved to the patient')).toBeTruthy();
   });
 
@@ -105,5 +105,35 @@ describe('AthleteBlock', () => {
   it('a read-only note without a snapshot shows nothing', () => {
     render(<Harness profile={footballer} readOnly />);
     expect(screen.queryByTestId('athlete-block')).toBeNull();
+  });
+
+  it('a typed field and an immediate chip tap both survive (saves build on the latest profile)', async () => {
+    let release: (() => void) | undefined;
+    updateMock.mockImplementationOnce(() => new Promise((res) => { release = () => res({}); }));
+    render(<Harness profile={footballer} />);
+    const shank = screen.getByLabelText('Shank length (cm)');
+    fireEvent.change(shank, { target: { value: '38' } });
+    fireEvent.blur(shank);
+    fireEvent.click(screen.getByRole('button', { name: 'Club' }));
+    await waitFor(() => expect(release).toBeDefined());
+    release?.();
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    const last = updateMock.mock.calls[1][1] as { athleteProfile: AthleteProfile };
+    expect(last.athleteProfile).toMatchObject({ shankLengthCm: 38, level: 'club' });
+  });
+
+  it('refuses a long-year target date', () => {
+    render(<Harness profile={footballer} />);
+    fireEvent.change(screen.getByLabelText('Target event'), { target: { value: 'Final' } });
+    fireEvent.change(screen.getByLabelText('Target event date'), { target: { value: '12345-01-01' } });
+    expect(screen.getByRole('alert').textContent).toContain('valid date');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('read-only shows the note snapshot even when the patient no longer has a sport', () => {
+    const initial = { ...emptyPayloadV14(), athleteSnapshot: footballer };
+    render(<Harness profile={null} readOnly initial={initial} />);
+    expect(screen.getByTestId('athlete-block')).toBeTruthy();
+    expect((screen.getByLabelText('Sport') as HTMLInputElement).value).toBe('Football');
   });
 });

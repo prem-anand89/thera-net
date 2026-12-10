@@ -127,4 +127,17 @@ describe('buildFreshAssessment — lenses (C6)', () => {
     const re = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
     expect(re.payload.lenses).toEqual({ msk: true, neuro: false, cardio: false, internal: false });
   });
+
+  it('a re-assessment carries the attached pathway forward (a first assessment does not)', () => {
+    const prev = withHistory();
+    prev.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1',
+      attachedAt: '2026-10-01T00:00:00.000Z', surgeryDate: '2026-09-01',
+    };
+    const n = note('a', '2026-11-01T09:00:00Z', prev);
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: n });
+    expect(r.payload.pathway).toEqual(prev.pathway);
+    expect(r.payload.pathway).not.toBe(prev.pathway);
+    expect(buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: n }).payload.pathway).toBeUndefined();
+  });
 });
