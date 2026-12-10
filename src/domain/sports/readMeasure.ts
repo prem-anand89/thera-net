@@ -39,6 +39,11 @@ export interface SideReading {
   landing?: LandingEntry;
 }
 
+/** True when the leg holds a measured number (a landing-only leg, or a graded rating, does not). */
+export function hasNumber(s: SideReading | undefined): s is SideReading {
+  return !!s && s.trials.length > 0;
+}
+
 export type ReadingSource = 'card' | 'test_row' | 'session_pin' | 'external';
 
 export interface MeasureReading {
@@ -89,11 +94,21 @@ function num(x: unknown): number | undefined {
   }
   return undefined;
 }
-/** A typed figure with a unit ("151 cm"): the leading number. Only for session-note entries, which are free text. */
-function numLoose(x: unknown): number | undefined {
+/**
+ * A typed figure with an optional unit ("151 cm", "3.2s", "12,5", "1,430"): the WHOLE field must read as one
+ * number plus an optional unit, else it is unreadable (never a leading digit of something else, so "1:45" or
+ * "4/5" give nothing). One comma between digits with 1 to 2 digits after it is a decimal ("12,5" is 12.5);
+ * a comma followed by exactly three digits is a thousands separator ("1,430" is 1430). Session-note entries only.
+ */
+export function numLoose(x: unknown): number | undefined {
   if (typeof x !== 'string') return undefined;
-  const m = /^\s*(-?\d+(?:\.\d+)?)\b/.exec(x);
-  return m ? Number(m[1]) : undefined;
+  const m = /^\s*(-?[\d.,]+)\s*[a-z°%/]*\s*$/i.exec(x);
+  if (!m) return undefined;
+  const t = m[1]!;
+  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  if (/^-?\d+,\d{1,2}$/.test(t)) return Number(t.replace(',', '.'));
+  if (/^-?\d{1,3}(,\d{3})+$/.test(t)) return Number(t.replace(/,/g, ''));
+  return undefined;
 }
 function str(x: unknown): string | undefined {
   return typeof x === 'string' && x.trim() !== '' ? x.trim() : undefined;
@@ -336,6 +351,7 @@ function readSideEntry(raw: unknown, row: Rec, landingRaw: unknown): SideReading
     ...(unit ? { unit } : {}),
   });
   const landing = landingFrom(landingRaw);
+  // A landing rating alone is not a number: `trials` stays empty, and the LSI / baseline code treats such a leg as missing.
   if (!sr) return landing ? { value: 0, peak: 0, trials: [], landing, ...(tool ? { tool } : {}) } : undefined;
   return landing ? { ...sr, landing } : sr;
 }
@@ -389,6 +405,8 @@ function readSessionPins(payload: Rec, measureId: string, date: string): Measure
     if (!isRec(raw)) continue;
     const id = str(raw.measureId) ?? str(raw.findingId);
     if (id !== measureId) continue;
+    // A carried value is last visit's figure, not a new measurement.
+    if (raw.carried === true) continue;
     const unit = str(raw.unit);
     const mk = (x: unknown): SideReading | undefined => {
       const v = num(x) ?? numLoose(x);

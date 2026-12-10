@@ -759,8 +759,12 @@ export function useAssessmentEditor({
     const visitDates = new Map<string, string>();
     for (const v of episodeVisits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
     const exceptId = persistedNoteId ?? existingNote?.id;
-    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates }).filter((e) => e.note.id !== exceptId);
-  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote]);
+    // Only notes before this one (same rule as the session editor): a note dated later must not feed "last" or the baseline.
+    const updatedAt = existingNote?.updatedAt ?? '\uffff';
+    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates }).filter(
+      (e) => e.note.id !== exceptId && (e.date < fmVisitDate || (e.date === fmVisitDate && e.note.updatedAt < updatedAt)),
+    );
+  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, fmVisitDate]);
 
   return {
     ready,

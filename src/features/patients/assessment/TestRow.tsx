@@ -119,6 +119,7 @@ export function TestRow(props: TestRowProps) {
     setSlots(next);
     const base: TestRowV14 = { ...row, ...patch };
     delete base.right; delete base.left; delete base.value;
+    // Trials are stored in the order typed with blank slots left out (the reader ignores gaps anyway), so on reload they fill the first boxes.
     const r = numbers(next.R); const l = numbers(next.L);
     const v = parse(next.V);
     const out: TestRowV14 = {
@@ -289,7 +290,7 @@ export function TestRow(props: TestRowProps) {
             </span>
           )}
           {last && last.lsi !== null && <span className="text-xs text-[var(--muted)]">last {fmt(last.lsi)}%</span>}
-          {summary?.weight.source === 'missing' && summary && entry.unit === 'N' && (
+          {tested && summary?.weight.source === 'missing' && ['n', 'kg', 'lb'].includes((row.unit ?? entry.unit).toLowerCase()) && (
             <span className="text-xs text-[var(--amber-strong)]">no body weight for per-kg</span>
           )}
         </div>

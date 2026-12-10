@@ -591,6 +591,18 @@ describe('useAssessmentEditor review fixes', () => {
     expect(saveAssessmentV14Mock.mock.calls.at(-1)![2]).toBe('completed');
   });
 
+  it('battery episode notes only include notes before the open one (a later-dated note is not "last" or baseline)', async () => {
+    const done = (id: string, date: string) =>
+      ({
+        id, patientId: 'p1', enrollmentId: 'enr-1', status: 'completed', noteMode: 'followup',
+        updatedAt: `${date}T10:00:00Z`, assessmentPayload: { clinicalDate: date, objective: { tests: [] } },
+      }) as unknown as ConsultationNote;
+    mockPatientNotes = [done('n-old', '2020-01-01'), done('n-future', '2099-01-01')];
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    await waitFor(() => expect(lastEditor!.episodeBatteryNotes.map((e) => e.note.id)).toEqual(['n-old']));
+  });
+
   it('completing stores the athlete profile as athleteSnapshot in the note', async () => {
     mockPatientRow = { athleteProfile: { sport: 'Football', level: 'state', legDominance: 'left' } };
     render(<Harness />);

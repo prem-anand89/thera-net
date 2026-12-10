@@ -2,7 +2,7 @@
  * Derived numbers: mean / peak of trials, limb symmetry index (LSI), LSI against the healthy
  * baseline, per-kg values, the like-with-like rule and the upper (>110%) flag. Pure.
  */
-import type { MeasureReading, SideReading } from './readMeasure';
+import { hasNumber, type MeasureReading, type SideReading } from './readMeasure';
 import type { Side } from './types';
 import { daysBetween, parseSurgeryDate } from './time';
 
@@ -55,7 +55,7 @@ function pct(n: number, d: number): number {
 export function lsiOf(reading: MeasureReading, involved: Side): LsiResult {
   const inv = sideOf(reading, involved);
   const uninv = sideOf(reading, otherSide(involved));
-  if (!inv || !uninv) return { lsi: null, status: 'one_leg_missing', upperFlag: false };
+  if (!hasNumber(inv) || !hasNumber(uninv)) return { lsi: null, status: 'one_leg_missing', upperFlag: false };
   const like = likeWithLike(inv, uninv);
   if (like !== 'ok') return { lsi: null, status: like, upperFlag: false };
   if (uninv.value <= 0) return { lsi: null, status: 'zero_uninvolved', upperFlag: false };
@@ -71,27 +71,29 @@ export interface Baseline {
 }
 
 /**
- * Healthy baseline = the UNINVOLVED leg's earlier result (pre-op or a pre-season screen). With a
- * surgery date, only readings before it count (the latest of them); without one, the earliest
- * reading is used. `readings` are the same measure from different notes.
+ * Healthy baseline = the UNINVOLVED leg's latest result BEFORE the surgery date (pre-op). Without a
+ * parseable surgery date there is nothing to anchor "before the injury" to, so there is no baseline
+ * (a non-op or sport-pack episode compares with the other leg only, rather than guessing an old reading).
+ * `readings` are the same measure from different notes.
  */
 export function baselineFrom(
   readings: MeasureReading[], involved: Side, surgeryDate?: string | null,
 ): Baseline | null {
   const sx = parseSurgeryDate(surgeryDate)?.date;
+  if (!sx) return null;
   const candidates = readings
-    .filter((r) => !r.fatigued && sideOf(r, otherSide(involved)))
-    .filter((r) => (sx ? r.date < sx : true))
+    .filter((r) => !r.fatigued && hasNumber(sideOf(r, otherSide(involved))))
+    .filter((r) => r.date < sx)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (candidates.length === 0) return null;
-  const pick = sx ? candidates[candidates.length - 1]! : candidates[0]!;
+  const pick = candidates[candidates.length - 1]!;
   return { side: sideOf(pick, otherSide(involved))!, date: pick.date, ...(pick.noteId ? { noteId: pick.noteId } : {}) };
 }
 
 /** Involved leg today as a percent of the healthy baseline; null without a baseline or if not like-with-like. */
 export function lsiVsBaseline(reading: MeasureReading, involved: Side, baseline: Baseline | null): number | null {
   const inv = sideOf(reading, involved);
-  if (!inv || !baseline || baseline.side.value <= 0) return null;
+  if (!hasNumber(inv) || !baseline || baseline.side.value <= 0) return null;
   if (likeWithLike(inv, baseline.side) !== 'ok') return null;
   return pct(inv.value, baseline.side.value);
 }

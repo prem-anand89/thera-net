@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
+import { clinicToday } from '@/domain/clinicRegion';
 import type { AssessmentPayloadV14, TestRowV14 } from '@/domain/assessment/payload';
 import { phaseDef } from '@/domain/sports/aclTemplate';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
@@ -7,12 +8,14 @@ import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { summariseReading } from '@/domain/sports/derive';
 import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
+import { measureDef } from '@/domain/sports/measures';
 import { readMeasure } from '@/domain/sports/readMeasure';
 import {
   BATTERY_GROUPS, libraryEntry, searchLibrary, testName, TEST_LIBRARY, type TestLibraryEntry,
 } from '@/domain/sports/testLibrary';
 import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
+import { useUndoRemove } from './AssessmentRefinements';
 import { rowHasData, TestRow } from './TestRow';
 
 const MEASURED_BY_KEY = 'theranet:battery-measured-by';
@@ -68,7 +71,9 @@ export function BatteryBlock(props: BatteryBlockProps) {
 }
 
 function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }: BatteryBlockProps) {
-  const date = today ?? new Date().toISOString().slice(0, 10);
+  // The page always passes the clinic's today; the fallback is still the clinic's day, never the device's UTC day.
+  const date = today ?? clinicToday({});
+  const notifyRemove = useUndoRemove();
   const stored = useMemo(() => payload.objective.tests ?? [], [payload.objective.tests]);
   const pathway = payload.pathway;
 
@@ -147,11 +152,28 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
   }
 
   function removeRow(k: string) {
+    const storedIdx = stored.findIndex((r) => keyOf(r) === k);
+    const removedStored = storedIdx >= 0 ? stored[storedIdx] : undefined;
+    const removedDraft = drafts[k];
+    const wasOpened = opened.includes(k);
     setOpened((o) => o.filter((x) => x !== k));
     setDrafts((d) => {
       return without(d, k);
     });
     mutateTests((tests) => tests.filter((r) => keyOf(r) !== k));
+    const [measureId] = k.split('|') as [string];
+    notifyRemove(testName(measureId), () => {
+      if (removedStored) {
+        mutateTests((tests) => {
+          if (tests.some((r) => keyOf(r) === k)) return tests;
+          const copy = [...tests];
+          copy.splice(Math.min(storedIdx, copy.length), 0, removedStored);
+          return copy;
+        });
+      }
+      if (removedDraft) setDrafts((d) => ({ ...d, [k]: removedDraft }));
+      if (wasOpened || removedDraft) setOpened((o) => (o.includes(k) ? o : [...o, k]));
+    });
   }
 
   // Rows on screen: everything stored plus everything opened this session.
@@ -186,12 +208,19 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
     const entry = libraryEntry(measureId)!;
     const note = { id: 'live', updatedAt: date, assessmentPayload: payload as unknown as Record<string, unknown> };
     const reading = readMeasure(note, measureId, { date });
-    const sum = reading && involved ? summariseReading(reading, involved, null, weights) : null;
+    // LSI only for measures scored by LSI; a deficit or range measure (prone hang, ROM, quad lag) shows its R and L figures.
+    const isLsi = measureDef(measureId)?.scoring === 'lsi';
+    const sum = isLsi && reading && involved ? summariseReading(reading, involved, null, weights) : null;
+    const diff =
+      !isLsi && reading?.right && reading.left && measureDef(measureId)?.sides === 'bilateral'
+        ? `R ${reading.right.value} · L ${reading.left.value} ${reading.right.unit ?? ''}`.trim()
+        : null;
     return (
       <li key={measureId} data-testid={`linked-${measureId}`} className="flex flex-wrap items-center gap-x-2 text-sm">
         <span className="font-medium text-[var(--ink)]">{testName(measureId)}</span>
         <span className="text-xs text-[var(--muted)]">from the {entry.linkedCard} card</span>
         {sum?.lsi.lsi != null && <span className="text-xs tabular-nums">LSI {sum.lsi.lsi}%</span>}
+        {diff && <span className="text-xs tabular-nums">{diff}</span>}
         {!reading && <span className="text-xs text-[var(--muted)]">Not tested</span>}
       </li>
     );

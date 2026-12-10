@@ -11,7 +11,7 @@ import { summariseReading } from '@/domain/sports/derive';
 import { latestReading, type EpisodeNote } from '@/domain/sports/episode';
 import { measureDef } from '@/domain/sports/measures';
 import {
-  hasSides, isPerLegTest, isSessionTest, lsiBand, pinMeasureId, sessionEntryLsi,
+  dynamometerUnit, hasSides, isLsiMeasure, isPerLegTest, isSessionTest, lsiBand, pinMeasureId, sessionEntryLsi,
 } from '@/domain/sports/sessionMeasures';
 import { searchLibrary, testName } from '@/domain/sports/testLibrary';
 import type { Side } from '@/domain/sports/types';
@@ -80,9 +80,11 @@ function SidedFields({
   readOnly: boolean;
   onChange: (patch: { right?: string; left?: string }) => void;
 }) {
-  const lsi = entry && involved ? sessionEntryLsi(entry, involved, sports.date) : null;
+  // LSI only for measures scored by LSI; others would show a meaningless percentage.
+  const lsiMeasure = isLsiMeasure(measureId);
+  const lsi = lsiMeasure && entry && involved ? sessionEntryLsi(entry, involved, sports.date) : null;
   const last = latestReading(sports.episode, measureId);
-  const lastSummary = last && involved ? summariseReading(last, involved, null) : null;
+  const lastSummary = lsiMeasure && last && involved ? summariseReading(last, involved, null) : null;
   const sideInput = (side: Side) => {
     const isInv = involved === side;
     const text = side === 'R' ? 'Right' : 'Left';
@@ -112,7 +114,7 @@ function SidedFields({
         {unit && <span className="text-xs text-[var(--muted)]">{unit}</span>}
         {lsi !== null && (
           <span className="font-num inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
-            <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-full ${LSI_DOT[lsiBand(lsi)]}`} />
+            <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-full ${LSI_DOT[lsiBand(Math.round(lsi))]}`} />
             LSI {Math.round(lsi)}%
           </span>
         )}
@@ -138,11 +140,23 @@ function SidedFields({
 function inferUnit(pin: PinnedMeasure): string {
   if (pin.kind === 'rom') return pin.value.includes('cm') ? ' cm' : '°';
   if (pin.kind === 'mmt') {
-    if (pin.value.includes('kg')) return ' kg';
-    if (pin.value.includes('N')) return ' N';
-    return '/5';
+    const u = dynamometerUnit(pin.value);
+    return u ? ` ${u}` : '/5';
   }
   return '';
+}
+
+/** A right / left entry shown without the sports tools (switch off): read-only, so it cannot drift from `value`. */
+function SidedReadOnly({ entry }: { entry: SessionMeasureEntry }) {
+  const u = entry.unit?.trim() ?? '';
+  const fig = (f: string) => (u && !f.toLowerCase().endsWith(u.toLowerCase()) ? `${f} ${u}` : f);
+  return (
+    <div className="font-num text-sm font-semibold text-[var(--ink)]" data-testid="sided-readonly">
+      {[entry.right?.trim() ? `R ${fig(entry.right.trim())}` : '', entry.left?.trim() ? `L ${fig(entry.left.trim())}` : '']
+        .filter(Boolean)
+        .join(' · ')}
+    </div>
+  );
 }
 
 const FUNC_CHIPS = ['Poor', 'Fair', 'Good'] as const;
@@ -240,18 +254,18 @@ export function SessionMeasuresCard({
   /** Typing a leg's figure: `value` follows the involved leg so older display, print and summaries keep working. */
   function withSides(existing: SessionMeasureEntry | undefined, patch: { right?: string; left?: string }) {
     const merged = { right: existing?.right, left: existing?.left, ...patch };
-    return { ...patch, value: sideValue(merged, involved) };
+    return { ...patch, value: sideValue(merged, involved), ...(involved ? { involved } : {}) };
   }
 
   function updateSidedPin(pin: PinnedMeasure, measureId: string, patch: { right?: string; left?: string }) {
     const existing = entryByPin.get(pin.id);
-    upsertMeasure(pin, { measureId, unit: measureDef(measureId)?.unit, ...withSides(existing, patch) });
+    upsertMeasure(pin, { measureId, unit: inferUnit(pin).trim() || undefined, ...withSides(existing, patch) });
   }
 
   function chooseInvolved(side: Side) {
     setChosenSide(side);
     onChangeMeasures(
-      measures.map((m) => (m.measureId && isPerLegTest(m.measureId) && hasSides(m) ? { ...m, value: sideValue(m, side) } : m))
+      measures.map((m) => (m.measureId && isPerLegTest(m.measureId) && hasSides(m) ? { ...m, involved: side, value: sideValue(m, side) } : m))
     );
   }
 
@@ -296,7 +310,12 @@ export function SessionMeasuresCard({
       if (!lastVal) continue;
       const prevSided = prevByPin.get(pin.id);
       const sides = prevSided && hasSides(prevSided)
-        ? { ...(prevSided.measureId ? { measureId: prevSided.measureId } : {}), right: prevSided.right, left: prevSided.left }
+        ? {
+          ...(prevSided.measureId ? { measureId: prevSided.measureId } : {}),
+          ...(prevSided.involved ? { involved: prevSided.involved } : {}),
+          right: prevSided.right,
+          left: prevSided.left,
+        }
         : {};
       const i = indexOf(pin.id);
       if (i >= 0) {
@@ -317,7 +336,12 @@ export function SessionMeasuresCard({
       const key = prev.findingId ?? prev.name;
       if (seen.has(key) || (!prev.value && !hasSides(prev))) continue;
       const sides = hasSides(prev)
-        ? { ...(prev.measureId ? { measureId: prev.measureId } : {}), right: prev.right, left: prev.left }
+        ? {
+            ...(prev.measureId ? { measureId: prev.measureId } : {}),
+            ...(prev.involved ? { involved: prev.involved } : {}),
+            right: prev.right,
+            left: prev.left,
+          }
         : {};
       const i = indexOf(key);
       if (i >= 0) {
@@ -465,7 +489,7 @@ export function SessionMeasuresCard({
                               name={pin.name}
                               entry={entry}
                               involved={involved}
-                              unit={measureDef(sidedId)?.unit ?? ''}
+                              unit={inferUnit(pin).trim()}
                               sports={sports}
                               measureId={sidedId}
                               readOnly={readOnly}
@@ -489,9 +513,20 @@ export function SessionMeasuresCard({
                       </div>
                     );
                   }
+                  if (entry && hasSides(entry)) {
+                    return (
+                      <div
+                        key={pin.id}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3"
+                      >
+                        <div className="mb-1 text-sm font-medium text-[var(--ink)]">★ {pin.name}</div>
+                        <SidedReadOnly entry={entry} />
+                      </div>
+                    );
+                  }
                   const lastStr = lastDisplayFor(pin);
                   const unit = inferUnit(pin);
-                  const isDynamometry = pin.kind === 'mmt' && (unit === ' N' || unit === ' kg');
+                  const isDynamometry = pin.kind === 'mmt' && (unit === ' N' || unit === ' kg' || unit === ' lb');
                   const isMmtGrade = pin.kind === 'mmt' && !isDynamometry;
                   const delta = entry?.value ? formatDelta(entry.value, lastStr, unit) : null;
                   const showAfter = recheckOpen.has(pin.id);
@@ -761,6 +796,28 @@ export function SessionMeasuresCard({
                               </Button>
                             )}
                           </div>
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (m.measureId && hasSides(m)) {
+                    return (
+                      <div key={m.name} className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="mb-1 text-sm font-medium text-[var(--ink)]">{m.name}</div>
+                            <SidedReadOnly entry={m} />
+                          </div>
+                          {!readOnly && (
+                            <Button
+                              type="button"
+                              aria-label={`Remove ${m.name}`}
+                              onClick={() => removeAdHocMeasure(m.name)}
+                              className="px-1.5 text-sm font-bold text-[var(--muted)] hover:text-[var(--rust)]"
+                            >
+                              ×
+                            </Button>
+                          )}
                         </div>
                       </div>
                     );

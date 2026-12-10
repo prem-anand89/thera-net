@@ -106,6 +106,8 @@ export interface SessionMeasureEntry {
   /** Per-leg figures as typed (units in `unit`); `value` stays the headline (the involved-side figure). */
   right?: string;
   left?: string;
+  /** Which leg `value` follows on a right / left entry (set when the entry is created or the involved leg is chosen). */
+  involved?: 'R' | 'L';
   name: string;
   unit?: string;
   value: string;

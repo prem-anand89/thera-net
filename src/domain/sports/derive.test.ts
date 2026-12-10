@@ -78,6 +78,11 @@ describe('baseline', () => {
     expect(s.lsiVsBaseline).toBeNull();
     expect(s.lsi.lsi).toBe(74.6);
   });
+  it('has no baseline without a surgery date to anchor it (no guessing the earliest reading)', () => {
+    expect(baselineFrom([pre], 'R', undefined)).toBeNull();
+    expect(baselineFrom([pre], 'R', null)).toBeNull();
+    expect(baselineFrom([pre], 'R', 'garbage')).toBeNull();
+  });
   it('a month-only surgery date still splits before and after', () => {
     expect(baselineFrom([pre, mid], 'R', '2026-01')!.date).toBe('2025-12-20');
   });

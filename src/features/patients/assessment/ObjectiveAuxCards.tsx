@@ -232,6 +232,7 @@ export function ObjectiveSpecialTestsCard({
     const movedRow: SpecialTestRow = {
       test: key,
       result: unsidedRow.result,
+      ...(unsidedRow.grade ? { grade: unsidedRow.grade } : {}),
       side,
       ...(rowRegion ? { region: rowRegion } : {}),
       ...(unsidedRow.note ? { note: unsidedRow.note } : {}),

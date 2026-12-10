@@ -1062,6 +1062,21 @@ describe('ObjectiveSection (P3 slice 3 part 3)', { timeout: 60_000 }, () => {
     expect(p2.objective.specialTests).toEqual([{ test: 'Hawkins-Kennedy', result: 'Positive' }]);
   });
 
+  it('moving a legacy unsided graded Lachman result to a side keeps its grade', () => {
+    const legacy = emptyPayloadV14();
+    legacy.chiefComplaint.anatomicalRegion = 'Knee';
+    legacy.objective.specialTests = [{ test: "Lachman's", result: 'Positive', grade: '2+', region: 'Knee' }];
+    render(
+      <AssessmentUndoProvider>
+        <Harness initial={legacy} />
+      </AssessmentUndoProvider>,
+    );
+    const chip = screen.getByTestId(/^unassigned-special-test-/);
+    fireEvent.click(within(chip).getByRole('button', { name: /^Move .* to R$/ }));
+    const p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(p.objective.specialTests).toEqual([expect.objectContaining({ side: 'R', result: 'Positive', grade: '2+' })]);
+  });
+
   it('scrolls Objective + Other finding rows and + UMN signs into view with center alignment and focuses custom inputs (P1.4)', () => {
     const scrollSpy = vi.fn();
     Element.prototype.scrollIntoView = scrollSpy;

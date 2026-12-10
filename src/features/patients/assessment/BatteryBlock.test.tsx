@@ -173,6 +173,34 @@ describe('Test row', () => {
   });
 });
 
+describe('Review fixes', () => {
+  it('Remove is undoable: Undo brings the stored row back with its numbers', () => {
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance Right trial 1', '140');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Single hop for distance' }));
+    expect(out().objective.tests).toBeUndefined();
+    fireEvent.click(within(screen.getByTestId('undo-toast')).getByRole('button', { name: 'Undo' }));
+    expect(out().objective.tests).toEqual([
+      expect.objectContaining({ measureId: 'acl.hop.single', right: { trials: [140] } }),
+    ]);
+    expect(screen.getByLabelText('Single hop for distance Right trial 1')).toHaveValue(140);
+  });
+
+  it('a linked deficit measure (prone hang) shows R and L, never an LSI', () => {
+    const p = aclPayload();
+    p.objective.rom = [
+      { movement: 'Knee prone hang', side: 'R', passive: 3, unit: 'cm' },
+      { movement: 'Knee prone hang', side: 'L', passive: 1, unit: 'cm' },
+    ] as never;
+    p.pathway!.phase = 1;
+    render(<Harness initial={p} />);
+    const line = screen.getByTestId('linked-knee.ext.pronehang');
+    expect(line).toHaveTextContent('R 3 · L 1 cm');
+    expect(line.textContent).not.toMatch(/LSI/);
+  });
+});
+
 describe('Old notes', () => {
   it('a note without tests is unchanged by rendering', () => {
     const p = aclPayload();

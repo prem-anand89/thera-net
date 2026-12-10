@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { baselineFrom, lsiOf } from './derive';
 import { noteClinicalDate, readBodyWeight, readMeasure, readMeasures } from './readMeasure';
 import { landing, note, row, tests } from './__fixtures__/aclEpisode';
 
@@ -207,5 +208,44 @@ describe('readMeasure: session pins and robustness', () => {
     expect(readBodyWeight(note('a', '2026-03-01', { generalHealth: { weightKg: 70 } }))).toBe(70);
     expect(readBodyWeight(note('a', '2026-03-01', { vitals: { weightKg: 65 } }))).toBe(65);
     expect(readBodyWeight(note('a', '2026-03-01', {}))).toBeUndefined();
+  });
+
+  it('reads a typed figure only when the whole field is one number with an optional unit', () => {
+    const read = (v: string) => {
+      const n = note('s', '2026-03-05', {
+        kind: 'session', objective: 'x',
+        measures: [{ name: '20 m', measureId: 'speed.sprint20', unit: 's', value: v }],
+      }, { noteMode: 'session' });
+      return readMeasure(n, 'speed.sprint20')?.value;
+    };
+    expect(read('3.2s')).toBe(3.2);
+    expect(read('3.4')).toBe(3.4);
+    expect(read('12,5')).toBe(12.5);
+    expect(read('1,430')).toBe(1430);
+    expect(read('430cm')).toBe(430);
+    expect(read(' 151 cm ')).toBe(151);
+    expect(read('1:45')).toBeUndefined();
+    expect(read('4/5')).toBeUndefined();
+    expect(read('1,43,0')).toBeUndefined();
+    expect(read('about 5')).toBeUndefined();
+  });
+
+  it('ignores a carried pin (last visit figure, not a new measurement)', () => {
+    const n = note('s', '2026-03-05', {
+      kind: 'session', objective: 'x',
+      measures: [{ name: 'Hop', measureId: 'acl.hop.single', unit: 'cm', value: '151', right: '151', left: '168', carried: true }],
+    }, { noteMode: 'session' });
+    expect(readMeasure(n, 'acl.hop.single')).toBeNull();
+  });
+
+  it('gives a landing-only leg no number, so LSI treats it as one leg missing', () => {
+    const n = note('a', '2026-03-01', tests({
+      measureId: 'acl.hop.single', right: { trials: [160] }, left: {}, landing: { R: { quality: 'good' }, L: { quality: 'fair' } },
+    }));
+    const r = readMeasure(n, 'acl.hop.single')!;
+    expect(r.left!.landing!.quality).toBe('fair');
+    expect(r.left!.trials).toEqual([]);
+    expect(lsiOf(r, 'R')).toMatchObject({ lsi: null, status: 'one_leg_missing' });
+    expect(baselineFrom([r], 'R', '2026-06-01')).toBeNull();
   });
 });

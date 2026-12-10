@@ -102,7 +102,9 @@ describe('SessionMeasuresCard', () => {
       setup({ sports: sportsCtx(), measures: [hopEntry], pins: [] });
       expect(screen.queryByRole('button', { name: '+ Add test' })).toBeNull();
       expect(screen.queryByLabelText(/Single hop for distance right/)).toBeNull();
-      expect(screen.getByLabelText('Single hop for distance')).toHaveValue('151');
+      // A right / left entry never turns into an editable one-box row (it would drift from right / left).
+      expect(screen.queryByLabelText('Single hop for distance')).toBeNull();
+      expect(screen.getByTestId('sided-readonly')).toHaveTextContent('R 151 cm · L 168 cm');
     });
 
     it('hides + Add test when there is no sports context even with the switch on', () => {
@@ -127,7 +129,7 @@ describe('SessionMeasuresCard', () => {
       const blank: SessionMeasureEntry = { measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '' };
       const onChange = setup({ sports: sportsCtx(), pins: [], measures: [blank] });
       fireEvent.change(screen.getByLabelText('Single hop for distance right (involved)'), { target: { value: '151' } });
-      expect(onChange.mock.calls[0][0]).toEqual([{ ...blank, right: '151', value: '151', carried: false }]);
+      expect(onChange.mock.calls[0][0]).toEqual([{ ...blank, right: '151', value: '151', involved: 'R', carried: false }]);
     });
 
     it('uses the left figure as the headline when the left leg is involved', () => {
@@ -135,7 +137,7 @@ describe('SessionMeasuresCard', () => {
       const blank: SessionMeasureEntry = { measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '' };
       const onChange = setup({ sports: sportsCtx({ involved: 'L' }), pins: [], measures: [blank] });
       fireEvent.change(screen.getByLabelText('Single hop for distance left (involved)'), { target: { value: '140' } });
-      expect(onChange.mock.calls[0][0]).toEqual([{ ...blank, left: '140', value: '140', carried: false }]);
+      expect(onChange.mock.calls[0][0]).toEqual([{ ...blank, left: '140', value: '140', involved: 'L', carried: false }]);
     });
 
     it('shows the live LSI as text with the percentage', () => {
@@ -187,6 +189,44 @@ describe('SessionMeasuresCard', () => {
       expect(onChange.mock.calls[0][0][0]).toMatchObject({
         findingId: quad.id, measureId: 'strength.quad', unit: 'N', left: '270', value: '',
       });
+    });
+
+    it('keeps an MMT grade pin on the grade chips, not R / L dynamometry', () => {
+      setAclPathwayEnabled(true);
+      setup({ sports: sportsCtx(), pins: [mmtPin] });
+      expect(screen.queryByLabelText('Quadriceps left')).toBeNull();
+      expect(screen.getByRole('group', { name: 'Quadriceps' })).toBeInTheDocument();
+    });
+
+    it('stores the pin unit from the pin value (kg, not the library N)', () => {
+      setAclPathwayEnabled(true);
+      const quad: PinnedMeasure = { id: 'mmt:knee:quadriceps', kind: 'mmt', name: 'Quadriceps', value: 'R 20 kg · L 28 kg' };
+      const onChange = setup({ sports: sportsCtx(), pins: [quad] });
+      fireEvent.change(screen.getByLabelText('Quadriceps right (involved)'), { target: { value: '22' } });
+      expect(onChange.mock.calls[0][0][0]).toMatchObject({ unit: 'kg', right: '22', value: '22', involved: 'R' });
+    });
+
+    it('does not offer deficit or range measures as R / L session tests', () => {
+      setAclPathwayEnabled(true);
+      setup({ sports: sportsCtx({ suggestedMeasureIds: ['knee.ext.pronehang', 'knee.quadlag', 'acl.hop.triple'] }), pins: [] });
+      expect(screen.queryByRole('button', { name: /prone hang/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Quad lag/i })).toBeNull();
+      expect(screen.getByRole('button', { name: '+ Triple hop for distance' })).toBeInTheDocument();
+    });
+
+    it('bands the dot on the rounded LSI (89.6 reads 90%, green)', () => {
+      setAclPathwayEnabled(true);
+      const e: SessionMeasureEntry = { measureId: 'acl.hop.single', name: 'Single hop for distance', unit: 'cm', value: '896', right: '896', left: '1000' };
+      setup({ sports: sportsCtx(), pins: [], measures: [e] });
+      const text = screen.getByText(/LSI 90%/);
+      expect(text.querySelector('span')!.className).toContain('--teal');
+    });
+
+    it('re-choosing the involved leg stamps involved and moves the headline value', () => {
+      setAclPathwayEnabled(true);
+      const onChange = setup({ sports: sportsCtx({ involved: null }), pins: [], measures: [hopEntry] });
+      fireEvent.click(screen.getByRole('button', { name: 'Left' }));
+      expect(onChange.mock.calls[0][0]).toEqual([{ ...hopEntry, involved: 'L', value: '168' }]);
     });
   });
 });
