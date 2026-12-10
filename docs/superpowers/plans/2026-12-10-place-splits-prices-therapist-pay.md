@@ -39,12 +39,12 @@ Reviewed 2026-12-10 against the code and a Gemini review; every point below was 
 
 **Flat amount per visit.**
 - Counts delivered visits, not bills: every package session counts once (the billing visit's own session included), so ₹0 package sessions count.
-- A shared visit or shared session splits the flat amount by the same share the pay base uses (line shares / `sharedPct` / package session share). Stated on the statement.
-- A ₹0 visit that is not a package session (complimentary) counts, and is marked "₹0 visit" in the visit list behind the line. *(Owner to confirm.)*
+- A shared visit or shared session splits the flat amount by the same share the pay base uses (line shares / `sharedPct` / package session share). Stated on the statement. A ₹0 shared visit has no money shares to split by: it falls back to `sharedPct` when set, else 100% to the primary.
+- A ₹0 visit that is not a package session (complimentary) counts, and is marked "Complimentary" in the visit list behind the line. Package follow-up sessions are labelled "Package session", never "Complimentary". (Owner, 2026-12-10.)
 
-**Salary and dates.** Per-visit parts (% and flat) use the rule in force on the visit's date. A salary change takes effect from the 1st of a month (the form only offers month starts), so there is no proration. *(Owner to confirm.)*
+**Salary and dates.** Per-visit parts (% and flat) use the rule in force on the visit's date. A salary change takes effect from the 1st of a month (the form only offers month starts), so there is no proration. (Owner, 2026-12-10.)
 
-**Negative months.** A % therapist who billed a package last month, while a colleague runs its sessions this month, has a negative pay base this month (`payBase.ts` documents this on purpose). The statement shows it as its own line, "Package sessions run by colleagues: −₹x", never floored to ₹0 (flooring would pay the session twice). *(Owner to confirm.)*
+**Negative months.** A % therapist who billed a package last month, while a colleague runs its sessions this month, has a negative pay base this month (`payBase.ts` documents this on purpose). The statement shows it as its own line, "Package sessions run by colleagues: −₹x", never floored to ₹0 (flooring would pay the session twice). (Owner, 2026-12-10.)
 
 **Statement.** Monthly **Therapist earnings**: per therapist salary + OP + Home + Inpatient + adjustments = total, with the visits behind each line; CSV and PDF; admins record payments, as for the partner settlement. Not payroll: no deductions, payslips or tax.
 
