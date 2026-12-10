@@ -274,6 +274,15 @@ describe('phase shape matches the spec', () => {
     expect(p4.filter((g) => g.role === 'hurdle')).toHaveLength(2);
     expect(p4.filter((g) => g.role === 'gate')).toHaveLength(7);
   });
+  it('full extension: 1 cm prone hang, or within 3 degrees (4-5 amber, more red)', () => {
+    const ext = phaseDef('aclr', 1).gates.find((g) => g.id === 'extension')!;
+    const deg = (inv: number, un: number) => evaluateGate(ext, ctx([note('e', '2026-04-01', { objective: { rom: [
+      { region: 'Knee', movement: 'Extension', side: 'R', passive: inv, unit: 'deg' },
+      { region: 'Knee', movement: 'Extension', side: 'L', passive: un, unit: 'deg' }] } })], '2026-04-01'));
+    expect(deg(0, 3)).toMatchObject({ status: 'met' });
+    expect(deg(0, 5)).toMatchObject({ status: 'not_met', band: 'amber' });
+    expect(deg(0, 10)).toMatchObject({ status: 'not_met', band: 'red' });
+  });
   it('phase 3 keeps full extension as a hurdle', () => {
     expect(phaseDef('aclr', 3).gates.find((g) => g.id === 'extension')?.role).toBe('hurdle');
   });

@@ -28,7 +28,13 @@ export type Metric =
   /** Involved leg's own number (e.g. quad lag degrees, flexion range). */
   | { type: 'involved'; measureId: string }
   /** Difference between legs in the measure's unit. */
-  | { type: 'deficit'; measureId: string; direction: 'inv_minus_uninv' | 'uninv_minus_inv' }
+  | {
+      type: 'deficit'; measureId: string; direction: 'inv_minus_uninv' | 'uninv_minus_inv';
+      /** Overrides the gate's threshold for this measure (its own unit). */
+      threshold?: number;
+      /** A miss up to this value shows amber, not red. */
+      amberUpTo?: number;
+    }
   /** Landing / squat rating of the involved leg (worst of the measures). */
   | { type: 'landing'; measureIds: string[] }
   /** At least `minCount` sport fitness tests passed. */
@@ -250,7 +256,9 @@ function evalDeficit(def: GateDef, m: Extract<Metric, { type: 'deficit' }>, ctx:
   if ((inv.unit ?? null) !== (un.unit ?? null)) return notTested(`${name(m.measureId)}: units differ between the legs`);
   const d = Math.round((m.direction === 'inv_minus_uninv' ? inv.value - un.value : un.value - inv.value) * 10) / 10;
   const unit = inv.unit ?? measureDef(m.measureId)?.unit ?? '';
-  return judge(def, d, unit, `${d} ${unit} difference`.trim(), `${name(m.measureId)}`);
+  const res = judge(m.threshold === undefined ? def : { ...def, threshold: m.threshold }, d, unit, `${d} ${unit} difference`.trim(), `${name(m.measureId)}`);
+  if (res.status === 'not_met' && m.amberUpTo !== undefined && d <= m.amberUpTo) res.band = 'amber';
+  return res;
 }
 
 const Q_RANK: Record<LandingQuality, number> = { good: 2, fair: 1, poor: 0 };

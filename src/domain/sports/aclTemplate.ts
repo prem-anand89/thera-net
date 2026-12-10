@@ -55,11 +55,11 @@ const ENDURANCE = ['endurance.bridge', 'endurance.calfraise', 'endurance.sidebri
 const HOPS = ['acl.hop.single', 'acl.hop.triple'];
 const SPORT_FITNESS = ['fitness.shuttle', 'speed.sprint20', 'speed.505', 'fitness.ttest', 'fitness.run'];
 
-// Extension: prone hang (cm difference between heels), else knee extension degrees. The numeric
-// tolerances below are our reading of "full extension" and are to be confirmed in the physio review.
+// Extension: prone hang (cm difference between heels, 1 cm or less), else goniometer: within 3 degrees of the
+// other knee (4-5 degrees amber, more red). Confirmed by the owner 10 Dec 2026; physio review still to sign off.
 const EXT_METRICS: Metric[] = [
-  { type: 'deficit', measureId: 'knee.ext.pronehang', direction: 'inv_minus_uninv' },
-  { type: 'deficit', measureId: 'knee.ext.rom', direction: 'uninv_minus_inv' },
+  { type: 'deficit', measureId: 'knee.ext.pronehang', direction: 'inv_minus_uninv', threshold: 1, amberUpTo: 2 },
+  { type: 'deficit', measureId: 'knee.ext.rom', direction: 'uninv_minus_inv', threshold: 3, amberUpTo: 5 },
 ];
 const gExtension = gate('extension', 'Full knee extension', EXT_METRICS, 'lte', 1);
 const gFlexion1 = gate('flexion', 'Knee flexion', [{ type: 'involved', measureId: 'knee.flex.rom' }], 'gte', 120);
