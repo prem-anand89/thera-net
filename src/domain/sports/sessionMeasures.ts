@@ -19,11 +19,17 @@ export function lsiBand(lsi: number): LsiBand {
 }
 
 /**
+ * Tests whose structure (SEBT directions, unipedal conditions) the session card cannot record yet; they stay on the assessment battery.
+ */
+const SESSION_CARD_EXCLUDED: ReadonlySet<string> = new Set(['balance.sebt', 'balance.unipedal']);
+
+/**
  * A library test the session card can record as a value: numeric (not a grade or rating), and either single-value
  * or a per-leg test scored by LSI. Per-leg range / deficit measures (prone hang, knee ROM, quad lag) are recorded
  * on the ROM and Strength cards instead; an LSI of them would be meaningless.
  */
 export function isSessionTest(measureId: string): boolean {
+  if (SESSION_CARD_EXCLUDED.has(measureId)) return false;
   const def = measureDef(measureId);
   if (!def || !libraryEntry(measureId) || def.scoring === 'grade') return false;
   return def.sides === 'single' || def.scoring === 'lsi';

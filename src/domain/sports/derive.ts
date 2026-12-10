@@ -94,7 +94,8 @@ export function baselineAnchor(surgeryDate?: string | null, injuryDate?: string 
   if (sx) return sx;
   const raw = injuryDate?.trim();
   const full = raw && /^\d{4}-\d{2}-\d{2}T/.test(raw) ? raw.slice(0, 10) : raw;
-  return parseSurgeryDate(full)?.date ?? null;
+  // A month-only injury date anchors at the 1st, so a test earlier in that month still counts as before the injury.
+  return parseSurgeryDate(full, { monthOnlyDay: '01' })?.date ?? null;
 }
 
 /**
@@ -184,6 +185,29 @@ export function torquePerKg(
   const newtons = u === 'n' ? value : u === 'kg' ? value * G : u === 'lb' ? value * LB_TO_N : null;
   if (newtons === null || !Number.isFinite(newtons)) return null;
   return Math.round(((newtons * (shankLengthCm / 100)) / weightKg) * 100) / 100;
+}
+
+/**
+ * The per-kg text for one dynamometer side, by the row's tool. Hand-held (or blank): N/kg or kg/bw from the force, plus
+ * Nm/kg with a shank length. Isokinetic: the value is already a torque in Nm, so only value / body weight, as Nm/kg.
+ * 1RM: kg/bw only (never a torque). No tool: nothing. Null when nothing can be shown.
+ */
+export function perKgFigures(
+  tool: 'hhd' | '1rm' | 'isokinetic' | 'none' | undefined, peak: number, unit: string | undefined, weightKg: number | null, shankCm?: number,
+): string | null {
+  if (tool === 'none') return null;
+  if (tool === 'isokinetic') {
+    if (!weightKg || weightKg <= 0) return null;
+    return `${Math.round((peak / weightKg) * 100) / 100} Nm/kg`;
+  }
+  if (tool === '1rm') {
+    const pk = perKg(peak, unit, weightKg);
+    return pk && pk.unit === 'kg/bw' ? `${pk.value} kg/bw` : null;
+  }
+  const pk = perKg(peak, unit, weightKg);
+  const nm = torquePerKg(peak, unit, shankCm, weightKg);
+  if (!pk && nm === null) return null;
+  return `${pk ? `${pk.value} ${pk.unit === 'N/kg' ? 'N/kg' : 'kg/bw'}` : ''}${pk && nm !== null ? ' · ' : ''}${nm !== null ? `${nm} Nm/kg` : ''}`;
 }
 
 // ---------- one-call summary for screens and reports ----------

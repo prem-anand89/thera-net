@@ -7,10 +7,13 @@ export function ShankLengthField({
   cm,
   onSave,
   readOnly,
+  saveError,
 }: {
   cm?: number;
   onSave: (cm: number | undefined) => void;
   readOnly: boolean;
+  /** Message when the last save failed. */
+  saveError?: string | null;
 }) {
   const id = useId();
   const [text, setText] = useState(cm !== undefined ? String(cm) : '');
@@ -45,9 +48,9 @@ export function ShankLengthField({
         }}
         className={`${noSpinnerCls} font-num min-h-11 w-[72px] rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-center text-xs tabular-nums text-[var(--ink)] focus:border-[var(--teal)] focus:outline-none disabled:opacity-70`}
       />
-      {error && (
+      {(error || saveError) && (
         <span role="alert" className="text-hint text-[var(--rust-text)]">
-          {error}
+          {error ?? saveError}
         </span>
       )}
     </div>

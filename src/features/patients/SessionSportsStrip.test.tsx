@@ -31,13 +31,27 @@ describe('SessionSportsStrip', () => {
   it('stores weight as a number and clears it when emptied', () => {
     render(<Harness />);
     fireEvent.change(screen.getByLabelText('Weight today (kg)'), { target: { value: '71.5' } });
+    fireEvent.blur(screen.getByLabelText('Weight today (kg)'));
     expect(screen.getByTestId('out').textContent).toBe('{"w":71.5}');
     fireEvent.change(screen.getByLabelText('Weight today (kg)'), { target: { value: '' } });
+    fireEvent.blur(screen.getByLabelText('Weight today (kg)'));
     expect(screen.getByTestId('out').textContent).toBe('{}');
+  });
+  it('validates on blur, not while typing', () => {
+    render(<Harness />);
+    const box = screen.getByLabelText('Weight today (kg)');
+    fireEvent.change(box, { target: { value: '1' } }); // on the way to 72: below the minimum, but no message yet
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('out').textContent).toBe('{}');
+    fireEvent.change(box, { target: { value: '72' } });
+    fireEvent.blur(box);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('out').textContent).toBe('{"w":72}');
   });
   it('refuses an implausible weight', () => {
     render(<Harness />);
     fireEvent.change(screen.getByLabelText('Weight today (kg)'), { target: { value: '900' } });
+    fireEvent.blur(screen.getByLabelText('Weight today (kg)'));
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByTestId('out').textContent).toBe('{}');
   });
@@ -55,13 +69,20 @@ describe('useShankLengthSave', () => {
     const onChange = vi.fn();
     const profile = { sport: 'Football', level: 'state' as const, position: 'Winger' };
     const { result } = renderHook(() => useShankLengthSave({ id: 'p1', athleteProfile: profile }, onChange));
-    result.current(41);
+    result.current.save(41);
     await waitFor(() => expect(updateMock).toHaveBeenCalledWith('p1', { athleteProfile: { ...profile, shankLengthCm: 41 } }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
   });
   it('does nothing when the patient has no athlete profile', () => {
     const { result } = renderHook(() => useShankLengthSave({ id: 'p1', athleteProfile: null }, vi.fn()));
-    result.current(41);
+    result.current.save(41);
     expect(updateMock).not.toHaveBeenCalled();
+  });
+  it('returns the failure as an error message instead of swallowing it', async () => {
+    updateMock.mockRejectedValueOnce(new Error('network down'));
+    const profile = { sport: 'Rugby', level: 'state' as const };
+    const { result } = renderHook(() => useShankLengthSave({ id: 'p-fail', athleteProfile: profile }, vi.fn()));
+    result.current.save(40);
+    await waitFor(() => expect(result.current.error).toBeTruthy());
   });
 });

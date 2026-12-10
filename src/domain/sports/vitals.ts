@@ -43,6 +43,15 @@ export function vitalsEntryFor(gh: GeneralHealthV14 | undefined, date: string): 
   return Array.isArray(gh?.vitals) ? gh!.vitals!.find((v) => v && v.date === date) : undefined;
 }
 
+/**
+ * The vitals entry to show for a note dated `date`: the entry of that day, else the latest entry (the last in the list,
+ * as print uses), so readings carried on an older date are not hidden. Writing edits this same entry.
+ */
+export function vitalsEntryShown(gh: GeneralHealthV14 | undefined, date: string): VitalsEntryV14 | undefined {
+  const list = Array.isArray(gh?.vitals) ? gh!.vitals!.filter(Boolean) : [];
+  return vitalsEntryFor(gh, date) ?? list[list.length - 1];
+}
+
 /** True when the block holds anything the physio typed (or an old note's readings). */
 export function hasVitalsData(gh: GeneralHealthV14 | undefined): boolean {
   if (!gh) return false;
@@ -72,10 +81,16 @@ export function setVitalsField(
     }
   } else {
     const list = Array.isArray(next.vitals) ? [...next.vitals] : [];
-    const at = list.findIndex((v) => v && v.date === date);
+    // The entry of the note's day; else the one on show (the latest). A lone entry from another date is moved to the
+    // note's date (it is this note's draft), so typing never leaves an orphaned second entry.
+    let at = list.findIndex((v) => v && v.date === date);
+    if (at < 0 && list.length > 0) at = list.length - 1;
     const entry: VitalsEntryV14 = at >= 0 ? { ...list[at]! } : { date };
+    if (at >= 0 && list.length === 1 && entry.date !== date) entry.date = date;
     if (value === undefined) delete (entry as unknown as Record<string, unknown>)[key];
     else (entry as unknown as Record<string, unknown>)[key] = value;
+    // The old combined BP flag no longer describes edited figures.
+    if (key === 'bpSystolic' || key === 'bpDiastolic') delete (next as Record<string, unknown>).bpFlag;
     const { date: _d, ...readings } = entry;
     void _d;
     const empty = Object.values(readings).every((v) => v === undefined);
@@ -102,7 +117,7 @@ export function vitalsLine(gh: GeneralHealthV14 | undefined, date?: string): str
   if (bmi !== null) parts.push(`BMI ${bmi}`);
   if (isNum(gh.waistCm)) parts.push(`Waist ${gh.waistCm} cm`);
   const list = Array.isArray(gh.vitals) ? gh.vitals.filter(Boolean) : [];
-  const v = (date ? vitalsEntryFor(gh, date) : undefined) ?? list[list.length - 1];
+  const v = (date ? vitalsEntryFor(gh, date) : undefined) ?? list[list.length - 1]; // same pick as vitalsEntryShown
   if (v) {
     if (isNum(v.bpSystolic) && isNum(v.bpDiastolic)) parts.push(`BP ${v.bpSystolic}/${v.bpDiastolic}`);
     if (isNum(v.heartRate)) parts.push(`HR ${v.heartRate}`);

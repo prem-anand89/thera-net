@@ -18,12 +18,15 @@ afterEach(() => {
 });
 
 function Harness({
-  initial, patient, readOnly = false, onSaveShankLength,
+  initial, patient, readOnly = false, onSaveShankLength, shankSaveError, episode,
 }: {
   initial?: AssessmentPayloadV14;
   patient?: { athleteProfile?: { sport: string; level: 'state'; shankLengthCm?: number } | null } | null;
+  // (athlete profile is the live one; a read-only note shows payload.athleteSnapshot)
   readOnly?: boolean;
   onSaveShankLength?: (cm: number | undefined) => void;
+  shankSaveError?: string | null;
+  episode?: React.ComponentProps<typeof ObjectiveSection>['episode'];
 }) {
   const [payload, setPayload] = useState<AssessmentPayloadV14>(() => initial ?? emptyPayloadV14());
   return (
@@ -35,6 +38,8 @@ function Harness({
         patient={patient}
         today={D}
         onSaveShankLength={onSaveShankLength}
+        shankSaveError={shankSaveError}
+        episode={episode}
       />
       <pre data-testid="out">{JSON.stringify(payload.generalHealth ?? null)}</pre>
     </AssessmentUndoProvider>
@@ -90,6 +95,16 @@ describe('Vitals & body block', () => {
     expect(gh()).toBeNull();
   });
 
+  it('shows the latest entry when none is dated today, and typing edits it (no second entry)', () => {
+    const p = emptyPayloadV14();
+    p.generalHealth = { vitals: [{ date: '2026-12-01', heartRate: 70 }] };
+    render(<Harness initial={p} />);
+    const hr = screen.getByLabelText('Resting heart rate (bpm)') as HTMLInputElement;
+    expect(hr.value).toBe('70');
+    fireEvent.change(hr, { target: { value: '65' } });
+    expect(gh()).toEqual({ vitals: [{ date: D, heartRate: 65 }] });
+  });
+
   it('prints one Vitals & body line in Objective', () => {
     const p = emptyPayloadV14();
     p.generalHealth = { weightKg: 72, heightCm: 178, vitals: [{ date: D, bpSystolic: 120, bpDiastolic: 80, heartRate: 64 }] };
@@ -143,3 +158,60 @@ describe('Strength card: shank length and per-kg', () => {
     expect(line.replace('for Nm/kg', '')).not.toContain('Nm/kg');
   });
 });
+
+describe('Strength card: per-kg by tool, weight source, snapshot', () => {
+  const athlete = { sport: 'Football', level: 'state' as const, shankLengthCm: 40 };
+  function knee(tool?: 'hhd' | '1rm' | 'isokinetic' | 'none', unit = 'N', weightKg?: number): AssessmentPayloadV14 {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.chiefComplaint.side = 'Right';
+    const t = tool ? { tool } : {};
+    p.objective.strength = [
+      { muscle: 'Quadriceps', side: 'R', peak: 210, unit, ...t },
+      { muscle: 'Quadriceps', side: 'L', peak: 280, unit, ...t },
+    ] as never;
+    if (weightKg) p.generalHealth = { weightKg };
+    return p;
+  }
+  const line = () => screen.getByTestId('strength-perkg-Quadriceps').textContent!;
+
+  it('isokinetic: torque value per kg as Nm/kg only', () => {
+    render(<Harness initial={knee('isokinetic', 'N', 70)} patient={{ athleteProfile: athlete }} onSaveShankLength={vi.fn()} />);
+    expect(line()).toContain('R 3 Nm/kg');
+    expect(line()).not.toContain('N/kg');
+    expect(screen.queryByLabelText(/Shank length/)).toBeNull();
+  });
+  it('1RM in kg: kg/bw only, never Nm/kg', () => {
+    render(<Harness initial={knee('1rm', 'kg', 70)} patient={{ athleteProfile: athlete }} onSaveShankLength={vi.fn()} />);
+    expect(line()).toContain('R 3 kg/bw');
+    expect(line()).not.toContain('Nm/kg');
+  });
+  it('tool none: no per-kg figures', () => {
+    render(<Harness initial={knee('none', 'N', 70)} patient={{ athleteProfile: athlete }} onSaveShankLength={vi.fn()} />);
+    expect(line()).not.toMatch(/kg\/bw|Nm\/kg|N\/kg/);
+  });
+  it('hand-held tool keeps N/kg and Nm/kg', () => {
+    render(<Harness initial={knee('hhd', 'N', 70)} patient={{ athleteProfile: athlete }} onSaveShankLength={vi.fn()} />);
+    expect(line()).toContain('R 3 N/kg · 1.2 Nm/kg');
+  });
+
+  it('borrows the latest episode weight within 30 days and says so', () => {
+    const episode = [{ date: '2026-12-03', note: { id: 'e1', assessmentPayload: { generalHealth: { weightKg: 70 } }, updatedAt: '2026-12-03T00:00:00Z' } }] as never;
+    render(<Harness initial={knee(undefined, 'N')} patient={{ athleteProfile: athlete }} onSaveShankLength={vi.fn()} episode={episode} />);
+    expect(line()).toContain('R 3 N/kg');
+    expect(screen.getAllByTestId('strength-perkg-wt-Quadriceps')[0]!.textContent).toContain('wt from 03/12');
+  });
+
+  it('shows a shank save failure inline', () => {
+    render(<Harness initial={knee(undefined, 'N', 70)} patient={{ athleteProfile: athlete }} onSaveShankLength={vi.fn()} shankSaveError="Could not save" />);
+    expect(screen.getByRole('alert').textContent).toBe('Could not save');
+  });
+
+  it('a read-only note uses its own snapshot, not the live profile', () => {
+    const p = knee(undefined, 'N', 70);
+    p.athleteSnapshot = { sport: 'Football', level: 'state', shankLengthCm: 30 };
+    render(<Harness initial={p} readOnly patient={{ athleteProfile: { ...athlete, shankLengthCm: 50 } }} />);
+    expect(line()).toContain('R 3 N/kg · 0.9 Nm/kg');
+  });
+});
+

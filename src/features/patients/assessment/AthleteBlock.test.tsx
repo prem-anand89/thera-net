@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -11,6 +11,7 @@ const updateMock = vi.fn(async (..._args: unknown[]) => ({}));
 vi.mock('@/services', () => ({ patientService: { update: (...a: unknown[]) => updateMock(...a) } }));
 
 import { AthleteBlock } from './AthleteBlock';
+import { useShankLengthSave } from './useShankLengthSave';
 
 beforeEach(() => {
   setAclPathwayEnabled(true);
@@ -170,5 +171,20 @@ describe('AthleteBlock', () => {
     render(<Harness profile={null} readOnly initial={initial} />);
     expect(screen.getByTestId('athlete-block')).toBeTruthy();
     expect((screen.getByLabelText('Sport') as HTMLInputElement).value).toBe('Football');
+  });
+});
+
+describe('Athlete block and shank length share one save queue', () => {
+  it('a shank save and an Athlete edit made in quick succession both persist', async () => {
+    const profile: AthleteProfile = { sport: 'Netball', level: 'state', position: 'GS' };
+    render(<Harness profile={profile} />);
+    const { result } = renderHook(() => useShankLengthSave({ id: 'p1', athleteProfile: profile }, vi.fn()));
+    result.current.save(41);
+    fireEvent.click(screen.getByRole('button', { name: 'In season' }));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    const last = updateMock.mock.calls[1]![1] as { athleteProfile: AthleteProfile };
+    expect(last.athleteProfile).toMatchObject({ shankLengthCm: 41, seasonPhase: 'in_season', sport: 'Netball' });
+    const first = updateMock.mock.calls[0]![1] as { athleteProfile: AthleteProfile };
+    expect(first.athleteProfile.shankLengthCm).toBe(41);
   });
 });

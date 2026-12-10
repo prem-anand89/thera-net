@@ -29,7 +29,10 @@ export interface ParsedSurgeryDate {
 }
 
 /** `YYYY-MM-DD` as is; `YYYY-MM` becomes the 15th and is marked approximate; anything else null. */
-export function parseSurgeryDate(input: string | undefined | null): ParsedSurgeryDate | null {
+export function parseSurgeryDate(
+  input: string | undefined | null,
+  options: { monthOnlyDay?: '01' | '15' } = {},
+): ParsedSurgeryDate | null {
   if (!input) return null;
   const s = input.trim();
   if (FULL.test(s)) return utcDays(s) === null ? null : { date: s, approximate: false };
@@ -37,7 +40,7 @@ export function parseSurgeryDate(input: string | undefined | null): ParsedSurger
   if (m) {
     const month = Number(m[2]);
     if (month < 1 || month > 12) return null;
-    return { date: `${m[1]}-${m[2]}-15`, approximate: true };
+    return { date: `${m[1]}-${m[2]}-${options.monthOnlyDay ?? '15'}`, approximate: true };
   }
   return null;
 }

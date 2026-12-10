@@ -3,7 +3,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { clinicToday } from '@/domain/clinicRegion';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
 import {
-  bmiOf, hasVitalsData, parseVital, setVitalsField, vitalsEntryFor, VITALS_RANGES, type VitalsFieldKey,
+  bmiOf, hasVitalsData, parseVital, setVitalsField, vitalsEntryShown, VITALS_RANGES, type VitalsFieldKey,
 } from '@/domain/sports/vitals';
 import { assessmentInputCls, Block, FieldRow, InlinePlusToggle, noSpinnerCls } from './AssessmentControls';
 
@@ -45,7 +45,7 @@ export function VitalsBodyBlock({
 
   if (readOnly && !hasData) return null;
 
-  const entry = vitalsEntryFor(gh, date);
+  const entry = vitalsEntryShown(gh, date);
   const stored = (k: VitalsFieldKey): number | undefined =>
     k === 'weightKg' || k === 'heightCm' || k === 'waistCm' ? gh?.[k] : entry?.[k];
   const shown = (k: VitalsFieldKey): string => drafts[k] ?? (stored(k) !== undefined ? String(stored(k)) : '');

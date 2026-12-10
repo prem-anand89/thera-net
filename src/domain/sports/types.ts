@@ -103,6 +103,9 @@ export interface SebtDirections {
   pl?: number[];
 }
 
+/** Display-only SEBT slots per direction (a number, or null for a blank slot kept in place). Same shape as `SebtDirections`. */
+export type SebtDirectionSlots = { [K in keyof SebtDirections]?: (number | null)[] };
+
 export interface TestSideEntry {
   /** Single value, used when no trials were typed. */
   value?: number;
@@ -115,6 +118,8 @@ export interface TestSideEntry {
   slots?: TrialSlot[];
   /** Star excursion balance test: reaches per direction (the leg's number is the composite of the three). */
   directions?: SebtDirections;
+  /** Display-only: the typed slots of each direction, keeping blanks in place (stored only when a blank sits between numbers). Readers use `directions`. */
+  directionSlots?: SebtDirectionSlots;
 }
 
 export type HeadTurnResult = 'pass' | 'fail';

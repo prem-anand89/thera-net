@@ -258,3 +258,27 @@ describe('11. clinic day for a note with no date', () => {
     expect(loadEpisodeNotes(notes, 'e', { timezone: 'UTC' })[0]!.date).toBe('2026-12-09');
   });
 });
+
+describe('Step 1d review fixes', () => {
+  it('a month-only injury date anchors at the 1st, month-only surgery stays at the 15th', async () => {
+    const { baselineAnchor } = await import('./derive');
+    expect(baselineAnchor(undefined, '2026-03')).toBe('2026-03-01');
+    expect(baselineAnchor('2026-03', undefined)).toBe('2026-03-15');
+  });
+  it('per-kg text follows the tool', async () => {
+    const { perKgFigures } = await import('./derive');
+    expect(perKgFigures(undefined, 210, 'N', 70, 40)).toBe('3 N/kg · 1.2 Nm/kg');
+    expect(perKgFigures('hhd', 210, 'N', 70)).toBe('3 N/kg');
+    expect(perKgFigures('isokinetic', 140, 'N', 70, 40)).toBe('2 Nm/kg');
+    expect(perKgFigures('1rm', 70, 'kg', 70, 40)).toBe('1 kg/bw');
+    expect(perKgFigures('1rm', 210, 'N', 70, 40)).toBeNull();
+    expect(perKgFigures('none', 210, 'N', 70, 40)).toBeNull();
+    expect(perKgFigures('isokinetic', 140, 'N', null)).toBeNull();
+  });
+  it('the session card does not offer SEBT or unipedal stance', async () => {
+    const { isSessionTest } = await import('./sessionMeasures');
+    expect(isSessionTest('balance.sebt')).toBe(false);
+    expect(isSessionTest('balance.unipedal')).toBe(false);
+    expect(isSessionTest('acl.hop.single')).toBe(true);
+  });
+});

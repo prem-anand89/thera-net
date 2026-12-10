@@ -63,7 +63,9 @@ import { ObjectiveRomCard } from './ObjectiveRomCard';
 import { ObjectiveStrengthCard } from './ObjectiveStrengthCard';
 import { BatteryBlock } from './BatteryBlock';
 import { VitalsBodyBlock } from './VitalsBodyBlock';
-import type { EpisodeNote } from '@/domain/sports/episode';
+import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
+import { resolveBodyWeight } from '@/domain/sports/derive';
+import { clinicToday } from '@/domain/clinicRegion';
 import type { AthleteProfile } from '@/domain/athleteProfile';
 import type { PacksPatient } from '@/domain/sports/packs';
 
@@ -159,6 +161,7 @@ export function ObjectiveSection({
   episode,
   today,
   onSaveShankLength,
+  shankSaveError,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -169,6 +172,8 @@ export function ObjectiveSection({
   today?: string;
   /** Saves the shank length (cm) to the patient's athlete profile (Strength card, knee Quadriceps / Hamstrings). Omitted: the field is not offered. */
   onSaveShankLength?: (cm: number | undefined) => void;
+  /** Message when the last shank-length save failed (shown under the field). */
+  shankSaveError?: string | null;
   /** Latest earlier completed assessment (read-only reference for ROM & strength "last: …"). */
   previous?: AssessmentPayloadV14 | null;
   /** YYYY-MM-DD the previous assessment was saved, for the "From last assessment (dd/mm)" strip. */
@@ -177,15 +182,21 @@ export function ObjectiveSection({
   const primaryRegion = payload.chiefComplaint.anatomicalRegion || '';
   const complaintSide = payload.chiefComplaint.side;
   const obj = payload.objective;
-  // Weight typed in this note (Vitals & body), for per-kg figures on the Strength card; the shank length comes from the athlete profile.
-  const noteWeightKg =
+  // Body weight for per-kg figures on the Strength card: typed in this note (Vitals & body), else the latest episode weight within
+  // 30 days (same rule as the battery block); the shank length comes from the athlete profile.
+  const noteWeightRaw =
     typeof payload.generalHealth?.weightKg === 'number' && payload.generalHealth.weightKg > 0
       ? payload.generalHealth.weightKg
       : undefined;
-  const athlete = readOnly ? payload.athleteSnapshot ?? patient?.athleteProfile : patient?.athleteProfile;
+  const episodeWeights = useMemo(() => weightsOf([...(episode ?? [])]), [episode]);
+  const resolvedWeight = resolveBodyWeight(today ?? clinicToday({}), noteWeightRaw, episodeWeights);
+  const noteWeightKg = resolvedWeight.kg ?? undefined;
+  const noteWeightFrom = resolvedWeight.source === 'recent' ? resolvedWeight.from : undefined;
+  // A completed note shows what was recorded that day (its snapshot) only, never today's live profile.
+  const athlete = readOnly ? payload.athleteSnapshot : patient?.athleteProfile;
   const shank =
     athlete && (readOnly || onSaveShankLength)
-      ? { cm: athlete.shankLengthCm, onSave: onSaveShankLength ?? (() => {}) }
+      ? { cm: athlete.shankLengthCm, onSave: onSaveShankLength ?? (() => {}), error: readOnly ? null : shankSaveError }
       : undefined;
 
   // "Re-test from last assessment": names added this session (the cards turn them into empty local rows).
@@ -629,6 +640,7 @@ export function ObjectiveSection({
         onTogglePin={handleTogglePin}
         readOnly={readOnly}
         bodyWeightKg={noteWeightKg}
+        bodyWeightFrom={noteWeightFrom}
         shank={shank}
       />
 

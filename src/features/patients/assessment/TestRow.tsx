@@ -14,7 +14,7 @@ import { readMeasure } from '@/domain/sports/readMeasure';
 import { EQUIPMENT_LABELS, type TestLibraryEntry, testName } from '@/domain/sports/testLibrary';
 import type {
   FatigueProtocol, HeadTurnResult, LandingEntry, LandingFault, LandingQuality, LsiTargetPct, PathwayKind, PhaseNumber,
-  SebtDirections, Side, StanceConditions, TestSideEntry, TrialSlot, VestibularLeg,
+  SebtDirectionSlots, SebtDirections, Side, StanceConditions, TestSideEntry, TrialSlot, VestibularLeg,
 } from '@/domain/sports/types';
 import { assessmentInputCls, noSpinnerCls } from './AssessmentControls';
 
@@ -136,7 +136,8 @@ export function TestRow(props: TestRowProps) {
   const [showHow, setShowHow] = useState(false);
 
   // Undo / reload: when the stored numbers no longer match what is typed, take the stored ones.
-  const sideKey = (e: TestSideEntry | undefined) => [e?.trials ?? e?.value, e?.slots];
+  // An empty `trials: []` (a side of only "No jump" slots) counts as no trials, as the typed side below does, or it would reset the slots.
+  const sideKey = (e: TestSideEntry | undefined) => [e?.trials?.length ? e.trials : e?.value, e?.slots];
   const storedKey = JSON.stringify([sideKey(row.right), sideKey(row.left), row.value]);
   const typedSide = (xs: string[]) => {
     const t = sideFromSlots(xs);
@@ -169,11 +170,11 @@ export function TestRow(props: TestRowProps) {
   const patchRow = (patch: Partial<TestRowV14>) => commit(slots, patch);
 
   /** Star excursion: one leg's reaches changed (empty legs are dropped). */
-  function setDirections(side: Side, dirs: SebtDirections) {
+  function setDirections(side: Side, dirs: SebtDirections, dirSlots?: SebtDirectionSlots) {
     const has = (['ant', 'pm', 'pl'] as const).some((d) => (dirs[d]?.length ?? 0) > 0);
     const key = side === 'R' ? 'right' : 'left';
     const next: TestRowV14 = { ...row };
-    if (has) next[key] = { directions: dirs }; else delete next[key];
+    if (has) next[key] = { directions: dirs, ...(dirSlots ? { directionSlots: dirSlots } : {}) }; else delete next[key];
     props.onChange(next);
   }
 
@@ -582,6 +583,27 @@ export function TestRow(props: TestRowProps) {
   );
 }
 
+/**
+ * What one SEBT leg stores from its typed direction boxes: `dirs` the valid numbers per direction (what readers use),
+ * `slots` the boxes with blanks kept in place, only when a blank sits before a number (so a skipped trial 2 does not shift trial 3).
+ */
+function sebtSide(d: Record<keyof SebtDirections, string[]>): { dirs?: SebtDirections; slots?: SebtDirectionSlots } {
+  const dirs: SebtDirections = {};
+  const slots: SebtDirectionSlots = {};
+  for (const k of ['ant', 'pm', 'pl'] as const) {
+    const n = numbers(d[k]);
+    if (!n.length) continue;
+    dirs[k] = n;
+    const all = d[k].map((x) => parse(x) ?? null);
+    while (all.length > 0 && all[all.length - 1] === null) all.pop();
+    if (all.some((x) => x === null)) slots[k] = all;
+  }
+  return {
+    ...(Object.keys(dirs).length ? { dirs } : {}),
+    ...(Object.keys(slots).length ? { slots } : {}),
+  };
+}
+
 /** Star excursion inputs: three reach directions per leg, a few trials each; the composite and leg-length percent show under each leg. */
 function SebtInputs({
   name, unit, row, first, involved, trials, readOnly, onDirections, onLegLength,
@@ -593,24 +615,30 @@ function SebtInputs({
   involved: Side | null;
   trials: number;
   readOnly: boolean;
-  onDirections: (side: Side, dirs: SebtDirections) => void;
+  onDirections: (side: Side, dirs: SebtDirections, slots?: SebtDirectionSlots) => void;
   onLegLength: (cm: number | undefined) => void;
 }) {
   const DIRS: { key: keyof SebtDirections; label: string }[] = [
     { key: 'ant', label: 'Anterior' }, { key: 'pm', label: 'Posteromedial' }, { key: 'pl', label: 'Posterolateral' },
   ];
   const fromRow = (side: Side): Record<keyof SebtDirections, string[]> => {
-    const d = (side === 'R' ? row.right : row.left)?.directions;
-    const fill = (xs: number[] | undefined) => Array.from({ length: Math.max(trials, xs?.length ?? 0) }, (_, i) => (xs?.[i] !== undefined ? String(xs[i]) : ''));
-    return { ant: fill(d?.ant), pm: fill(d?.pm), pl: fill(d?.pl) };
+    const e = side === 'R' ? row.right : row.left;
+    const d = e?.directions;
+    // Slots (with blanks in place) when stored, else the numbers in order.
+    const fill = (key: keyof SebtDirections) => {
+      const xs: (number | null | undefined)[] | undefined = e?.directionSlots?.[key] ?? d?.[key];
+      return Array.from({ length: Math.max(trials, xs?.length ?? 0) }, (_, i) => (typeof xs?.[i] === 'number' ? String(xs[i]) : ''));
+    };
+    return { ant: fill('ant'), pm: fill('pm'), pl: fill('pl') };
   };
   const [draft, setDraft] = useState<Record<Side, Record<keyof SebtDirections, string[]>>>(() => ({ R: fromRow('R'), L: fromRow('L') }));
-  const storedKey = JSON.stringify([row.right?.directions, row.left?.directions]);
+  const storedKey = JSON.stringify([
+    row.right?.directions, row.right?.directionSlots, row.left?.directions, row.left?.directionSlots,
+  ]);
   const typedKey = JSON.stringify(
-    (['R', 'L'] as const).map((s) => {
-      const o: SebtDirections = {};
-      for (const d of DIRS) { const n = numbers(draft[s][d.key]); if (n.length) o[d.key] = n; }
-      return Object.keys(o).length ? o : undefined;
+    (['R', 'L'] as const).flatMap((s) => {
+      const t = sebtSide(draft[s]);
+      return [t.dirs, t.slots];
     }),
   );
   useEffect(() => {
@@ -623,9 +651,8 @@ function SebtInputs({
     arr[i] = text;
     const next = { ...draft, [side]: { ...draft[side], [dir]: arr } };
     setDraft(next);
-    const dirs: SebtDirections = {};
-    for (const d of DIRS) { const n = numbers(next[side][d.key]); if (n.length) dirs[d.key] = n; }
-    onDirections(side, dirs);
+    const t = sebtSide(next[side]);
+    onDirections(side, t.dirs ?? {}, t.slots);
   }
 
   const legs = { R: sebtLeg(row.right?.directions), L: sebtLeg(row.left?.directions) };

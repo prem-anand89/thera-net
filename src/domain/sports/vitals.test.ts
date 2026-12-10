@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '../assessment/catalogs';
 import { upcastToV14 } from '../assessment/upcast';
-import { bmiOf, hasVitalsData, parseVital, setVitalsField, vitalsLine } from './vitals';
+import { bmiOf, hasVitalsData, parseVital, setVitalsField, vitalsEntryShown, vitalsLine } from './vitals';
 
 const D = '2026-12-10';
 
@@ -46,7 +46,24 @@ describe('vitals helpers', () => {
     expect(next.fallsRisk).toEqual(old.fallsRisk);
     expect(next.vitals).toEqual([{ date: '2026-01-01', heartRate: 80 }]);
     const withToday = setVitalsField(next, 'heartRate', 60, D)!;
-    expect(withToday.vitals).toEqual([{ date: '2026-01-01', heartRate: 80 }, { date: D, heartRate: 60 }]);
+    // A lone entry from another date is the note's draft reading: edited in place and moved to the note's day, no second entry.
+    expect(withToday.vitals).toEqual([{ date: D, heartRate: 60 }]);
+  });
+
+  it('shows the latest entry when none is dated the note day, and writes into that same entry', () => {
+    const gh = { vitals: [{ date: '2026-01-01', heartRate: 70 }, { date: '2026-02-01', heartRate: 80, bpSystolic: 120 }] };
+    expect(vitalsEntryShown(gh, D)).toEqual({ date: '2026-02-01', heartRate: 80, bpSystolic: 120 });
+    expect(vitalsEntryShown({ vitals: [{ date: D, heartRate: 1 }, { date: '2026-02-01', heartRate: 2 }] }, D)?.heartRate).toBe(1);
+    const next = setVitalsField(gh, 'heartRate', 66, D)!;
+    expect(next.vitals).toEqual([{ date: '2026-01-01', heartRate: 70 }, { date: '2026-02-01', heartRate: 66, bpSystolic: 120 }]);
+    expect(vitalsLine(next, D)).toContain('HR 66');
+  });
+
+  it('drops the legacy bpFlag when a BP figure changes, keeps it for other edits', () => {
+    const gh = { bpFlag: 'elevated', vitals: [{ date: D, bpSystolic: 130, bpDiastolic: 85 }] } as never;
+    expect((setVitalsField(gh, 'heartRate', 60, D) as Record<string, unknown>).bpFlag).toBe('elevated');
+    expect((setVitalsField(gh, 'bpSystolic', 110, D) as Record<string, unknown>).bpFlag).toBeUndefined();
+    expect((setVitalsField(gh, 'bpDiastolic', 70, D) as Record<string, unknown>).bpFlag).toBeUndefined();
   });
 
   it('prints the one-line summary', () => {

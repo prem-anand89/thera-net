@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import {
   ATHLETE_NUMBER_RANGES,
@@ -11,7 +11,6 @@ import {
   SPORT_MAX_LENGTH,
   SPORT_SUGGESTIONS,
   TARGET_EVENT_NAME_MAX,
-  sameAthleteProfile,
   type AthleteNumberKey,
   type AthleteProfile,
   type LegDominance,
@@ -20,7 +19,7 @@ import {
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
 import { PARTICIPATION_LABELS, PARTICIPATION_STATUSES, type ParticipationStatus } from '@/domain/sports/participation';
 import { toFriendlyMessage } from '@/lib/errors';
-import { patientService } from '@/services';
+import { commitAthleteProfile, syncAthleteLatest } from './athleteProfileSave';
 import { assessmentInputCls, Block, ChipButton, FieldRow } from './AssessmentControls';
 
 const LEG_LABELS: Record<LegDominance, string> = { right: 'Right', left: 'Left', both: 'Both' };
@@ -60,11 +59,6 @@ function draftFrom(p: AthleteProfile | null | undefined): Draft {
   };
 }
 
-/** Drops keys whose value is undefined, so the saved object never holds an explicit undefined. */
-function compact(p: AthleteProfile): AthleteProfile {
-  return Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as unknown as AthleteProfile;
-}
-
 /**
  * The Athlete block inside the Chief complaint section, shown only when the Sport pack is unlocked. It edits the
  * profile on the PATIENT (one profile serves every episode) and keeps a snapshot in the note (`athleteSnapshot`),
@@ -100,47 +94,31 @@ export function AthleteBlock({
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // The latest profile we have committed (updated synchronously, before the save resolves), so two quick edits
-  // (blur plus a chip tap fire together on touch) each build on the other instead of on the last-rendered copy.
-  const latestRef = useRef<AthleteProfile | null>(live);
-  const pendingRef = useRef(0);
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
-
-  // The patient record can change under us (front desk edit, or our own save): follow it.
+  // The patient record can change under us (front desk edit, our own save, the shank box on the Strength card): follow it.
   useEffect(() => {
     setDraft(draftFrom(shown));
     setErrors({});
-    if (pendingRef.current === 0) latestRef.current = live;
+    if (patient?.id) syncAthleteLatest(patient.id, live);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownKey]);
 
   // Editable: needs the live Sport pack. Read-only: the note's own snapshot is shown whatever the patient does now.
   if ((!readOnly && !unlocked) || !shown) return null;
   const base: AthleteProfile = shown;
-  const current = (): AthleteProfile => latestRef.current ?? base;
 
-  /** `build` receives the latest committed profile and returns the next one; saves run one after another. */
+  /** `build` receives the latest committed profile and returns the next one; saves run one after another (shared with the shank box). */
   function commit(build: (cur: AthleteProfile) => AthleteProfile) {
     if (readOnly || !patient) return;
-    const patientId = patient.id;
-    const prior = latestRef.current;
-    const clean = compact(build(current()));
-    if (sameAthleteProfile(clean, prior)) return;
-    latestRef.current = clean;
-    pendingRef.current += 1;
-    setSaveError(null);
-    queueRef.current = queueRef.current.then(async () => {
-      try {
-        await patientService.update(patientId, { athleteProfile: clean });
+    commitAthleteProfile(patient.id, base, build, {
+      onStart: () => setSaveError(null),
+      onSaved: (clean) => {
         onChange((prev) => ({ ...prev, athleteSnapshot: clean }));
         setSaved(true);
-      } catch (e) {
-        if (latestRef.current === clean) latestRef.current = prior;
+      },
+      onError: (e) => {
         setSaved(false);
         setSaveError(toFriendlyMessage(e));
-      } finally {
-        pendingRef.current -= 1;
-      }
+      },
     });
   }
 

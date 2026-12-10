@@ -17,7 +17,8 @@ import {
   ScaleKeyButton,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
-import { perKg, torquePerKg } from '@/domain/sports/derive';
+import { perKgFigures } from '@/domain/sports/derive';
+import { formatDateDM } from '@/domain/fiscalYear';
 import { ShankLengthField } from './ShankLengthField';
 import { ExamAreaSelect } from './ExamAreaSelect';
 import {
@@ -120,6 +121,7 @@ export function ObjectiveStrengthCard({
   readOnly,
   heading = 'Strength / MMT',
   bodyWeightKg,
+  bodyWeightFrom,
   shank,
 }: {
   region: string;
@@ -140,8 +142,10 @@ export function ObjectiveStrengthCard({
   heading?: string;
   /** Body weight at this assessment (kg), for N/kg and Nm/kg on the knee Quadriceps / Hamstrings dynamometer rows. */
   bodyWeightKg?: number;
+  /** Date the weight was borrowed from (an earlier note within 30 days); shown subtly. Omitted when it is this note's own weight. */
+  bodyWeightFrom?: string;
   /** The patient's shank length (cm) and how to save it to the athlete profile. Omitted when the patient has no athlete profile. */
-  shank?: { cm?: number; onSave: (cm: number | undefined) => void };
+  shank?: { cm?: number; onSave: (cm: number | undefined) => void; error?: string | null };
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -1317,21 +1321,23 @@ export function ObjectiveStrengthCard({
                   /^(quadriceps|hamstrings)$/i.test(display.trim()) &&
                   (shank || bodyWeightKg !== undefined) && (
                     <div data-testid={`strength-perkg-${entry.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      {shank && <ShankLengthField cm={shank.cm} onSave={shank.onSave} readOnly={readOnly} />}
+                      {shank && (!rowTool || rowTool === 'hhd') && <ShankLengthField cm={shank.cm} onSave={shank.onSave} readOnly={readOnly} saveError={shank.error} />}
                       {entry.sides.map((side) => {
                         const r = findSideRow(entry.name, side);
                         const peak = r ? peakOf(r.trials, r.peak) : null;
                         if (peak === null || peak === undefined) return null;
                         const unit = r?.unit ?? cfg.unit;
-                        const pk = perKg(peak, unit, bodyWeightKg ?? null);
-                        const nm = torquePerKg(peak, unit, shank?.cm, bodyWeightKg ?? null);
-                        if (!pk && nm === null) return null;
+                        const fig = perKgFigures(rowTool, peak, unit, bodyWeightKg ?? null, shank?.cm);
+                        if (!fig) return null;
                         return (
                           <span key={side} className="font-num text-hint tabular-nums text-[var(--muted)]">
                             {side === 'Value' ? '' : `${side} `}
-                            {pk ? `${pk.value} ${pk.unit === 'N/kg' ? 'N/kg' : 'kg/bw'}` : ''}
-                            {pk && nm !== null ? ' · ' : ''}
-                            {nm !== null ? `${nm} Nm/kg` : ''}
+                            {fig}
+                            {bodyWeightFrom && (
+                              <span className="ml-1 opacity-80" data-testid={`strength-perkg-wt-${entry.name}`}>
+                                (wt from {formatDateDM(bodyWeightFrom)})
+                              </span>
+                            )}
                           </span>
                         );
                       })}

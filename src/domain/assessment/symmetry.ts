@@ -57,11 +57,17 @@ export function peakOf(trials?: readonly number[] | null, manualPeak?: number | 
   return null;
 }
 
+/** Shown as a whole percent, but banded on one decimal (as the sports engine's `lsiOf` does), so 89.6% is flagged and the card and the engine agree. */
+function lsiResult(exact: number, label: 'LSI' | 'symmetry'): StrengthLsiResult {
+  const oneDecimal = Math.round(exact * 10) / 10;
+  return { pct: Math.round(exact), label, flagged: oneDecimal < HHD_LSI_FLAG };
+}
+
 /**
  * Limb Symmetry Index (LSI) / bilateral strength symmetry from a muscle's R & L rows.
  * - When `complaintSide` is `'Right'` or `'Left'`: involved ÷ uninvolved, labelled `'LSI'`.
  * - Otherwise (no side, Bilateral, or N/A): weaker ÷ stronger, labelled `'symmetry'`.
- * Flagged when `pct < HHD_LSI_FLAG` (90%).
+ * Flagged when the one-decimal value is below `HHD_LSI_FLAG` (90%); `pct` is the whole-percent display.
  */
 export function strengthLsi(
   rows: readonly Pick<StrengthRowV14, 'side' | 'peak' | 'trials'>[],
@@ -76,11 +82,9 @@ export function strengthLsi(
   if (complaintSide === 'Right' || complaintSide === 'Left') {
     const inv = complaintSide === 'Right' ? r : l;
     const uninv = complaintSide === 'Right' ? l : r;
-    const pct = Math.round((100 * inv) / uninv);
-    return { pct, label: 'LSI', flagged: pct < HHD_LSI_FLAG };
+    return lsiResult((100 * inv) / uninv, 'LSI');
   }
-  const pct = Math.round((100 * Math.min(r, l)) / Math.max(r, l));
-  return { pct, label: 'symmetry', flagged: pct < HHD_LSI_FLAG };
+  return lsiResult((100 * Math.min(r, l)) / Math.max(r, l), 'symmetry');
 }
 
 /**

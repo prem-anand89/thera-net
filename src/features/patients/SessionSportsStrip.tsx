@@ -44,9 +44,13 @@ export function SessionSportsStrip({
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            const parsed = parseVital('weightKg', e.target.value);
+            setError(null);
+          }}
+          onBlur={() => {
+            // Validated when the box is left, not mid-typing ("1" on the way to "72" is not an error).
+            const parsed = parseVital('weightKg', text);
             setError(parsed.error ?? null);
-            if (!parsed.error) onWeight(parsed.value);
+            if (!parsed.error && parsed.value !== weightKg) onWeight(parsed.value);
           }}
           className={`${assessmentInputCls} ${noSpinnerCls} min-h-11 w-24 text-center tabular-nums`}
         />

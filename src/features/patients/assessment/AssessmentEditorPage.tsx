@@ -293,7 +293,7 @@ function AssessmentEditorInner() {
     onNoteIdResolved: handleNoteIdResolved,
     onSaved: handleSaved,
   });
-  const saveShankLength = useShankLengthSave(editor.patient, editor.updatePayload);
+  const { save: saveShankLength, error: shankSaveError } = useShankLengthSave(editor.patient, editor.updatePayload);
 
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   useEffect(() => {
@@ -2163,6 +2163,7 @@ function AssessmentEditorInner() {
                 episode={editor.episodeBatteryNotes}
                 today={editor.fmVisitDate}
                 onSaveShankLength={saveShankLength}
+                shankSaveError={shankSaveError}
                 previous={editor.previous ?? null}
                 previousDate={editor.previousDate ?? null}
                 onChange={editor.updatePayload}

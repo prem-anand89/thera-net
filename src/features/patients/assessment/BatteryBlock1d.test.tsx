@@ -69,6 +69,13 @@ describe('trial slots', () => {
     expect(screen.getByLabelText('Single hop for distance Right trial 3')).toHaveValue(150);
   });
 
+  it('a leg with only a "No jump" slot keeps it (not reset by the stored empty trials)', () => {
+    render(<Harness initial={aclPayload()} />);
+    open(/\+ Single hop for distance/);
+    fireEvent.click(screen.getByRole('button', { name: 'Single hop for distance Right trial 1 no jump' }));
+    expect(screen.getByLabelText('Single hop for distance Right trial 1')).toBeDisabled();
+  });
+
   it('plain trials store no slots', () => {
     render(<Harness initial={aclPayload()} />);
     open(/\+ Single hop for distance/);
@@ -118,6 +125,25 @@ describe('SEBT row', () => {
     expect(row.right!.directions).toEqual({ ant: [66], pm: [90], pl: [84] });
     expect(row.legLengthCm).toBe(80);
     expect(readMeasure({ id: 'x', updatedAt: '2026-12-10', assessmentPayload: out() as never }, 'balance.sebt')!.right!.value).toBe(240);
+  });
+});
+
+describe('SEBT blank slots', () => {
+  it('keeps a blank direction slot in place on reload, and readers still see numbers only', () => {
+    const { unmount } = render(<Harness initial={aclPayload()} />);
+    open(/\+ Star excursion balance \(SEBT\)/);
+    const L = 'Star excursion balance (SEBT) Right Anterior trial';
+    type(`${L} 1`, '60');
+    type(`${L} 3`, '70');
+    const side = out().objective.tests![0]!.right!;
+    expect(side.directions).toEqual({ ant: [60, 70] });
+    expect(side.directionSlots).toEqual({ ant: [60, null, 70] });
+    const saved = out();
+    unmount();
+    render(<Harness initial={saved} />);
+    expect(screen.getByLabelText(`${L} 1`)).toHaveValue(60);
+    expect(screen.getByLabelText(`${L} 2`)).toHaveValue(null);
+    expect(screen.getByLabelText(`${L} 3`)).toHaveValue(70);
   });
 });
 

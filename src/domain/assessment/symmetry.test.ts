@@ -73,13 +73,22 @@ describe('strengthLsi', () => {
       { side: 'R' as const, peak: 179 },
       { side: 'L' as const, peak: 200 },
     ];
-    expect(strengthLsi(below90, 'Right')).toEqual({ pct: 90, label: 'LSI', flagged: false }); // rounds to 90%
+    // 89.5%: shown as 90%, but flagged because the band uses one decimal (same as the sports engine)
+    expect(strengthLsi(below90, 'Right')).toEqual({ pct: 90, label: 'LSI', flagged: true });
 
     const at89 = [
       { side: 'R' as const, peak: 178 },
       { side: 'L' as const, peak: 200 },
     ];
     expect(strengthLsi(at89, 'Right')).toEqual({ pct: 89, label: 'LSI', flagged: true });
+  });
+
+  it('agrees with the sports engine on the same numbers (44.8 / 50 = 89.6%)', () => {
+    const rows = [
+      { side: 'R' as const, peak: 44.8 },
+      { side: 'L' as const, peak: 50 },
+    ];
+    expect(strengthLsi(rows, 'Right')).toEqual({ pct: 90, label: 'LSI', flagged: true });
   });
 
   it('returns null when either side is missing or non-positive', () => {
