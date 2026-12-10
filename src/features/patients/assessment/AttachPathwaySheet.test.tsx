@@ -147,4 +147,33 @@ describe('AttachPathwaySheet', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect((screen.getByRole('button', { name: /Confirm: start at phase/ }) as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it('non-operative: an optional injury date (month or day) is written; none is fine', () => {
+    const { onConfirm } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Non-operative' }));
+    const group = within(screen.getByRole('group', { name: 'Injury date' }));
+    fireEvent.change(group.getByLabelText('Month'), { target: { value: '03' } });
+    fireEvent.change(group.getByLabelText('Year'), { target: { value: '2026' } });
+    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase 1/ }));
+    expect(onConfirm.mock.calls[0]![0]).toMatchObject({ kind: 'nonop', injuryDate: '2026-03' });
+    expect(onConfirm.mock.calls[0]![0].surgeryDate).toBeUndefined();
+  });
+
+  it('non-operative without an injury date writes none, and an operative record never carries one', () => {
+    const { onConfirm } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Non-operative' }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase 1/ }));
+    expect(onConfirm.mock.calls[0]![0].injuryDate).toBeUndefined();
+  });
+
+  it('Edit keeps the pathway RTS LSI target', () => {
+    const payload = aclPayload();
+    payload.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', phase: 3, templateVersion: 'aclTemplate@1',
+      surgeryDate: SURGERY_17W, attachedAt: '2026-08-20T00:00:00Z', lsiTarget: 95,
+    };
+    const { onConfirm } = setup(payload);
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm: start at phase/ }));
+    expect(onConfirm.mock.calls[0]![0].lsiTarget).toBe(95);
+  });
 });

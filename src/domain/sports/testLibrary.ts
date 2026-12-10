@@ -18,7 +18,7 @@ export const EQUIPMENT_LABELS: Record<Equipment, string> = {
 
 /** Battery groups, in display order (spec section 4). */
 export const BATTERY_GROUPS = [
-  'Mobility', 'Strength', 'Power & hops', 'Balance', 'Speed & agility', 'Fitness', 'Movement quality',
+  'Mobility', 'Knee exam', 'Strength', 'Power & hops', 'Balance', 'Speed & agility', 'Fitness', 'Movement quality',
 ] as const;
 export type BatteryGroup = (typeof BATTERY_GROUPS)[number];
 
@@ -40,6 +40,11 @@ export interface TestLibraryEntry {
   linkedCard?: 'Strength' | 'Range of motion' | 'Swelling' | 'Special tests';
   /** The hop-style "uninvolved leg first, practice hop" guidance. */
   hop?: boolean;
+  /**
+   * Typical values from the literature, shown as a quiet "Typical: ..." line with the source (never coloured, never
+   * a pass / fail). Only filled where the figure has been checked.
+   */
+  norms?: { text: string; source: string }[];
 }
 
 type Spec = Omit<TestLibraryEntry, 'measureId' | 'unit' | 'owner'>;
@@ -54,8 +59,8 @@ const SPECS: Record<string, Spec> = {
   'knee.flex.rom': base({ group: 'Mobility', howTo: 'Bend the knee as far as it goes and read the angle.', linkedCard: 'Range of motion' }),
   'knee.quadlag': base({ group: 'Strength', howTo: 'Lying down, lift the straight leg: note how far short of full extension the knee stays.', linkedCard: 'Range of motion' }),
   'knee.effusion': base({ group: 'Mobility', howTo: 'Stroke fluid up the inner knee, then tap the outer side and watch for a bulge.', linkedCard: 'Swelling' }),
-  'knee.lachman': base({ group: 'Mobility', howTo: 'Knee slightly bent: draw the shin forward and grade the movement and the end feel.', linkedCard: 'Special tests' }),
-  'knee.pivotshift': base({ group: 'Mobility', howTo: 'From extension, take the knee into bend with a gentle inward twist and watch for a clunk or glide.', linkedCard: 'Special tests' }),
+  'knee.lachman': base({ group: 'Knee exam', howTo: 'Knee slightly bent: draw the shin forward and grade the movement and the end feel.', linkedCard: 'Special tests' }),
+  'knee.pivotshift': base({ group: 'Knee exam', howTo: 'From extension, take the knee into bend with a gentle inward twist and watch for a clunk or glide.', linkedCard: 'Special tests' }),
   'strength.quad': base({ group: 'Strength', howTo: 'Seated, knee at 90 degrees: push against the fixed device and record the best of three.', equipment: ['hhd'], trials: 3, linkedCard: 'Strength', tools: ['hhd', '1rm', 'isokinetic'] }),
   'strength.hamstring': base({ group: 'Strength', howTo: 'Same device and position for both legs: pull the heel back against it and record the best of three.', equipment: ['hhd'], trials: 3, linkedCard: 'Strength', tools: ['hhd', '1rm', 'isokinetic'] }),
 
@@ -72,7 +77,23 @@ const SPECS: Record<string, Spec> = {
   'acl.hop.side': base({ group: 'Power & hops', howTo: 'Hop sideways and back over two lines 40 cm apart on one leg; count the clean hops in 30 seconds.', equipment: ['tape', 'stopwatch'], trials: 1, landing: true, hop: true }),
 
   // Balance and movement quality
-  'balance.unipedal': base({ group: 'Balance', howTo: 'Stand on one leg, arms across the chest; time how long you hold before the other foot touches down.', equipment: ['stopwatch'], trials: 2, tools: ['stopwatch'] }),
+  // Owner's physio to verify these typical figures against the paper before they are relied on.
+  'balance.unipedal': base({
+    group: 'Balance',
+    howTo: 'Stand on one leg, arms across the chest; time how long you hold before the other foot touches down. Note whether eyes were open or closed and the surface (firm or foam): only like conditions are compared.',
+    equipment: ['stopwatch'], trials: 2, tools: ['stopwatch'],
+    norms: [{ text: 'ages 18–39: about 43 s eyes open, about 9 s eyes closed', source: 'Springer et al. 2007, J Geriatr Phys Ther' }],
+  }),
+  'balance.sebt': base({
+    group: 'Balance',
+    howTo: 'Stand on one leg in the middle of three lines: front, back-inner and back-outer. Reach the free foot as far as possible along each line, touching down lightly without taking weight, then return. Record each reach in cm; the leg score is the sum of the three. Optionally note leg length to see the score as a percent of it.',
+    equipment: ['tape'], trials: 3, tools: ['tape'],
+  }),
+  'balance.vestibular': base({
+    group: 'Balance',
+    howTo: 'Stand on one leg with the hands on the waist. Turn the head side to side for 15 seconds, keeping time with a beat of 60 per minute, turning 70 to 90 degrees each way with the eyes following the head. Rest, then nod up and down the same way. Each item passes when the stance is held and the hands stay on the waist. After Cooper & Hughes.',
+    equipment: ['stopwatch'],
+  }),
   'movement.slsquat': base({ group: 'Movement quality', howTo: 'Squat on one leg a few times; rate the control of the knee, trunk and pelvis for each leg.', landing: true }),
 
   // Speed, agility and sport fitness

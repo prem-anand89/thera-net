@@ -36,6 +36,7 @@ function Harness({
     <AssessmentUndoProvider>
       <ContextCard payload={payload} patient={patient} onChange={(u) => setPayload(u)} readOnly={false} onAttachPathway={onAttach} />
       <pre data-testid="dismissed">{JSON.stringify(payload.packsDismissed ?? [])}</pre>
+      <pre data-testid="pathway-json">{JSON.stringify(payload.pathway ?? null)}</pre>
     </AssessmentUndoProvider>
   );
 }
@@ -148,5 +149,22 @@ describe('Sports beta switch off', () => {
     render(<Harness initial={{ ...emptyPayloadV14(), checkup: true }} patient={{}} />);
     expect(screen.getByTestId('context-chip-checkup')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Remove Check-up' })).toBeNull();
+  });
+
+  it('one tap sets the pathway RTS target to 95% and back to 90%', () => {
+    const p = withKnee();
+    p.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', phase: 4, templateVersion: 'aclTemplate@1',
+      surgeryDate: '2026-03-01', attachedAt: '2026-12-01T00:00:00Z',
+    };
+    render(<Harness initial={p} patient={{}} onAttach={() => {}} />);
+    const chip = screen.getByRole('button', { name: 'Return-to-sport LSI target 95%' });
+    expect(chip.textContent).toBe('RTS target 90% · 95% for pivoting/competitive');
+    fireEvent.click(chip);
+    expect(JSON.parse(screen.getByTestId('pathway-json').textContent!).lsiTarget).toBe(95);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    expect(chip.textContent).toBe('RTS target 95%');
+    fireEvent.click(chip);
+    expect(JSON.parse(screen.getByTestId('pathway-json').textContent!).lsiTarget).toBe(90);
   });
 });

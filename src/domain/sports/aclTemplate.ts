@@ -148,10 +148,11 @@ const PHASE_3: PhaseDef = {
     asRole(gExtension, 'hurdle'), asRole(gFullFlexion, 'hurdle'), asRole(gEffusion2, 'hurdle'), asRole(gSquat, 'hurdle'), asRole(gEndurance, 'hurdle'),
     // Return-to-running milestone: 70 passes, 80 is recommended.
     gate('quad', 'Quad LSI 70 to 80% (return to running)', [lsi(['strength.quad'])], 'gte', 70, { recommended: 80, amberFrom: 60 }),
-    gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true }),
+    gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true, rtsLsi: true }),
     gate('landing', 'Hop landing Good', [{ type: 'landing', measureIds: HOPS }], 'gte', 1),
   ],
-  optionalMeasures: ['acl.hop.crossover', 'acl.hop.side', 'knee.pivotshift'],
+  // Pivot shift is a phase 4 (return to sport) exam, not offered here.
+  optionalMeasures: ['acl.hop.crossover', 'acl.hop.side', 'balance.sebt', 'balance.vestibular'],
   tiles: [T.quad, T.hop, T.rsi, T.effusion],
 };
 
@@ -162,13 +163,13 @@ const PHASE_4: PhaseDef = {
     asRole(gExtension, 'hurdle'), asRole(gEffusion2, 'hurdle'),
     { ...gate('tsk11', 'TSK-11 at most 18', [{ type: 'value', measureId: 'tsk11' }], 'lte', TSK11_WARN_ABOVE), role: 'hurdle' },
     { ...gate('rsi_floor', 'ACL-RSI at least 56', [{ type: 'value', measureId: 'acl.rsi' }], 'gte', ACL_RSI.redBelow), role: 'hurdle' },
-    gate('quad', 'Quad LSI at least 90%', [lsi(['strength.quad'])], 'gte', 90, { amberFrom: 80 }),
-    gate('hamstring', 'Hamstring LSI at least 90%', [lsi(['strength.hamstring'])], 'gte', 90, { amberFrom: 80 }),
-    gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true }),
+    gate('quad', 'Quad LSI at least 90%', [lsi(['strength.quad'])], 'gte', 90, { amberFrom: 80, rtsLsi: true }),
+    gate('hamstring', 'Hamstring LSI at least 90%', [lsi(['strength.hamstring'])], 'gte', 90, { amberFrom: 80, rtsLsi: true }),
+    gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true, rtsLsi: true }),
     gate('landing', 'Hop landing Good', [{ type: 'landing', measureIds: HOPS }], 'gte', 1),
     gate('rsi', 'ACL-RSI above 75', [{ type: 'value', measureId: 'acl.rsi' }], 'gt', ACL_RSI.greenAbove, { amberFrom: ACL_RSI.redBelow }),
     gate('fitness', 'Two sport fitness tests passed', [{ type: 'fitness', measureIds: SPORT_FITNESS, minCount: 2 }], 'gte', 2),
-    gate('fatigued_hops', 'Fatigued hop LSI at least 90%', [lsi(HOPS, true)], 'gte', 90, { amberFrom: 80 }),
+    gate('fatigued_hops', 'Fatigued hop LSI at least 90%', [lsi(HOPS, true)], 'gte', 90, { amberFrom: 80, rtsLsi: true }),
   ],
   optionalMeasures: ['knee.pivotshift', 'speed.sprint20', 'speed.505', 'ikdc', 'koos'],
   tiles: [T.quad, T.ham, T.hop, T.rsi],
@@ -306,7 +307,7 @@ export function keyTiles(kind: PathwayKind, phase: PhaseNumber, ctx: GateContext
     const prev = all.length > 1 ? all[all.length - 2]! : null;
     if (!r) return { label: t.label, measureId: t.measureId, value: null };
     if (t.kind === 'lsi') {
-      const base = baselineFrom(readingsOf(ctx.episode, t.measureId), ctx.involved, ctx.surgeryDate);
+      const base = baselineFrom(readingsOf(ctx.episode, t.measureId), ctx.involved, ctx.surgeryDate, ctx.injuryDate);
       return {
         label: t.label, measureId: t.measureId,
         value: lsiOf(r, ctx.involved).lsi,

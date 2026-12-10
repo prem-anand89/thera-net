@@ -6,6 +6,8 @@
 
 export type Side = 'R' | 'L';
 
+export type LsiTargetPct = 90 | 95;
+
 export type PathwayKind = 'aclr' | 'revision' | 'nonop';
 
 export type PathwayStatus =
@@ -68,6 +70,13 @@ export interface Pathway {
   side: Side;
   /** `YYYY-MM` (month only) or `YYYY-MM-DD`. Absent for a non-operative pathway. */
   surgeryDate?: string;
+  /**
+   * Optional injury / onset date (`YYYY-MM` or `YYYY-MM-DD`). Anchors the healthy baseline when there is no surgery date
+   * (non-operative). The chief complaint's injury date is the fallback.
+   */
+  injuryDate?: string;
+  /** Return-to-sport LSI target for the template's RTS gates: 90 (default) or 95 (pivoting / competitive sport). */
+  lsiTarget?: LsiTargetPct;
   graft?: Graft;
   procedures?: OtherProcedure[];
   surgeon?: string;
@@ -81,10 +90,44 @@ export interface Pathway {
 export type LandingQuality = 'good' | 'fair' | 'poor';
 export type LandingFault = 'knee_collapse' | 'stiff_landing' | 'trunk_lean';
 
+/** One typed trial slot: a number, a faulted attempt, or still empty. */
+export type TrialSlot = number | 'nojump' | null;
+
+/** Star excursion reaches per direction (cm), one array of trials each. */
+export interface SebtDirections {
+  /** Anterior */
+  ant?: number[];
+  /** Posteromedial */
+  pm?: number[];
+  /** Posterolateral */
+  pl?: number[];
+}
+
 export interface TestSideEntry {
   /** Single value, used when no trials were typed. */
   value?: number;
+  /** Valid trials only, in order (what every reader uses). */
   trials?: number[];
+  /**
+   * Display-only: the slots as typed, keeping empty and "No jump" slots in place so a faulted trial 2 does not shift
+   * trial 3 into slot 2. Only stored when a slot is not a plain number. Readers use `trials`.
+   */
+  slots?: TrialSlot[];
+  /** Star excursion balance test: reaches per direction (the leg's number is the composite of the three). */
+  directions?: SebtDirections;
+}
+
+export type HeadTurnResult = 'pass' | 'fail';
+/** Single-leg stance with head turns, one leg: two items, each pass or fail. */
+export interface VestibularLeg {
+  sideToSide?: HeadTurnResult;
+  upDown?: HeadTurnResult;
+}
+
+/** Unipedal stance conditions. Absent means eyes open on a firm surface. */
+export interface StanceConditions {
+  eyes?: 'open' | 'closed';
+  surface?: 'firm' | 'foam';
 }
 
 export interface LandingEntry {
@@ -92,7 +135,7 @@ export interface LandingEntry {
   faults?: LandingFault[];
 }
 
-export type FatigueProtocol = 'post_fitness_test' | 'two_min_block' | 'custom';
+export type FatigueProtocol = 'post_fitness_test' | 'two_min_block' | 'to_7_10_fatigue' | 'custom';
 
 /** One battery test row inside an assessment or session note (spec section 4). */
 export interface TestRow {
@@ -113,6 +156,12 @@ export interface TestRow {
   fatigued?: boolean;
   fatigueProtocol?: FatigueProtocol;
   measuredBy?: string;
+  /** Unipedal stance only: eyes open / closed and firm / foam. Part of the like-with-like key. */
+  conditions?: StanceConditions;
+  /** Star excursion balance test: leg length in cm (optional), for the composite as a percent of leg length. */
+  legLengthCm?: number;
+  /** Single-leg stance with head turns: per-leg pass / fail items. */
+  vestibular?: { R?: VestibularLeg; L?: VestibularLeg };
   /** Body weight at the test, when typed on the row. */
   bodyWeightKg?: number;
   /** Free-text grade (e.g. effusion "Trace"). */
@@ -146,6 +195,8 @@ export interface ConfirmationSnapshot {
   toPhase?: PhaseNumber;
   gates: ConfirmationGateRecord[];
   thresholdVersion: string;
+  /** The return-to-sport LSI target in force (90 or 95) when it was confirmed. */
+  lsiTarget?: LsiTargetPct;
   by: string;
   /** ISO timestamp. */
   at: string;

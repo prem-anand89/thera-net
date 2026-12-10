@@ -718,13 +718,13 @@ export function useSessionNoteEditor({
   const earlierEpisode = useMemo(
     () =>
       enrollmentId
-        ? loadEpisodeNotes(notes, enrollmentId, { visitDates }).filter(
+        ? loadEpisodeNotes(notes, enrollmentId, { visitDates, timezone: zone }).filter(
             (e) =>
               e.note.id !== persistedNoteId &&
               (e.date < currentClinicalDate || (e.date === currentClinicalDate && e.note.updatedAt < currentUpdatedAt))
           )
         : [],
-    [notes, enrollmentId, visitDates, persistedNoteId, currentClinicalDate, currentUpdatedAt]
+    [notes, enrollmentId, visitDates, zone, persistedNoteId, currentClinicalDate, currentUpdatedAt]
   );
 
   // Ordered by clinical date, not by when the note was last edited.

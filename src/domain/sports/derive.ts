@@ -4,6 +4,7 @@
  */
 import { hasNumber, type MeasureReading, type SideReading } from './readMeasure';
 import type { Side } from './types';
+import { lsiBasisOf } from './measures';
 import { daysBetween, parseSurgeryDate } from './time';
 
 export const LSI_UPPER_FLAG = 110;
@@ -27,17 +28,29 @@ export function sideOf(reading: MeasureReading, side: Side): SideReading | undef
   return side === 'R' ? reading.right : reading.left;
 }
 
-export type LikeWithLike = 'ok' | 'tool_mismatch' | 'position_mismatch' | 'unit_mismatch';
+/**
+ * The number an LSI compares for one leg: the best trial (peak) for strength, the mean of the trials for everything
+ * else (`MeasureDef.lsiBasis`). A peak-only entry has peak = its value, so it compares fairly with a 3-trial leg.
+ */
+export function compareValue(s: SideReading, measureId: string): number {
+  return lsiBasisOf(measureId) === 'peak' ? s.peak : s.value;
+}
 
-/** Both legs must share tool, position and unit (both absent counts as the same: a tape-measured hop). */
+export type LikeWithLike = 'ok' | 'tool_mismatch' | 'position_mismatch' | 'conditions_mismatch' | 'unit_mismatch';
+
+/**
+ * Both legs (or a leg and a baseline / earlier reading) must share tool, position, stance conditions and unit
+ * (both absent counts as the same: a tape-measured hop, eyes open on a firm surface).
+ */
 export function likeWithLike(a: SideReading, b: SideReading): LikeWithLike {
   if ((a.tool ?? null) !== (b.tool ?? null)) return 'tool_mismatch';
   if ((a.position ?? null) !== (b.position ?? null)) return 'position_mismatch';
+  if ((a.conditions ?? null) !== (b.conditions ?? null)) return 'conditions_mismatch';
   if ((a.unit ?? null) !== (b.unit ?? null)) return 'unit_mismatch';
   return 'ok';
 }
 
-export type LsiStatus = 'ok' | 'one_leg_missing' | 'tool_mismatch' | 'position_mismatch' | 'unit_mismatch' | 'zero_uninvolved';
+export type LsiStatus = 'ok' | 'one_leg_missing' | 'tool_mismatch' | 'position_mismatch' | 'conditions_mismatch' | 'unit_mismatch' | 'zero_uninvolved';
 
 export interface LsiResult {
   /** Percent, one decimal; null when it must not be shown. */
@@ -51,15 +64,17 @@ function pct(n: number, d: number): number {
   return Math.round((n / d) * 1000) / 10;
 }
 
-/** LSI = involved / uninvolved x 100, only when both legs share tool AND position (one session). */
+/** LSI = involved / uninvolved x 100, only when both legs share tool, position and stance conditions (one session). Strength compares peaks, the rest means. */
 export function lsiOf(reading: MeasureReading, involved: Side): LsiResult {
   const inv = sideOf(reading, involved);
   const uninv = sideOf(reading, otherSide(involved));
   if (!hasNumber(inv) || !hasNumber(uninv)) return { lsi: null, status: 'one_leg_missing', upperFlag: false };
   const like = likeWithLike(inv, uninv);
   if (like !== 'ok') return { lsi: null, status: like, upperFlag: false };
-  if (uninv.value <= 0) return { lsi: null, status: 'zero_uninvolved', upperFlag: false };
-  const lsi = pct(inv.value, uninv.value);
+  const invV = compareValue(inv, reading.measureId);
+  const uninvV = compareValue(uninv, reading.measureId);
+  if (uninvV <= 0) return { lsi: null, status: 'zero_uninvolved', upperFlag: false };
+  const lsi = pct(invV, uninvV);
   return { lsi, status: 'ok', upperFlag: lsi > LSI_UPPER_FLAG };
 }
 
@@ -71,15 +86,27 @@ export interface Baseline {
 }
 
 /**
- * Healthy baseline = the UNINVOLVED leg's latest result BEFORE the surgery date (pre-op). Without a
- * parseable surgery date there is nothing to anchor "before the injury" to, so there is no baseline
- * (a non-op or sport-pack episode compares with the other leg only, rather than guessing an old reading).
- * `readings` are the same measure from different notes.
+ * The date the healthy baseline must precede: the surgery date when parseable, else the injury / onset date (a
+ * non-operative pathway, or no surgery date yet). Null when neither is usable.
+ */
+export function baselineAnchor(surgeryDate?: string | null, injuryDate?: string | null): string | null {
+  const sx = parseSurgeryDate(surgeryDate)?.date;
+  if (sx) return sx;
+  const raw = injuryDate?.trim();
+  const full = raw && /^\d{4}-\d{2}-\d{2}T/.test(raw) ? raw.slice(0, 10) : raw;
+  return parseSurgeryDate(full)?.date ?? null;
+}
+
+/**
+ * Healthy baseline = the UNINVOLVED leg's latest result strictly BEFORE the anchor date: the surgery date, else the
+ * injury / onset date. With neither there is nothing to anchor "before the injury" to, so there is no baseline (the
+ * episode compares with the other leg only, rather than guessing an old reading). `readings` are the same measure
+ * from different notes.
  */
 export function baselineFrom(
-  readings: MeasureReading[], involved: Side, surgeryDate?: string | null,
+  readings: MeasureReading[], involved: Side, surgeryDate?: string | null, injuryDate?: string | null,
 ): Baseline | null {
-  const sx = parseSurgeryDate(surgeryDate)?.date;
+  const sx = baselineAnchor(surgeryDate, injuryDate);
   if (!sx) return null;
   const candidates = readings
     .filter((r) => !r.fatigued && hasNumber(sideOf(r, otherSide(involved))))
@@ -93,9 +120,11 @@ export function baselineFrom(
 /** Involved leg today as a percent of the healthy baseline; null without a baseline or if not like-with-like. */
 export function lsiVsBaseline(reading: MeasureReading, involved: Side, baseline: Baseline | null): number | null {
   const inv = sideOf(reading, involved);
-  if (!hasNumber(inv) || !baseline || baseline.side.value <= 0) return null;
+  if (!hasNumber(inv) || !baseline) return null;
+  const base = compareValue(baseline.side, reading.measureId);
+  if (base <= 0) return null;
   if (likeWithLike(inv, baseline.side) !== 'ok') return null;
-  return pct(inv.value, baseline.side.value);
+  return pct(compareValue(inv, reading.measureId), base);
 }
 
 // ---------- body weight and per-kg ----------

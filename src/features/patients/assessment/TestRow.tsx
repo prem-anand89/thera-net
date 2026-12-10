@@ -2,15 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { TestRowV14 } from '@/domain/assessment/payload';
 import {
+  conditionsKey, sebtAnteriorDiff, sebtAnteriorDiffNote, sebtLeg, sebtPercentOfLegLength, vestibularLegResult,
+} from '@/domain/sports/balance';
+import {
   baselineFrom, lsiOf, meanOfTrials, otherSide, peakOfTrials, summariseReading, type WeightPoint,
 } from '@/domain/sports/derive';
-import { latestReading, readingsOf, type EpisodeNote } from '@/domain/sports/episode';
+import { readingsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { lsiTargetFor } from '@/domain/sports/batteryPlan';
 import { measureDef } from '@/domain/sports/measures';
 import { readMeasure } from '@/domain/sports/readMeasure';
 import { EQUIPMENT_LABELS, type TestLibraryEntry, testName } from '@/domain/sports/testLibrary';
 import type {
-  FatigueProtocol, LandingEntry, LandingFault, LandingQuality, PathwayKind, PhaseNumber, Side, TestSideEntry,
+  FatigueProtocol, HeadTurnResult, LandingEntry, LandingFault, LandingQuality, LsiTargetPct, PathwayKind, PhaseNumber,
+  SebtDirections, Side, StanceConditions, TestSideEntry, TrialSlot, VestibularLeg,
 } from '@/domain/sports/types';
 import { assessmentInputCls, noSpinnerCls } from './AssessmentControls';
 
@@ -25,18 +29,38 @@ const FAULTS: { key: LandingFault; label: string }[] = [
 const PROTOCOLS: { key: FatigueProtocol; label: string }[] = [
   { key: 'post_fitness_test', label: 'After a fitness test' },
   { key: 'two_min_block', label: '2-minute block' },
+  { key: 'to_7_10_fatigue', label: 'To 7/10 fatigue' },
   { key: 'custom', label: 'Custom' },
 ];
 const SIDE_NAME: Record<Side, string> = { R: 'Right', L: 'Left' };
 
+/** A typed slot: '' (empty), 'nojump' (a faulted attempt) or the number as typed. */
+const NO_JUMP = 'nojump';
 type Slots = { R: string[]; L: string[]; V: string };
 
 function toSlots(row: TestRowV14, n: number): Slots {
   const fill = (e: TestSideEntry | undefined) => {
+    if (e?.slots && e.slots.length > 0) {
+      const t = e.slots.map((x) => (x === NO_JUMP ? NO_JUMP : typeof x === 'number' ? String(x) : ''));
+      return Array.from({ length: Math.max(n, t.length) }, (_, i) => t[i] ?? '');
+    }
     const t = e?.trials ?? (e?.value !== undefined ? [e.value] : []);
     return Array.from({ length: Math.max(n, t.length) }, (_, i) => (t[i] !== undefined ? String(t[i]) : ''));
   };
   return { R: fill(row.right), L: fill(row.left), V: row.value !== undefined ? String(row.value) : '' };
+}
+
+/**
+ * What a side stores from its typed slots: `trials` is the valid numbers in order (what readers use); `slots` keeps
+ * empty and "No jump" slots in place and is stored only when a slot is not a plain number, so a faulted trial 2 never
+ * shifts trial 3 into slot 2.
+ */
+function sideFromSlots(xs: string[]): { trials: number[]; slots?: TrialSlot[] } {
+  const trials = numbers(xs);
+  const all: TrialSlot[] = xs.map((x) => (x === NO_JUMP ? NO_JUMP : (parse(x) ?? null)));
+  while (all.length > 0 && all[all.length - 1] === null) all.pop();
+  const plain = all.every((x) => typeof x === 'number');
+  return { trials, ...(plain ? {} : { slots: all }) };
 }
 
 function parse(s: string): number | undefined {
@@ -50,9 +74,13 @@ function numbers(xs: string[]): number[] {
 
 /** True when the row holds a result (a number, a grade or a landing rating). Pain, who measured and flags alone do not count. */
 export function rowHasData(row: TestRowV14): boolean {
-  const side = (e: TestSideEntry | undefined) => (e?.trials?.length ?? 0) > 0 || e?.value !== undefined;
+  const side = (e: TestSideEntry | undefined) =>
+    (e?.trials?.length ?? 0) > 0 || e?.value !== undefined ||
+    (['ant', 'pm', 'pl'] as const).some((d) => (e?.directions?.[d]?.length ?? 0) > 0);
+  const vest = (l: VestibularLeg | undefined) => !!l && (!!l.sideToSide || !!l.upDown);
   const landing = (l: LandingEntry | undefined) => !!l && (!!l.quality || (l.faults?.length ?? 0) > 0);
-  return side(row.right) || side(row.left) || row.value !== undefined || !!row.grade || landing(row.landing?.R) || landing(row.landing?.L);
+  return side(row.right) || side(row.left) || row.value !== undefined || !!row.grade || landing(row.landing?.R) || landing(row.landing?.L) ||
+    vest(row.vestibular?.R) || vest(row.vestibular?.L);
 }
 
 function fmt(n: number): string {
@@ -84,9 +112,11 @@ export interface TestRowProps {
   weights: WeightPoint[];
   noteWeightKg?: number;
   surgeryDate?: string | null;
+  /** Injury / onset date: anchors the healthy baseline when there is no surgery date. */
+  injuryDate?: string | null;
   /** YYYY-MM-DD, this note's clinical date. */
   today: string;
-  pathway?: { kind: PathwayKind; phase: PhaseNumber };
+  pathway?: { kind: PathwayKind; phase: PhaseNumber; lsiTarget?: LsiTargetPct };
   readOnly: boolean;
   /** True when the same test already has a fatigued (or fresh) row, so the fatigued switch would collide. */
   fatiguedLocked?: boolean;
@@ -96,20 +126,23 @@ export interface TestRowProps {
 }
 
 export function TestRow(props: TestRowProps) {
-  const { entry, row, involved, episode, weights, noteWeightKg, surgeryDate, today, pathway, readOnly } = props;
+  const { entry, row, involved, episode, weights, noteWeightKg, surgeryDate, injuryDate, today, pathway, readOnly } = props;
   const name = testName(entry.measureId);
   const single = isSingle(entry);
-  const numericLegs = entry.measureId !== 'movement.slsquat' && !single;
+  const isSebt = entry.measureId === 'balance.sebt';
+  const isVestibular = entry.measureId === 'balance.vestibular';
+  const numericLegs = entry.measureId !== 'movement.slsquat' && !single && !isSebt && !isVestibular;
   const [slots, setSlots] = useState<Slots>(() => toSlots(row, entry.trials));
   const [showHow, setShowHow] = useState(false);
 
   // Undo / reload: when the stored numbers no longer match what is typed, take the stored ones.
-  const storedKey = JSON.stringify([row.right?.trials ?? row.right?.value, row.left?.trials ?? row.left?.value, row.value]);
-  const typedKey = JSON.stringify([
-    numbers(slots.R).length ? numbers(slots.R) : undefined,
-    numbers(slots.L).length ? numbers(slots.L) : undefined,
-    parse(slots.V),
-  ]);
+  const sideKey = (e: TestSideEntry | undefined) => [e?.trials ?? e?.value, e?.slots];
+  const storedKey = JSON.stringify([sideKey(row.right), sideKey(row.left), row.value]);
+  const typedSide = (xs: string[]) => {
+    const t = sideFromSlots(xs);
+    return [t.trials.length ? t.trials : undefined, t.slots];
+  };
+  const typedKey = JSON.stringify([typedSide(slots.R), typedSide(slots.L), parse(slots.V)]);
   useEffect(() => {
     if (storedKey !== typedKey) setSlots(toSlots(row, entry.trials));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,14 +151,15 @@ export function TestRow(props: TestRowProps) {
   function commit(next: Slots, patch: Partial<TestRowV14> = {}) {
     setSlots(next);
     const base: TestRowV14 = { ...row, ...patch };
-    delete base.right; delete base.left; delete base.value;
-    // Trials are stored in the order typed with blank slots left out (the reader ignores gaps anyway), so on reload they fill the first boxes.
-    const r = numbers(next.R); const l = numbers(next.L);
+    const usesSlots = numericLegs || single;
+    if (usesSlots) { delete base.right; delete base.left; delete base.value; }
+    // Valid trials are stored in the order typed; empty and "No jump" slots are kept in `slots` so they stay in place.
+    const r = sideFromSlots(next.R); const l = sideFromSlots(next.L);
     const v = parse(next.V);
     const out: TestRowV14 = {
       ...base,
-      ...(numericLegs && r.length ? { right: { trials: r } } : {}),
-      ...(numericLegs && l.length ? { left: { trials: l } } : {}),
+      ...(numericLegs && (r.trials.length || r.slots) ? { right: r } : {}),
+      ...(numericLegs && (l.trials.length || l.slots) ? { left: l } : {}),
       ...(single && v !== undefined ? { value: v } : {}),
     };
     // Drop keys that were cleared, so the stored row only holds what was entered.
@@ -133,6 +167,28 @@ export function TestRow(props: TestRowProps) {
     props.onChange(clean);
   }
   const patchRow = (patch: Partial<TestRowV14>) => commit(slots, patch);
+
+  /** Star excursion: one leg's reaches changed (empty legs are dropped). */
+  function setDirections(side: Side, dirs: SebtDirections) {
+    const has = (['ant', 'pm', 'pl'] as const).some((d) => (dirs[d]?.length ?? 0) > 0);
+    const key = side === 'R' ? 'right' : 'left';
+    const next: TestRowV14 = { ...row };
+    if (has) next[key] = { directions: dirs }; else delete next[key];
+    props.onChange(next);
+  }
+
+  function setVestibular(side: Side, leg: VestibularLeg) {
+    const cur = { ...(row.vestibular ?? {}) };
+    if (!leg.sideToSide && !leg.upDown) delete cur[side]; else cur[side] = leg;
+    patchRow({ vestibular: cur.R || cur.L ? cur : undefined });
+  }
+
+  function setConditions(next: StanceConditions) {
+    const c: StanceConditions = {
+      ...(next.eyes ? { eyes: next.eyes } : {}), ...(next.surface ? { surface: next.surface } : {}),
+    };
+    patchRow({ conditions: conditionsKey(c) ? c : undefined });
+  }
 
   function setTrial(side: Side, i: number, text: string) {
     const arr = [...slots[side]];
@@ -158,24 +214,30 @@ export function TestRow(props: TestRowProps) {
     ),
     [row, entry.measureId, today, noteWeightKg],
   );
+  // Like with like: an earlier reading or the baseline is only used when taken under the same stance conditions.
+  const condKey = conditionsKey(row.conditions);
+  const sameConditions = (r: { conditions?: string }) => (r.conditions ?? undefined) === condKey;
   const baseline = useMemo(
-    () => (involved ? baselineFrom(readingsOf(episode, entry.measureId), involved, surgeryDate) : null),
-    [episode, entry.measureId, involved, surgeryDate],
+    () => (involved ? baselineFrom(readingsOf(episode, entry.measureId).filter(sameConditions), involved, surgeryDate, injuryDate) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [episode, entry.measureId, involved, surgeryDate, injuryDate, condKey],
   );
   const summary = reading && involved ? summariseReading(reading, involved, baseline, weights) : null;
   const last = useMemo(() => {
-    const r = latestReading(episode, entry.measureId, undefined, !!row.fatigued);
+    const all = readingsOf(episode, entry.measureId).filter((r) => !!r.fatigued === !!row.fatigued && sameConditions(r));
+    const r = all[all.length - 1];
     if (!r) return null;
     const l = involved ? lsiOf(r, involved).lsi : null;
     return { date: r.date, lsi: l, value: r.value };
-  }, [episode, entry.measureId, involved, row.fatigued]);
-  const target = pathway ? lsiTargetFor(pathway.kind, pathway.phase, entry.measureId, !!row.fatigued) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [episode, entry.measureId, involved, row.fatigued, condKey]);
+  const target = pathway ? lsiTargetFor(pathway.kind, pathway.phase, entry.measureId, !!row.fatigued, pathway.lsiTarget) : null;
 
   const tested = rowHasData(row);
   const lsi = summary?.lsi.lsi ?? null;
   const unit = entry.unit;
   const first: Side[] = involved && entry.hop ? [otherSide(involved), involved] : ['R', 'L'];
-  const hasLsiScoring = entry.measureId !== 'movement.slsquat' && !single;
+  const hasLsiScoring = entry.measureId !== 'movement.slsquat' && !single && !isVestibular;
 
   return (
     <div data-testid={`test-row-${entry.measureId}${row.fatigued ? '-fatigued' : ''}`} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
@@ -209,6 +271,34 @@ export function TestRow(props: TestRowProps) {
         </p>
       )}
 
+      {entry.measureId === 'balance.unipedal' && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={`${name} conditions`}>
+          {([
+            ['eyes', 'open', 'Eyes open'], ['eyes', 'closed', 'Eyes closed'],
+            ['surface', 'firm', 'Firm surface'], ['surface', 'foam', 'Foam'],
+          ] as const).map(([field, val, label]) => {
+            const current = (field === 'eyes' ? row.conditions?.eyes ?? 'open' : row.conditions?.surface ?? 'firm') === val;
+            return (
+              <Button
+                key={val}
+                type="button"
+                disabled={readOnly}
+                aria-pressed={current}
+                onClick={() => setConditions({ ...row.conditions, [field]: val })}
+                className={`${smallBtn} ${current ? onCls : offCls}`}
+              >
+                {label}
+              </Button>
+            );
+          })}
+        </div>
+      )}
+      {entry.norms && entry.norms.length > 0 && (
+        <p data-testid="norms-line" className="mt-1 text-xs text-[var(--muted)]">
+          Typical: {entry.norms.map((n) => `${n.text} (${n.source})`).join('; ')}
+        </p>
+      )}
+
       {numericLegs && (
         <div className="mt-2 grid gap-3 tab:grid-cols-2">
           {first.map((side) => {
@@ -219,18 +309,35 @@ export function TestRow(props: TestRowProps) {
               <div key={side}>
                 <div className="mb-1 text-xs font-semibold text-[var(--muted)]">{SIDE_NAME[side]}{involved === side ? ' (involved)' : ''}</div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {slots[side].map((val, i) => (
-                    <input
-                      key={i}
-                      type="number"
-                      inputMode="decimal"
-                      aria-label={`${name} ${SIDE_NAME[side]} trial ${i + 1}`}
-                      disabled={readOnly}
-                      value={val}
-                      onChange={(e) => setTrial(side, i, e.target.value)}
-                      className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-24 text-right text-lg font-semibold tabular-nums`}
-                    />
-                  ))}
+                  {slots[side].map((val, i) => {
+                    const faulted = val === NO_JUMP;
+                    return (
+                      <span key={i} className="inline-flex items-center gap-1">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          aria-label={`${name} ${SIDE_NAME[side]} trial ${i + 1}`}
+                          disabled={readOnly || faulted}
+                          placeholder={faulted ? 'No jump' : undefined}
+                          value={faulted ? '' : val}
+                          onChange={(e) => setTrial(side, i, e.target.value)}
+                          className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-24 text-right text-lg font-semibold tabular-nums`}
+                        />
+                        {entry.hop && (
+                          <Button
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={faulted}
+                            aria-label={`${name} ${SIDE_NAME[side]} trial ${i + 1} no jump`}
+                            onClick={() => setTrial(side, i, faulted ? '' : NO_JUMP)}
+                            className={`${smallBtn} !px-2 ${faulted ? onCls : offCls}`}
+                          >
+                            No jump
+                          </Button>
+                        )}
+                      </span>
+                    );
+                  })}
                   <span className="text-xs text-[var(--muted)]">{unit}</span>
                 </div>
                 {mean !== null && (
@@ -239,6 +346,61 @@ export function TestRow(props: TestRowProps) {
                     {summary?.[side === 'R' ? 'right' : 'left']?.perKg && (
                       <> · {summary[side === 'R' ? 'right' : 'left']!.perKg!.value} {summary[side === 'R' ? 'right' : 'left']!.perKg!.unit}</>
                     )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {isSebt && (
+        <SebtInputs
+          name={name}
+          unit={unit}
+          row={row}
+          first={first}
+          involved={involved}
+          trials={entry.trials}
+          readOnly={readOnly}
+          onDirections={setDirections}
+          onLegLength={(v) => patchRow({ legLengthCm: v })}
+        />
+      )}
+
+      {isVestibular && (
+        <div className="mt-2 grid gap-3 tab:grid-cols-2">
+          {first.map((side) => {
+            const leg = row.vestibular?.[side] ?? {};
+            const result = vestibularLegResult(leg);
+            const items: { key: keyof VestibularLeg; label: string }[] = [
+              { key: 'sideToSide', label: 'Head turns side to side' },
+              { key: 'upDown', label: 'Head nods up and down' },
+            ];
+            return (
+              <div key={side} role="group" aria-label={`${name} ${SIDE_NAME[side]}`}>
+                <div className="mb-1 text-xs font-semibold text-[var(--muted)]">{SIDE_NAME[side]}{involved === side ? ' (involved)' : ''}</div>
+                {items.map((it) => (
+                  <div key={it.key} className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="min-w-40 text-xs text-[var(--ink)]">{it.label}</span>
+                    {(['pass', 'fail'] as HeadTurnResult[]).map((r) => (
+                      <Button
+                        key={r}
+                        type="button"
+                        disabled={readOnly}
+                        aria-pressed={leg[it.key] === r}
+                        aria-label={`${name} ${SIDE_NAME[side]} ${it.label} ${r === 'pass' ? 'Pass' : 'Fail'}`}
+                        onClick={() => setVestibular(side, { ...leg, [it.key]: leg[it.key] === r ? undefined : r })}
+                        className={`${smallBtn} ${leg[it.key] === r ? onCls : offCls}`}
+                      >
+                        {r === 'pass' ? 'Pass' : 'Fail'}
+                      </Button>
+                    ))}
+                  </div>
+                ))}
+                {result && (
+                  <div data-testid={`vestibular-${side}`} className="text-xs font-semibold text-[var(--ink)]">
+                    {SIDE_NAME[side]} leg: {result === 'pass' ? 'Pass' : 'Fail'}
                   </div>
                 )}
               </div>
@@ -276,7 +438,7 @@ export function TestRow(props: TestRowProps) {
             </span>
           )}
           {involved && summary && lsi === null && summary.lsi.status !== 'one_leg_missing' && tested && (
-            <span className="text-xs text-[var(--amber-strong)]">LSI not shown: the two legs used a different tool, position or unit.</span>
+            <span className="text-xs text-[var(--amber-strong)]">LSI not shown: the two legs used a different tool, position, test condition or unit.</span>
           )}
           {summary && summary.lsiVsBaseline !== null && <span data-testid="vs-base">vs base {fmt(summary.lsiVsBaseline)}%</span>}
           {involved && tested && summary && summary.noBaseline && lsi !== null && (
@@ -416,6 +578,115 @@ export function TestRow(props: TestRowProps) {
           </label>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Star excursion inputs: three reach directions per leg, a few trials each; the composite and leg-length percent show under each leg. */
+function SebtInputs({
+  name, unit, row, first, involved, trials, readOnly, onDirections, onLegLength,
+}: {
+  name: string;
+  unit: string;
+  row: TestRowV14;
+  first: Side[];
+  involved: Side | null;
+  trials: number;
+  readOnly: boolean;
+  onDirections: (side: Side, dirs: SebtDirections) => void;
+  onLegLength: (cm: number | undefined) => void;
+}) {
+  const DIRS: { key: keyof SebtDirections; label: string }[] = [
+    { key: 'ant', label: 'Anterior' }, { key: 'pm', label: 'Posteromedial' }, { key: 'pl', label: 'Posterolateral' },
+  ];
+  const fromRow = (side: Side): Record<keyof SebtDirections, string[]> => {
+    const d = (side === 'R' ? row.right : row.left)?.directions;
+    const fill = (xs: number[] | undefined) => Array.from({ length: Math.max(trials, xs?.length ?? 0) }, (_, i) => (xs?.[i] !== undefined ? String(xs[i]) : ''));
+    return { ant: fill(d?.ant), pm: fill(d?.pm), pl: fill(d?.pl) };
+  };
+  const [draft, setDraft] = useState<Record<Side, Record<keyof SebtDirections, string[]>>>(() => ({ R: fromRow('R'), L: fromRow('L') }));
+  const storedKey = JSON.stringify([row.right?.directions, row.left?.directions]);
+  const typedKey = JSON.stringify(
+    (['R', 'L'] as const).map((s) => {
+      const o: SebtDirections = {};
+      for (const d of DIRS) { const n = numbers(draft[s][d.key]); if (n.length) o[d.key] = n; }
+      return Object.keys(o).length ? o : undefined;
+    }),
+  );
+  useEffect(() => {
+    if (storedKey !== typedKey) setDraft({ R: fromRow('R'), L: fromRow('L') });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedKey]);
+
+  function set(side: Side, dir: keyof SebtDirections, i: number, text: string) {
+    const arr = [...draft[side][dir]];
+    arr[i] = text;
+    const next = { ...draft, [side]: { ...draft[side], [dir]: arr } };
+    setDraft(next);
+    const dirs: SebtDirections = {};
+    for (const d of DIRS) { const n = numbers(next[side][d.key]); if (n.length) dirs[d.key] = n; }
+    onDirections(side, dirs);
+  }
+
+  const legs = { R: sebtLeg(row.right?.directions), L: sebtLeg(row.left?.directions) };
+  const diff = sebtAnteriorDiff(legs.R, legs.L);
+  const diffNote = sebtAnteriorDiffNote(diff);
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="grid gap-3 tab:grid-cols-2">
+        {first.map((side) => {
+          const leg = legs[side];
+          const pct = sebtPercentOfLegLength(leg.composite, row.legLengthCm);
+          return (
+            <div key={side} role="group" aria-label={`${name} ${SIDE_NAME[side]}`}>
+              <div className="mb-1 text-xs font-semibold text-[var(--muted)]">{SIDE_NAME[side]}{involved === side ? ' (involved)' : ''}</div>
+              {DIRS.map((d) => (
+                <div key={d.key} className="mb-1.5 flex flex-wrap items-center gap-2">
+                  <span className="w-28 text-xs text-[var(--ink)]">{d.label}</span>
+                  {draft[side][d.key].map((val, i) => (
+                    <input
+                      key={i}
+                      type="number"
+                      inputMode="decimal"
+                      aria-label={`${name} ${SIDE_NAME[side]} ${d.label} trial ${i + 1}`}
+                      disabled={readOnly}
+                      value={val}
+                      onChange={(e) => set(side, d.key, i, e.target.value)}
+                      className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-20 text-right font-semibold tabular-nums`}
+                    />
+                  ))}
+                  <span className="text-xs text-[var(--muted)]">{unit}</span>
+                </div>
+              ))}
+              {leg.composite !== null && (
+                <div data-testid={`sebt-composite-${side}`} className="text-xs tabular-nums text-[var(--ink)]">
+                  composite {fmt(leg.composite)} {unit}
+                  {pct !== null && <> · {fmt(pct)}% of leg length</>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <label className="block text-xs text-[var(--muted)]">
+        Leg length (optional)
+        <input
+          type="number"
+          inputMode="decimal"
+          aria-label={`${name} leg length`}
+          disabled={readOnly}
+          value={row.legLengthCm ?? ''}
+          onChange={(e) => onLegLength(parse(e.target.value))}
+          className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-24 mt-0.5 text-right`}
+        />{' '}
+        cm
+      </label>
+      {diff !== null && (
+        <div data-testid="sebt-anterior-diff" className="text-xs tabular-nums text-[var(--ink)]">
+          Anterior reach, right minus left: {fmt(diff)} {unit}
+          {diffNote && <span data-testid="sebt-anterior-note" className="text-[var(--amber-strong)]"> · {diffNote}</span>}
+        </div>
+      )}
     </div>
   );
 }

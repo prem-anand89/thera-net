@@ -291,8 +291,9 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
                   weights={weights}
                   noteWeightKg={weightKg}
                   surgeryDate={pathway?.surgeryDate ?? null}
+                  injuryDate={pathway?.injuryDate ?? payload.chiefComplaint.injuryDate ?? null}
                   today={date}
-                  pathway={pathway ? { kind: pathway.kind, phase: pathway.phase } : undefined}
+                  pathway={pathway ? { kind: pathway.kind, phase: pathway.phase, ...(pathway.lsiTarget ? { lsiTarget: pathway.lsiTarget } : {}) } : undefined}
                   readOnly={readOnly}
                   fatiguedLocked={shownKeys.includes(otherKey)}
                   onChange={(next) => changeRow(k, next)}

@@ -9,7 +9,9 @@
  *       `measureId` / `right` / `left`.
  * It never throws and never mutates; odd or old shapes simply give no reading.
  */
-import type { LandingEntry, LandingFault, LandingQuality } from './types';
+import { clinicTimezone } from '../clinicRegion';
+import { conditionsKey, sebtLeg, vestibularLegResult } from './balance';
+import type { LandingEntry, LandingFault, LandingQuality, SebtDirections, StanceConditions, VestibularLeg } from './types';
 import { measureDef } from './measures';
 
 type Rec = Record<string, unknown>;
@@ -35,6 +37,8 @@ export interface SideReading {
   trials: number[];
   tool?: string;
   position?: string;
+  /** Stance conditions key ("eyes closed, foam"); absent = the default (eyes open, firm). Part of like-with-like. */
+  conditions?: string;
   unit?: string;
   landing?: LandingEntry;
 }
@@ -62,6 +66,7 @@ export interface MeasureReading {
   /** Shared tool / position when both legs agree (undefined when they differ). */
   tool?: string;
   position?: string;
+  conditions?: string;
   unit?: string;
   bodyWeightKg?: number;
   fatigued?: boolean;
@@ -130,15 +135,32 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-/** Clinical date of a note: payload `clinicalDate` / `date` if present, else the day it was last saved. */
-export function noteClinicalDate(note: NoteLike, visitDates?: ReadonlyMap<string, string>): string {
+/**
+ * The clinic-zone calendar day of a saved-at instant. A date-only string is already a day and is used as is; an
+ * unreadable value falls back to its first ten characters.
+ */
+export function clinicDayOf(iso: string, timezone?: string | null): string {
+  if (!iso.includes('T')) return iso.slice(0, 10);
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso.slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: clinicTimezone({ timezone }), year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(at);
+}
+
+/**
+ * Clinical date of a note: payload `clinicalDate` / `date` if present, else the visit's date, else the CLINIC day it was
+ * last saved (not the UTC day: a note saved 00:30 in India belongs to that day, not the day before). `timezone` is the
+ * clinic's; the clinic default applies when it is not passed.
+ */
+export function noteClinicalDate(note: NoteLike, visitDates?: ReadonlyMap<string, string>, timezone?: string | null): string {
   const p = note.assessmentPayload;
   if (isRec(p)) {
     const d = str(p.clinicalDate) ?? str(p.assessedOn) ?? str(p.date);
     if (d && /^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
   }
   if (note.visitId && visitDates?.has(note.visitId)) return visitDates.get(note.visitId)!.slice(0, 10);
-  return note.updatedAt.slice(0, 10);
+  return clinicDayOf(note.updatedAt, timezone);
 }
 
 function sideFromTrials(
@@ -179,9 +201,11 @@ function finish(r: MeasureReading): MeasureReading {
   if (sides.length > 0) {
     const tool = sides.length === 2 ? sharedOrUndefined(sides[0]!.tool, sides[1]!.tool) : sides[0]!.tool;
     const position = sides.length === 2 ? sharedOrUndefined(sides[0]!.position, sides[1]!.position) : sides[0]!.position;
+    const conditions = sides.length === 2 ? sharedOrUndefined(sides[0]!.conditions, sides[1]!.conditions) : sides[0]!.conditions;
     const unit = sides.length === 2 ? sharedOrUndefined(sides[0]!.unit, sides[1]!.unit) : sides[0]!.unit;
     if (tool !== undefined) r.tool = tool;
     if (position !== undefined) r.position = position;
+    if (conditions !== undefined) r.conditions = conditions;
     if (unit !== undefined) r.unit = unit;
   }
   return r;
@@ -340,20 +364,61 @@ function readOutcome(payload: Rec, measureId: string, date: string): MeasureRead
 
 // ---------- (b) new battery test rows ----------
 
+function cleanDirections(x: unknown): SebtDirections | undefined {
+  if (!isRec(x)) return undefined;
+  return { ant: cleanTrials(x.ant), pm: cleanTrials(x.pm), pl: cleanTrials(x.pl) };
+}
+
+/** Stance conditions read defensively from a row: the canonical key, or undefined for the default. */
+function rowConditions(row: Rec): string | undefined {
+  const c = isRec(row.conditions) ? row.conditions : undefined;
+  if (!c) return undefined;
+  const cond: StanceConditions = {
+    ...(c.eyes === 'closed' || c.eyes === 'open' ? { eyes: c.eyes } : {}),
+    ...(c.surface === 'foam' || c.surface === 'firm' ? { surface: c.surface } : {}),
+  };
+  return conditionsKey(cond);
+}
+
 function readSideEntry(raw: unknown, row: Rec, landingRaw: unknown): SideReading | undefined {
   if (!isRec(raw)) return undefined;
   const unit = str(row.unit);
   const tool = normText(row.tool);
   const position = normText(row.position);
-  const sr = sideFromTrials(cleanTrials(raw.trials), num(raw.value), undefined, {
+  const conditions = rowConditions(row);
+  const extra: Partial<SideReading> = {
     ...(tool ? { tool } : {}),
     ...(position ? { position } : {}),
+    ...(conditions ? { conditions } : {}),
     ...(unit ? { unit } : {}),
-  });
+  };
+  // Star excursion: the leg's number is the composite of its three reach directions (each the mean of its trials).
+  const composite = row.measureId === 'balance.sebt' ? sebtLeg(cleanDirections(raw.directions)).composite : null;
+  const sr = composite !== null
+    ? { value: composite, peak: composite, trials: [composite], ...extra }
+    : sideFromTrials(cleanTrials(raw.trials), num(raw.value), undefined, extra);
   const landing = landingFrom(landingRaw);
   // A landing rating alone is not a number: `trials` stays empty, and the LSI / baseline code treats such a leg as missing.
   if (!sr) return landing ? { value: 0, peak: 0, trials: [], landing, ...(tool ? { tool } : {}) } : undefined;
   return landing ? { ...sr, landing } : sr;
+}
+
+function passFailText(r: 'pass' | 'fail' | undefined): string | undefined {
+  return r === 'pass' ? 'Pass' : r === 'fail' ? 'Fail' : undefined;
+}
+
+/** Head-turn stance: per-leg Pass / Fail (a leg passes only when both items pass), carried as per-side grades. */
+function vestibularGrades(row: Rec): { right?: string; left?: string } | undefined {
+  const v = isRec(row.vestibular) ? row.vestibular : undefined;
+  if (!v) return undefined;
+  const leg = (x: unknown): VestibularLeg | undefined => {
+    if (!isRec(x)) return undefined;
+    const pf = (y: unknown) => (y === 'pass' || y === 'fail' ? y : undefined);
+    return { sideToSide: pf(x.sideToSide), upDown: pf(x.upDown) };
+  };
+  const right = passFailText(vestibularLegResult(leg(v.R)));
+  const left = passFailText(vestibularLegResult(leg(v.L)));
+  return right || left ? { ...(right ? { right } : {}), ...(left ? { left } : {}) } : undefined;
 }
 
 /** The optional test-row list: `objective.tests` on an assessment, `tests` on a session note. */
@@ -371,7 +436,8 @@ function readTestRows(payload: Rec, measureId: string, date: string, noteWeight:
     const left = readSideEntry(row.left, row, landing.L);
     const value = num(row.value);
     const grade = str(row.grade);
-    if (!right && !left && value === undefined && !grade) continue;
+    const grades = measureId === 'balance.vestibular' ? vestibularGrades(row) : undefined;
+    if (!right && !left && value === undefined && !grade && !grades) continue;
     const external = row.source === 'external';
     const rowDate = str(row.date);
     const reading: MeasureReading = {
@@ -381,6 +447,7 @@ function readTestRows(payload: Rec, measureId: string, date: string, noteWeight:
       ...(left ? { left } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(grade ? { grade } : {}),
+      ...(grades ? { grades } : {}),
       ...(str(row.unit) ? { unit: str(row.unit)! } : {}),
       ...(row.fatigued === true ? { fatigued: true } : {}),
       ...(str(row.fatigueProtocol) ? { fatigueProtocol: str(row.fatigueProtocol)! } : {}),

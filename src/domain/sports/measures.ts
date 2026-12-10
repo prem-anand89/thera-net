@@ -31,13 +31,18 @@ export interface MeasureDef {
   /** Bigger is better (true) or smaller is better (false); drives amber / red wording. */
   higherIsBetter: boolean;
   owner: MeasureOwner;
+  /**
+   * Which number of a leg's trials is compared in an LSI: the 'mean' of the trials (hops, endurance, balance) or the
+   * best trial, 'peak' (strength, matching the Strength card). Single source; everything that builds an LSI reads it.
+   */
+  lsiBasis: 'peak' | 'mean';
 }
 
 function m(
   id: string, name: string, domain: MeasureDomain, unit: string, scoring: MeasureScoring,
   sides: 'bilateral' | 'single', higherIsBetter = true, owner: MeasureOwner = 'physio',
 ): MeasureDef {
-  return { id, name, domain, unit, scoring, sides, higherIsBetter, owner };
+  return { id, name, domain, unit, scoring, sides, higherIsBetter, owner, lsiBasis: id.startsWith('strength.') ? 'peak' : 'mean' };
 }
 
 export const MEASURES: readonly MeasureDef[] = [
@@ -65,6 +70,8 @@ export const MEASURES: readonly MeasureDef[] = [
   m('acl.hop.side', 'Side hop', 'power', 'reps', 'lsi', 'bilateral'),
   // Balance and movement quality
   m('balance.unipedal', 'Unipedal stance', 'balance', 's', 'lsi', 'bilateral'),
+  m('balance.sebt', 'Star excursion balance (SEBT)', 'balance', 'cm', 'lsi', 'bilateral'),
+  m('balance.vestibular', 'Single-leg stance with head turns', 'balance', 'pass/fail', 'passFail', 'bilateral'),
   m('movement.slsquat', 'Single-leg squat rating', 'movement', 'rating', 'grade', 'bilateral'),
   // Speed, fitness
   m('speed.sprint20', '20 m sprint', 'speed', 's', 'time', 'single', false, 'either'),
@@ -88,4 +95,9 @@ export function measureDef(id: string): MeasureDef | undefined {
 /** True when the id is a strength measure (HHD / dynamometer rows, per-kg rule applies). */
 export function isStrengthMeasure(id: string): boolean {
   return id.startsWith('strength.');
+}
+
+/** The basis an LSI compares for this measure ('mean' for an unknown id). */
+export function lsiBasisOf(id: string): 'peak' | 'mean' {
+  return BY_ID.get(id)?.lsiBasis ?? 'mean';
 }

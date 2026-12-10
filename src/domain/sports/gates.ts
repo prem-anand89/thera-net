@@ -11,7 +11,7 @@ import { latestReading, readingsOf, type EpisodeNote } from './episode';
 import { baselineFrom, lsiOf, lsiVsBaseline, otherSide, sideOf } from './derive';
 import { measureDef } from './measures';
 import type {
-  ConfirmationGateRecord, ConfirmationKind, ConfirmationSnapshot, LandingQuality, PhaseNumber, Side,
+  ConfirmationGateRecord, ConfirmationKind, ConfirmationSnapshot, LandingQuality, LsiTargetPct, PhaseNumber, Side,
 } from './types';
 
 export type Comparison = 'gte' | 'gt' | 'lte' | 'lt' | 'between';
@@ -67,12 +67,30 @@ export interface GateDef {
   baselineAlternative?: boolean;
   /** Physio may tick it by hand with a reason. */
   manualTickAllowed: boolean;
+  /**
+   * A return-to-sport LSI gate: its threshold follows the pathway's LSI target (90 by default, 95 for pivoting /
+   * competitive sport). Which gates carry this is decided in aclTemplate.ts.
+   */
+  rtsLsi?: boolean;
+}
+
+/** The default return-to-sport LSI target. */
+export const DEFAULT_LSI_TARGET: LsiTargetPct = 90;
+
+/** The gate as it applies to this pathway: an RTS LSI gate takes the pathway's target (threshold and the "90%" in its label). */
+export function effectiveGate(def: GateDef, lsiTarget: LsiTargetPct = DEFAULT_LSI_TARGET): GateDef {
+  if (!def.rtsLsi || lsiTarget === def.threshold) return def;
+  return { ...def, threshold: lsiTarget, label: def.label.replace(`${def.threshold}%`, `${lsiTarget}%`) };
 }
 
 export interface GateContext {
   involved: Side;
   /** YYYY-MM or YYYY-MM-DD */
   surgeryDate?: string;
+  /** Injury / onset date: anchors the healthy baseline when there is no surgery date. */
+  injuryDate?: string;
+  /** The pathway's return-to-sport LSI target (90 when absent). */
+  lsiTarget?: LsiTargetPct;
   /** Date of the check (YYYY-MM-DD). */
   onDate: string;
   episode: readonly EpisodeNote[];
@@ -192,7 +210,7 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
     const label = fatigued ? `${name(id)} (fatigued)` : name(id);
     if (!r) { missing.push(`${label} not yet tested`); continue; }
     const l = lsiOf(r, ctx.involved);
-    const base = baselineFrom(readingsOf(ctx.episode, id), ctx.involved, ctx.surgeryDate);
+    const base = baselineFrom(readingsOf(ctx.episode, id), ctx.involved, ctx.surgeryDate, ctx.injuryDate);
     const vsBase = lsiVsBaseline(r, ctx.involved, base);
     if (l.lsi === null) {
       // No like-with-like LSI. The baseline route can still pass.
@@ -201,6 +219,7 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
         l.status === 'one_leg_missing' ? 'one leg not recorded'
         : l.status === 'tool_mismatch' ? 'tool differs between the legs, so no limb comparison'
         : l.status === 'position_mismatch' ? 'position differs between the legs, so no limb comparison'
+        : l.status === 'conditions_mismatch' ? 'test conditions differ between the legs, so no limb comparison'
         : l.status === 'unit_mismatch' ? 'unit differs between the legs, so no limb comparison'
         : 'other leg reads zero';
       missing.push(`${label}: ${why}`);
@@ -352,7 +371,8 @@ function evalOne(def: GateDef, m: Metric, ctx: GateContext): Partial_ {
 }
 
 /** Evaluate one gate. */
-export function evaluateGate(def: GateDef, ctx: GateContext, phase?: PhaseNumber): GateResult {
+export function evaluateGate(def0: GateDef, ctx: GateContext, phase?: PhaseNumber): GateResult {
+  const def = effectiveGate(def0, ctx.lsiTarget);
   let r: Partial_ | null = null;
   let firstReason: string | null = null;
   for (const m of def.metrics) {
@@ -427,6 +447,8 @@ export interface ConfirmationInput {
   toPhase?: PhaseNumber;
   results: readonly GateResult[];
   thresholdVersion: string;
+  /** The pathway's return-to-sport LSI target at the time (recorded so a later change never rewrites history). */
+  lsiTarget?: LsiTargetPct;
   by: string;
   /** ISO timestamp. */
   at: string;
@@ -447,6 +469,7 @@ export function confirmationSnapshot(i: ConfirmationInput): ConfirmationSnapshot
     ...(i.toPhase !== undefined ? { toPhase: i.toPhase } : {}),
     gates,
     thresholdVersion: i.thresholdVersion,
+    lsiTarget: i.lsiTarget ?? DEFAULT_LSI_TARGET,
     by: i.by,
     at: i.at,
     ...(i.reason ? { reason: i.reason } : {}),

@@ -3,9 +3,9 @@
  * Reads the phase template only; never stores anything.
  */
 import { phaseDef } from './aclTemplate';
-import { compare, type Comparison, type GateDef, type Metric } from './gates';
+import { compare, effectiveGate, type Comparison, type GateDef, type Metric } from './gates';
 import { libraryEntry } from './testLibrary';
-import type { PathwayKind, PhaseNumber } from './types';
+import type { LsiTargetPct, PathwayKind, PhaseNumber } from './types';
 
 function idsOf(m: Metric): string[] {
   switch (m.type) {
@@ -46,12 +46,15 @@ export interface LsiTarget {
 
 const SYMBOL: Record<Comparison, string> = { gte: '≥', gt: '>', lte: '≤', lt: '<', between: '' };
 
-/** The LSI target the phase sets for a test (fresh gates only), or null. */
-export function lsiTargetFor(kind: PathwayKind, phase: PhaseNumber, measureId: string, fatigued = false): LsiTarget | null {
-  const gate: GateDef | undefined = phaseDef(kind, phase).gates.find((g) =>
+/** The LSI target the phase sets for a test (fresh gates only), or null. A return-to-sport gate follows the pathway's `lsiTarget` (90 or 95). */
+export function lsiTargetFor(
+  kind: PathwayKind, phase: PhaseNumber, measureId: string, fatigued = false, lsiTarget?: LsiTargetPct,
+): LsiTarget | null {
+  const found: GateDef | undefined = phaseDef(kind, phase).gates.find((g) =>
     g.metrics.some((m) => m.type === 'lsi' && m.measureIds.includes(measureId) && !!m.fatigued === fatigued),
   );
-  if (!gate) return null;
+  if (!found) return null;
+  const gate = effectiveGate(found, lsiTarget);
   return {
     comparison: gate.comparison,
     threshold: gate.threshold,

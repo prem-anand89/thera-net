@@ -761,10 +761,10 @@ export function useAssessmentEditor({
     const exceptId = persistedNoteId ?? existingNote?.id;
     // Only notes before this one (same rule as the session editor): a note dated later must not feed "last" or the baseline.
     const updatedAt = existingNote?.updatedAt ?? '\uffff';
-    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates }).filter(
+    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates, timezone: clinicTimezone(clinic) }).filter(
       (e) => e.note.id !== exceptId && (e.date < fmVisitDate || (e.date === fmVisitDate && e.note.updatedAt < updatedAt)),
     );
-  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, fmVisitDate]);
+  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, fmVisitDate, clinic]);
 
   return {
     ready,

@@ -36,6 +36,8 @@ export interface PathwayPrefill {
   kind: PathwayKind;
   side: Side | '';
   surgeryDate: string;
+  /** Injury / onset date for a non-operative pathway ('' | YYYY-MM | YYYY-MM-DD). */
+  injuryDate: string;
   graft: Graft | '';
   procedures: OtherProcedure[];
   surgeon: string;
@@ -67,6 +69,7 @@ export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefil
       kind: rec.kind,
       side: rec.side,
       surgeryDate: rec.surgeryDate ?? '',
+      injuryDate: rec.injuryDate ?? '',
       graft: rec.graft ?? '',
       procedures: rec.procedures ?? [],
       surgeon: rec.surgeon ?? '',
@@ -104,6 +107,7 @@ export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefil
     kind: /revision/i.test(text) ? 'revision' : 'aclr',
     side: sideOf(cc?.side) || sideOf(surgery?.side),
     surgeryDate,
+    injuryDate: usableDate(cc?.injuryDate),
     surgeryYear: surgeryDate ? '' : (yearOnly ?? ''),
     postOpEvidence: Boolean(surgery) || ccSurgery,
     graft,
@@ -117,7 +121,9 @@ function SurgeryDateField({
   value,
   onChange,
   onInvalid,
+  label = 'Surgery date',
 }: {
+  label?: string;
   value: string;
   onChange: (iso: string) => void;
   /** True while month and year are filled but the date does not exist (31/02, month 13). */
@@ -143,7 +149,7 @@ function SurgeryDateField({
   }
   const box = `${inputCls} text-center font-num`;
   return (
-    <div role="group" aria-label="Surgery date" className="flex items-center gap-2">
+    <div role="group" aria-label={label} className="flex items-center gap-2">
       <input
         inputMode="numeric"
         autoComplete="off"
@@ -282,6 +288,8 @@ function SheetBody({
   const [side, setSide] = useState<Side | ''>(initial.side);
   const [surgeryDate, setSurgeryDate] = useState(initial.surgeryDate);
   const [dateInvalid, setDateInvalid] = useState(false);
+  const [injuryDate, setInjuryDate] = useState(initial.injuryDate);
+  const [injuryInvalid, setInjuryInvalid] = useState(false);
   const [graft, setGraft] = useState<Graft | ''>(initial.graft);
   const [procedures, setProcedures] = useState<OtherProcedure[]>(initial.procedures);
   const [surgeon, setSurgeon] = useState(initial.surgeon);
@@ -306,6 +314,8 @@ function SheetBody({
       status,
       side: side || 'R',
       ...(nonop ? {} : surgeryDate ? { surgeryDate } : {}),
+      ...(nonop && injuryDate ? { injuryDate } : {}),
+      ...(existing?.lsiTarget ? { lsiTarget: existing.lsiTarget } : {}),
       ...(!nonop && graft ? { graft } : {}),
       ...(!nonop && procedures.length ? { procedures } : {}),
       ...(!nonop && surgeon.trim() ? { surgeon: surgeon.trim() } : {}),
@@ -328,7 +338,7 @@ function SheetBody({
           <Button type="button" className="btn btn-secondary" onClick={onClose}>
             Not now
           </Button>
-          <Button type="button" className="btn btn-primary" disabled={!side || dateInvalid} onClick={confirm}>
+          <Button type="button" className="btn btn-primary" disabled={!side || dateInvalid || (nonop && injuryInvalid)} onClick={confirm}>
             {`Confirm: start at phase ${phase}`}
           </Button>
         </>
@@ -403,6 +413,17 @@ function SheetBody({
               />
             </Field>
           </>
+        )}
+
+        {nonop && (
+          <Group label="Injury date (optional)" hint="Month alone is fine. Results from before it count as the healthy baseline.">
+            <SurgeryDateField label="Injury date" value={injuryDate} onInvalid={setInjuryInvalid} onChange={setInjuryDate} />
+            {injuryInvalid && (
+              <p role="alert" className="mt-1 text-xs text-[var(--rust-text)]">
+                Not a valid date
+              </p>
+            )}
+          </Group>
         )}
 
         {floor !== null && age != null && age < 20 && (

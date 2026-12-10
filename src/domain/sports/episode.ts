@@ -24,6 +24,8 @@ export interface EpisodeOptions {
    * types; every other note counts only once completed and closed.
    */
   currentNoteId?: string;
+  /** The clinic's time zone: a note with no clinical date or visit falls on the clinic day it was saved. Clinic default when absent. */
+  timezone?: string | null;
 }
 
 /** A completed note counts even when reopened for edit only if it is not currently open (reopenedAt null). */
@@ -37,7 +39,7 @@ export function loadEpisodeNotes<N extends NoteLike = ConsultationNote>(
 ): EpisodeNote<N>[] {
   return notes
     .filter((n) => n.enrollmentId === enrollmentId && (isFinal(n) || n.id === opts.currentNoteId))
-    .map((note) => ({ note, date: noteClinicalDate(note, opts.visitDates) }))
+    .map((note) => ({ note, date: noteClinicalDate(note, opts.visitDates, opts.timezone) }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.note.updatedAt.localeCompare(b.note.updatedAt));
 }
 

@@ -51,6 +51,10 @@ export function ContextCard({
   const profile = patient?.athleteProfile ?? null;
   const why = shortWhy(payload);
 
+  function setLsiTarget(target: 90 | 95) {
+    onChange((prev) => (prev.pathway ? { ...prev, pathway: { ...prev.pathway, lsiTarget: target } } : prev));
+  }
+
   function dismiss(pack: UnlockedPack, label: string) {
     const key = packKey(pack);
     onChange((prev) => {
@@ -120,6 +124,23 @@ export function ContextCard({
                     className="min-h-6 px-1 text-caption underline"
                   >
                     Edit
+                  </Button>
+                )}
+                {pack.id === 'pathway' && !pack.suggested && payload.pathway && (
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={payload.pathway.lsiTarget === 95}
+                    aria-label="Return-to-sport LSI target 95%"
+                    title="Return-to-sport target for hop and strength symmetry"
+                    onClick={() => setLsiTarget(payload.pathway?.lsiTarget === 95 ? 90 : 95)}
+                    className={`min-h-6 rounded-full border px-2 text-caption ${
+                      payload.pathway.lsiTarget === 95
+                        ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                        : 'border-[var(--teal)] bg-[var(--surface)] text-[var(--teal-strong)]'
+                    }`}
+                  >
+                    {payload.pathway.lsiTarget === 95 ? 'RTS target 95%' : 'RTS target 90% · 95% for pivoting/competitive'}
                   </Button>
                 )}
                 {removable && (
