@@ -719,6 +719,23 @@ describe('visitService: price by place', () => {
   });
 });
 
+describe('visitService: a package stays in its place', () => {
+  it('an OP package cannot be continued at home (and the error says so)', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const base = { clinicId: 'clinic-1', patientId: 'p1', therapistId: 'th-prem', visitDate: '2026-05-10' };
+    const op = await svc.create({ ...base, serviceCatalogId: 'svc-physio3' });
+    const next = {
+      ...base,
+      visitDate: '2026-05-11',
+      lines: [{ serviceCatalogId: 'svc-physio3', packageContinuation: { packageGroupId: op.packageGroupId!, sessionIndex: 2, packageTotal: 3 } }],
+    };
+    await expect(svc.create({ ...next, location: 'home' })).rejects.toThrow(/bought for OP, so it can't be continued at Home/);
+    const same = await svc.create(next);
+    expect(same.packageGroupId).toBe(op.packageGroupId);
+  });
+});
+
 describe('patientService MRNO fallback', () => {
   it('uses the typed hospital MRNO when given, generates W-prefixed sequential otherwise', async () => {
     const fake = makeFakeRepos();

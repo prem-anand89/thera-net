@@ -10,7 +10,7 @@ import {
 import { roundToRupeeHalfUp, type Paise, currencySymbol } from '@/domain/money';
 import { packageValidityOf } from '@/domain/packageTracking';
 import { computeVisitSplit, splitRatesFor, visitNeedsSplitUpdate } from '@/domain/split';
-import { departmentOf } from '@/domain/departments';
+import { DEPARTMENT_LABELS, departmentOf } from '@/domain/departments';
 import { priceAt, type PricePlace } from '@/domain/servicePrice';
 import {
   SHARE_BELOW_PACKAGE,
@@ -398,6 +398,14 @@ export function createVisitService(repos: Repos) {
         continuedValidity.set(groupId, packageValidityOf(group));
         if (group.some((v) => !v.deleted && v.patientId !== input.patientId)) {
           throw new Error('That package belongs to another patient.');
+        }
+        // A package stays in the place it was bought: OP, Home and IP charge (and split) differently (owner, 2026-12-10).
+        const here = departmentOf({ location: input.location, admissionId: input.admissionId });
+        const boughtAt = group.find((v) => !v.deleted);
+        if (boughtAt && departmentOf(boughtAt) !== here) {
+          throw new Error(
+            `This package was bought for ${DEPARTMENT_LABELS[departmentOf(boughtAt)]}, so it can't be continued at ${DEPARTMENT_LABELS[here]}. Start a ${DEPARTMENT_LABELS[here]} package instead.`
+          );
         }
       }
 

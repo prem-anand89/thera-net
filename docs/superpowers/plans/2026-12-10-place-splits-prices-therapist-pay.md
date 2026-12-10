@@ -39,6 +39,8 @@ Not built yet: a CSV / PDF of the earnings, a therapist's own read-only view, an
 - `line_share` and `manual_split` moves stay inside the visit's place (both sides are the same visit).
 - `package_attribution`: the delivering therapist is credited in the **session's** place; the biller is debited in the **billing visit's** place. The movement carries `visitId` = the session today; it gains a `fromVisitId` (the billing visit) so the debit knows its place.
 
+**A package stays in its place** (owner, 2026-12-10, after the Opus review): an OP package cannot be continued at Home or IP, or the other way round (charges and splits differ). New Visit already offered only same-place packages; `visitService.create` now refuses it too. So the review's "a biller's own package run at home stays counted at OP" cannot happen.
+
 **Flat amount per visit.**
 - Counts delivered visits, not bills: every package session counts once (the billing visit's own session included), so ₹0 package sessions count.
 - A shared visit or shared session splits the flat amount by the same share the pay base uses (line shares / `sharedPct` / package session share). Stated on the statement. A ₹0 shared visit has no money shares to split by: it falls back to `sharedPct` when set, else 100% to the primary.
