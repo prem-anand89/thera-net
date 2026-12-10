@@ -107,11 +107,26 @@ describe('strength LSI on the best trial', () => {
 });
 
 describe('SEBT row', () => {
+  it('shows one best-reach box per direction per leg, and an old multi-trial row displays its best', () => {
+    const p = aclPayload();
+    p.objective.tests = [{
+      measureId: 'balance.sebt', unit: 'cm',
+      right: { directions: { ant: [60, 66, 64], pm: [90], pl: [80, 84] } },
+    }] as never;
+    render(<Harness initial={p} />);
+    expect(screen.getAllByLabelText(/Star excursion balance \(SEBT\) (Right|Left) .* best reach/)).toHaveLength(6);
+    expect(screen.getByLabelText('Star excursion balance (SEBT) Right Anterior best reach')).toHaveValue(66);
+    expect(screen.getByLabelText('Star excursion balance (SEBT) Right Posterolateral best reach')).toHaveValue(84);
+    expect(screen.getByTestId('sebt-composite-R')).toHaveTextContent('composite 240 cm');
+    type('Star excursion balance (SEBT) Right Posteromedial best reach', '92');
+    expect(out().objective.tests![0]!.right!.directions).toEqual({ ant: [66], pm: [92], pl: [84] });
+    expect(out().objective.tests![0]!.right!.directionSlots).toBeUndefined();
+  });
   it('records three directions per leg, shows composite, leg length percent and the anterior note', () => {
     render(<Harness initial={aclPayload()} />);
     open(/\+ Star excursion balance \(SEBT\)/);
-    const t = (side: string, dir: string, n: number, v: string) =>
-      type(`Star excursion balance (SEBT) ${side} ${dir} trial ${n}`, v);
+    const t = (side: string, dir: string, _n: number, v: string) =>
+      type(`Star excursion balance (SEBT) ${side} ${dir} best reach`, v);
     t('Right', 'Anterior', 1, '66'); t('Right', 'Posteromedial', 1, '90'); t('Right', 'Posterolateral', 1, '84');
     t('Left', 'Anterior', 1, '60'); t('Left', 'Posteromedial', 1, '95'); t('Left', 'Posterolateral', 1, '85');
     expect(screen.getByTestId('sebt-composite-R')).toHaveTextContent('composite 240 cm');
@@ -128,22 +143,17 @@ describe('SEBT row', () => {
   });
 });
 
-describe('SEBT blank slots', () => {
-  it('keeps a blank direction slot in place on reload, and readers still see numbers only', () => {
+describe('SEBT reload', () => {
+  it('a saved best reach reloads into its box, stored as a one-element array', () => {
     const { unmount } = render(<Harness initial={aclPayload()} />);
     open(/\+ Star excursion balance \(SEBT\)/);
-    const L = 'Star excursion balance (SEBT) Right Anterior trial';
-    type(`${L} 1`, '60');
-    type(`${L} 3`, '70');
-    const side = out().objective.tests![0]!.right!;
-    expect(side.directions).toEqual({ ant: [60, 70] });
-    expect(side.directionSlots).toEqual({ ant: [60, null, 70] });
+    const L = 'Star excursion balance (SEBT) Right Anterior best reach';
+    type(L, '60');
+    expect(out().objective.tests![0]!.right!.directions).toEqual({ ant: [60] });
     const saved = out();
     unmount();
     render(<Harness initial={saved} />);
-    expect(screen.getByLabelText(`${L} 1`)).toHaveValue(60);
-    expect(screen.getByLabelText(`${L} 2`)).toHaveValue(null);
-    expect(screen.getByLabelText(`${L} 3`)).toHaveValue(70);
+    expect(screen.getByLabelText(L)).toHaveValue(60);
   });
 });
 

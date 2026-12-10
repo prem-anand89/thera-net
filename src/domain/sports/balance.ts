@@ -7,9 +7,9 @@ import type { HeadTurnResult, SebtDirections, StanceConditions, VestibularLeg } 
 /** An anterior R minus L difference above this (cm) gets a note. */
 export const SEBT_ANTERIOR_DIFF_NOTE_CM = 4;
 
-function mean(xs: number[]): number | null {
+function best(xs: number[]): number | null {
   const t = xs.filter((n) => Number.isFinite(n));
-  return t.length ? t.reduce((a, b) => a + b, 0) / t.length : null;
+  return t.length ? Math.max(...t) : null;
 }
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
@@ -19,15 +19,19 @@ export interface SebtLeg {
   ant: number | null;
   pm: number | null;
   pl: number | null;
-  /** Sum of the three direction reaches (each the mean of its trials); null until all three are recorded. */
+  /** Sum of the three direction reaches (each the best of its trials); null until all three are recorded. */
   composite: number | null;
 }
 
-/** One leg's reaches: each direction is the mean of its trials; the composite is the sum of the three. */
+/**
+ * One leg's reaches: each direction is the best (maximum) reach, the composite is the sum of the three. The row stores
+ * one best reach per direction (a one-element array), but older rows with several trials per direction read as their
+ * best. The full-screen Test runner (Step 2) may capture the individual trials and write the best reach here.
+ */
 export function sebtLeg(d: SebtDirections | undefined): SebtLeg {
-  const ant = mean(d?.ant ?? []);
-  const pm = mean(d?.pm ?? []);
-  const pl = mean(d?.pl ?? []);
+  const ant = best(d?.ant ?? []);
+  const pm = best(d?.pm ?? []);
+  const pl = best(d?.pl ?? []);
   const composite = ant !== null && pm !== null && pl !== null ? Math.round((ant + pm + pl) * 100) / 100 : null;
   return { ant, pm, pl, composite };
 }

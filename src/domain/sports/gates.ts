@@ -8,7 +8,7 @@
 import type { MeasureReading } from './readMeasure';
 import { effusionRank } from './readMeasure';
 import { latestReading, readingsOf, type EpisodeNote } from './episode';
-import { baselineFrom, lsiOf, lsiVsBaseline, otherSide, sideOf } from './derive';
+import { baselineFrom, compareValue, lsiOf, lsiVsBaseline, otherSide, sideOf } from './derive';
 import { measureDef } from './measures';
 import type {
   ConfirmationGateRecord, ConfirmationKind, ConfirmationSnapshot, LandingQuality, LsiTargetPct, PhaseNumber, Side,
@@ -20,12 +20,34 @@ export type Band = 'green' | 'amber' | 'red';
 /** target = shown, never blocks (pre-op); hurdle = pass before testing; gate = decides moving on. */
 export type GateRole = 'gate' | 'hurdle' | 'target';
 
+/** An absolute floor: the value must be above `min` (or at least `min` when `inclusive`). */
+export interface FloorDef {
+  min: number;
+  inclusive?: boolean;
+}
+
+/** Does the value clear the floor? */
+export function floorMet(v: number, f: FloorDef): boolean {
+  return f.inclusive ? v >= f.min : v > f.min;
+}
+
+/** "> 20" / "≥ 30" with the unit, e.g. "> 20 reps", "≥ 30 s". */
+export function floorText(f: FloorDef, unit: string): string {
+  return `${f.inclusive ? '≥' : '>'} ${f.min}${unit ? ` ${unit}` : ''}`;
+}
+
 export type Metric =
   /** Limb symmetry (%) of one or more measures; the worst tested one counts. */
   | {
       type: 'lsi'; measureIds: string[]; fatigued?: boolean;
       /** Enough when this many of the measures are recorded; the ones skipped are named in a note. */
       minTested?: number;
+      /**
+       * Practical absolute floors per measure (in the measure's own unit), checked on BOTH legs alongside the LSI. A leg
+       * below its floor never changes the status: a pass stays met but carries an amber flag and a note, so two weak
+       * legs (10 vs 11 calf raises = 91%) do not look ready. A fail stays not met and gets the note too.
+       */
+      floors?: Record<string, FloorDef>;
     }
   /** The measure's own number (score, effusion rank, ...). */
   | { type: 'value'; measureId: string }
@@ -117,6 +139,8 @@ export interface GateResult {
   reason: string;
   notes: string[];
   viaBaseline: boolean;
+  /** Amber flag: the status is unchanged but a practical floor was missed (see `notes`). */
+  amber: boolean;
   /** Counted because the physio ticked it. */
   manualTick: boolean;
   manualTickAllowed: boolean;
@@ -161,6 +185,7 @@ interface Partial_ {
   band?: Band;
   notes?: string[];
   viaBaseline?: boolean;
+  amber?: boolean;
 }
 
 function notTested(reason: string): Partial_ {
@@ -195,6 +220,27 @@ function latest(ctx: GateContext, id: string, fatigued = false): MeasureReading 
 }
 
 // ---------- per-metric evaluation ----------
+
+/** Notes for each tested leg below its absolute floor ("LSI 91% but calf raise 10 / 11 reps (aim > 20)"). */
+function floorNotes(m: Extract<Metric, { type: 'lsi' }>, ctx: GateContext, lsiText: string): string[] {
+  if (!m.floors) return [];
+  const out: string[] = [];
+  for (const [id, f] of Object.entries(m.floors)) {
+    const r = latest(ctx, id, m.fatigued === true);
+    if (!r) continue;
+    const si = sideOf(r, ctx.involved);
+    const so = sideOf(r, otherSide(ctx.involved));
+    const inv = si ? compareValue(si, id) : undefined;
+    const oth = so ? compareValue(so, id) : undefined;
+    const vals = [inv, oth].filter((v): v is number => v !== undefined);
+    if (vals.length === 0 || vals.every((v) => floorMet(v, f))) continue;
+    const unit = measureDef(id)?.unit ?? '';
+    const shown = [inv, oth].map((v) => (v === undefined ? '-' : String(v))).join(' / ');
+    const nm = name(id).replace(/^./, (c) => c.toLowerCase());
+    out.push(`${lsiText}but ${nm} ${shown}${unit ? ` ${unit}` : ''} (aim ${floorText(f, '')})`);
+  }
+  return out;
+}
 
 function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateContext): Partial_ {
   const fatigued = m.fatigued === true;
@@ -241,14 +287,19 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
   if (upper) notes.push('Uninvolved leg may also be weak (above 110%): read with care.');
   if (failing) {
     const j = judge(def, failing.lsi, '%', `${failing.lsi}%`, name(failing.id));
-    return { ...j, notes: [...(j.notes ?? []), ...notes] };
+    const fl = floorNotes(m, ctx, `LSI ${failing.lsi}% `);
+    return { ...j, notes: [...(j.notes ?? []), ...notes, ...fl], ...(fl.length ? { amber: true } : {}) };
   }
   const tested = m.measureIds.length - missing.length;
   if (missing.length > 0 && !(m.minTested !== undefined && tested >= m.minTested && worst)) return notTested(missing.join('; '));
   if (!worst) return notTested('Not yet tested');
   if (missing.length > 0) notes.push(`Counted on ${tested} of ${m.measureIds.length} tests; not recorded: ${missing.map((x) => x.split(' not yet')[0].split(':')[0]).join(', ')}.`);
   const j = judge(def, worst.lsi, '%', `${worst.lsi}%`, m.measureIds.length > 1 ? 'Lowest limb symmetry' : name(worst.id));
-  return { ...j, viaBaseline, notes: [...(j.notes ?? []), ...notes] };
+  const fl = floorNotes(m, ctx, `LSI ${worst.lsi}% `);
+  return {
+    ...j, viaBaseline, notes: [...(j.notes ?? []), ...notes, ...fl],
+    ...(fl.length ? { amber: true, ...(j.status === 'met' ? { band: 'amber' as Band } : {}) } : {}),
+  };
 }
 
 function evalValue(def: GateDef, id: string, ctx: GateContext): Partial_ {
@@ -396,6 +447,7 @@ export function evaluateGate(def0: GateDef, ctx: GateContext, phase?: PhaseNumbe
     reason: ticked ? `${base.reason} (ticked by the physio)` : base.reason,
     notes: base.notes ?? [],
     viaBaseline: base.viaBaseline === true,
+    amber: base.amber === true,
     manualTick: ticked,
     manualTickAllowed: def.manualTickAllowed,
     pauses: def.role === 'hurdle' && status !== 'met',

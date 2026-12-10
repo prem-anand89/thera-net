@@ -145,8 +145,8 @@ describe('4. pivot shift', () => {
 
 describe('5. star excursion (SEBT)', () => {
   const dirs = (a: number[], pm: number[], pl: number[]) => ({ directions: { ant: a, pm, pl } });
-  it('composite is the sum of the three direction means; incomplete gives none', () => {
-    expect(sebtLeg({ ant: [60, 62, 64], pm: [90], pl: [80, 82] }).composite).toBe(62 + 90 + 81);
+  it('composite is the sum of the best reach per direction; incomplete gives none', () => {
+    expect(sebtLeg({ ant: [60, 62, 64], pm: [90], pl: [80, 82] }).composite).toBe(64 + 90 + 82);
     expect(sebtLeg({ ant: [60], pm: [90] }).composite).toBeNull();
   });
   it('leg length percent and anterior difference note', () => {

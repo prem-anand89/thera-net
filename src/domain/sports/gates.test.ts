@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { confirmationSnapshot, evaluateGate, evaluateGates, summarisePhase, type GateContext } from './gates';
 import { loadEpisodeNotes } from './episode';
+import { lsiTargetFor } from './batteryPlan';
 import {
   ACL_TEMPLATE_V1, aclRsiBand, aclRsiRealChange, keyTiles, phaseDef, resolveTemplate, rtsTargetsTrack,
   tsk11Warns,
@@ -333,5 +334,56 @@ describe('phase shape matches the spec', () => {
   it('RTS2 (fatigued) never pollutes the fresh hop reading', () => {
     const rs = run('aclr', 3, ctx([PRE_OP_NOTE, P3B, RTS2], '2026-10-24'));
     expect(byId(rs, 'hops').value).toBe(93);
+  });
+});
+
+describe('endurance absolute floors (amber note, never a block)', () => {
+  const E = (v: Record<string, [number, number]>) =>
+    note('f', '2026-04-01', tests(...Object.entries(v).map(([id, [r, l]]) => row(id, [r], [l]))));
+  const phase = (n: ReturnType<typeof E>, p: PhaseNumber) => byId(run('aclr', p, ctx([n], '2026-04-01')), 'endurance');
+  const good = { 'endurance.bridge': [30, 30], 'endurance.sidebridge': [40, 40], 'endurance.slrise': [25, 25] } as Record<string, [number, number]>;
+
+  it('LSI passes but two weak calf raise legs (10 vs 11, 91%) stay met with an amber note', () => {
+    const r = phase(E({ ...good, 'endurance.calfraise': [10, 11] }), 2);
+    expect(r.status).toBe('met');
+    expect(r.amber).toBe(true);
+    expect(r.band).toBe('amber');
+    expect(r.notes.join(' ')).toMatch(/LSI 90.9% but single-leg calf raise 10 \/ 11 reps \(aim > 20\)/);
+    expect(summarisePhase([r]).suggestAdvance).toBe(true);
+  });
+  it('no flag when every tested leg clears its floor', () => {
+    const r = phase(E({ ...good, 'endurance.calfraise': [30, 32] }), 2);
+    expect(r).toMatchObject({ status: 'met', amber: false, band: 'green' });
+  });
+  it('floors are exclusive for > and inclusive for the side bridge (30 s passes, 29 flags)', () => {
+    expect(phase(E({ ...good, 'endurance.calfraise': [20, 20] }), 2).amber).toBe(true);
+    expect(phase(E({ ...good, 'endurance.calfraise': [21, 21], 'endurance.sidebridge': [30, 30] }), 2).amber).toBe(false);
+    expect(phase(E({ ...good, 'endurance.calfraise': [21, 21], 'endurance.sidebridge': [29, 30] }), 2).notes.join(' ')).toMatch(/side bridge 29 \/ 30 s \(aim ≥ 30\)/);
+  });
+  it('one weak leg is enough, even the uninvolved one', () => {
+    expect(phase(E({ ...good, 'endurance.calfraise': [30, 15] }), 2).amber).toBe(true);
+  });
+  it('single-leg rise: phase 2 needs above 10, the phase 3 hurdle at least 22', () => {
+    const v = { ...good, 'endurance.calfraise': [30, 30], 'endurance.slrise': [15, 15] } as Record<string, [number, number]>;
+    expect(phase(E(v), 2).amber).toBe(false);
+    const h = phase(E(v), 3);
+    expect(h.amber).toBe(true);
+    expect(h.notes.join(' ')).toMatch(/single-leg rise 15 \/ 15 reps \(aim ≥ 22\)/);
+    expect(phase(E({ ...v, 'endurance.slrise': [22, 22] }), 3).amber).toBe(false);
+    expect(phase(E({ ...v, 'endurance.slrise': [10, 10] }), 2).amber).toBe(true);
+  });
+  it('LSI failing stays not met and also carries the floor note', () => {
+    const r = phase(E({ ...good, 'endurance.calfraise': [10, 20] }), 2);
+    expect(r.status).toBe('not_met');
+    expect(r.amber).toBe(true);
+    expect(r.band).not.toBe('green');
+    expect(r.notes.join(' ')).toMatch(/calf raise 10 \/ 20 reps/);
+  });
+  it('lsiTargetFor shows the floor beside the LSI target', () => {
+    expect(lsiTargetFor('aclr', 2, 'endurance.calfraise')).toMatchObject({ text: '> 85%', floorText: 'aim > 20 reps' });
+    expect(lsiTargetFor('aclr', 2, 'endurance.sidebridge')!.floorText).toBe('aim ≥ 30 s');
+    expect(lsiTargetFor('aclr', 2, 'endurance.slrise')!.floorText).toBe('aim > 10 reps');
+    expect(lsiTargetFor('aclr', 3, 'endurance.slrise')!.floorText).toBe('aim ≥ 22 reps');
+    expect(lsiTargetFor('aclr', 4, 'acl.hop.single')!.floorText).toBeUndefined();
   });
 });

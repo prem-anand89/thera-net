@@ -3,7 +3,7 @@
  * and nowhere else; a change of any threshold means a new version string, because confirmation
  * snapshots record it. Criteria decide, never dates (time notes are soft and never block).
  */
-import type { GateDef, GateContext, Metric } from './gates';
+import type { FloorDef, GateDef, GateContext, Metric } from './gates';
 import { effusionThreshold } from './gates';
 import { latestReading, readingsOf } from './episode';
 import { baselineFrom, lsiOf, lsiVsBaseline } from './derive';
@@ -74,7 +74,18 @@ const gEffusion1 = effusion('effusion', 'Effusion trace or 1+', '1+');
 const gEffusion2 = effusion('effusion', 'Effusion 0 or trace', 'Trace');
 const gQuadLag = gate('quadlag', 'No quad lag', [{ type: 'involved', measureId: 'knee.quadlag' }], 'lte', 0);
 const gSquat = gate('squat', 'Single-leg squat Good', [{ type: 'landing', measureIds: ['movement.slsquat'] }], 'gte', 1);
-const gEndurance = gate('endurance', 'Endurance LSI above 85%', [{ type: 'lsi', measureIds: ENDURANCE, minTested: 3 }], 'gt', 85, { amberFrom: 80 });
+// Practical absolute floors beside the LSI (owner decision, 10 Dec 2026): an amber note on BOTH legs, never a block.
+// Phase 2 asks a single-leg rise above 10; the phase 3 hurdle asks at least 22.
+const enduranceFloors = (slrise: FloorDef): Record<string, FloorDef> => ({
+  'endurance.bridge': { min: 20 },
+  'endurance.calfraise': { min: 20 },
+  'endurance.sidebridge': { min: 30, inclusive: true },
+  'endurance.slrise': slrise,
+});
+const enduranceGate = (slrise: FloorDef): GateDef =>
+  gate('endurance', 'Endurance LSI above 85%', [{ type: 'lsi', measureIds: ENDURANCE, minTested: 3, floors: enduranceFloors(slrise) }], 'gt', 85, { amberFrom: 80 });
+const gEndurance = enduranceGate({ min: 10 });
+const gEndurance3 = enduranceGate({ min: 22, inclusive: true });
 const gGivingWay = gate('giving_way', 'No giving-way episodes', [{ type: 'context', key: 'givingWayEpisodes' }], 'lte', 0);
 
 export interface TileDef {
@@ -145,7 +156,7 @@ const PHASE_2: PhaseDef = {
 const PHASE_3: PhaseDef = {
   phase: 3, name: 'Running and landing', typical: 'about month 3 to 6',
   gates: [
-    asRole(gExtension, 'hurdle'), asRole(gFullFlexion, 'hurdle'), asRole(gEffusion2, 'hurdle'), asRole(gSquat, 'hurdle'), asRole(gEndurance, 'hurdle'),
+    asRole(gExtension, 'hurdle'), asRole(gFullFlexion, 'hurdle'), asRole(gEffusion2, 'hurdle'), asRole(gSquat, 'hurdle'), asRole(gEndurance3, 'hurdle'),
     // Return-to-running milestone: 70 passes, 80 is recommended.
     gate('quad', 'Quad LSI 70 to 80% (return to running)', [lsi(['strength.quad'])], 'gte', 70, { recommended: 80, amberFrom: 60 }),
     gate('hops', 'Hop LSI at least 90%', [lsi(HOPS)], 'gte', 90, { amberFrom: 80, stretch: 95, baselineAlternative: true, rtsLsi: true }),

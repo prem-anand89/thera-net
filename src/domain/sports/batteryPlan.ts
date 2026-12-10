@@ -3,7 +3,8 @@
  * Reads the phase template only; never stores anything.
  */
 import { phaseDef } from './aclTemplate';
-import { compare, effectiveGate, type Comparison, type GateDef, type Metric } from './gates';
+import { compare, effectiveGate, floorText, type Comparison, type FloorDef, type GateDef, type Metric } from './gates';
+import { measureDef } from './measures';
 import { libraryEntry } from './testLibrary';
 import type { LsiTargetPct, PathwayKind, PhaseNumber } from './types';
 
@@ -42,6 +43,10 @@ export interface LsiTarget {
   text: string;
   /** True when the LSI meets the target. */
   met: (lsi: number) => boolean;
+  /** An absolute floor beside the LSI (endurance tests): a leg below it gets an amber note, never a block. */
+  floor?: FloorDef;
+  /** e.g. "aim > 20 reps". */
+  floorText?: string;
 }
 
 const SYMBOL: Record<Comparison, string> = { gte: '≥', gt: '>', lte: '≤', lt: '<', between: '' };
@@ -55,7 +60,9 @@ export function lsiTargetFor(
   );
   if (!found) return null;
   const gate = effectiveGate(found, lsiTarget);
+  const floor = found.metrics.flatMap((m) => (m.type === 'lsi' && !!m.fatigued === fatigued ? [m.floors?.[measureId]] : [])).find(Boolean);
   return {
+    ...(floor ? { floor, floorText: `aim ${floorText(floor, measureDef(measureId)?.unit ?? '')}` } : {}),
     comparison: gate.comparison,
     threshold: gate.threshold,
     text: `${SYMBOL[gate.comparison]} ${gate.threshold}%`,

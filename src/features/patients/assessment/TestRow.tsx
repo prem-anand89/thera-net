@@ -9,12 +9,14 @@ import {
 } from '@/domain/sports/derive';
 import { readingsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { lsiTargetFor } from '@/domain/sports/batteryPlan';
+import { floorMet } from '@/domain/sports/gates';
+import { compareValue } from '@/domain/sports/derive';
 import { measureDef } from '@/domain/sports/measures';
 import { readMeasure } from '@/domain/sports/readMeasure';
 import { EQUIPMENT_LABELS, type TestLibraryEntry, testName } from '@/domain/sports/testLibrary';
 import type {
   FatigueProtocol, HeadTurnResult, LandingEntry, LandingFault, LandingQuality, LsiTargetPct, PathwayKind, PhaseNumber,
-  SebtDirectionSlots, SebtDirections, Side, StanceConditions, TestSideEntry, TrialSlot, VestibularLeg,
+  SebtDirections, Side, StanceConditions, TestSideEntry, TrialSlot, VestibularLeg,
 } from '@/domain/sports/types';
 import { assessmentInputCls, noSpinnerCls } from './AssessmentControls';
 
@@ -170,11 +172,11 @@ export function TestRow(props: TestRowProps) {
   const patchRow = (patch: Partial<TestRowV14>) => commit(slots, patch);
 
   /** Star excursion: one leg's reaches changed (empty legs are dropped). */
-  function setDirections(side: Side, dirs: SebtDirections, dirSlots?: SebtDirectionSlots) {
+  function setDirections(side: Side, dirs: SebtDirections) {
     const has = (['ant', 'pm', 'pl'] as const).some((d) => (dirs[d]?.length ?? 0) > 0);
     const key = side === 'R' ? 'right' : 'left';
     const next: TestRowV14 = { ...row };
-    if (has) next[key] = { directions: dirs, ...(dirSlots ? { directionSlots: dirSlots } : {}) }; else delete next[key];
+    if (has) next[key] = { directions: dirs }; else delete next[key];
     props.onChange(next);
   }
 
@@ -235,6 +237,10 @@ export function TestRow(props: TestRowProps) {
   const target = pathway ? lsiTargetFor(pathway.kind, pathway.phase, entry.measureId, !!row.fatigued, pathway.lsiTarget) : null;
 
   const tested = rowHasData(row);
+  // Absolute floor (endurance): the value of each recorded leg, compared on its own, beside the LSI.
+  const floorLegs = target?.floor && reading
+    ? (['R', 'L'] as const).flatMap((sd) => { const e = sd === 'R' ? reading.right : reading.left; return e ? [compareValue(e, entry.measureId)] : []; })
+    : [];
   const lsi = summary?.lsi.lsi ?? null;
   const unit = entry.unit;
   const first: Side[] = involved && entry.hop ? [otherSide(involved), involved] : ['R', 'L'];
@@ -362,7 +368,6 @@ export function TestRow(props: TestRowProps) {
           row={row}
           first={first}
           involved={involved}
-          trials={entry.trials}
           readOnly={readOnly}
           onDirections={setDirections}
           onLegLength={(v) => patchRow({ legLengthCm: v })}
@@ -445,7 +450,12 @@ export function TestRow(props: TestRowProps) {
           {involved && tested && summary && summary.noBaseline && lsi !== null && (
             <span className="text-xs text-[var(--muted)]">no healthy baseline yet (compared with the other leg only)</span>
           )}
-          {target && <span data-testid="target-line">target {target.text}</span>}
+          {target && <span data-testid="target-line">target {target.text}{target.floorText ? ` · ${target.floorText}` : ''}</span>}
+          {target?.floor && tested && floorLegs.length > 0 && floorLegs.some((v) => !floorMet(v, target.floor!)) && (
+            <span data-testid="floor-note" className="text-xs text-[var(--amber-strong)]">
+              {floorLegs.map((v) => fmt(v)).join(' / ')} {unit}: below {target.floorText}
+            </span>
+          )}
           {target && tested && lsi !== null && (
             <span data-testid="target-state" className="inline-flex items-center gap-1 font-medium">
               <Dot band={target.met(lsi) ? 'green' : bandOf(lsi) === 'green' ? 'amber' : bandOf(lsi)} />
@@ -584,75 +594,55 @@ export function TestRow(props: TestRowProps) {
 }
 
 /**
- * What one SEBT leg stores from its typed direction boxes: `dirs` the valid numbers per direction (what readers use),
- * `slots` the boxes with blanks kept in place, only when a blank sits before a number (so a skipped trial 2 does not shift trial 3).
+ * Star excursion inputs: one box per direction per leg (the best reach in cm, written as a one-element array); the
+ * composite and leg-length percent show under each leg. Older rows with several trials per direction display their best.
+ * The full-screen Test runner (Step 2) may capture individual trials and write the best reach here.
  */
-function sebtSide(d: Record<keyof SebtDirections, string[]>): { dirs?: SebtDirections; slots?: SebtDirectionSlots } {
-  const dirs: SebtDirections = {};
-  const slots: SebtDirectionSlots = {};
-  for (const k of ['ant', 'pm', 'pl'] as const) {
-    const n = numbers(d[k]);
-    if (!n.length) continue;
-    dirs[k] = n;
-    const all = d[k].map((x) => parse(x) ?? null);
-    while (all.length > 0 && all[all.length - 1] === null) all.pop();
-    if (all.some((x) => x === null)) slots[k] = all;
-  }
-  return {
-    ...(Object.keys(dirs).length ? { dirs } : {}),
-    ...(Object.keys(slots).length ? { slots } : {}),
-  };
-}
-
-/** Star excursion inputs: three reach directions per leg, a few trials each; the composite and leg-length percent show under each leg. */
 function SebtInputs({
-  name, unit, row, first, involved, trials, readOnly, onDirections, onLegLength,
+  name, unit, row, first, involved, readOnly, onDirections, onLegLength,
 }: {
   name: string;
   unit: string;
   row: TestRowV14;
   first: Side[];
   involved: Side | null;
-  trials: number;
   readOnly: boolean;
-  onDirections: (side: Side, dirs: SebtDirections, slots?: SebtDirectionSlots) => void;
+  onDirections: (side: Side, dirs: SebtDirections) => void;
   onLegLength: (cm: number | undefined) => void;
 }) {
   const DIRS: { key: keyof SebtDirections; label: string }[] = [
     { key: 'ant', label: 'Anterior' }, { key: 'pm', label: 'Posteromedial' }, { key: 'pl', label: 'Posterolateral' },
   ];
-  const fromRow = (side: Side): Record<keyof SebtDirections, string[]> => {
-    const e = side === 'R' ? row.right : row.left;
-    const d = e?.directions;
-    // Slots (with blanks in place) when stored, else the numbers in order.
-    const fill = (key: keyof SebtDirections) => {
-      const xs: (number | null | undefined)[] | undefined = e?.directionSlots?.[key] ?? d?.[key];
-      return Array.from({ length: Math.max(trials, xs?.length ?? 0) }, (_, i) => (typeof xs?.[i] === 'number' ? String(xs[i]) : ''));
-    };
-    return { ant: fill('ant'), pm: fill('pm'), pl: fill('pl') };
+  type Draft = Record<keyof SebtDirections, string>;
+  const fromRow = (side: Side): Draft => {
+    const leg = sebtLeg((side === 'R' ? row.right : row.left)?.directions);
+    const f = (v: number | null) => (v === null ? '' : String(v));
+    return { ant: f(leg.ant), pm: f(leg.pm), pl: f(leg.pl) };
   };
-  const [draft, setDraft] = useState<Record<Side, Record<keyof SebtDirections, string[]>>>(() => ({ R: fromRow('R'), L: fromRow('L') }));
-  const storedKey = JSON.stringify([
-    row.right?.directions, row.right?.directionSlots, row.left?.directions, row.left?.directionSlots,
-  ]);
-  const typedKey = JSON.stringify(
-    (['R', 'L'] as const).flatMap((s) => {
-      const t = sebtSide(draft[s]);
-      return [t.dirs, t.slots];
-    }),
-  );
+  const toDirs = (d: Draft): SebtDirections => {
+    const out: SebtDirections = {};
+    for (const k of ['ant', 'pm', 'pl'] as const) {
+      const n = parse(d[k]);
+      if (n !== undefined) out[k] = [n];
+    }
+    return out;
+  };
+  const [draft, setDraft] = useState<Record<Side, Draft>>(() => ({ R: fromRow('R'), L: fromRow('L') }));
+  const bests = (d: SebtDirections | undefined) => {
+    const l = sebtLeg(d);
+    return [l.ant, l.pm, l.pl];
+  };
+  const storedKey = JSON.stringify([bests(row.right?.directions), bests(row.left?.directions)]);
+  const typedKey = JSON.stringify([bests(toDirs(draft.R)), bests(toDirs(draft.L))]);
   useEffect(() => {
     if (storedKey !== typedKey) setDraft({ R: fromRow('R'), L: fromRow('L') });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storedKey]);
 
-  function set(side: Side, dir: keyof SebtDirections, i: number, text: string) {
-    const arr = [...draft[side][dir]];
-    arr[i] = text;
-    const next = { ...draft, [side]: { ...draft[side], [dir]: arr } };
+  function set(side: Side, dir: keyof SebtDirections, text: string) {
+    const next = { ...draft, [side]: { ...draft[side], [dir]: text } };
     setDraft(next);
-    const t = sebtSide(next[side]);
-    onDirections(side, t.dirs ?? {}, t.slots);
+    onDirections(side, toDirs(next[side]));
   }
 
   const legs = { R: sebtLeg(row.right?.directions), L: sebtLeg(row.left?.directions) };
@@ -670,18 +660,15 @@ function SebtInputs({
               {DIRS.map((d) => (
                 <div key={d.key} className="mb-1.5 flex flex-wrap items-center gap-2">
                   <span className="w-28 text-xs text-[var(--ink)]">{d.label}</span>
-                  {draft[side][d.key].map((val, i) => (
-                    <input
-                      key={i}
-                      type="number"
-                      inputMode="decimal"
-                      aria-label={`${name} ${SIDE_NAME[side]} ${d.label} trial ${i + 1}`}
-                      disabled={readOnly}
-                      value={val}
-                      onChange={(e) => set(side, d.key, i, e.target.value)}
-                      className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-20 text-right font-semibold tabular-nums`}
-                    />
-                  ))}
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    aria-label={`${name} ${SIDE_NAME[side]} ${d.label} best reach`}
+                    disabled={readOnly}
+                    value={draft[side][d.key]}
+                    onChange={(e) => set(side, d.key, e.target.value)}
+                    className={`${assessmentInputCls} ${noSpinnerCls} !min-h-11 !w-20 text-right font-semibold tabular-nums`}
+                  />
                   <span className="text-xs text-[var(--muted)]">{unit}</span>
                 </div>
               ))}
