@@ -38,7 +38,7 @@ export function ContextCard({
   previous?: AssessmentPayloadV14 | null;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
-  /** Tapping a suggested pathway chip. The attach sheet is a later slice. */
+  /** Opens the attach sheet: tapping a suggested pathway chip, or "Edit" on an attached one. */
   onAttachPathway?: () => void;
 }) {
   const notifyRemove = useUndoRemove();
@@ -80,6 +80,7 @@ export function ContextCard({
           const label = isAthlete ? athleteChipText(profile) : pack.label;
           const note = pack.suggested ? 'suggested' : QUIET_REASONS.has(pack.reason) ? null : pack.reason;
           const acceptable = pack.id === 'pathway' && pack.suggested && !readOnly && Boolean(onAttachPathway);
+          const editable = pack.id === 'pathway' && !pack.suggested && !readOnly && Boolean(onAttachPathway);
           const body = (
             <>
               <span>{label}</span>
@@ -105,6 +106,16 @@ export function ContextCard({
                   </Button>
                 ) : (
                   <span>{body}</span>
+                )}
+                {editable && (
+                  <Button
+                    type="button"
+                    aria-label="Edit the pathway"
+                    onClick={onAttachPathway}
+                    className="min-h-6 px-1 text-caption underline"
+                  >
+                    Edit
+                  </Button>
                 )}
                 {!readOnly && (
                   <Button

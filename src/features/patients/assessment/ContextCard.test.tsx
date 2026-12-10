@@ -103,3 +103,16 @@ describe('Check-up choice and niggles', () => {
     expect(json().checkup).toBeUndefined();
   });
 });
+
+describe('ContextCard pathway edit', () => {
+  it('offers Edit on an attached pathway chip', () => {
+    const onAttach = vi.fn();
+    const attached = {
+      ...withKnee(),
+      pathway: { kind: 'aclr' as const, status: 'active' as const, side: 'R' as const, phase: 2 as const, templateVersion: 'aclTemplate@1', attachedAt: '2026-12-01T00:00:00Z' },
+    };
+    render(<Harness initial={attached} patient={{}} onAttach={onAttach} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the pathway' }));
+    expect(onAttach).toHaveBeenCalled();
+  });
+});

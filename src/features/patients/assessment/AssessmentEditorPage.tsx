@@ -29,6 +29,8 @@ import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ContextCard } from './ContextCard';
+import { AttachPathwaySheet } from './AttachPathwaySheet';
+import { clinicToday } from '@/domain/clinicRegion';
 import {
   areaForRegion,
   secondaryFromArea,
@@ -263,6 +265,7 @@ function AssessmentEditorInner() {
   // Completing keeps you on the (now read-only) note with a quiet banner; saving a draft still leaves for the profile.
   const [justCompleted, setJustCompleted] = useState(false);
   const [baselineDismissed, setBaselineDismissed] = useState(false);
+  const [pathwaySheetOpen, setPathwaySheetOpen] = useState(false);
   const bannerWrapRef = useRef<HTMLDivElement | null>(null);
 
   const handleSaved = useCallback(
@@ -2007,6 +2010,18 @@ function AssessmentEditorInner() {
             previous={editor.previous ?? null}
             onChange={editor.updatePayload}
             readOnly={editor.readOnly}
+            onAttachPathway={() => setPathwaySheetOpen(true)}
+          />
+          <AttachPathwaySheet
+            open={pathwaySheetOpen}
+            payload={editor.payload}
+            patient={editor.patient}
+            today={clinicToday({ timezone: editor.clinicTimezone })}
+            onClose={() => setPathwaySheetOpen(false)}
+            onConfirm={(record) => {
+              editor.updatePayload((prev) => ({ ...prev, pathway: record }));
+              setPathwaySheetOpen(false);
+            }}
           />
           {editor.previous && !baselineDismissed && (
             <AssessmentBaselineBar

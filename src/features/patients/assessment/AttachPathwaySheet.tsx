@@ -1,0 +1,444 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@/components/Button';
+import { Field, inputCls, SheetDialog } from '@/components/ui';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { patientAge } from '@/domain/athleteProfile';
+import { ACL_TEMPLATE_V1, resolveTemplate } from '@/domain/sports/aclTemplate';
+import { defaultStatus, suggestedStartPhase, type PathwayRecord } from '@/domain/sports/pathway';
+import { parseSurgeryDate, weeksSinceSurgery } from '@/domain/sports/time';
+import type { Graft, OtherProcedure, PathwayKind, PathwayStatus, PhaseNumber, Side } from '@/domain/sports/types';
+
+const KINDS: { value: PathwayKind; label: string }[] = [
+  { value: 'aclr', label: 'Primary ACLR' },
+  { value: 'revision', label: 'Revision' },
+  { value: 'nonop', label: 'Non-operative' },
+];
+const STATUSES: { value: PathwayStatus; label: string }[] = [
+  { value: 'planned_surgery', label: 'Planned surgery' },
+  { value: 'active', label: 'Post-op' },
+];
+const GRAFTS: { value: Graft; label: string }[] = [
+  { value: 'bptb', label: 'BPTB' },
+  { value: 'hamstring', label: 'Hamstring' },
+  { value: 'quad_tendon', label: 'Quad tendon' },
+  { value: 'allograft', label: 'Allograft' },
+];
+const PROCEDURES: { value: OtherProcedure; label: string }[] = [
+  { value: 'meniscus_repair', label: 'Meniscus repair' },
+  { value: 'mcl', label: 'MCL' },
+  { value: 'cartilage', label: 'Cartilage' },
+  { value: 'lateral_tenodesis', label: 'Lateral tenodesis' },
+];
+const PHASES: PhaseNumber[] = [0, 1, 2, 3, 4, 5];
+
+/** What the sheet starts with, read from the note (never overwrites what the physio typed: it only seeds state). */
+export interface PathwayPrefill {
+  kind: PathwayKind;
+  side: Side | '';
+  surgeryDate: string;
+  graft: Graft | '';
+  procedures: OtherProcedure[];
+  surgeon: string;
+}
+
+const ACL_RE = /\b(acl|aclr)\b|anterior cruciate/i;
+
+function sideOf(s: unknown): Side | '' {
+  if (typeof s !== 'string') return '';
+  const t = s.trim().toLowerCase();
+  return t === 'right' || t === 'r' ? 'R' : t === 'left' || t === 'l' ? 'L' : '';
+}
+
+/** A usable surgery date (YYYY-MM-DD or YYYY-MM) from a partial history / complaint date, else ''. */
+function usableDate(s: unknown): string {
+  if (typeof s !== 'string') return '';
+  const t = s.trim();
+  return parseSurgeryDate(t) ? t : '';
+}
+
+export function prefillFromPayload(payload: AssessmentPayloadV14): PathwayPrefill {
+  const rec = payload.pathway;
+  if (rec) {
+    return {
+      kind: rec.kind,
+      side: rec.side,
+      surgeryDate: rec.surgeryDate ?? '',
+      graft: rec.graft ?? '',
+      procedures: rec.procedures ?? [],
+      surgeon: rec.surgeon ?? '',
+    };
+  }
+  const cc = payload.chiefComplaint;
+  const surgery = (payload.history?.surgeries ?? []).find(
+    (s) => ACL_RE.test(s?.procedure ?? '') || ACL_RE.test(s?.detail ?? ''),
+  );
+  const text = [cc?.postSurgical?.procedure, cc?.postSurgical?.surgeryType, surgery?.procedure, surgery?.detail]
+    .filter((v): v is string => typeof v === 'string')
+    .join(' ');
+  const procedures: OtherProcedure[] = [];
+  if (/menisc/i.test(text)) procedures.push('meniscus_repair');
+  if (/\bmcl\b|medial collateral/i.test(text)) procedures.push('mcl');
+  if (/cartilage|microfracture|chondral/i.test(text)) procedures.push('cartilage');
+  if (/tenodesis|\blet\b|anterolateral/i.test(text)) procedures.push('lateral_tenodesis');
+  const graft: Graft | '' = /bptb|patell?ar|bone.tendon/i.test(text)
+    ? 'bptb'
+    : /hamstring|semitendinosus|\bht\b/i.test(text)
+      ? 'hamstring'
+      : /quad/i.test(text)
+        ? 'quad_tendon'
+        : /allograft|donor/i.test(text)
+          ? 'allograft'
+          : '';
+  return {
+    kind: /revision/i.test(text) ? 'revision' : 'aclr',
+    side: sideOf(cc?.side) || sideOf(surgery?.side),
+    surgeryDate: usableDate(cc?.postSurgical?.surgeryDate) || usableDate(surgery?.date),
+    graft,
+    procedures,
+    surgeon: '',
+  };
+}
+
+/** Typed Day / Month / Year. The day is optional (month only). Emits '' | YYYY-MM | YYYY-MM-DD, '' while incomplete or invalid. */
+function SurgeryDateField({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
+  const split = (v: string) => {
+    const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(v);
+    return m ? { d: m[3] ?? '', m: m[2], y: m[1] } : { d: '', m: '', y: '' };
+  };
+  const [parts, setParts] = useState(() => split(value));
+  const monthRef = useRef<HTMLInputElement>(null);
+  const yearRef = useRef<HTMLInputElement>(null);
+  const digits = (s: string, max: number) => s.replace(/\D/g, '').slice(0, max);
+
+  function update(next: { d: string; m: string; y: string }) {
+    setParts(next);
+    const base = next.y.length === 4 && next.m ? `${next.y}-${next.m.padStart(2, '0')}` : '';
+    const iso = base && next.d ? `${base}-${next.d.padStart(2, '0')}` : base;
+    onChange(iso && parseSurgeryDate(iso) ? iso : '');
+  }
+  const box = `${inputCls} text-center font-num`;
+  return (
+    <div role="group" aria-label="Surgery date" className="flex items-center gap-2">
+      <input
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label="Day"
+        placeholder="DD"
+        className={`${box} w-16`}
+        value={parts.d}
+        onChange={(e) => {
+          const d = digits(e.target.value, 2);
+          update({ ...parts, d });
+          if (d.length === 2) monthRef.current?.focus();
+        }}
+      />
+      <span aria-hidden="true" className="text-[var(--muted)]">/</span>
+      <input
+        ref={monthRef}
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label="Month"
+        placeholder="MM"
+        className={`${box} w-16`}
+        value={parts.m}
+        onChange={(e) => {
+          const m = digits(e.target.value, 2);
+          update({ ...parts, m });
+          if (m.length === 2) yearRef.current?.focus();
+        }}
+      />
+      <span aria-hidden="true" className="text-[var(--muted)]">/</span>
+      <input
+        ref={yearRef}
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label="Year"
+        placeholder="YYYY"
+        className={`${box} w-24`}
+        value={parts.y}
+        onChange={(e) => update({ ...parts, y: digits(e.target.value, 4) })}
+      />
+    </div>
+  );
+}
+
+function Chips<T extends string>({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  label: string;
+  options: readonly { value: T; label: string }[];
+  value: T | '' | readonly T[];
+  onPick: (v: T) => void;
+}) {
+  const on = (v: T) => (Array.isArray(value) ? (value as readonly T[]).includes(v) : value === v);
+  return (
+    <div role="group" aria-label={label} className="chip-row">
+      {options.map((o) => (
+        <Button
+          key={o.value}
+          type="button"
+          aria-pressed={on(o.value)}
+          className={`toggle-chip ${on(o.value) ? 'on' : ''}`}
+          onClick={() => onPick(o.value)}
+        >
+          {o.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+/** A labelled group of controls (not a <label>, so the first chip's name stays its own). */
+function Group({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1 text-label font-medium text-[var(--muted)]">{label}</p>
+      {children}
+      {hint && <p className="mt-1 text-hint text-[var(--muted)]">{hint}</p>}
+    </div>
+  );
+}
+
+function when(date: string, today: string): string | null {
+  const w = weeksSinceSurgery(date, today);
+  if (!w) return null;
+  const n = Math.abs(w.weeks);
+  const unit = n === 1 ? 'week' : 'weeks';
+  const about = w.approximate ? 'about ' : '';
+  if (w.weeks < 0) return `${about}in ${n} ${unit}`;
+  if (w.weeks === 0) return 'this week';
+  return `${about}${n} ${unit} ago`;
+}
+
+/**
+ * The attach / edit sheet for the ACL pathway (spec 3 and 6.1). Confirm hands back the PathwayRecord; the caller
+ * writes it to `payload.pathway`. "Not now" writes nothing. Dates are clinic dates; `today` is the clinic's today.
+ */
+export function AttachPathwaySheet({
+  open,
+  payload,
+  patient,
+  today,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  payload: AssessmentPayloadV14;
+  patient: { age?: number | null; dateOfBirth?: string | null } | null | undefined;
+  today: string;
+  onClose: () => void;
+  onConfirm: (record: PathwayRecord) => void;
+}) {
+  // Mounted fresh each time the sheet opens so the prefill is read once and typing is never overwritten.
+  if (!open) return null;
+  return <SheetBody payload={payload} patient={patient} today={today} onClose={onClose} onConfirm={onConfirm} />;
+}
+
+function SheetBody({
+  payload,
+  patient,
+  today,
+  onClose,
+  onConfirm,
+}: {
+  payload: AssessmentPayloadV14;
+  patient: { age?: number | null; dateOfBirth?: string | null } | null | undefined;
+  today: string;
+  onClose: () => void;
+  onConfirm: (record: PathwayRecord) => void;
+}) {
+  const existing = payload.pathway;
+  const initial = useMemo(() => prefillFromPayload(payload), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [kind, setKind] = useState<PathwayKind>(initial.kind);
+  const [statusPick, setStatusPick] = useState<PathwayStatus | null>(existing?.status ?? null);
+  const [side, setSide] = useState<Side | ''>(initial.side);
+  const [surgeryDate, setSurgeryDate] = useState(initial.surgeryDate);
+  const [graft, setGraft] = useState<Graft | ''>(initial.graft);
+  const [procedures, setProcedures] = useState<OtherProcedure[]>(initial.procedures);
+  const [surgeon, setSurgeon] = useState(initial.surgeon);
+  const [phasePick, setPhasePick] = useState<PhaseNumber | null>(existing?.phase ?? null);
+  const [picking, setPicking] = useState(false);
+
+  const nonop = kind === 'nonop';
+  const status: PathwayStatus = nonop ? 'active' : (statusPick ?? defaultStatus(surgeryDate, kind, today));
+  const suggested = suggestedStartPhase(surgeryDate, kind, today);
+  // Post-op with no usable date still starts in recovery, not pre-op.
+  const autoPhase: PhaseNumber = status === 'planned_surgery' ? 0 : suggested === 0 ? 1 : suggested;
+  const phase: PhaseNumber = nonop && phasePick === 0 ? 1 : (phasePick ?? autoPhase);
+  const template = resolveTemplate(kind);
+  const phases = template.phases.filter((p) => !(nonop && p.phase === 0));
+  const age = patientAge(patient, today);
+  const floor = template.config.floorMonths;
+  const ago = surgeryDate && !nonop ? when(surgeryDate, today) : null;
+
+  function confirm() {
+    const record: PathwayRecord = {
+      kind,
+      status,
+      side: side || 'R',
+      ...(nonop ? {} : surgeryDate ? { surgeryDate } : {}),
+      ...(!nonop && graft ? { graft } : {}),
+      ...(!nonop && procedures.length ? { procedures } : {}),
+      ...(!nonop && surgeon.trim() ? { surgeon: surgeon.trim() } : {}),
+      phase,
+      templateVersion: ACL_TEMPLATE_V1,
+      attachedAt: new Date().toISOString(),
+      ...(existing?.milestones ? { milestones: existing.milestones } : {}),
+      ...(existing?.events ? { events: existing.events } : {}),
+    };
+    onConfirm(record);
+  }
+
+  return (
+    <SheetDialog
+      open
+      title={existing ? 'Edit the ACL pathway' : 'Attach the ACL pathway'}
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" className="btn btn-secondary" onClick={onClose}>
+            Not now
+          </Button>
+          <Button type="button" className="btn btn-primary" disabled={!side} onClick={confirm}>
+            {`Confirm: start at phase ${phase}`}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4" data-testid="attach-pathway-sheet">
+        <Group label="Kind">
+          <Chips
+            label="Kind"
+            options={KINDS}
+            value={kind}
+            onPick={(k) => {
+              setKind(k);
+              setPhasePick(null);
+            }}
+          />
+        </Group>
+
+        {!nonop && (
+          <Group label="Status">
+            <Chips
+              label="Status"
+              options={STATUSES}
+              value={status}
+              onPick={(s) => {
+                setStatusPick(s);
+                setPhasePick(null);
+              }}
+            />
+          </Group>
+        )}
+
+        <Group label="Side">
+          <Chips label="Side" options={[{ value: 'R' as Side, label: 'Right' }, { value: 'L' as Side, label: 'Left' }]} value={side} onPick={setSide} />
+        </Group>
+
+        {!nonop && (
+          <>
+            <Group label="Surgery date" hint={ago ?? 'Day can be left blank (month only).'}>
+              <SurgeryDateField
+                value={surgeryDate}
+                onChange={(d) => {
+                  setSurgeryDate(d);
+                  setPhasePick(null);
+                }}
+              />
+            </Group>
+            <Group label="Graft">
+              <Chips label="Graft" options={GRAFTS} value={graft} onPick={(g) => setGraft(graft === g ? '' : g)} />
+            </Group>
+            <Group label="Also done">
+              <Chips
+                label="Also done"
+                options={PROCEDURES}
+                value={procedures}
+                onPick={(p) => setProcedures((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]))}
+              />
+            </Group>
+            <Field label="Surgeon" htmlFor="pathway-surgeon">
+              <input
+                id="pathway-surgeon"
+                className={inputCls}
+                value={surgeon}
+                autoComplete="off"
+                onChange={(e) => setSurgeon(e.target.value)}
+              />
+            </Field>
+          </>
+        )}
+
+        {floor !== null && age != null && age < 20 && (
+          <p role="note" data-testid="pathway-under20" className="rounded-lg border border-[var(--amber,#d97706)] bg-[var(--amber-bg,#fffbeb)] px-3 py-2 text-sm text-[var(--ink)]">
+            Under 20: re-injury risk is higher. Return-to-sport testing is usual from 9–12 months, with every criterion met. A reminder only; it never blocks.
+          </p>
+        )}
+        {floor !== null && !(age != null && age < 20) && status === 'active' && (
+          <p data-testid="pathway-soft-note" className="text-sm text-[var(--muted)]">
+            {`RTS testing is usual from ${floor} months.`}
+          </p>
+        )}
+
+        <section aria-label="What it adds" data-testid="pathway-preview">
+          <h3 className="mb-1.5 text-label font-semibold text-[var(--muted)]">What it adds</h3>
+          <ol className="space-y-1.5">
+            {phases.map((p) => {
+              const here = p.phase === phase;
+              const later = p.phase > phase;
+              const tested = p.gates.map((g) => g.label).join(', ');
+              return (
+                <li
+                  key={p.phase}
+                  data-testid={`preview-phase-${p.phase}`}
+                  data-current={here ? 'true' : undefined}
+                  className={`rounded-lg border px-3 py-2 text-sm ${
+                    here ? 'border-[var(--teal)] bg-[var(--teal-mist)]' : 'border-[var(--border)]'
+                  } ${later ? 'opacity-60' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-[var(--ink)]">{p.phase === 0 ? p.name : `${p.phase} ${p.name}`}</span>
+                    {here && (
+                      <span className="text-xs text-[var(--teal-strong)]">
+                        starts here ·{' '}
+                        <Button type="button" className="underline" onClick={() => setPicking((v) => !v)}>
+                          change
+                        </Button>
+                      </span>
+                    )}
+                    {later && <span className="text-xs text-[var(--muted)]">later</span>}
+                  </div>
+                  {tested && <p className="mt-0.5 text-xs text-[var(--muted)]">{tested}</p>}
+                </li>
+              );
+            })}
+          </ol>
+          {picking && (
+            <div role="group" aria-label="Start phase" className="chip-row mt-2">
+              {PHASES.filter((n) => !(nonop && n === 0)).map((n) => (
+                <Button
+                  key={n}
+                  type="button"
+                  aria-pressed={phase === n}
+                  aria-label={`Phase ${n}`}
+                  className={`toggle-chip ${phase === n ? 'on' : ''}`}
+                  onClick={() => {
+                    setPhasePick(n);
+                    setPicking(false);
+                  }}
+                >
+                  {n}
+                </Button>
+              ))}
+            </div>
+          )}
+          <p className="mt-2 text-xs text-[var(--muted)]">Graft cautions and questionnaires come later.</p>
+        </section>
+      </div>
+    </SheetDialog>
+  );
+}
