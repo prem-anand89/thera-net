@@ -227,6 +227,11 @@ export function ObjectiveSection({
   const [openBeighton, setOpenBeighton] = useState(() => isBeightonScore(obj.beighton));
   const [openSwelling, setOpenSwelling] = useState(() => hasSwellingData(obj.swellingIncision));
   const [openAnotherRegion, setOpenAnotherRegion] = useState(false);
+  // The Battery's "from the X card" lines: open the card if it is collapsible, then scroll to it.
+  const jumpToCard = (cardTestId: string) => {
+    if (cardTestId === 'objective-block-swelling') setOpenSwelling(true);
+    reveal(cardTestId);
+  };
 
   // Secondary assessed regions (e.g. ['Hip'])
   const effectiveRegionKey: RegionKey | '' = isRegionKey(effectiveRegion) ? effectiveRegion : '';
@@ -398,7 +403,7 @@ export function ObjectiveSection({
   return (
     <div onKeyDown={handleNumberEnterNav}>
       <VitalsBodyBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} previous={previous} today={today} />
-      <BatteryBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} episode={episode} today={today} />
+      <BatteryBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} episode={episode} today={today} onJumpToCard={jumpToCard} />
 
       {/* Shared region preview when Chief complaint region is unset (plain, no box) */}
       {!primaryRegion && (

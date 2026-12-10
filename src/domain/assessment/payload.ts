@@ -311,6 +311,8 @@ export type TestRowV14 = import('../sports/types').TestRow;
 export interface ObjectiveV14 {
   /** Sports battery rows (additive, optional). Only tests the physio entered are stored. */
   tests?: TestRowV14[];
+  /** The involved side chosen in the Battery block when neither the pathway nor the complaint names one. Removed when toggled off. */
+  testsInvolvedSide?: 'R' | 'L';
   rom?: RomRowV14[];
   strength?: StrengthRowV14[];
   specialTests?: {

@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
@@ -207,5 +207,85 @@ describe('Old notes', () => {
     render(<Harness initial={p} />);
     expect(out().objective.tests).toBeUndefined();
     expect(JSON.stringify(out())).toBe(JSON.stringify(p));
+  });
+});
+
+describe('Phase summary line', () => {
+  it('shows for a pathway, with not tested counted apart from not met', () => {
+    render(<Harness initial={aclPayload()} />);
+    const line = screen.getByTestId('battery-phase-summary');
+    expect(line).toHaveTextContent('Phase 3: 0 of 3 gates met');
+    expect(line).toHaveTextContent('3 not tested');
+    expect(line).not.toHaveTextContent('not met');
+    // A tested-and-missed hop moves one gate from "not tested" to "not met".
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    ['160', '170', '168'].forEach((v, i) => type(`Single hop for distance Left trial ${i + 1}`, v));
+    ['140', '150', '145'].forEach((v, i) => type(`Single hop for distance Right trial ${i + 1}`, v));
+    expect(screen.getByTestId('battery-phase-summary')).toHaveTextContent('1 not met');
+    expect(screen.getByTestId('battery-phase-summary')).toHaveTextContent('next: Single hop for distance 87.3%');
+  });
+  it('is absent without a pathway', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<Harness initial={p} patient={{ athleteProfile: { sport: 'Football' } }} />);
+    expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
+    expect(screen.queryByTestId('battery-phase-summary')).toBeNull();
+  });
+});
+
+describe('Open all phase tests', () => {
+  it('opens every suggested row in one tap and stores nothing', () => {
+    render(<Harness initial={aclPayload()} />);
+    const before = within(screen.getByTestId('battery-phase-list')).getAllByRole('button').length - 1;
+    expect(before).toBeGreaterThan(2);
+    fireEvent.click(screen.getByTestId('battery-open-all'));
+    expect(screen.getAllByTestId(/^test-row-/)).toHaveLength(before);
+    expect(screen.queryByTestId('battery-phase-list')).toBeNull();
+    expect(out().objective.tests).toBeUndefined();
+  });
+});
+
+describe('Linked lines jump to their card', () => {
+  it('scrolls to the Strength card', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'from the Strength card' }));
+    return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      expect(scroll).toHaveBeenCalled();
+      expect((scroll.mock.contexts[0] as HTMLElement).dataset.testid).toBe('objective-block-strength');
+      resolve();
+    })));
+  });
+  it('opens the collapsed Swelling card', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<Harness initial={aclPayload()} />);
+    expect(screen.queryByTestId('objective-block-swelling')).toBeNull();
+    fireEvent.click(within(screen.getByTestId('linked-knee.effusion')).getByRole('button', { name: 'from the Swelling card' }));
+    expect(screen.getByTestId('objective-block-swelling')).toBeInTheDocument();
+  });
+});
+
+describe('Saved involved side', () => {
+  it('is written to the payload, and toggling it off removes the key', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.pathway = {
+      kind: 'nonop', status: 'active', phase: 3, templateVersion: 'aclTemplate@1', attachedAt: '2026-12-01T00:00:00Z',
+    } as never;
+    render(<Harness initial={p} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Right' }));
+    expect(out().objective.testsInvolvedSide).toBe('R');
+    expect(screen.getByRole('button', { name: 'Right' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('battery-phase-summary')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Right' }));
+    expect('testsInvolvedSide' in out().objective).toBe(false);
+  });
+  it('is remembered when the note is reopened', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.objective.testsInvolvedSide = 'L';
+    render(<Harness initial={p} patient={{ athleteProfile: { sport: 'Football' } }} />);
+    expect(screen.getByRole('button', { name: 'Left' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

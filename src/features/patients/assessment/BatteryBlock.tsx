@@ -7,6 +7,7 @@ import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
 import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { summariseReading } from '@/domain/sports/derive';
 import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
+import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
 import { measureDef } from '@/domain/sports/measures';
 import { readMeasure } from '@/domain/sports/readMeasure';
@@ -17,6 +18,7 @@ import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import { rowHasData, TestRow } from './TestRow';
+import { usePathwayStatus } from './usePathwayStatus';
 
 const MEASURED_BY_KEY = 'theranet:battery-measured-by';
 function rememberedMeasuredBy(): string | undefined {
@@ -63,24 +65,52 @@ export interface BatteryBlockProps {
   episode?: readonly EpisodeNote[];
   /** This note's clinical date (YYYY-MM-DD). */
   today?: string;
+  /** Scrolls to and opens an Objective card (the page owns that state). Without it the block just scrolls to the card if it is on screen. */
+  onJumpToCard?: (cardTestId: string) => void;
 }
+
+/** The Objective card each linked test lives on (testId of its Block). */
+const CARD_TEST_ID: Record<NonNullable<TestLibraryEntry['linkedCard']>, string> = {
+  Strength: 'objective-block-strength',
+  'Range of motion': 'objective-block-rom',
+  Swelling: 'objective-block-swelling',
+  'Special tests': 'objective-block-special-tests',
+};
+
+const toneDot = { green: 'bg-[var(--green-mid,#16a34a)]', amber: 'bg-[var(--amber-strong,#b45309)]', grey: 'bg-[var(--muted)]' } as const;
 
 export function BatteryBlock(props: BatteryBlockProps) {
   if (!batteryVisible(props.payload, props.patient)) return null;
   return <BatteryBlockInner {...props} />;
 }
 
-function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }: BatteryBlockProps) {
+function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, onJumpToCard }: BatteryBlockProps) {
   // The page always passes the clinic's today; the fallback is still the clinic's day, never the device's UTC day.
   const date = today ?? clinicToday({});
   const notifyRemove = useUndoRemove();
   const stored = useMemo(() => payload.objective.tests ?? [], [payload.objective.tests]);
   const pathway = payload.pathway;
 
-  const complaintSide: Side | null =
-    payload.chiefComplaint.side === 'Right' ? 'R' : payload.chiefComplaint.side === 'Left' ? 'L' : null;
-  const [chosenSide, setChosenSide] = useState<Side | null>(null);
-  const involved: Side | null = pathway?.side ?? complaintSide ?? chosenSide;
+  // One source for the side, the injury date, the row's pathway slice and the gate results (never rebuilt here).
+  const status = usePathwayStatus(payload, episode, date);
+  const { involved, injuryDate, rowPathway, gates } = status;
+  const chosenSide: Side | null = payload.objective.testsInvolvedSide ?? null;
+  const summaryLine = gates ? phaseSummaryLine(gates) : null;
+
+  function chooseSide(s: Side) {
+    onChange((prev) => {
+      const objective = { ...prev.objective };
+      if (objective.testsInvolvedSide === s) delete objective.testsInvolvedSide;
+      else objective.testsInvolvedSide = s;
+      return { ...prev, objective };
+    });
+  }
+
+  function jumpTo(card: NonNullable<TestLibraryEntry['linkedCard']>) {
+    const id = CARD_TEST_ID[card];
+    if (onJumpToCard) onJumpToCard(id);
+    else document.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.scrollIntoView?.({ block: 'center' });
+  }
 
   const [opened, setOpened] = useState<string[]>([]);
   const [linkedOpened, setLinkedOpened] = useState<string[]>([]);
@@ -197,10 +227,17 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
     return [...ids];
   }, [battery, linkedOpened]);
 
+  const order = useMemo(() => new Map(TEST_LIBRARY.map((t, i) => [t.measureId, i])), []);
   const suggested = battery.filter((b) => {
     const e = libraryEntry(b.measureId);
     return e && !e.linkedCard && !shownKeys.includes(rowKey(b.measureId));
   });
+
+  /** Opens every suggested phase test that is not open yet, in library (station) order. Stores nothing. */
+  function openAllPhaseTests() {
+    const ids = [...suggested].sort((a, b) => order.get(a.measureId)! - order.get(b.measureId)!).map((b) => b.measureId);
+    setOpened((o) => [...o, ...ids.map((id) => rowKey(id)).filter((k) => !o.includes(k))]);
+  }
 
   const results = searching ? searchLibrary(query) : [];
 
@@ -218,7 +255,14 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
     return (
       <li key={measureId} data-testid={`linked-${measureId}`} className="flex flex-wrap items-center gap-x-2 text-sm">
         <span className="font-medium text-[var(--ink)]">{testName(measureId)}</span>
-        <span className="text-xs text-[var(--muted)]">from the {entry.linkedCard} card</span>
+        <Button
+          type="button"
+          data-testid={`jump-${measureId}`}
+          onClick={() => jumpTo(entry.linkedCard!)}
+          className="inline-flex min-h-11 items-center text-xs text-[var(--teal-mid)] underline"
+        >
+          from the {entry.linkedCard} card
+        </Button>
         {sum?.lsi.lsi != null && <span className="text-xs tabular-nums">LSI {sum.lsi.lsi}%</span>}
         {diff && <span className="text-xs tabular-nums">{diff}</span>}
         {!reading && <span className="text-xs text-[var(--muted)]">Not tested</span>}
@@ -227,7 +271,6 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
   }
 
   const usedGroups = BATTERY_GROUPS.filter((g) => rowEntries.some((r) => r.entry.group === g));
-  const order = new Map(TEST_LIBRARY.map((t, i) => [t.measureId, i]));
 
   return (
     <Block
@@ -235,7 +278,22 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
       subtitle={phase ? `Phase ${phase.phase}: ${phase.name}` : 'Tests you open here are saved with this note'}
       testId="objective-block-battery"
     >
-      {!involved && (
+      {summaryLine && (
+        <p data-testid="battery-phase-summary" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--ink)]">
+          <span
+            aria-hidden="true"
+            className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
+              summaryLine.allMet ? toneDot.green : summaryLine.hurdles.length > 0 ? toneDot.amber : toneDot.grey
+            }`}
+          />
+          <span className="text-xs font-semibold">
+            {summaryLine.allMet ? 'All gates met' : summaryLine.hurdles.length > 0 ? 'Check first' : 'In progress'}
+          </span>
+          <span>{summaryLine.text}</span>
+        </p>
+      )}
+
+      {status.sideSource !== 'pathway' && status.sideSource !== 'complaint' && (
         <div role="group" aria-label="Involved side" className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-xs font-semibold text-[var(--muted)]">Involved side</span>
           {(['R', 'L'] as const).map((s) => (
@@ -243,7 +301,8 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
               key={s}
               type="button"
               aria-pressed={chosenSide === s}
-              onClick={() => setChosenSide(chosenSide === s ? null : s)}
+              disabled={readOnly}
+              onClick={() => chooseSide(s)}
               className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-3 text-label font-medium ${
                 chosenSide === s ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white' : 'border-[var(--border)] bg-[var(--surface)]'
               }`}
@@ -267,6 +326,14 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
               + {testName(b.measureId)}{b.required ? '' : ' (optional)'}
             </Button>
           ))}
+          <Button
+            type="button"
+            data-testid="battery-open-all"
+            onClick={openAllPhaseTests}
+            className="inline-flex min-h-11 items-center rounded-lg border border-[var(--teal-mid)] px-3 text-label font-medium text-[var(--teal-mid)]"
+          >
+            Open all phase tests
+          </Button>
         </div>
       )}
 
@@ -291,9 +358,9 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }:
                   weights={weights}
                   noteWeightKg={weightKg}
                   surgeryDate={pathway?.surgeryDate ?? null}
-                  injuryDate={pathway?.injuryDate ?? payload.chiefComplaint.injuryDate ?? null}
+                  injuryDate={injuryDate}
                   today={date}
-                  pathway={pathway ? { kind: pathway.kind, phase: pathway.phase, ...(pathway.lsiTarget ? { lsiTarget: pathway.lsiTarget } : {}) } : undefined}
+                  pathway={rowPathway}
                   readOnly={readOnly}
                   fatiguedLocked={shownKeys.includes(otherKey)}
                   onChange={(next) => changeRow(k, next)}
