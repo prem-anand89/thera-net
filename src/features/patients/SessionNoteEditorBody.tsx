@@ -34,6 +34,7 @@ import { phaseBattery } from '@/domain/sports/batteryPlan';
 import { unlockedPacks } from '@/domain/sports/packs';
 import { SessionContextCard } from './SessionContextCard';
 import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
+import { SessionSportsStrip } from './SessionSportsStrip';
 import { SessionProgressReviewCard } from './SessionProgressReviewCard';
 import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
 
@@ -1022,6 +1023,18 @@ export function SessionNoteEditorView({
               </div>
             </div>
           </section>
+
+          {sports && (
+            <SessionSportsStrip
+              weightKg={payload.weightKg}
+              participation={payload.participation}
+              readOnly={readOnly}
+              onWeight={(kg) => editor.setPayload(({ weightKg: _w, ...rest }) => (kg !== undefined ? { ...rest, weightKg: kg } : rest))}
+              onParticipation={(st) =>
+                editor.setPayload(({ participation: _p, ...rest }) => (st !== undefined ? { ...rest, participation: st } : rest))
+              }
+            />
+          )}
 
           {/* O — OBJECTIVE */}
           <SessionMeasuresCard

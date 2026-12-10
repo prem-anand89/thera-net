@@ -538,6 +538,32 @@ export interface BodyChartMarkV14 {
   note?: string;
 }
 
+/** One dated vitals reading (same shape as the v1.3 `generalHealth.vitals` entries). */
+export interface VitalsEntryV14 {
+  date: string;
+  bpSystolic?: number;
+  bpDiastolic?: number;
+  heartRate?: number;
+  o2Saturation?: number;
+  respiratoryRate?: number;
+}
+
+/**
+ * Vitals & body. Same shape as the v1.3 `generalHealth` (src/domain/coreAssessment.ts) so old notes read unchanged.
+ * BMI is derived on screen and never written by the new editor (a stored legacy `bmi` / `bmiFlag` is dropped when
+ * weight or height changes, since it would go stale). Keys the editor does not know (fallsRisk, bpFlag, others) are
+ * kept untouched.
+ */
+export interface GeneralHealthV14 {
+  weightKg?: number;
+  heightCm?: number;
+  waistCm?: number;
+  bmi?: number;
+  bmiFlag?: string;
+  vitals?: VitalsEntryV14[];
+  [extra: string]: unknown;
+}
+
 export interface AssessmentPayloadV14 {
   version: typeof PAYLOAD_VERSION_V14;
   noteMode: 'initial' | 'followup';
@@ -548,6 +574,8 @@ export interface AssessmentPayloadV14 {
   packsDismissed?: string[];
   /** Athlete profile as it stood when the physio last edited the Athlete block or completed the note (the live profile is on the patient). */
   athleteSnapshot?: import('../athleteProfile').AthleteProfile;
+  /** Sports participation at this visit (asked fresh each note, never carried forward). */
+  participation?: import('../sports/participation').ParticipationStatus;
   checkup?: boolean;
   /** Check-up: the small niggles a person mentions ("Any niggles?"). A niggle's region also unlocks that region's pack. */
   niggles?: { region: string; side?: 'Right' | 'Left' | 'Both'; nrs?: number; affectsTraining?: boolean }[];
@@ -592,7 +620,8 @@ export interface AssessmentPayloadV14 {
   legacy?: Record<string, unknown>;
   /** v1.3 fields kept as they are. */
   referral?: unknown;
-  generalHealth?: unknown;
+  /** Vitals & body (v1.3 shape kept; the new Objective block reads and writes weight, height, waist and today's vitals entry). */
+  generalHealth?: GeneralHealthV14;
   outcomeTracking?: unknown;
   freeNotes?: unknown;
   regionModules?: unknown;

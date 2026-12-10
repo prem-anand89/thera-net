@@ -60,27 +60,62 @@ describe('AthleteBlock', () => {
     expect(screen.getByRole('button', { name: 'In season' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('saves leg dominance and shank length into the merged profile, keeping the other fields', async () => {
+  it('saves leg dominance and sessions per week into the merged profile, keeping the other fields', async () => {
     render(<Harness profile={footballer} />);
     fireEvent.click(screen.getByRole('button', { name: 'Left' }));
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
     expect(updateMock.mock.calls[0]).toEqual(['p1', { athleteProfile: { ...footballer, legDominance: 'left' } }]);
     expect(screen.getByTestId('snap').textContent).toContain('"legDominance":"left"');
 
-    const shank = screen.getByLabelText(/Shank length/);
-    fireEvent.change(shank, { target: { value: '42.5' } });
-    fireEvent.blur(shank);
+    const sessions = screen.getByLabelText('Sessions / week');
+    fireEvent.change(sessions, { target: { value: '4' } });
+    fireEvent.blur(sessions);
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
-    expect(updateMock.mock.calls[1][1]).toEqual({ athleteProfile: { ...footballer, legDominance: 'left', shankLengthCm: 42.5 } });
+    expect(updateMock.mock.calls[1][1]).toEqual({ athleteProfile: { ...footballer, legDominance: 'left', sessionsPerWeek: 4 } });
     expect(await screen.findByText('Saved to the patient')).toBeTruthy();
   });
 
-  it('rejects an out-of-range shank length inline and does not save', () => {
+  it('groups training as "Usual training (before the injury)" and no longer asks matches or shank length', () => {
+    render(<Harness profile={{ ...footballer, matchesPerMonth: 3, shankLengthCm: 40 }} />);
+    expect(screen.getByText('Usual training (before the injury)')).toBeTruthy();
+    expect(screen.getByLabelText('Sessions / week')).toBeTruthy();
+    expect(screen.getByLabelText('Hours / week')).toBeTruthy();
+    expect(screen.queryByText(/Matches/i)).toBeNull();
+    expect(screen.queryByLabelText(/Shank length/)).toBeNull();
+  });
+
+  it('keeps an existing matches-per-month and shank length when other fields are saved', async () => {
+    render(<Harness profile={{ ...footballer, matchesPerMonth: 3, shankLengthCm: 40 }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Left' }));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    expect(updateMock.mock.calls[0][1]).toEqual({ athleteProfile: { ...footballer, matchesPerMonth: 3, shankLengthCm: 40, legDominance: 'left' } });
+  });
+
+  it('participation chips store, switch and clear on the note (nothing goes to the patient)', () => {
     render(<Harness profile={footballer} />);
-    const shank = screen.getByLabelText(/Shank length/);
+    const group = () => screen.getByRole('group', { name: 'Participation now' });
+    const chip = (n: string) => Array.from(group().querySelectorAll('button')).find((b) => b.textContent === n)!;
+    fireEvent.click(chip('Modified'));
+    expect(chip('Modified').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip('Full training'));
+    expect(chip('Modified').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('Full training').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip('Full training'));
+    expect(chip('Full training').getAttribute('aria-pressed')).toBe('false');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it('participation is hidden without an athlete', () => {
+    render(<Harness profile={null} />);
+    expect(screen.queryByRole('group', { name: 'Participation now' })).toBeNull();
+  });
+
+  it('rejects an out-of-range sessions per week inline and does not save', () => {
+    render(<Harness profile={footballer} />);
+    const shank = screen.getByLabelText('Sessions / week');
     fireEvent.change(shank, { target: { value: '500' } });
     fireEvent.blur(shank);
-    expect(screen.getByRole('alert').textContent).toContain('between 15 and 80');
+    expect(screen.getByRole('alert').textContent).toContain('between 0 and 28');
     expect(updateMock).not.toHaveBeenCalled();
   });
 
@@ -111,15 +146,15 @@ describe('AthleteBlock', () => {
     let release: (() => void) | undefined;
     updateMock.mockImplementationOnce(() => new Promise((res) => { release = () => res({}); }));
     render(<Harness profile={footballer} />);
-    const shank = screen.getByLabelText('Shank length (cm)');
-    fireEvent.change(shank, { target: { value: '38' } });
+    const shank = screen.getByLabelText('Sessions / week');
+    fireEvent.change(shank, { target: { value: '3' } });
     fireEvent.blur(shank);
     fireEvent.click(screen.getByRole('button', { name: 'Club' }));
     await waitFor(() => expect(release).toBeDefined());
     release?.();
     await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
     const last = updateMock.mock.calls[1][1] as { athleteProfile: AthleteProfile };
-    expect(last.athleteProfile).toMatchObject({ shankLengthCm: 38, level: 'club' });
+    expect(last.athleteProfile).toMatchObject({ sessionsPerWeek: 3, level: 'club' });
   });
 
   it('refuses a long-year target date', () => {

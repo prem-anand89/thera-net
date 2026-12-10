@@ -497,13 +497,13 @@ function readSessionPins(payload: Rec, measureId: string, date: string): Measure
 
 // ---------- public API ----------
 
-/** Body weight typed in this note (assessment `generalHealth.weightKg`, or `vitals.weightKg` on a session note). */
+/** Body weight typed in this note (assessment `generalHealth.weightKg`, or `weightKg` on a session note; `vitals.weightKg` kept for older readers). */
 export function readBodyWeight(note: NoteLike): number | undefined {
   const p = note.assessmentPayload;
   if (!isRec(p)) return undefined;
   const gh = isRec(p.generalHealth) ? p.generalHealth : undefined;
   const vit = isRec(p.vitals) ? p.vitals : undefined;
-  const w = num(gh?.weightKg) ?? num(vit?.weightKg);
+  const w = num(gh?.weightKg) ?? num(p.weightKg) ?? num(vit?.weightKg);
   return w !== undefined && w > 0 ? w : undefined;
 }
 

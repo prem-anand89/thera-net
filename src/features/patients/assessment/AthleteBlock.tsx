@@ -18,6 +18,7 @@ import {
   type SeasonPhase,
 } from '@/domain/athleteProfile';
 import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
+import { PARTICIPATION_LABELS, PARTICIPATION_STATUSES, type ParticipationStatus } from '@/domain/sports/participation';
 import { toFriendlyMessage } from '@/lib/errors';
 import { patientService } from '@/services';
 import { assessmentInputCls, Block, ChipButton, FieldRow } from './AssessmentControls';
@@ -40,11 +41,10 @@ function isRealIsoDate(s: string): boolean {
 type DraftKey = 'sport' | 'position' | 'targetName' | 'targetDate' | AthleteNumberKey;
 type Draft = Record<DraftKey, string>;
 
-const NUMBER_FIELDS: { key: AthleteNumberKey; label: string; hint?: string; step: string }[] = [
-  { key: 'shankLengthCm', label: 'Shank length (cm)', hint: 'for torque per kg', step: '0.5' },
-  { key: 'sessionsPerWeek', label: 'Sessions per week', step: '1' },
-  { key: 'hoursPerWeek', label: 'Hours per week', step: '0.5' },
-  { key: 'matchesPerMonth', label: 'Matches per month', step: '1' },
+/** Usual training before the injury. (Shank length now lives on the Strength card; matches per month is no longer asked, old values stay valid.) */
+const TRAINING_FIELDS: { key: AthleteNumberKey; label: string; step: string }[] = [
+  { key: 'sessionsPerWeek', label: 'Sessions / week', step: '1' },
+  { key: 'hoursPerWeek', label: 'Hours / week', step: '0.5' },
 ];
 
 function draftFrom(p: AthleteProfile | null | undefined): Draft {
@@ -318,20 +318,44 @@ export function AthleteBlock({
           {errLine('targetName')}
           {errLine('targetDate')}
         </FieldRow>
-        {NUMBER_FIELDS.map((f) => (
-          <FieldRow key={f.key} label={f.label} htmlFor={fid(f.key)}>
-            <div className="flex flex-wrap items-center gap-2">
-              {textField(
-                f.key,
-                fid(f.key),
-                { type: 'number', inputMode: 'decimal', min: ATHLETE_NUMBER_RANGES[f.key].min, max: ATHLETE_NUMBER_RANGES[f.key].max, step: f.step },
-                () => saveNumber(f.key)
-              )}
-              {f.hint && <span className="text-xs text-[var(--muted)]">{f.hint}</span>}
-            </div>
-            {errLine(f.key)}
-          </FieldRow>
-        ))}
+        <FieldRow label="Usual training (before the injury)">
+          <div className="flex flex-wrap items-start gap-3">
+            {TRAINING_FIELDS.map((f) => (
+              <div key={f.key} className="w-32">
+                <label htmlFor={fid(f.key)} className="mb-0.5 block text-xs text-[var(--muted)]">
+                  {f.label}
+                </label>
+                {textField(
+                  f.key,
+                  fid(f.key),
+                  { type: 'number', inputMode: 'decimal', min: ATHLETE_NUMBER_RANGES[f.key].min, max: ATHLETE_NUMBER_RANGES[f.key].max, step: f.step, className: `${assessmentInputCls} min-h-11` },
+                  () => saveNumber(f.key)
+                )}
+                {errLine(f.key)}
+              </div>
+            ))}
+          </div>
+        </FieldRow>
+        <FieldRow label="Participation now">
+          <div role="group" aria-label="Participation now" className="flex flex-wrap gap-1.5">
+            {PARTICIPATION_STATUSES.map((st: ParticipationStatus) => (
+              <ChipButton
+                key={st}
+                selected={payload.participation === st}
+                disabled={dis}
+                onClick={() =>
+                  onChange((prev) => {
+                    const { participation: _old, ...rest } = prev;
+                    void _old;
+                    return prev.participation === st ? rest : { ...rest, participation: st };
+                  })
+                }
+              >
+                {PARTICIPATION_LABELS[st]}
+              </ChipButton>
+            ))}
+          </div>
+        </FieldRow>
         {!readOnly && (
           <p aria-live="polite" className="mt-2 text-xs text-[var(--muted)]">
             {saveError ? <span className="text-[var(--rust-text)]">{saveError}</span> : saved ? 'Saved to the patient' : 'Changes save to the patient record'}

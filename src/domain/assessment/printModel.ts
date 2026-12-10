@@ -35,6 +35,7 @@ import {
   posturePrintSentences,
 } from './sentences/located';
 import { findingsParts } from './sentences/objective';
+import { vitalsLine } from '../sports/vitals';
 import { safetyParts } from './sentences/safety';
 import { andList, dmy, lowerFirst, secondaryItems, sentence } from './sentences/secondary';
 import {
@@ -815,6 +816,9 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
 function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
   const obj = p.objective;
   const rows: PrintRow[] = [];
+
+  const vitals = vitalsLine(p.generalHealth);
+  if (vitals) rows.push({ label: 'Vitals & body', lines: one(t(vitals)) });
 
   // Observation and palpation are separate rows (print review, 2026-11-27).
   const { observed, palpated } = findingsParts(obj);

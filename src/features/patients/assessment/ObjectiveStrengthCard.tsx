@@ -17,6 +17,8 @@ import {
   ScaleKeyButton,
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
+import { perKg, torquePerKg } from '@/domain/sports/derive';
+import { ShankLengthField } from './ShankLengthField';
 import { ExamAreaSelect } from './ExamAreaSelect';
 import {
   isImplausibleForce,
@@ -117,6 +119,8 @@ export function ObjectiveStrengthCard({
   onTogglePin,
   readOnly,
   heading = 'Strength / MMT',
+  bodyWeightKg,
+  shank,
 }: {
   region: string;
   primaryRegion?: RegionKey | '';
@@ -134,6 +138,10 @@ export function ObjectiveStrengthCard({
   onTogglePin?: (pinId: string, hasName: boolean) => void;
   readOnly: boolean;
   heading?: string;
+  /** Body weight at this assessment (kg), for N/kg and Nm/kg on the knee Quadriceps / Hamstrings dynamometer rows. */
+  bodyWeightKg?: number;
+  /** The patient's shank length (cm) and how to save it to the athlete profile. Omitted when the patient has no athlete profile. */
+  shank?: { cm?: number; onSave: (cm: number | undefined) => void };
 }) {
   const notifyRemove = useUndoRemove();
   const nextIdRef = useRef(1);
@@ -1302,6 +1310,33 @@ export function ObjectiveStrengthCard({
                     {diffParts[1] && <span className="text-hint opacity-85">· {diffParts[1]}</span>}
                   </div>
                 )}
+
+                {/* Knee Quadriceps / Hamstrings on the dynamometer: shank length (patient's athlete profile) and per-kg figures. Display only. */}
+                {cfg.showHhd &&
+                  effectiveEntryRegion === 'Knee' &&
+                  /^(quadriceps|hamstrings)$/i.test(display.trim()) &&
+                  (shank || bodyWeightKg !== undefined) && (
+                    <div data-testid={`strength-perkg-${entry.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {shank && <ShankLengthField cm={shank.cm} onSave={shank.onSave} readOnly={readOnly} />}
+                      {entry.sides.map((side) => {
+                        const r = findSideRow(entry.name, side);
+                        const peak = r ? peakOf(r.trials, r.peak) : null;
+                        if (peak === null || peak === undefined) return null;
+                        const unit = r?.unit ?? cfg.unit;
+                        const pk = perKg(peak, unit, bodyWeightKg ?? null);
+                        const nm = torquePerKg(peak, unit, shank?.cm, bodyWeightKg ?? null);
+                        if (!pk && nm === null) return null;
+                        return (
+                          <span key={side} className="font-num text-hint tabular-nums text-[var(--muted)]">
+                            {side === 'Value' ? '' : `${side} `}
+                            {pk ? `${pk.value} ${pk.unit === 'N/kg' ? 'N/kg' : 'kg/bw'}` : ''}
+                            {pk && nm !== null ? ' · ' : ''}
+                            {nm !== null ? `${nm} Nm/kg` : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
 
                 {/* Collapsible row-level options line (only when ⋯ open): MMT/Dynamometer, Unit, Make/Break, Position (capped max-w-64) */}
                 {isDetailOpen && (

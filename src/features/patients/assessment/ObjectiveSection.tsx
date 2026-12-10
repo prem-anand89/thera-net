@@ -62,7 +62,9 @@ import { ObjectiveCarryStrip } from './ObjectiveCarryStrip';
 import { ObjectiveRomCard } from './ObjectiveRomCard';
 import { ObjectiveStrengthCard } from './ObjectiveStrengthCard';
 import { BatteryBlock } from './BatteryBlock';
+import { VitalsBodyBlock } from './VitalsBodyBlock';
 import type { EpisodeNote } from '@/domain/sports/episode';
+import type { AthleteProfile } from '@/domain/athleteProfile';
 import type { PacksPatient } from '@/domain/sports/packs';
 
 const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
@@ -156,14 +158,17 @@ export function ObjectiveSection({
   patient,
   episode,
   today,
+  onSaveShankLength,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   /** Sports battery (beta): the patient (for the sport pack), the episode's other completed notes, and this note's date. */
-  patient?: PacksPatient | null;
+  patient?: (PacksPatient & { athleteProfile?: AthleteProfile | null }) | null;
   episode?: readonly EpisodeNote[];
   today?: string;
+  /** Saves the shank length (cm) to the patient's athlete profile (Strength card, knee Quadriceps / Hamstrings). Omitted: the field is not offered. */
+  onSaveShankLength?: (cm: number | undefined) => void;
   /** Latest earlier completed assessment (read-only reference for ROM & strength "last: …"). */
   previous?: AssessmentPayloadV14 | null;
   /** YYYY-MM-DD the previous assessment was saved, for the "From last assessment (dd/mm)" strip. */
@@ -172,6 +177,16 @@ export function ObjectiveSection({
   const primaryRegion = payload.chiefComplaint.anatomicalRegion || '';
   const complaintSide = payload.chiefComplaint.side;
   const obj = payload.objective;
+  // Weight typed in this note (Vitals & body), for per-kg figures on the Strength card; the shank length comes from the athlete profile.
+  const noteWeightKg =
+    typeof payload.generalHealth?.weightKg === 'number' && payload.generalHealth.weightKg > 0
+      ? payload.generalHealth.weightKg
+      : undefined;
+  const athlete = readOnly ? payload.athleteSnapshot ?? patient?.athleteProfile : patient?.athleteProfile;
+  const shank =
+    athlete && (readOnly || onSaveShankLength)
+      ? { cm: athlete.shankLengthCm, onSave: onSaveShankLength ?? (() => {}) }
+      : undefined;
 
   // "Re-test from last assessment": names added this session (the cards turn them into empty local rows).
   const [retestAdded, setRetestAdded] = useState<RetestItem[]>([]);
@@ -371,6 +386,7 @@ export function ObjectiveSection({
 
   return (
     <div onKeyDown={handleNumberEnterNav}>
+      <VitalsBodyBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} previous={previous} today={today} />
       <BatteryBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} episode={episode} today={today} />
 
       {/* Shared region preview when Chief complaint region is unset (plain, no box) */}
@@ -612,6 +628,8 @@ export function ObjectiveSection({
         pinnedIds={pinnedIds}
         onTogglePin={handleTogglePin}
         readOnly={readOnly}
+        bodyWeightKg={noteWeightKg}
+        shank={shank}
       />
 
       {/* Block 4: Special tests */}

@@ -28,6 +28,7 @@ import {
 import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { AthleteBlock } from './AthleteBlock';
+import { useShankLengthSave } from './useShankLengthSave';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ContextCard } from './ContextCard';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
@@ -292,6 +293,7 @@ function AssessmentEditorInner() {
     onNoteIdResolved: handleNoteIdResolved,
     onSaved: handleSaved,
   });
+  const saveShankLength = useShankLengthSave(editor.patient, editor.updatePayload);
 
   const [railOpen, setRailOpen] = useState<boolean>(readInitialRailOpen);
   useEffect(() => {
@@ -2160,6 +2162,7 @@ function AssessmentEditorInner() {
                 patient={editor.patient}
                 episode={editor.episodeBatteryNotes}
                 today={editor.fmVisitDate}
+                onSaveShankLength={saveShankLength}
                 previous={editor.previous ?? null}
                 previousDate={editor.previousDate ?? null}
                 onChange={editor.updatePayload}

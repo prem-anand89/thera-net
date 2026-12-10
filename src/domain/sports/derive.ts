@@ -168,6 +168,24 @@ export function perKg(value: number, unit: string | undefined, weightKg: number 
   return null;
 }
 
+const G = 9.80665;
+const LB_TO_N = 4.44822;
+
+/**
+ * Torque per kg (Nm/kg) from a hand-held dynamometer force: force (N) x shank length (m) / body weight. kg and lb
+ * readings convert to N first (kg x 9.80665, lb x 4.44822). Display only; no gate uses it. Null without weight or
+ * shank length, or for a unit that is not a force.
+ */
+export function torquePerKg(
+  value: number, unit: string | undefined, shankLengthCm: number | null | undefined, weightKg: number | null | undefined,
+): number | null {
+  if (!weightKg || weightKg <= 0 || !shankLengthCm || shankLengthCm <= 0) return null;
+  const u = (unit ?? '').toLowerCase();
+  const newtons = u === 'n' ? value : u === 'kg' ? value * G : u === 'lb' ? value * LB_TO_N : null;
+  if (newtons === null || !Number.isFinite(newtons)) return null;
+  return Math.round(((newtons * (shankLengthCm / 100)) / weightKg) * 100) / 100;
+}
+
 // ---------- one-call summary for screens and reports ----------
 
 export interface ReadingSummary {

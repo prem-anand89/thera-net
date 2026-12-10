@@ -189,6 +189,10 @@ export interface SessionNotePayload {
   goalCheckins?: SessionGoalCheckin[];
   planOfCare?: SessionPlanOfCare;
   home?: SessionHomeVisitBlock;
+  /** Body weight today (kg), sports context only; feeds the per-kg values of this note and later ones within 30 days. */
+  weightKg?: number;
+  /** Sports participation at this visit (sports context only; asked fresh each note). */
+  participation?: import('./sports/participation').ParticipationStatus;
 }
 
 export function emptySessionPayload(enrollmentId: string): SessionNotePayload {
