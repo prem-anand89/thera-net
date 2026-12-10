@@ -708,7 +708,8 @@ export function ConfirmDialog({
   if (!open) return null;
   const canConfirm = !typeToConfirm || typeToConfirm.isMatch(typed);
 
-  return (
+  // Portalled to the body like the other dialogs, so no ancestor (a transformed or stacked page wrapper) can trap or hide it.
+  return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--ink)]/40 p-4"
       onClick={onCancel}
@@ -750,7 +751,8 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
