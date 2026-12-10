@@ -18,6 +18,7 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
   UUID,
 } from '@/domain/types';
@@ -42,6 +43,8 @@ import type {
   PaymentRepo,
   SettlementRepo,
   SettlementPaymentRepo,
+  TherapistPayRuleRepo,
+  TherapistPayPaymentRepo,
   ConsultationNoteRepo,
   PatientModuleEnrollmentRepo,
   PatientAdvanceRepo,
@@ -379,6 +382,22 @@ const settlements: SettlementRepo = {
   put: (settlement) => putWithOutbox('settlements', settlement),
 };
 
+const therapistPayRules: TherapistPayRuleRepo = {
+  list: (clinicId) => db.therapist_pay_rules.where('clinicId').equals(clinicId).filter((r) => !r.deleted).toArray(),
+  put: (rule) => putWithOutbox('therapist_pay_rules', rule),
+};
+
+const therapistPayPayments: TherapistPayPaymentRepo = {
+  listByPeriod: (clinicId, year, month) =>
+    db.therapist_pay_payments
+      .where('[clinicId+year+month]')
+      .equals([clinicId, year, month])
+      .filter((p) => !p.deleted)
+      .toArray(),
+  list: (clinicId) => db.therapist_pay_payments.where('clinicId').equals(clinicId).filter((p) => !p.deleted).toArray(),
+  put: (payment) => putWithOutbox('therapist_pay_payments', payment),
+};
+
 const settlementPayments: SettlementPaymentRepo = {
   listByPeriod: (clinicId, year, month) =>
     db.settlement_payments.where('[clinicId+year+month]').equals([clinicId, year, month]).toArray(),
@@ -616,6 +635,8 @@ export const repos: Repos = {
   payments,
   settlements,
   settlementPayments,
+  therapistPayRules,
+  therapistPayPayments,
   consultationNotes,
   patientModuleEnrollments,
   patientAdvances,
@@ -645,5 +666,6 @@ export type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
 };

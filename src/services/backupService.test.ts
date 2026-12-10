@@ -108,6 +108,8 @@ function makeFakeRepos() {
       list: async () => [...settlementPayments.values()],
       put: async (p: SettlementPayment) => void settlementPayments.set(p.id, p),
     },
+    therapistPayRules: { list: async () => [], put: async () => undefined },
+    therapistPayPayments: { list: async () => [], listByPeriod: async () => [], put: async () => undefined },
     consultationNotes: {
       listByClinic: async () => [...consultationNotes.values()],
       put: async (n: ConsultationNote) => void consultationNotes.set(n.id, n),

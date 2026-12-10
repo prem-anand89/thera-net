@@ -24,6 +24,8 @@ export interface TherapistPayRule {
   components: Record<PayPlace, PayComponent>;
   deleted: boolean;
   updatedAt: string;
+  createdBy?: UUID | null;
+  updatedBy?: UUID | null;
 }
 
 export const DEFAULT_COMPONENT: PayComponent = { kind: 'covered' };

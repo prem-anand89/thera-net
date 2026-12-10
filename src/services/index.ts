@@ -17,6 +17,7 @@ import { createAdvanceService } from './advanceService';
 import { createAdmissionService } from './admissionService';
 import { createFeedbackService } from './feedbackService';
 import { bookingService } from './bookingService';
+import { createTherapistPayService } from './therapistPayService';
 import { whatsappBusinessService } from './whatsappBusinessService';
 
 export const patientService = createPatientService(repos);
@@ -28,6 +29,7 @@ export const importVisitsService = createImportVisitsService(repos);
 export const paymentService = createPaymentService(repos);
 export const directPaymentService = createDirectPaymentService(repos);
 export const settlementService = createSettlementService(repos);
+export const therapistPayService = createTherapistPayService(repos);
 export const dashboardService = createDashboardService(repos);
 export const patientActivityService = createPatientActivityService(repos);
 export const backupService = createBackupService(repos);

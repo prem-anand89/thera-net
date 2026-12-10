@@ -209,6 +209,8 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
       list: async () => [],
       put: async () => {},
     },
+    therapistPayRules: { list: async () => [], put: async () => undefined },
+    therapistPayPayments: { listByPeriod: async () => [], list: async () => [], put: async () => undefined },
     settlementPayments: {
       listByPeriod: async () => [],
       list: async () => [],

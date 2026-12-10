@@ -17,6 +17,8 @@ const TABLE_PHRASE: Record<SyncedTable, { one: string; many: string }> = {
   payments: { one: 'payment', many: 'payments' },
   settlements: { one: 'settlement', many: 'settlements' },
   settlement_payments: { one: 'settlement payment', many: 'settlement payments' },
+  therapist_pay_rules: { one: 'pay rule', many: 'pay rules' },
+  therapist_pay_payments: { one: 'therapist payment', many: 'therapist payments' },
   consultation_notes: { one: 'clinical note', many: 'clinical notes' },
   patient_module_enrollments: { one: 'patient setup change', many: 'patient setup changes' },
   patient_advances: { one: 'advance payment', many: 'advance payments' },

@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { TherapistPayRule } from '@/domain/therapistPay';
 import type {
   Clinic,
   Therapist,
@@ -16,6 +17,7 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
   PatientModuleEnrollment,
   PatientAdvance,
@@ -75,6 +77,8 @@ export type SyncedTable =
   | 'payments'
   | 'settlements'
   | 'settlement_payments'
+  | 'therapist_pay_rules'
+  | 'therapist_pay_payments'
   | 'consultation_notes'
   | 'patient_module_enrollments'
   | 'patient_advances'
@@ -115,6 +119,8 @@ export const ALL_SYNCED_TABLES = [
   'payments',
   'settlements',
   'settlement_payments',
+  'therapist_pay_rules',
+  'therapist_pay_payments',
   'consultation_notes',
   'patient_module_enrollments',
   'patient_advances',
@@ -170,6 +176,8 @@ export const CLIENT_WRITABLE_TABLES = [
   'payments',
   'settlements',
   'settlement_payments',
+  'therapist_pay_rules',
+  'therapist_pay_payments',
   'consultation_notes',
   'patient_module_enrollments',
   'patient_advances',
@@ -194,6 +202,8 @@ export class ClinicDB extends Dexie {
   payments!: Table<Payment, string>;
   settlements!: Table<Settlement, string>;
   settlement_payments!: Table<SettlementPayment, string>;
+  therapist_pay_rules!: Table<TherapistPayRule, string>;
+  therapist_pay_payments!: Table<TherapistPayPayment, string>;
   consultation_notes!: Table<ConsultationNote, string>;
   patient_module_enrollments!: Table<PatientModuleEnrollment, string>;
   patient_advances!: Table<PatientAdvance, string>;
@@ -345,6 +355,11 @@ export class ClinicDB extends Dexie {
     // HEP exercise library: read-only cache for offline browsing (writes are online-only RPCs).
     this.version(28).stores({
       exercises: 'id, clinicId, bodyRegion, [clinicId+updatedAt]',
+    });
+    // Therapist pay rules and the payments made against a month's earnings (admin-only to write; a therapist reads their own).
+    this.version(29).stores({
+      therapist_pay_rules: 'id, clinicId, therapistId, [clinicId+updatedAt]',
+      therapist_pay_payments: 'id, clinicId, therapistId, [clinicId+year+month]',
     });
   }
 }

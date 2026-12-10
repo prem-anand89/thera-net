@@ -1,3 +1,4 @@
+import type { TherapistPayRule } from '@/domain/therapistPay';
 import type { PushCategory } from '@/domain/pushPreferences';
 import type {
   SeenMarkerKey,
@@ -18,6 +19,7 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
+  TherapistPayPayment,
   ConsultationNote,
   PatientModuleEnrollment,
   PatientAdvance,
@@ -180,6 +182,17 @@ export interface SettlementPaymentRepo {
   list(clinicId: UUID): Promise<SettlementPayment[]>;
   put(payment: SettlementPayment): Promise<void>;
   delete(id: UUID): Promise<void>;
+}
+
+export interface TherapistPayRuleRepo {
+  list(clinicId: UUID): Promise<TherapistPayRule[]>;
+  put(rule: TherapistPayRule): Promise<void>;
+}
+
+export interface TherapistPayPaymentRepo {
+  listByPeriod(clinicId: UUID, year: number, month: number): Promise<TherapistPayPayment[]>;
+  list(clinicId: UUID): Promise<TherapistPayPayment[]>;
+  put(payment: TherapistPayPayment): Promise<void>;
 }
 
 export interface PaymentRepo {
@@ -352,6 +365,8 @@ export interface Repos {
   payments: PaymentRepo;
   settlements: SettlementRepo;
   settlementPayments: SettlementPaymentRepo;
+  therapistPayRules: TherapistPayRuleRepo;
+  therapistPayPayments: TherapistPayPaymentRepo;
   consultationNotes: ConsultationNoteRepo;
   patientModuleEnrollments: PatientModuleEnrollmentRepo;
   patientAdvances: PatientAdvanceRepo;

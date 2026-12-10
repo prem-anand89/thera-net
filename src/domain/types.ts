@@ -1179,6 +1179,22 @@ export interface SettlementPayment {
   updatedBy?: UUID | null;
 }
 
+/** One payment made to a therapist against a month's earnings (plan 2026-12-10, part 3). Soft-deleted. */
+export interface TherapistPayPayment {
+  id: UUID;
+  clinicId: UUID;
+  therapistId: UUID;
+  year: number;
+  month: number;
+  amountPaise: Paise;
+  paidDate: string | null;
+  notes: string | null;
+  deleted: boolean;
+  updatedAt: string;
+  createdBy?: UUID | null;
+  updatedBy?: UUID | null;
+}
+
 export type EnrollmentStatus = 'active' | 'completed' | 'discharged';
 
 /**
