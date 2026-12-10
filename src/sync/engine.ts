@@ -119,18 +119,6 @@ export function afterKeyFilter(updatedAt: string, id: string): string {
   return `updated_at.gt.${ts},and(updated_at.eq.${ts},id.gt.${id})`;
 }
 
-/**
- * Removes therapist pay rows this device cached under an admin role that the current (non-admin) login cannot read:
- * every row whose therapist is not linked to `userId` (RLS shows a therapist only their own). Exported for tests.
- */
-export async function dropOthersPayRows(clinicId: string, userId: string): Promise<void> {
-  const own = new Set(
-    (await db.therapists.where('clinicId').equals(clinicId).toArray()).filter((t) => t.userId === userId).map((t) => t.id)
-  );
-  await db.therapist_pay_rules.where('clinicId').equals(clinicId).filter((r) => !own.has(r.therapistId)).delete();
-  await db.therapist_pay_payments.where('clinicId').equals(clinicId).filter((p) => !own.has(p.therapistId)).delete();
-}
-
 /** A membership as reconcileClinicMembership remembers it, so a role change counts as new access. */
 export function membershipKey(clinicId: string, role: string): string {
   return `${clinicId}:${role}`;
@@ -387,7 +375,6 @@ export class SyncEngine {
     for (const r of data ?? []) {
       if (r.role === 'front_desk') await db.consultation_notes.where('clinicId').equals(r.clinic_id as string).delete();
       // Pay rules and payments: only an admin reads colleagues' rows. Anyone else keeps just their own therapist's.
-      if (r.role !== 'admin') await dropOthersPayRows(r.clinic_id as string, userId);
     }
     const knownRaw = (await db.meta.get('knownClinicIds'))?.value ?? '[]';
     let knownIds: string[];

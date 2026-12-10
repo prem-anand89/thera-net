@@ -63,13 +63,23 @@ The net formula stays the one in §3.5: fixed + variable + signed adjustments. `
 - **HR Phase 1 shrinks** to:
   - the `hr_enabled` gate;
   - the `manager` role (§3.2, unchanged);
-  - expenses with private receipts (§3.7, unchanged, shown as the Payouts › Expenses tab and in `/hr`);
+  - expenses (§3.7, shown as the Payouts › Expenses tab and in `/hr`), **without receipt photos for now**
+    (owner, 2026-12-11). The `hr-receipts` bucket, `set_expense_receipt` and the receipt column wait until someone
+    asks for them;
   - widening the pay RLS to `hr_can_manage`.
 - **Navigation (replaces §3.3):**
   - Payouts sits next to Reports.
-  - A manager sees Payouts (Therapist pay and Expenses tabs) plus HR plus More.
-  - **Open for the owner:** may a manager see the Hospital partner tab? This spec assumes no.
+  - A manager sees Payouts (all tabs, including **Hospital partner**: owner, 2026-12-11) plus HR plus More.
+  - **Scope change for §3.2/R4:** a manager gets the **clinic-wide** workspace scope, like front desk (clinical notes
+    hidden the same way), not the sentinel. Pay is computed on the device from Dexie visits, and the sentinel would
+    empty those queries.
 - **The P&L line in §3.7** calls income **net revenue** (after the partner's share), the same term the pay plan uses, and takes locked net pay from `pay_month_lines`.
+
+### 0.4a Build plan
+
+The Payouts work (server-only pay, the Payouts page, lock the month, payslips, My pay) is planned step by step in
+`docs/superpowers/plans/2026-12-11-payouts-and-therapist-pay.md`, together with the UX and architecture review of the
+mockups. Step 1 (server-only pay data) was built on 2026-12-11.
 
 ### 0.5 Facts re-checked on 2026-12-11
 
@@ -89,7 +99,7 @@ The net formula stays the one in §3.5: fixed + variable + signed adjustments. `
 
 | Term | Meaning |
 |---|---|
-| Net revenue | The bill after discounts, minus the partner's share. Never "what the clinic keeps": to a clinic without a partner, that reads like profit after expenses. |
+| Net revenue | The bill after discounts, minus the partner's share. Say what it is, not what it is not. Never "what the clinic keeps": to a clinic without a partner, that reads like profit after expenses. |
 | Partner share | The hospital partner's part. Replaces the old wording "their cut". |
 | Fixed pay (salary) · Commission · Fee per visit | The three ways a pay plan pays. Replaces "in the salary / a share / per visit". |
 | Included in fixed pay | A place covered by the salary. |
@@ -104,7 +114,8 @@ Small clinics have no HR person or manager, so the admin does expenses, therapis
 
 | Phase | Contents | Plan |
 |---|---|---|
-| 1 | Module gate, `manager` role, therapist compensation, clinic expenses (+ receipts), payroll (draft -> locked), My Payslips | `docs/superpowers/plans/2026-10-12-hr-module-phase1.md` |
+| 0 | Payouts: server-only therapist pay, Payouts page, lock the month, payslips, My pay (see §0) | `docs/superpowers/plans/2026-12-11-payouts-and-therapist-pay.md` |
+| 1 | Module gate, `manager` role, clinic expenses (no receipts for now), pay RLS widened to managers (see §0) | `docs/superpowers/plans/2026-10-12-hr-module-phase1.md` (rewrite first) |
 | 2 | Leave requests (block availability) + attendance clock-in/out | later |
 | 3 | Performance reviews + shift-based utilisation | later |
 

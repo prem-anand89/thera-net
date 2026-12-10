@@ -1,5 +1,4 @@
 import Dexie, { type Table } from 'dexie';
-import type { TherapistPayRule } from '@/domain/therapistPay';
 import type {
   Clinic,
   Therapist,
@@ -17,7 +16,6 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
-  TherapistPayPayment,
   ConsultationNote,
   PatientModuleEnrollment,
   PatientAdvance,
@@ -77,8 +75,6 @@ export type SyncedTable =
   | 'payments'
   | 'settlements'
   | 'settlement_payments'
-  | 'therapist_pay_rules'
-  | 'therapist_pay_payments'
   | 'consultation_notes'
   | 'patient_module_enrollments'
   | 'patient_advances'
@@ -119,8 +115,6 @@ export const ALL_SYNCED_TABLES = [
   'payments',
   'settlements',
   'settlement_payments',
-  'therapist_pay_rules',
-  'therapist_pay_payments',
   'consultation_notes',
   'patient_module_enrollments',
   'patient_advances',
@@ -176,8 +170,6 @@ export const CLIENT_WRITABLE_TABLES = [
   'payments',
   'settlements',
   'settlement_payments',
-  'therapist_pay_rules',
-  'therapist_pay_payments',
   'consultation_notes',
   'patient_module_enrollments',
   'patient_advances',
@@ -202,8 +194,6 @@ export class ClinicDB extends Dexie {
   payments!: Table<Payment, string>;
   settlements!: Table<Settlement, string>;
   settlement_payments!: Table<SettlementPayment, string>;
-  therapist_pay_rules!: Table<TherapistPayRule, string>;
-  therapist_pay_payments!: Table<TherapistPayPayment, string>;
   consultation_notes!: Table<ConsultationNote, string>;
   patient_module_enrollments!: Table<PatientModuleEnrollment, string>;
   patient_advances!: Table<PatientAdvance, string>;
@@ -361,6 +351,17 @@ export class ClinicDB extends Dexie {
       therapist_pay_rules: 'id, clinicId, therapistId, [clinicId+updatedAt]',
       therapist_pay_payments: 'id, clinicId, therapistId, [clinicId+year+month]',
     });
+    // Pay data is server-only (2026-12-11): it never lives on a device. Dropping the stores deletes every cached
+    // row; queued pushes for them are cleared so the outbox cannot hold a table the sync engine no longer knows.
+    this.version(30)
+      .stores({ therapist_pay_rules: null, therapist_pay_payments: null })
+      .upgrade(async (tx) => {
+        await tx
+          .table('outbox')
+          .where('table')
+          .anyOf(['therapist_pay_rules', 'therapist_pay_payments'])
+          .delete();
+      });
   }
 }
 

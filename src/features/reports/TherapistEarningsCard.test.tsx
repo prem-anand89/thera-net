@@ -43,7 +43,7 @@ afterEach(cleanup);
 describe('TherapistEarningsCard', () => {
   it('shows each line and the negative package adjustment as its own minus line', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
-    expect(await screen.findByText('Monthly salary')).toBeInTheDocument();
+    expect(await screen.findByText('Fixed pay (monthly salary)')).toBeInTheDocument();
     expect(screen.getByText(/Package sessions run by colleagues/)).toBeInTheDocument();
     expect(screen.getByText(/^−/, { selector: 'span.font-num' })).toBeInTheDocument();
     expect(screen.getByText(/Still to pay/)).toBeInTheDocument();
@@ -51,17 +51,17 @@ describe('TherapistEarningsCard', () => {
 
   it('saves a rule from the 1st of the chosen month with a % for home', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pay rule' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
     fireEvent.change(screen.getByLabelText('Home pay'), { target: { value: 'percent' } });
     fireEvent.change(screen.getByLabelText('Home percent'), { target: { value: '35' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
     await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
     // May 2026 is before this month: the admin is asked first, since paid months may change.
     expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Change pay from May 2026?' }));
     expect(saveRule.mock.calls[0][0]).toMatchObject({
       therapistId: 't1',
       effectiveFrom: '2026-05-01',
-      components: { home: { kind: 'percent', basis: 'post_tax', pct: 35 }, clinic: { kind: 'covered' } },
+      components: { home: { kind: 'percent', basis: 'clinic_share', pct: 35 }, clinic: { kind: 'covered' } },
     });
   });
 
@@ -69,8 +69,8 @@ describe('TherapistEarningsCard', () => {
     askConfirm.mockResolvedValueOnce(false);
     saveRule.mockClear();
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pay rule' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
     await waitFor(() => expect(askConfirm).toHaveBeenCalled());
     expect(saveRule).not.toHaveBeenCalled();
   });

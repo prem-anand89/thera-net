@@ -1,4 +1,3 @@
-import type { TherapistPayRule } from '@/domain/therapistPay';
 import type { Repos } from '@/repositories/types';
 import type {
   Admission,
@@ -11,7 +10,6 @@ import type {
   Payment,
   Settlement,
   SettlementPayment,
-  TherapistPayPayment,
   Therapist,
   UUID,
   Visit,
@@ -43,9 +41,6 @@ export interface BackupBundle {
   settlements: Settlement[];
   settlementPayments: SettlementPayment[];
   consultationNotes: ConsultationNote[];
-  /** Private pay data (admin only: a non-admin's export holds just their own rows). Absent in older backups. */
-  therapistPayRules?: TherapistPayRule[];
-  therapistPayPayments?: TherapistPayPayment[];
 }
 
 export interface RestoreSummary {
@@ -62,10 +57,9 @@ export interface RestoreSummary {
   settlements: number;
   settlementPayments: number;
   consultationNotes: number;
-  therapistPayRules: number;
-  therapistPayPayments: number;
 }
 
+// Therapist pay is never in a backup: it is server-only (older backups that carry it are restored without it).
 export function createBackupService(repos: Repos) {
   /** Everything scoped to one clinic, bundled for a downloadable backup. */
   async function exportBundle(clinicId: UUID): Promise<BackupBundle> {
@@ -84,8 +78,6 @@ export function createBackupService(repos: Repos) {
       settlements,
       settlementPayments,
       consultationNotes,
-      therapistPayRules,
-      therapistPayPayments,
     ] = await Promise.all([
       repos.clinics.get(clinicId),
       repos.therapists.list(clinicId, true),
@@ -101,8 +93,6 @@ export function createBackupService(repos: Repos) {
       repos.settlements.list(clinicId),
       repos.settlementPayments.list(clinicId),
       repos.consultationNotes.listByClinic(clinicId),
-      repos.therapistPayRules.list(clinicId),
-      repos.therapistPayPayments.list(clinicId),
     ]);
     if (!clinic) throw new Error('Clinic not found');
 
@@ -124,8 +114,6 @@ export function createBackupService(repos: Repos) {
       settlements,
       settlementPayments,
       consultationNotes,
-      therapistPayRules,
-      therapistPayPayments,
     };
   }
 
@@ -171,8 +159,6 @@ export function createBackupService(repos: Repos) {
         throw new Error('This backup was exported from a different clinic — restore is only supported into the same clinic it came from.');
       }
       const settlementPayments = bundle.settlementPayments ?? [];
-      const payRules = bundle.therapistPayRules ?? [];
-      const payPayments = bundle.therapistPayPayments ?? [];
       // Backups from before multi-service visits have no lines or shares.
       const admissions = bundle.admissions ?? [];
       const visitItems = bundle.visitItems ?? [];
@@ -210,8 +196,6 @@ export function createBackupService(repos: Repos) {
         ...bundle.settlements.map((s) => repos.settlements.put(s)),
         ...settlementPayments.map((p) => repos.settlementPayments.put(p)),
         ...bundle.consultationNotes.map((n) => repos.consultationNotes.put(n)),
-        ...payRules.map((r) => repos.therapistPayRules.put(r)),
-        ...payPayments.map((p) => repos.therapistPayPayments.put(p)),
       ]);
       // Children after their visits: the outbox pushes in queue order, and a
       // line or share row needs its visit row on the server first.
@@ -232,8 +216,6 @@ export function createBackupService(repos: Repos) {
         settlements: bundle.settlements.length,
         settlementPayments: settlementPayments.length,
         consultationNotes: bundle.consultationNotes.length,
-        therapistPayRules: payRules.length,
-        therapistPayPayments: payPayments.length,
       };
     },
   };

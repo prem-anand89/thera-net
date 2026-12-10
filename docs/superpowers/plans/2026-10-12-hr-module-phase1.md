@@ -6,7 +6,10 @@
 - Compensation is replaced by `therapist_pay_rules`.
 - Billed totals from `reportService` are replaced by `therapistEarnings`.
 - The migration numbers below are stale.
-- Still valid as written: Task 1 (gate, role, predicates), Task 4 (receipts bucket), Tasks 5–8 (role plumbing, invite, navigation, settings card), Task 11 (expenses), Task 14, and the Global Constraints.
+- Task 4 (receipts bucket) and the receipt parts of Task 11 are deferred: no receipt photos for now (owner, 2026-12-11).
+- A manager gets the clinic-wide scope, not the sentinel (spec §0.4), and sees all Payouts tabs.
+- Still valid as written: Task 1 (gate, role, predicates), Tasks 5–8 (role plumbing, invite, navigation, settings card), Task 11 (expenses, without receipts), Task 14, and the Global Constraints.
+- Do the Payouts plan (`2026-12-11-payouts-and-therapist-pay.md`) first.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
