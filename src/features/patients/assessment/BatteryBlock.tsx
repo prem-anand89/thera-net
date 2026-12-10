@@ -1,0 +1,318 @@
+import { useMemo, useState } from 'react';
+import { Button } from '@/components/Button';
+import type { AssessmentPayloadV14, TestRowV14 } from '@/domain/assessment/payload';
+import { phaseDef } from '@/domain/sports/aclTemplate';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { phaseBattery } from '@/domain/sports/batteryPlan';
+import { summariseReading } from '@/domain/sports/derive';
+import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
+import { unlockedPacks, type PacksPatient } from '@/domain/sports/packs';
+import { readMeasure } from '@/domain/sports/readMeasure';
+import {
+  BATTERY_GROUPS, libraryEntry, searchLibrary, testName, TEST_LIBRARY, type TestLibraryEntry,
+} from '@/domain/sports/testLibrary';
+import type { Side } from '@/domain/sports/types';
+import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
+import { rowHasData, TestRow } from './TestRow';
+
+const MEASURED_BY_KEY = 'theranet:battery-measured-by';
+function rememberedMeasuredBy(): string | undefined {
+  try {
+    return window.localStorage.getItem(MEASURED_BY_KEY) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+function remember(name: string | undefined): void {
+  try {
+    if (name) window.localStorage.setItem(MEASURED_BY_KEY, name);
+  } catch {
+    // Storage blocked: nothing is remembered.
+  }
+}
+
+function without<T>(rec: Record<string, T>, ...keys: string[]): Record<string, T> {
+  return Object.fromEntries(Object.entries(rec).filter(([k]) => !keys.includes(k)));
+}
+
+const rowKey = (measureId: string, fatigued?: boolean) => `${measureId}|${fatigued ? 'f' : 'r'}`;
+const keyOf = (r: TestRowV14) => rowKey(r.measureId, r.fatigued);
+
+function noteWeight(payload: AssessmentPayloadV14): number | undefined {
+  const gh = payload.generalHealth as { weightKg?: unknown } | undefined;
+  const w = typeof gh?.weightKg === 'number' ? gh.weightKg : Number(gh?.weightKg);
+  return Number.isFinite(w) && w > 0 ? w : undefined;
+}
+
+/** The block is for the ACL pathway (beta switch on) or a sport pack; otherwise it does not exist on the page. */
+export function batteryVisible(payload: AssessmentPayloadV14, patient?: PacksPatient | null): boolean {
+  if (!isAclPathwayEnabled()) return false;
+  if (payload.pathway) return true;
+  return unlockedPacks(payload, patient ?? null).some((p) => p.id === 'sport');
+}
+
+export interface BatteryBlockProps {
+  payload: AssessmentPayloadV14;
+  onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
+  readOnly: boolean;
+  patient?: PacksPatient | null;
+  /** Other completed notes of this episode (not the one open in the editor), oldest first. */
+  episode?: readonly EpisodeNote[];
+  /** This note's clinical date (YYYY-MM-DD). */
+  today?: string;
+}
+
+export function BatteryBlock(props: BatteryBlockProps) {
+  if (!batteryVisible(props.payload, props.patient)) return null;
+  return <BatteryBlockInner {...props} />;
+}
+
+function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today }: BatteryBlockProps) {
+  const date = today ?? new Date().toISOString().slice(0, 10);
+  const stored = useMemo(() => payload.objective.tests ?? [], [payload.objective.tests]);
+  const pathway = payload.pathway;
+
+  const complaintSide: Side | null =
+    payload.chiefComplaint.side === 'Right' ? 'R' : payload.chiefComplaint.side === 'Left' ? 'L' : null;
+  const [chosenSide, setChosenSide] = useState<Side | null>(null);
+  const involved: Side | null = pathway?.side ?? complaintSide ?? chosenSide;
+
+  const [opened, setOpened] = useState<string[]>([]);
+  const [linkedOpened, setLinkedOpened] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, TestRowV14>>({});
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const weights = useMemo(() => weightsOf([...episode]), [episode]);
+  const weightKg = noteWeight(payload);
+
+  const battery = useMemo(() => (pathway ? phaseBattery(pathway.kind, pathway.phase) : []), [pathway]);
+  const phase = pathway ? phaseDef(pathway.kind, pathway.phase) : null;
+
+  function mutateTests(fn: (tests: TestRowV14[]) => TestRowV14[]) {
+    onChange((prev) => {
+      const next = fn(prev.objective.tests ?? []);
+      const objective = { ...prev.objective };
+      if (next.length) objective.tests = next;
+      else delete objective.tests;
+      return { ...prev, objective };
+    });
+  }
+
+  function blank(entry: TestLibraryEntry): TestRowV14 {
+    const by = rememberedMeasuredBy();
+    return { measureId: entry.measureId, unit: entry.unit, ...(by ? { measuredBy: by } : {}) };
+  }
+
+  function openRow(measureId: string, fatigued = false) {
+    const entry = libraryEntry(measureId);
+    if (!entry) return;
+    if (entry.linkedCard) {
+      setLinkedOpened((l) => (l.includes(measureId) ? l : [...l, measureId]));
+      return;
+    }
+    const k = rowKey(measureId, fatigued);
+    setOpened((o) => (o.includes(k) ? o : [...o, k]));
+    if (fatigued) setDrafts((d) => (d[k] ? d : { ...d, [k]: { ...blank(entry), fatigued: true } }));
+  }
+
+  function getRow(k: string, entry: TestLibraryEntry): TestRowV14 {
+    return stored.find((r) => keyOf(r) === k) ?? drafts[k] ?? blank(entry);
+  }
+
+  function changeRow(oldKey: string, next: TestRowV14) {
+    const newKey = keyOf(next);
+    remember(next.measuredBy);
+    setOpened((o) => {
+      const out = o.filter((x) => x !== oldKey && x !== newKey);
+      return [...out, newKey];
+    });
+    if (rowHasData(next)) {
+      setDrafts((d) => {
+        return without(d, oldKey, newKey);
+      });
+      mutateTests((tests) => {
+        const idx = tests.findIndex((r) => keyOf(r) === oldKey);
+        const without = tests.filter((r) => keyOf(r) !== oldKey && keyOf(r) !== newKey);
+        if (idx < 0) return [...without, next];
+        const at = Math.min(idx, without.length);
+        return [...without.slice(0, at), next, ...without.slice(at)];
+      });
+    } else {
+      setDrafts((d) => {
+        return { ...without(d, oldKey), [newKey]: next };
+      });
+      mutateTests((tests) => tests.filter((r) => keyOf(r) !== oldKey && keyOf(r) !== newKey));
+    }
+  }
+
+  function removeRow(k: string) {
+    setOpened((o) => o.filter((x) => x !== k));
+    setDrafts((d) => {
+      return without(d, k);
+    });
+    mutateTests((tests) => tests.filter((r) => keyOf(r) !== k));
+  }
+
+  // Rows on screen: everything stored plus everything opened this session.
+  const shownKeys = useMemo(() => {
+    const ks = new Set<string>([...stored.map(keyOf), ...opened]);
+    return [...ks];
+  }, [stored, opened]);
+
+  const rowEntries = shownKeys
+    .map((k) => {
+      const [measureId, f] = k.split('|') as [string, string];
+      const entry = libraryEntry(measureId);
+      return entry ? { k, entry, fatigued: f === 'f' } : null;
+    })
+    .filter((x): x is { k: string; entry: TestLibraryEntry; fatigued: boolean } => !!x);
+
+  const linkedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const b of battery) if (libraryEntry(b.measureId)?.linkedCard) ids.add(b.measureId);
+    for (const id of linkedOpened) ids.add(id);
+    return [...ids];
+  }, [battery, linkedOpened]);
+
+  const suggested = battery.filter((b) => {
+    const e = libraryEntry(b.measureId);
+    return e && !e.linkedCard && !shownKeys.includes(rowKey(b.measureId));
+  });
+
+  const results = searching ? searchLibrary(query) : [];
+
+  function linkedLine(measureId: string) {
+    const entry = libraryEntry(measureId)!;
+    const note = { id: 'live', updatedAt: date, assessmentPayload: payload as unknown as Record<string, unknown> };
+    const reading = readMeasure(note, measureId, { date });
+    const sum = reading && involved ? summariseReading(reading, involved, null, weights) : null;
+    return (
+      <li key={measureId} data-testid={`linked-${measureId}`} className="flex flex-wrap items-center gap-x-2 text-sm">
+        <span className="font-medium text-[var(--ink)]">{testName(measureId)}</span>
+        <span className="text-xs text-[var(--muted)]">from the {entry.linkedCard} card</span>
+        {sum?.lsi.lsi != null && <span className="text-xs tabular-nums">LSI {sum.lsi.lsi}%</span>}
+        {!reading && <span className="text-xs text-[var(--muted)]">Not tested</span>}
+      </li>
+    );
+  }
+
+  const usedGroups = BATTERY_GROUPS.filter((g) => rowEntries.some((r) => r.entry.group === g));
+  const order = new Map(TEST_LIBRARY.map((t, i) => [t.measureId, i]));
+
+  return (
+    <Block
+      title="Battery"
+      subtitle={phase ? `Phase ${phase.phase}: ${phase.name}` : 'Tests you open here are saved with this note'}
+      testId="objective-block-battery"
+    >
+      {!involved && (
+        <div role="group" aria-label="Involved side" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-xs font-semibold text-[var(--muted)]">Involved side</span>
+          {(['R', 'L'] as const).map((s) => (
+            <Button
+              key={s}
+              type="button"
+              aria-pressed={chosenSide === s}
+              onClick={() => setChosenSide(chosenSide === s ? null : s)}
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-3 text-label font-medium ${
+                chosenSide === s ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white' : 'border-[var(--border)] bg-[var(--surface)]'
+              }`}
+            >
+              {s === 'R' ? 'Right' : 'Left'}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {phase && !readOnly && suggested.length > 0 && (
+        <div data-testid="battery-phase-list" className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-semibold text-[var(--muted)]">Phase {phase.phase} battery</span>
+          {suggested.map((b) => (
+            <Button
+              key={b.measureId}
+              type="button"
+              onClick={() => openRow(b.measureId)}
+              className={`${revealChipCls} !min-h-11`}
+            >
+              + {testName(b.measureId)}{b.required ? '' : ' (optional)'}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {linkedIds.length > 0 && <ul className="space-y-1">{linkedIds.map(linkedLine)}</ul>}
+
+      {usedGroups.map((g) => (
+        <section key={g} aria-label={g} className="space-y-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{g}</h4>
+          {rowEntries
+            .filter((r) => r.entry.group === g)
+            .sort((a, b) => (order.get(a.entry.measureId)! - order.get(b.entry.measureId)!) || Number(a.fatigued) - Number(b.fatigued))
+            .map(({ k, entry }) => {
+              const row = getRow(k, entry);
+              const otherKey = rowKey(entry.measureId, !row.fatigued);
+              return (
+                <TestRow
+                  key={k}
+                  entry={entry}
+                  row={row}
+                  involved={involved}
+                  episode={episode}
+                  weights={weights}
+                  noteWeightKg={weightKg}
+                  surgeryDate={pathway?.surgeryDate ?? null}
+                  today={date}
+                  pathway={pathway ? { kind: pathway.kind, phase: pathway.phase } : undefined}
+                  readOnly={readOnly}
+                  fatiguedLocked={shownKeys.includes(otherKey)}
+                  onChange={(next) => changeRow(k, next)}
+                  onRemove={() => removeRow(k)}
+                  onAddFatiguedRepeat={() => openRow(entry.measureId, true)}
+                />
+              );
+            })}
+        </section>
+      ))}
+
+      {!readOnly && (
+        <div>
+          {!searching ? (
+            <Button type="button" onClick={() => setSearching(true)} className={`${revealChipCls} !min-h-11`}>
+              + Add test
+            </Button>
+          ) : (
+            <div className="space-y-1.5">
+              <input
+                type="search"
+                autoFocus
+                aria-label="Search tests"
+                placeholder="Search tests, e.g. hop, calf, sprint"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className={`${assessmentInputCls} !min-h-11`}
+              />
+              <ul className="flex flex-wrap gap-1.5">
+                {results.map((t) => (
+                  <li key={t.measureId}>
+                    <Button
+                      type="button"
+                      onClick={() => { openRow(t.measureId); setSearching(false); setQuery(''); }}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-label"
+                    >
+                      {testName(t.measureId)} <span className="ml-1.5 text-xs text-[var(--muted)]">{t.group}</span>
+                    </Button>
+                  </li>
+                ))}
+                {results.length === 0 && <li className="text-xs text-[var(--muted)]">No test matches.</li>}
+              </ul>
+              <Button type="button" onClick={() => { setSearching(false); setQuery(''); }} className="min-h-11 px-2 text-xs text-[var(--muted)]">
+                Close search
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </Block>
+  );
+}

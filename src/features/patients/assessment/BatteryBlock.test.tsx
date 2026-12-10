@@ -1,0 +1,183 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { loadEpisodeNotes } from '@/domain/sports/episode';
+import { readMeasure } from '@/domain/sports/readMeasure';
+import { ObjectiveSection } from './ObjectiveSection';
+import { AssessmentUndoProvider } from './AssessmentRefinements';
+
+beforeEach(() => setAclPathwayEnabled(true));
+afterEach(() => {
+  cleanup();
+  setAclPathwayEnabled(false);
+  window.localStorage.clear();
+});
+
+function aclPayload(phase: 0 | 1 | 2 | 3 | 4 | 5 = 3): AssessmentPayloadV14 {
+  const p = emptyPayloadV14();
+  p.chiefComplaint.anatomicalRegion = 'Knee';
+  p.pathway = {
+    kind: 'aclr', status: 'active', side: 'R', phase, templateVersion: 'aclTemplate@1',
+    surgeryDate: '2026-03-01', attachedAt: '2026-12-01T00:00:00Z',
+  };
+  return p;
+}
+
+function Harness({ initial, patient, episode }: { initial: AssessmentPayloadV14; patient?: { athleteProfile?: { sport: string; level?: never } | null }; episode?: ReturnType<typeof loadEpisodeNotes> }) {
+  const [payload, setPayload] = useState(initial);
+  return (
+    <AssessmentUndoProvider>
+      <ObjectiveSection
+        payload={payload}
+        onChange={(u) => setPayload(u)}
+        readOnly={false}
+        today="2026-12-10"
+        patient={patient as never}
+        episode={episode}
+      />
+      <pre data-testid="payload-json">{JSON.stringify(payload)}</pre>
+    </AssessmentUndoProvider>
+  );
+}
+const out = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+const type = (label: string, v: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: v } });
+
+describe('Battery block visibility', () => {
+  it('is hidden with the switch off', () => {
+    setAclPathwayEnabled(false);
+    render(<Harness initial={aclPayload()} />);
+    expect(screen.queryByTestId('objective-block-battery')).toBeNull();
+  });
+  it('is hidden without a pathway or sport pack', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<Harness initial={p} />);
+    expect(screen.queryByTestId('objective-block-battery')).toBeNull();
+  });
+  it('shows with a sport pack and no pathway', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    render(<Harness initial={p} patient={{ athleteProfile: { sport: 'Football' } }} />);
+    expect(screen.getByTestId('objective-block-battery')).toBeInTheDocument();
+  });
+  it('shows the phase 3 battery for an ACLR and links the strength card', () => {
+    render(<Harness initial={aclPayload(3)} />);
+    const list = screen.getByTestId('battery-phase-list');
+    expect(within(list).getByRole('button', { name: /Single hop for distance/ })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /Single-leg bridge/ })).toBeInTheDocument();
+    expect(screen.getByTestId('linked-strength.quad')).toHaveTextContent('from the Strength card');
+    expect(screen.queryByTestId('test-row-strength.quad')).toBeNull();
+  });
+});
+
+describe('Test row', () => {
+  it('adding a test opens a row and stores nothing until a result is typed', () => {
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Add test' }));
+    fireEvent.change(screen.getByLabelText('Search tests'), { target: { value: 'triple hop' } });
+    fireEvent.click(within(screen.getByLabelText('Search tests').parentElement!).getByRole('button', { name: /Triple hop for distance/ }));
+    expect(screen.getByTestId('test-row-acl.hop.triple')).toBeInTheDocument();
+    expect(screen.getByTestId('state-not-tested')).toBeInTheDocument();
+    expect(out().objective.tests).toBeUndefined();
+    type('Triple hop for distance Right trial 1', '300');
+    expect(out().objective.tests).toHaveLength(1);
+  });
+
+  it('writes R and L trials, shows mean vs peak, LSI with text and the target', () => {
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    ['160', '170', '168'].forEach((v, i) => type(`Single hop for distance Left trial ${i + 1}`, v));
+    ['140', '150', '145'].forEach((v, i) => type(`Single hop for distance Right trial ${i + 1}`, v));
+    const row = out().objective.tests![0]!;
+    expect(row.measureId).toBe('acl.hop.single');
+    expect(row.right?.trials).toEqual([140, 150, 145]);
+    expect(row.left?.trials).toEqual([160, 170, 168]);
+    expect(screen.getByTestId('mean-R')).toHaveTextContent('mean 145 · peak 150 cm');
+    expect(screen.getByTestId('mean-L')).toHaveTextContent('mean 166 · peak 170 cm');
+    // 145 / 166 = 87.3%: amber, with text, against a 90 target
+    expect(screen.getByTestId('lsi-line')).toHaveTextContent('LSI 87.3% Borderline');
+    expect(screen.getByTestId('target-line')).toHaveTextContent('target ≥ 90%');
+    expect(screen.getByTestId('target-state')).toHaveTextContent('Target not met');
+    expect(screen.queryByTestId('state-not-tested')).toBeNull();
+    expect(readMeasure({ id: 'x', updatedAt: '2026-12-10', assessmentPayload: out() as never }, 'acl.hop.single')?.right?.value).toBe(145);
+  });
+
+  it('shows red below 80, green from 90 and the high note above 110', () => {
+    const { rerender } = render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance Left trial 1', '100');
+    type('Single hop for distance Right trial 1', '70');
+    expect(screen.getByTestId('lsi-line')).toHaveTextContent('Low');
+    type('Single hop for distance Right trial 1', '95');
+    expect(screen.getByTestId('lsi-line')).toHaveTextContent('Good');
+    type('Single hop for distance Right trial 1', '120');
+    expect(screen.getByTestId('lsi-line')).toHaveTextContent('above 110%');
+    rerender(<Harness initial={aclPayload()} />);
+  });
+
+  it('stores landing quality and faults per leg, fatigued flag and protocol', () => {
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance Right trial 1', '140');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Single hop for distance Right landing' })).getByRole('button', { name: 'Good' }));
+    const left = within(screen.getByRole('group', { name: 'Single hop for distance Left landing' }));
+    fireEvent.click(left.getByRole('button', { name: 'Fair' }));
+    fireEvent.click(left.getByRole('button', { name: 'Knee collapse' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Single hop for distance fatigued' }));
+    fireEvent.click(screen.getByRole('button', { name: '2-minute block' }));
+    const row = out().objective.tests![0]!;
+    expect(row.landing).toEqual({ R: { quality: 'good' }, L: { quality: 'fair', faults: ['knee_collapse'] } });
+    expect(row.fatigued).toBe(true);
+    expect(row.fatigueProtocol).toBe('two_min_block');
+    expect(row.right?.trials).toEqual([140]);
+  });
+
+  it('pain and who measured alone are not stored', () => {
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance pain during test', '3');
+    type('Single hop for distance measured by', 'AK');
+    expect(out().objective.tests).toBeUndefined();
+    type('Single hop for distance Right trial 1', '140');
+    const row = out().objective.tests![0]!;
+    expect(row.pain).toBe(3);
+    expect(row.measuredBy).toBe('AK');
+  });
+
+  it('removing the only result removes the stored row', () => {
+    render(<Harness initial={aclPayload()} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance Right trial 1', '140');
+    type('Single hop for distance Right trial 1', '');
+    expect(out().objective.tests).toBeUndefined();
+  });
+
+  it('shows the healthy baseline and the last value from the episode', () => {
+    const earlier = (id: string, date: string, r: number, l: number) => ({
+      id, enrollmentId: 'e1', status: 'completed' as const, updatedAt: `${date}T10:00:00Z`,
+      assessmentPayload: { clinicalDate: date, objective: { tests: [{ measureId: 'acl.hop.single', unit: 'cm', right: { trials: [r] }, left: { trials: [l] } }] } },
+    });
+    const episode = loadEpisodeNotes([earlier('a', '2026-02-01', 160, 170), earlier('b', '2026-11-20', 120, 150)], 'e1');
+    render(<Harness initial={aclPayload()} episode={episode} />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance Left trial 1', '170');
+    type('Single hop for distance Right trial 1', '153');
+    // baseline = uninvolved (left) 170 before surgery on 2026-03-01; 153 / 170 = 90%
+    expect(screen.getByTestId('vs-base')).toHaveTextContent('vs base 90%');
+    expect(screen.getByTestId('lsi-line').parentElement).toHaveTextContent('last 80%');
+  });
+});
+
+describe('Old notes', () => {
+  it('a note without tests is unchanged by rendering', () => {
+    const p = aclPayload();
+    render(<Harness initial={p} />);
+    expect(out().objective.tests).toBeUndefined();
+    expect(JSON.stringify(out())).toBe(JSON.stringify(p));
+  });
+});

@@ -2157,6 +2157,9 @@ function AssessmentEditorInner() {
             >
               <ObjectiveSection
                 payload={editor.payload}
+                patient={editor.patient}
+                episode={editor.episodeBatteryNotes}
+                today={editor.fmVisitDate}
                 previous={editor.previous ?? null}
                 previousDate={editor.previousDate ?? null}
                 onChange={editor.updatePayload}

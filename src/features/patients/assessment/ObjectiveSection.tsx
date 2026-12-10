@@ -61,6 +61,9 @@ import { applyCarry, carryItemsOf, examinedRegions, sideFromComplaint } from './
 import { ObjectiveCarryStrip } from './ObjectiveCarryStrip';
 import { ObjectiveRomCard } from './ObjectiveRomCard';
 import { ObjectiveStrengthCard } from './ObjectiveStrengthCard';
+import { BatteryBlock } from './BatteryBlock';
+import type { EpisodeNote } from '@/domain/sports/episode';
+import type { PacksPatient } from '@/domain/sports/packs';
 
 const SCHOOLS_OFF: Record<SchoolKey, boolean> = {
   fm: false,
@@ -150,10 +153,17 @@ export function ObjectiveSection({
   readOnly,
   previous,
   previousDate,
+  patient,
+  episode,
+  today,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
+  /** Sports battery (beta): the patient (for the sport pack), the episode's other completed notes, and this note's date. */
+  patient?: PacksPatient | null;
+  episode?: readonly EpisodeNote[];
+  today?: string;
   /** Latest earlier completed assessment (read-only reference for ROM & strength "last: …"). */
   previous?: AssessmentPayloadV14 | null;
   /** YYYY-MM-DD the previous assessment was saved, for the "From last assessment (dd/mm)" strip. */
@@ -361,6 +371,8 @@ export function ObjectiveSection({
 
   return (
     <div onKeyDown={handleNumberEnterNav}>
+      <BatteryBlock payload={payload} onChange={onChange} readOnly={readOnly} patient={patient} episode={episode} today={today} />
+
       {/* Shared region preview when Chief complaint region is unset (plain, no box) */}
       {!primaryRegion && (
         <div className="flex flex-col gap-1.5 pb-2">

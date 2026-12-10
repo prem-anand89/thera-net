@@ -305,7 +305,12 @@ export interface PostureV14 {
   relevant?: boolean;
 }
 
+/** One battery test row (sports spec section 4); the shape `readMeasure` reads from `objective.tests`. Unused tests are not stored. */
+export type TestRowV14 = import('../sports/types').TestRow;
+
 export interface ObjectiveV14 {
+  /** Sports battery rows (additive, optional). Only tests the physio entered are stored. */
+  tests?: TestRowV14[];
   rom?: RomRowV14[];
   strength?: StrengthRowV14[];
   specialTests?: {

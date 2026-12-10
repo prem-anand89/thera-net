@@ -25,6 +25,7 @@ import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { clinicToday } from '@/features/hep/useHepData';
 import { consultationNoteService, repos } from '@/services';
 import { isNoteReopened } from '@/services/consultationNoteService';
+import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
 
 const LOADING = Symbol('loading');
 
@@ -62,6 +63,8 @@ export interface AssessmentEditorState {
   earlierFmVisits: EarlierVisit[];
   /** This note's clinical date (YYYY-MM-DD), for the PV grid's "Today" heading. */
   fmVisitDate: string;
+  /** Other completed notes of this enrollment (the open note excluded), oldest first: "last", healthy baseline and weights for the battery. */
+  episodeBatteryNotes: EpisodeNote[];
   canCollectPayment: boolean;
   canUseExercises: boolean;
   /** The appointment this note came from, while it has no visit logged; null otherwise. */
@@ -751,6 +754,14 @@ export function useAssessmentEditor({
     return { earlierFmVisits: visits, fmVisitDate: date };
   }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote, linkedVisit, clinic]);
 
+  const episodeBatteryNotes = useMemo(() => {
+    if (!enrollmentId) return [];
+    const visitDates = new Map<string, string>();
+    for (const v of episodeVisits ?? []) if (v.id && v.visitDate) visitDates.set(v.id, v.visitDate);
+    const exceptId = persistedNoteId ?? existingNote?.id;
+    return loadEpisodeNotes(episodeNotes ?? [], enrollmentId, { visitDates }).filter((e) => e.note.id !== exceptId);
+  }, [episodeNotes, episodeVisits, enrollmentId, persistedNoteId, existingNote]);
+
   return {
     ready,
     notFound,
@@ -767,6 +778,7 @@ export function useAssessmentEditor({
     previousDate,
     earlierFmVisits,
     fmVisitDate,
+    episodeBatteryNotes,
     canCollectPayment,
     canUseExercises,
     unvisitedAppointment: unvisitedAppointment && !linkedVisitId ? unvisitedAppointment : null,
