@@ -152,6 +152,36 @@ describe('readMeasure: session pins and robustness', () => {
     expect(r.left!.value).toBe(300);
   });
 
+  it('reads a session entry with string right / left as a single trial per leg (mean equals peak)', () => {
+    const n = note('s', '2026-03-05', {
+      kind: 'session', objective: 'x',
+      measures: [{ name: 'Single hop', measureId: 'acl.hop.single', unit: 'cm', value: '151', right: '151', left: '168' }],
+    }, { noteMode: 'session' });
+    const r = readMeasure(n, 'acl.hop.single')!;
+    expect(r.source).toBe('session_pin');
+    expect(r.right).toMatchObject({ value: 151, peak: 151, trials: [151], unit: 'cm' });
+    expect(r.left).toMatchObject({ value: 168, peak: 168, trials: [168] });
+    expect(r.value).toBeUndefined();
+  });
+
+  it('reads a typed figure with a unit, one leg only, and a single-value session test', () => {
+    const n = note('s', '2026-03-05', {
+      kind: 'session', objective: 'x',
+      measures: [
+        { name: 'Hop', measureId: 'acl.hop.triple', unit: 'cm', value: '', right: '430 cm' },
+        { name: '20 m', measureId: 'speed.sprint20', unit: 's', value: '3.4' },
+      ],
+    }, { noteMode: 'session' });
+    expect(readMeasure(n, 'acl.hop.triple')!.right!.value).toBe(430);
+    expect(readMeasure(n, 'acl.hop.triple')!.left).toBeUndefined();
+    expect(readMeasure(n, 'speed.sprint20')).toMatchObject({ value: 3.4, source: 'session_pin' });
+  });
+
+  it('ignores an empty session entry', () => {
+    const n = note('s', '2026-03-05', { kind: 'session', measures: [{ name: 'Hop', measureId: 'acl.hop.single', value: '', right: '', left: '' }] });
+    expect(readMeasure(n, 'acl.hop.single')).toBeNull();
+  });
+
   it('never throws on old or odd notes', () => {
     const odd = [
       note('1', '2026-03-01', null),

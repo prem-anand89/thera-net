@@ -29,4 +29,16 @@ describe('episode loader', () => {
     const w = note('w', '2026-03-01', { generalHealth: { weightKg: 71 } });
     expect(weightsOf(loadEpisodeNotes([w], ENROLLMENT))).toEqual([{ date: '2026-03-01', kg: 71 }]);
   });
+  it('sees session-note measures in readings, latest and sinceDate', () => {
+    const s1 = note('s1', '2026-03-10', {
+      kind: 'session', objective: 'x',
+      measures: [{ name: 'Hop', measureId: 'acl.hop.single', unit: 'cm', value: '160', right: '160', left: '180' }],
+    }, { noteMode: 'session' });
+    const ep = loadEpisodeNotes([a, s1], ENROLLMENT);
+    const latest = latestReading(ep, 'acl.hop.single')!;
+    expect(latest).toMatchObject({ noteId: 's1', source: 'session_pin' });
+    expect(latest.right!.trials).toEqual([160]);
+    expect(readingsOf(ep, 'acl.hop.single').map((r) => r.noteId)).toEqual(['a', 's1']);
+    expect(latestReading(ep, 'acl.hop.single', '2026-03-11')).toBeNull();
+  });
 });

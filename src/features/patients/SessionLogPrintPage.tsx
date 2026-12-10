@@ -15,6 +15,7 @@ import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { printedRegistrationNo } from '@/domain/documentIdentity';
+import { entryText, hasSides } from '@/domain/sports/sessionMeasures';
 import { btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import {
@@ -69,11 +70,11 @@ export function sessionDetailLine(payload: SessionNotePayload): string {
       `Safety: ${flags || 'concern noted'}${safety.action ? ` → ${safety.action}` : ''}${safety.note ? ` (${safety.note})` : ''}`
     );
   }
-  const measures = (payload.measures ?? []).filter((m) => m.value || m.afterValue);
+  const measures = (payload.measures ?? []).filter((m) => m.value || m.afterValue || hasSides(m));
   if (measures.length > 0) {
     parts.push(
       `Measures: ${measures
-        .map((m) => `${m.name} ${m.value}${m.afterValue ? ` → ${m.afterValue}` : ''}${m.painful ? ' (painful)' : ''}`)
+        .map((m) => `${m.name} ${entryText(m)}${m.painful ? ' (painful)' : ''}`)
         .join('; ')}`
     );
   }
@@ -305,11 +306,7 @@ export function SessionLogContent({
                         <p className="mt-1 text-[var(--ink)]">
                           <strong>Measures:</strong>{' '}
                           {payload.measures
-                            .map((m) =>
-                              m.afterValue
-                                ? `${m.name}: ${m.value} → ${m.afterValue}`
-                                : `${m.name}: ${m.value}`
-                            )
+                            .map((m) => `${m.name}: ${entryText(m)}`)
                             .join(' · ')}
                         </p>
                       )}

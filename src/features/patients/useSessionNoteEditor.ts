@@ -22,6 +22,7 @@ import { upcastToV14 } from '@/domain/assessment/upcast';
 import { episodeFmVisits, latestEpisodeAssessment, latestEpisodePain } from '@/domain/fm/fmEpisode';
 import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { clinicTimezone } from '@/domain/clinicRegion';
+import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
 import {
   emptySessionPayload,
   isProgressReviewPayload,
@@ -101,6 +102,8 @@ export interface SessionNoteEditor {
   };
   previousSession: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
   previousReview: { note: ConsultationNote; payload: SessionNotePayload; clinicalDate: string } | null;
+  /** Completed notes of this episode (assessments and sessions) that came before this note, oldest first (sports readings). */
+  earlierEpisode: EpisodeNote[];
   visitNumber: number;
   status: 'draft' | 'completed';
   reopened: boolean;
@@ -712,6 +715,18 @@ export function useSessionNoteEditor({
       : null;
   }, [completedSessions, visitDates, zone]);
 
+  const earlierEpisode = useMemo(
+    () =>
+      enrollmentId
+        ? loadEpisodeNotes(notes, enrollmentId, { visitDates }).filter(
+            (e) =>
+              e.note.id !== persistedNoteId &&
+              (e.date < currentClinicalDate || (e.date === currentClinicalDate && e.note.updatedAt < currentUpdatedAt))
+          )
+        : [],
+    [notes, enrollmentId, visitDates, persistedNoteId, currentClinicalDate, currentUpdatedAt]
+  );
+
   // Ordered by clinical date, not by when the note was last edited.
   const visitNumber = completedSessions.length + 1;
 
@@ -774,6 +789,7 @@ export function useSessionNoteEditor({
     fmEpisode,
     previousSession,
     previousReview,
+    earlierEpisode,
     visitNumber,
     status,
     reopened,

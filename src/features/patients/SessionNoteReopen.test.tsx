@@ -91,6 +91,7 @@ vi.mock('./useSessionNoteEditor', () => ({
     },
     previousSession: null,
     previousReview: null,
+    earlierEpisode: [],
     visitNumber: 3,
     status: mockStatus,
     reopened: mockReopened,

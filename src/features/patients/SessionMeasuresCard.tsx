@@ -6,6 +6,15 @@ import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14, RegionKey } from '@/domain/assessment/payload';
 import type { PinnedMeasure } from '@/domain/assessment/pins';
 import type { SessionMeasureEntry } from '@/domain/sessionNote';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { summariseReading } from '@/domain/sports/derive';
+import { latestReading, type EpisodeNote } from '@/domain/sports/episode';
+import { measureDef } from '@/domain/sports/measures';
+import {
+  hasSides, isPerLegTest, isSessionTest, lsiBand, pinMeasureId, sessionEntryLsi,
+} from '@/domain/sports/sessionMeasures';
+import { searchLibrary, testName } from '@/domain/sports/testLibrary';
+import type { Side } from '@/domain/sports/types';
 import { revealChipCls } from './assessment/AssessmentControls';
 import { AssessmentUndoProvider } from './assessment/AssessmentRefinements';
 import { OutcomeMeasuresBlock } from './assessment/OutcomeMeasuresBlock';
@@ -30,8 +39,100 @@ function formatDelta(current: string, last: string, unit?: string): string | nul
 function carriedAfter(existing: SessionMeasureEntry | undefined, patch: Partial<SessionMeasureEntry>): boolean {
   const changed =
     (patch.value !== undefined && patch.value !== existing?.value) ||
-    (patch.afterValue !== undefined && patch.afterValue !== existing?.afterValue);
+    (patch.afterValue !== undefined && patch.afterValue !== existing?.afterValue) ||
+    (patch.right !== undefined && patch.right !== existing?.right) ||
+    (patch.left !== undefined && patch.left !== existing?.left);
   return changed ? false : Boolean(existing?.carried);
+}
+
+/** Sports tests in the session card (beta): present only when the ACL switch is on and the patient has a pathway or sport pack. */
+export interface SessionSportsContext {
+  /** The involved leg, when the pathway or the complaint names it. */
+  involved: Side | null;
+  /** Completed notes of this episode that came before this note, oldest first ("last" readings). */
+  episode: readonly EpisodeNote[];
+  /** This note's clinical date (YYYY-MM-DD). */
+  date: string;
+  /** Tests the current pathway phase asks for, offered as chips. */
+  suggestedMeasureIds: readonly string[];
+}
+
+const LSI_DOT: Record<'red' | 'amber' | 'green', string> = {
+  red: 'bg-[var(--rust)]',
+  amber: 'bg-amber-500',
+  green: 'bg-[var(--teal)]',
+};
+
+function sideValue(e: Pick<SessionMeasureEntry, 'right' | 'left'>, involved: Side | null): string {
+  return involved === 'R' ? (e.right ?? '') : involved === 'L' ? (e.left ?? '') : '';
+}
+
+/** Right and left inputs for a per-leg test, the live LSI and the last reading. Text carries every meaning (the dot is extra). */
+function SidedFields({
+  name, entry, involved, unit, sports, measureId, readOnly, onChange,
+}: {
+  name: string;
+  entry: SessionMeasureEntry | undefined;
+  involved: Side | null;
+  unit: string;
+  sports: SessionSportsContext;
+  measureId: string;
+  readOnly: boolean;
+  onChange: (patch: { right?: string; left?: string }) => void;
+}) {
+  const lsi = entry && involved ? sessionEntryLsi(entry, involved, sports.date) : null;
+  const last = latestReading(sports.episode, measureId);
+  const lastSummary = last && involved ? summariseReading(last, involved, null) : null;
+  const sideInput = (side: Side) => {
+    const isInv = involved === side;
+    const text = side === 'R' ? 'Right' : 'Left';
+    return (
+      <label className="flex items-center gap-1 text-xs text-[var(--muted)]">
+        <span className="font-semibold text-[var(--ink)]">{side}</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          aria-label={`${name} ${text.toLowerCase()}${isInv ? ' (involved)' : ''}`}
+          disabled={readOnly}
+          value={(side === 'R' ? entry?.right : entry?.left) ?? ''}
+          placeholder={unit}
+          onChange={(e) => onChange(side === 'R' ? { right: e.target.value } : { left: e.target.value })}
+          className={`font-num min-h-8 w-20 rounded-lg border bg-[var(--surface)] px-2 text-center text-sm font-semibold text-[var(--ink)] ${
+            isInv ? 'border-[var(--teal)]' : 'border-[var(--border)]'
+          }`}
+        />
+        {isInv && <span className="text-[10px] font-semibold uppercase text-[var(--teal-strong)]">involved</span>}
+      </label>
+    );
+  };
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {involved === 'L' ? <>{sideInput('L')}{sideInput('R')}</> : <>{sideInput('R')}{sideInput('L')}</>}
+        {unit && <span className="text-xs text-[var(--muted)]">{unit}</span>}
+        {lsi !== null && (
+          <span className="font-num inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink)]">
+            <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-full ${LSI_DOT[lsiBand(lsi)]}`} />
+            LSI {Math.round(lsi)}%
+          </span>
+        )}
+      </div>
+      {last && (
+        <div className="text-xs text-[var(--muted)]">
+          Last:{' '}
+          <strong className="font-num text-[var(--ink)]">
+            {[
+              last.right ? `R ${last.right.value}` : '',
+              last.left ? `L ${last.left.value}` : '',
+              lastSummary?.lsi.lsi != null ? `${Math.round(lastSummary.lsi.lsi)}%` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </strong>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function inferUnit(pin: PinnedMeasure): string {
@@ -65,6 +166,7 @@ export function SessionMeasuresCard({
   assessmentRegion,
   isProgressReview,
   readOnly,
+  sports,
   onChangeMeasures,
   onChangeObjective,
   onChangeOutcomes,
@@ -79,6 +181,8 @@ export function SessionMeasuresCard({
   assessmentRegion: RegionKey | '';
   isProgressReview: boolean;
   readOnly: boolean;
+  /** Beta sports tests (R / L entry, + Add test). Omit, or pass only when the switch is on and a pathway or sport pack exists. */
+  sports?: SessionSportsContext;
   onChangeMeasures: (next: SessionMeasureEntry[]) => void;
   onChangeObjective: (next: string) => void;
   onChangeOutcomes: (next: OutcomeEntryV14[]) => void;
@@ -95,10 +199,20 @@ export function SessionMeasuresCard({
     return s;
   });
 
+  const sportsOn = !!sports && isAclPathwayEnabled();
+  const [chosenSide, setChosenSide] = useState<Side | null>(null);
+  const [showAddTest, setShowAddTest] = useState(false);
+  const [testQuery, setTestQuery] = useState('');
+  const involved: Side | null = sports?.involved ?? chosenSide;
+
   const prevByPin = new Map((previousMeasures ?? []).map((m) => [m.findingId ?? m.name, m]));
   const entryByPin = new Map(measures.map((m) => [m.findingId ?? m.name, m]));
   const pinIds = new Set(pins.map((p) => p.id));
   const adHocMeasures = measures.filter((m) => !m.findingId || !pinIds.has(m.findingId));
+  /** A library test already on this note (added, or standing in for a pinned knee strength finding). */
+  const hasTest = (measureId: string) =>
+    measures.some((m) => m.measureId === measureId) || pins.some((p) => pinMeasureId(p) === measureId);
+  const suggestions = (sports?.suggestedMeasureIds ?? []).filter((id) => isSessionTest(id) && !hasTest(id));
   const isOpen = isProgressReview || expanded;
   const isKneeCase = /knee/i.test(assessmentRegion);
 
@@ -117,10 +231,37 @@ export function SessionMeasuresCard({
     };
     const next = measures.filter((m) => (m.findingId ?? m.name) !== key);
     // Blank rows are not stored unless painful/afterValue is present
-    if (updated.value.trim() || updated.afterValue?.trim() || updated.painful) {
+    if (updated.value.trim() || updated.afterValue?.trim() || updated.painful || hasSides(updated)) {
       next.push(updated);
     }
     onChangeMeasures(next);
+  }
+
+  /** Typing a leg's figure: `value` follows the involved leg so older display, print and summaries keep working. */
+  function withSides(existing: SessionMeasureEntry | undefined, patch: { right?: string; left?: string }) {
+    const merged = { right: existing?.right, left: existing?.left, ...patch };
+    return { ...patch, value: sideValue(merged, involved) };
+  }
+
+  function updateSidedPin(pin: PinnedMeasure, measureId: string, patch: { right?: string; left?: string }) {
+    const existing = entryByPin.get(pin.id);
+    upsertMeasure(pin, { measureId, unit: measureDef(measureId)?.unit, ...withSides(existing, patch) });
+  }
+
+  function chooseInvolved(side: Side) {
+    setChosenSide(side);
+    onChangeMeasures(
+      measures.map((m) => (m.measureId && isPerLegTest(m.measureId) && hasSides(m) ? { ...m, value: sideValue(m, side) } : m))
+    );
+  }
+
+  function addTest(measureId: string) {
+    const def = measureDef(measureId);
+    if (!def) return;
+    setExpanded(true);
+    addAdHocMeasure(testName(measureId), def.unit, measureId);
+    setShowAddTest(false);
+    setTestQuery('');
   }
 
   function lastDisplayFor(pin: PinnedMeasure): string {
@@ -153,30 +294,39 @@ export function SessionMeasuresCard({
       seen.add(pin.id);
       const lastVal = prevByPin.get(pin.id)?.value || pin.value;
       if (!lastVal) continue;
+      const prevSided = prevByPin.get(pin.id);
+      const sides = prevSided && hasSides(prevSided)
+        ? { ...(prevSided.measureId ? { measureId: prevSided.measureId } : {}), right: prevSided.right, left: prevSided.left }
+        : {};
       const i = indexOf(pin.id);
       if (i >= 0) {
-        if (next[i].value.trim()) continue;
-        next[i] = { ...next[i], value: lastVal, carried: true };
+        if (next[i].value.trim() || hasSides(next[i])) continue;
+        next[i] = { ...next[i], value: lastVal, ...sides, carried: true };
       } else {
         next.push({
           findingId: pin.id,
           name: pin.name,
-          unit: inferUnit(pin).trim() || undefined,
+          unit: (prevSided?.unit ?? inferUnit(pin).trim()) || undefined,
           value: lastVal,
+          ...sides,
           carried: true,
         });
       }
     }
     for (const prev of previousMeasures ?? []) {
       const key = prev.findingId ?? prev.name;
-      if (seen.has(key) || !prev.value) continue;
+      if (seen.has(key) || (!prev.value && !hasSides(prev))) continue;
+      const sides = hasSides(prev)
+        ? { ...(prev.measureId ? { measureId: prev.measureId } : {}), right: prev.right, left: prev.left }
+        : {};
       const i = indexOf(key);
       if (i >= 0) {
-        if (next[i].value.trim()) continue;
-        next[i] = { ...next[i], value: prev.value, carried: true };
+        if (next[i].value.trim() || hasSides(next[i])) continue;
+        next[i] = { ...next[i], value: prev.value, ...sides, carried: true };
       } else {
         next.push({
           ...(prev.findingId ? { findingId: prev.findingId } : {}),
+          ...sides,
           name: prev.name,
           ...(prev.unit ? { unit: prev.unit } : {}),
           value: prev.value,
@@ -187,7 +337,7 @@ export function SessionMeasuresCard({
     onChangeMeasures(next);
   }
 
-  function addAdHocMeasure(name: string, unit = '') {
+  function addAdHocMeasure(name: string, unit = '', measureId?: string) {
     const trimmed = name.trim();
     if (!trimmed) return;
     setExpanded(true);
@@ -195,6 +345,7 @@ export function SessionMeasuresCard({
     onChangeMeasures([
       ...measures,
       {
+        ...(measureId ? { measureId } : {}),
         name: trimmed,
         ...(unit ? { unit } : {}),
         value: '',
@@ -289,6 +440,55 @@ export function SessionMeasuresCard({
               <div className="space-y-2.5">
                 {pins.map((pin) => {
                   const entry = entryByPin.get(pin.id);
+                  const sidedId = sportsOn ? pinMeasureId(pin) : undefined;
+                  if (sports && sidedId && isPerLegTest(sidedId)) {
+                    return (
+                      <div
+                        key={pin.id}
+                        className={`rounded-lg border p-3 ${
+                          entry?.carried
+                            ? 'border-dashed border-[var(--teal)] bg-[var(--teal-mist)]/50'
+                            : 'border-[var(--border)] bg-[var(--paper)]/60'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="mb-1 flex items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
+                              <span>★ {pin.name}</span>
+                              {entry?.carried && (
+                                <span className="rounded bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">
+                                  Carried
+                                </span>
+                              )}
+                            </div>
+                            <SidedFields
+                              name={pin.name}
+                              entry={entry}
+                              involved={involved}
+                              unit={measureDef(sidedId)?.unit ?? ''}
+                              sports={sports}
+                              measureId={sidedId}
+                              readOnly={readOnly}
+                              onChange={(patch) => updateSidedPin(pin, sidedId, patch)}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            disabled={readOnly}
+                            aria-pressed={Boolean(entry?.painful)}
+                            onClick={() => upsertMeasure(pin, { painful: !entry?.painful })}
+                            className={
+                              entry?.painful
+                                ? pillSmDanger
+                                : 'min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--rust)]'
+                            }
+                          >
+                            Painful
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  }
                   const lastStr = lastDisplayFor(pin);
                   const unit = inferUnit(pin);
                   const isDynamometry = pin.kind === 'mmt' && (unit === ' N' || unit === ' kg');
@@ -509,9 +709,62 @@ export function SessionMeasuresCard({
               <div className="space-y-2">
                 {adHocMeasures.map((m) => {
                   const key = m.findingId ?? m.name;
-                  const lastStr = prevByPin.get(key)?.value;
+                  const lastStr =
+                    prevByPin.get(key)?.value ||
+                    (sports && m.measureId
+                      ? (() => {
+                          const r = latestReading(sports.episode, m.measureId);
+                          return r?.value !== undefined ? String(r.value) : undefined;
+                        })()
+                      : undefined);
                   const preset = QUICK_MEASURE_PILLS.find((q) => q.name === m.name);
                   const showAfter = recheckOpen.has(key);
+                  if (sportsOn && sports && m.measureId && isPerLegTest(m.measureId)) {
+                    return (
+                      <div key={m.name} className="rounded-lg border border-[var(--border)] bg-[var(--paper)]/60 p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="mb-1 text-sm font-medium text-[var(--ink)]">{m.name}</div>
+                            <SidedFields
+                              name={m.name}
+                              entry={m}
+                              involved={involved}
+                              unit={m.unit ?? measureDef(m.measureId)?.unit ?? ''}
+                              sports={sports}
+                              measureId={m.measureId}
+                              readOnly={readOnly}
+                              onChange={(patch) => updateAdHocMeasure(m.name, withSides(m, patch))}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              disabled={readOnly}
+                              aria-pressed={Boolean(m.painful)}
+                              onClick={() => updateAdHocMeasure(m.name, { painful: !m.painful })}
+                              className={
+                                m.painful
+                                  ? pillSmDanger
+                                  : 'min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--muted)] hover:border-[var(--rust)]'
+                              }
+                            >
+                              Painful
+                            </Button>
+                            {!readOnly && (
+                              <Button
+                                type="button"
+                                aria-label={`Remove ${m.name}`}
+                                onClick={() => removeAdHocMeasure(m.name)}
+                                className="px-1.5 text-sm font-bold text-[var(--muted)] hover:text-[var(--rust)]"
+                              >
+                                ×
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <div
                       key={m.name}
@@ -605,6 +858,90 @@ export function SessionMeasuresCard({
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {sportsOn && sports && !readOnly && (
+              <div className="space-y-1.5">
+                {sports.involved === null && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
+                    <span>Involved leg:</span>
+                    {(['R', 'L'] as const).map((side) => (
+                      <Button
+                        key={side}
+                        type="button"
+                        aria-pressed={chosenSide === side}
+                        onClick={() => chooseInvolved(side)}
+                        className={`min-h-8 rounded-full border px-3 font-medium ${
+                          chosenSide === side
+                            ? 'border-[var(--teal)] bg-[var(--teal)] text-white'
+                            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+                        }`}
+                      >
+                        {side === 'R' ? 'Right' : 'Left'}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {suggestions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                      This phase
+                    </span>
+                    {suggestions.map((id) => (
+                      <Button
+                        key={id}
+                        type="button"
+                        onClick={() => addTest(id)}
+                        className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+                      >
+                        + {testName(id)}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {!showAddTest ? (
+                  <Button type="button" className={revealChipCls} onClick={() => setShowAddTest(true)}>
+                    + Add test
+                  </Button>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="text"
+                        aria-label="Search tests"
+                        value={testQuery}
+                        onChange={(e) => setTestQuery(e.target.value)}
+                        placeholder="Search tests, e.g. hop, quad, sprint…"
+                        className="min-w-[12rem] max-w-[24rem] flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)]"
+                      />
+                      <Button
+                        type="button"
+                        className="text-xs text-[var(--muted)] hover:text-[var(--ink)]"
+                        onClick={() => {
+                          setShowAddTest(false);
+                          setTestQuery('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {searchLibrary(testQuery)
+                        .filter((t) => isSessionTest(t.measureId) && !hasTest(t.measureId))
+                        .map((t) => (
+                          <Button
+                            key={t.measureId}
+                            type="button"
+                            onClick={() => addTest(t.measureId)}
+                            className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+                          >
+                            {testName(t.measureId)}
+                          </Button>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

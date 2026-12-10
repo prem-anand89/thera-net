@@ -89,6 +89,12 @@ function num(x: unknown): number | undefined {
   }
   return undefined;
 }
+/** A typed figure with a unit ("151 cm"): the leading number. Only for session-note entries, which are free text. */
+function numLoose(x: unknown): number | undefined {
+  if (typeof x !== 'string') return undefined;
+  const m = /^\s*(-?\d+(?:\.\d+)?)\b/.exec(x);
+  return m ? Number(m[1]) : undefined;
+}
 function str(x: unknown): string | undefined {
   return typeof x === 'string' && x.trim() !== '' ? x.trim() : undefined;
 }
@@ -385,12 +391,12 @@ function readSessionPins(payload: Rec, measureId: string, date: string): Measure
     if (id !== measureId) continue;
     const unit = str(raw.unit);
     const mk = (x: unknown): SideReading | undefined => {
-      const v = num(x);
+      const v = num(x) ?? numLoose(x);
       return v === undefined ? undefined : { value: v, peak: v, trials: [v], ...(unit ? { unit } : {}) };
     };
     const right = mk(raw.right);
     const left = mk(raw.left);
-    const value = num(raw.value);
+    const value = num(raw.value) ?? numLoose(raw.value);
     if (!right && !left && value === undefined) continue;
     return finish({
       measureId, date,

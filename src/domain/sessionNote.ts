@@ -101,6 +101,11 @@ export interface SessionSafetyCheck {
 
 export interface SessionMeasureEntry {
   findingId?: string;
+  /** Sports test library id (e.g. 'acl.hop.single'); present for battery tests recorded in a session. */
+  measureId?: string;
+  /** Per-leg figures as typed (units in `unit`); `value` stays the headline (the involved-side figure). */
+  right?: string;
+  left?: string;
   name: string;
   unit?: string;
   value: string;

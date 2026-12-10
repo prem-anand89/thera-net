@@ -29,8 +29,11 @@ import { HomeProgramNoteLine } from '@/features/hep/HomeProgramNoteLine';
 import { toFriendlyMessage } from '@/lib/errors';
 import { repos } from '@/services';
 import { revealChipCls } from './assessment/AssessmentControls';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { phaseBattery } from '@/domain/sports/batteryPlan';
+import { unlockedPacks } from '@/domain/sports/packs';
 import { SessionContextCard } from './SessionContextCard';
-import { SessionMeasuresCard } from './SessionMeasuresCard';
+import { SessionMeasuresCard, type SessionSportsContext } from './SessionMeasuresCard';
 import { SessionProgressReviewCard } from './SessionProgressReviewCard';
 import { useSessionNoteEditor, type SessionNoteEditor } from './useSessionNoteEditor';
 
@@ -259,6 +262,21 @@ export function SessionNoteEditorView({
   const isHomeVisit = careSetting === 'home';
   const pins = latestAssessment ? pinnedMeasures(latestAssessment) : [];
   const safety = payload.safety ?? null;
+  // Sports tests in the Objective card: beta switch on, and the episode has a pathway or the patient a sport pack.
+  const pathway = latestAssessment?.pathway;
+  const sportsOn =
+    isAclPathwayEnabled() &&
+    !!latestAssessment &&
+    (!!pathway || unlockedPacks(latestAssessment, patient ?? null).some((p) => p.id === 'sport'));
+  const complaintSide = latestAssessment?.chiefComplaint.side;
+  const sports: SessionSportsContext | undefined = sportsOn
+    ? {
+        involved: pathway?.side ?? (complaintSide === 'Right' ? 'R' : complaintSide === 'Left' ? 'L' : null),
+        episode: editor.earlierEpisode,
+        date: editor.visitDate ?? dateInZone(new Date(), clinicTimezone(clinic)),
+        suggestedMeasureIds: pathway ? phaseBattery(pathway.kind, pathway.phase).map((b) => b.measureId) : [],
+      }
+    : undefined;
   const safetyOpen = safety !== null && !safety.ok;
   const backSearch = backTo ? { from: backTo } : undefined;
   const todayIso = dateInZone(new Date(), clinicTimezone(clinic));
@@ -1016,6 +1034,7 @@ export function SessionNoteEditorView({
             assessmentRegion={latestAssessment?.chiefComplaint.anatomicalRegion ?? ''}
             isProgressReview={isProgressReview}
             readOnly={readOnly}
+            sports={sports}
             onChangeMeasures={(m) => update('measures', m)}
             onChangeObjective={(o) => update('objective', o)}
             onChangeOutcomes={(oc) => update('outcomes', oc)}
