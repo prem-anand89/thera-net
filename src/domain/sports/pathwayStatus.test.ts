@@ -86,14 +86,14 @@ describe('buildPathwayStatus', () => {
 
 describe('phaseSummaryLine', () => {
   it('keeps not tested apart from not met', () => {
-    const none = phaseSummaryLine(build(payload({})).gates!);
+    const none = phaseSummaryLine(build(payload({})).gates!)!;
     expect(none).toMatchObject({ metCount: 0, blockingCount: 3, notTestedCount: 3, notMetCount: 0 });
     expect(none.text).toContain('Phase 3: 0 of 3 gates met');
     expect(none.text).toContain('3 not tested');
     expect(none.text).not.toContain('not met ·');
     expect(none.hurdles.length).toBeGreaterThan(0);
 
-    const some = phaseSummaryLine(build(payload({}, hops(85, 100))).gates!);
+    const some = phaseSummaryLine(build(payload({}, hops(85, 100))).gates!)!;
     expect(some.notMetCount).toBe(1);
     expect(some.notTestedCount).toBe(2);
     expect(some.text).toContain('1 not met');
@@ -101,7 +101,33 @@ describe('phaseSummaryLine', () => {
   });
 
   it('names the next gate with its value and target', () => {
-    const line = phaseSummaryLine(build(payload({ lsiTarget: 95 }, hops(85, 100))).gates!);
+    const line = phaseSummaryLine(build(payload({ lsiTarget: 95 }, hops(85, 100))).gates!)!;
     expect(line.next).toMatch(/85%; needs at least 95%/);
+  });
+
+  it('pre-op counts targets, not gates', () => {
+    const line = phaseSummaryLine(build(payload({ phase: 0 }, [hop(95, 100)])).gates!)!;
+    expect(line.kind).toBe('targets');
+    expect(line.text).toMatch(/^Pre-op targets: 1 of 5 met/);
+    expect(line.blockingCount).toBe(5);
+  });
+
+  it('phase 5 has nothing to check, so no line', () => {
+    expect(phaseSummaryLine(build(payload({ phase: 5 })).gates!)).toBeNull();
+  });
+
+  it('flags a gate met by symmetry but below an endurance floor', () => {
+    const endurance = [
+      row('endurance.bridge', [10], [11]),
+      row('endurance.calfraise', [10], [11]),
+      row('endurance.sidebridge', [20], [22]),
+      row('endurance.slrise', [5], [5]),
+    ];
+    const line = phaseSummaryLine(build(payload({ phase: 2 }, endurance)).gates!)!;
+    const gate = build(payload({ phase: 2 }, endurance)).gates!.results.find((r) => r.gateId === 'endurance')!;
+    expect(gate.status).toBe('met');
+    expect(gate.amber).toBe(true);
+    expect(line.amberCount).toBe(1);
+    expect(line.text).toContain('1 met with a note');
   });
 });

@@ -71,13 +71,17 @@ export function buildPathwayStatus({ payload, episode, onDate }: PathwayStatusIn
 
 export interface PhaseSummaryLine {
   phase: PhaseNumber;
+  /** 'gates' for phases 1 to 4; 'targets' for pre-op, whose targets are shown but never block. */
+  kind: 'gates' | 'targets';
   metCount: number;
   blockingCount: number;
-  /** Gates (not hurdles or targets) that have no result yet. A different state from not met. */
+  /** Gates (or pre-op targets) that have no result yet. A different state from not met. */
   notTestedCount: number;
-  /** Gates tested and below target. */
+  /** Gates (or targets) tested and below target. */
   notMetCount: number;
-  /** The first tested-but-not-met gate (else the first not tested), in plain words (its reason, or "<label> (not tested)"). */
+  /** Met, but with an amber flag (e.g. symmetric yet below an endurance floor): passed, worth a look. */
+  amberCount: number;
+  /** The first tested-but-not-met item (else the first not tested), in plain words (its reason, or "<label> (not tested)"). */
   next: string | null;
   /** One entry per hurdle that is not met, e.g. "Hurdle not met: ..." or "Hurdle not tested: ...". */
   hurdles: string[];
@@ -86,24 +90,36 @@ export interface PhaseSummaryLine {
   text: string;
 }
 
-export function phaseSummaryLine(g: PathwayGates): PhaseSummaryLine {
-  const gates = g.results.filter((r) => r.blocking && r.role === 'gate');
-  const notTestedCount = gates.filter((r) => r.status === 'not_tested').length;
-  const notMetCount = gates.filter((r) => r.status === 'not_met').length;
-  // A gate that was tested and missed comes first (it is the one to work on); then the first one not tested yet.
-  const first = gates.find((r) => r.status === 'not_met') ?? gates.find((r) => r.status === 'not_tested');
+/** The Battery's one-line phase status; null for a phase with nothing to check (phase 5, prevention). */
+export function phaseSummaryLine(g: PathwayGates): PhaseSummaryLine | null {
+  const gateRows = g.results.filter((r) => r.blocking && r.role === 'gate');
+  const targetRows = g.results.filter((r) => r.role === 'target');
+  const kind: PhaseSummaryLine['kind'] = gateRows.length > 0 ? 'gates' : 'targets';
+  const items = kind === 'gates' ? gateRows : targetRows;
+  if (items.length === 0) return null;
+  const metCount = items.filter((r) => r.status === 'met').length;
+  const notTestedCount = items.filter((r) => r.status === 'not_tested').length;
+  const notMetCount = items.filter((r) => r.status === 'not_met').length;
+  const amberCount = items.filter((r) => r.status === 'met' && r.amber).length;
+  // A tested miss comes first (it is the one to work on); then the first one not tested yet.
+  const first = items.find((r) => r.status === 'not_met') ?? items.find((r) => r.status === 'not_tested');
   const next = first ? (first.status === 'not_tested' ? `${first.label} (not tested)` : first.reason) : null;
   const hurdles = g.results
     .filter((r) => r.role === 'hurdle' && r.status !== 'met')
     .map((r) => (r.status === 'not_tested' ? `Hurdle not tested: ${r.label}` : `Hurdle not met: ${r.reason}`));
-  const { metCount, blockingCount, suggestAdvance } = g.summary;
-  const parts = [`Phase ${g.phaseDef.phase}: ${metCount} of ${blockingCount} gates met`];
+  const head =
+    kind === 'gates'
+      ? `Phase ${g.phaseDef.phase}: ${metCount} of ${items.length} gates met`
+      : `${g.phaseDef.name} targets: ${metCount} of ${items.length} met`;
+  const parts = [head];
   if (notMetCount > 0) parts.push(`${notMetCount} not met`);
   if (notTestedCount > 0) parts.push(`${notTestedCount} not tested`);
+  if (amberCount > 0) parts.push(`${amberCount} met with a note`);
   if (next) parts.push(`next: ${next}`);
   parts.push(...hurdles);
+  const allMet = kind === 'gates' ? g.summary.suggestAdvance : metCount === items.length;
   return {
-    phase: g.phaseDef.phase, metCount, blockingCount, notTestedCount, notMetCount, next, hurdles,
-    allMet: suggestAdvance, text: parts.join(' · '),
+    phase: g.phaseDef.phase, kind, metCount, blockingCount: items.length, notTestedCount, notMetCount, amberCount,
+    next, hurdles, allMet, text: parts.join(' · '),
   };
 }

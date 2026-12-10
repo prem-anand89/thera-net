@@ -283,11 +283,17 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
           <span
             aria-hidden="true"
             className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
-              summaryLine.allMet ? toneDot.green : summaryLine.hurdles.length > 0 ? toneDot.amber : toneDot.grey
+              summaryLine.hurdles.length > 0 || summaryLine.amberCount > 0
+                ? toneDot.amber
+                : summaryLine.allMet ? toneDot.green : toneDot.grey
             }`}
           />
           <span className="text-xs font-semibold">
-            {summaryLine.allMet ? 'All gates met' : summaryLine.hurdles.length > 0 ? 'Check first' : 'In progress'}
+            {summaryLine.hurdles.length > 0
+              ? 'Check first'
+              : summaryLine.allMet
+                ? summaryLine.amberCount > 0 ? 'Met, see note' : summaryLine.kind === 'targets' ? 'All targets met' : 'All gates met'
+                : 'In progress'}
           </span>
           <span>{summaryLine.text}</span>
         </p>
