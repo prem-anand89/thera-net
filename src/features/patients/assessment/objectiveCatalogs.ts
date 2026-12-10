@@ -40,6 +40,27 @@ export const JOINT_MOBILITY_GRADES: readonly string[] = KALTENBORN_GRADES.map((g
 export const MUSCLE_LENGTH_GRADES = ['WNL', 'Mildly tight', 'Very tight'] as const;
 export const FUNC_SCREEN_GRADES = ['Good', 'Fair', 'Poor'] as const;
 export const SPECIAL_TEST_RESULTS = ['Negative', 'Positive', 'Equivocal'] as const;
+
+/** Optional graded results for two knee tests (the stored `grade` on the special-test row). Matched by display name. */
+export const SPECIAL_TEST_GRADES: readonly {
+  match: RegExp;
+  label: string;
+  grades: readonly string[];
+}[] = [
+  { match: /^lachman/i, label: 'Grade', grades: ['0', '1+', '2+', '3+'] },
+  { match: /^pivot shift/i, label: 'Grade', grades: ['0', 'Glide', 'Clunk', 'Gross'] },
+];
+export function gradesForSpecialTest(display: string): readonly string[] | undefined {
+  return SPECIAL_TEST_GRADES.find((g) => g.match.test(display.trim()))?.grades;
+}
+
+/** Strength tool (sports spec 6.3). Stored value, chip label. */
+export const STRENGTH_TOOLS = [
+  { key: 'hhd', label: 'HHD' },
+  { key: '1rm', label: '1RM-5RM' },
+  { key: 'isokinetic', label: 'Isokinetic' },
+  { key: 'none', label: 'No equipment' },
+] as const;
 export const NEURODYNAMICS_RESULTS = ['Negative', 'Positive', 'Equivocal'] as const;
 
 export const OBS_SKIN_CHIPS = ['Bruising', 'Erythema', 'Scarring', 'Discoloration'] as const;
@@ -108,7 +129,8 @@ export const ROM_BY_REGION: Readonly<Record<string, readonly string[]>> = {
   Elbow: ['Flexion', 'Extension', 'Pronation', 'Supination'],
   'Wrist / Hand': ['Flexion', 'Extension', 'Radial deviation', 'Ulnar deviation'],
   Hip: ['Flexion', 'Extension', 'Abduction', 'Adduction', 'Internal rotation', 'External rotation'],
-  Knee: ['Flexion', 'Extension', 'Extensor lag'],
+  // 'Prone hang' is a heel-height difference in cm (no degrees); 'Extensor lag' is the quad lag in degrees.
+  Knee: ['Flexion', 'Extension', 'Extensor lag', 'Prone hang (heel height)'],
   'Ankle / Foot': ['Dorsiflexion', 'Plantarflexion', 'Inversion', 'Eversion'],
 };
 
@@ -183,6 +205,7 @@ export const SPECIAL_TESTS_BY_REGION: Readonly<Record<string, readonly string[]>
     'Varus stress',
     'Decline squat',
     'Patellar glide / apprehension',
+    'Pivot shift',
   ],
   'Ankle / Foot': ['Anterior drawer', 'Talar tilt', 'Thompson test', 'Windlass test'],
 };

@@ -53,6 +53,7 @@ import {
   REFLEX_POOL,
   sidesForRegion,
   SPECIAL_TEST_RESULTS,
+  gradesForSpecialTest,
   SPECIAL_TESTS_BY_REGION,
 } from './objectiveCatalogs';
 
@@ -316,6 +317,48 @@ export function ObjectiveSpecialTestsCard({
     }
   }
 
+  /** Graded result (Lachman's, pivot shift): a grade also sets the binary result (0 = Negative, else Positive). */
+  function setSideGrade(entry: SpecialEntry, side: 'R' | 'L' | 'Value', grade: string) {
+    const key = storedTestName(entry.test);
+    if (!key) return;
+    const matches = (r: SpecialTestRow) =>
+      r.test === key && (side === 'Value' ? !r.side : r.side === side);
+    const existing = rows.find(matches);
+    if (existing && existing.grade === grade) {
+      // Same grade again clears the grade but keeps the binary result.
+      onChangeRows(
+        rows.map((r) => {
+          if (!matches(r)) return r;
+          const copy = { ...r };
+          delete copy.grade;
+          return copy;
+        })
+      );
+      return;
+    }
+    const rowRegion =
+      splitRegionPrefix(key).region ??
+      entry.entryRegion ??
+      existing?.region ??
+      (resolvedPrimary || undefined);
+    const nextRow: SpecialTestRow = {
+      test: key,
+      result: grade === '0' ? 'Negative' : 'Positive',
+      grade,
+      ...(side !== 'Value' ? { side } : {}),
+      ...(rowRegion ? { region: rowRegion } : {}),
+      ...(existing?.note ? { note: existing.note } : {}),
+    };
+    const idx = rows.findIndex(matches);
+    if (idx >= 0) {
+      const copy = [...rows];
+      copy[idx] = nextRow;
+      onChangeRows(copy);
+    } else {
+      onChangeRows([...rows, nextRow]);
+    }
+  }
+
   function renameEntry(entry: SpecialEntry, nextDisplay: string) {
     const oldKey = storedTestName(entry.test);
     const entryPrefixReg = entry.prefixRegion ?? splitRegionPrefix(entry.test).region;
@@ -463,6 +506,8 @@ export function ObjectiveSpecialTestsCard({
           const legacyUnsidedRow =
             baseSides[0] !== 'Value' ? findSideRow(entry.test, 'Value') : undefined;
           const entrySides: readonly ('R' | 'L' | 'Value')[] = baseSides;
+          const entryGrades =
+            (effectiveEntryRegion ?? region) === 'Knee' ? gradesForSpecialTest(display) : undefined;
 
           const removeBtn = (
             <Button
@@ -569,6 +614,37 @@ export function ObjectiveSpecialTestsCard({
                           );
                         })}
                       </div>
+                      {entryGrades && (
+                        <div
+                          role="group"
+                          aria-label={
+                            side === 'Value' ? `${label} grade` : `${label} ${side} grade`
+                          }
+                          className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                        >
+                          {entryGrades.map((g, gIdx) => {
+                            const gActive = row?.grade === g;
+                            return (
+                              <Button
+                                key={g}
+                                type="button"
+                                disabled={readOnly}
+                                aria-pressed={gActive}
+                                onClick={() => setSideGrade(entry, side, g)}
+                                className={`px-2 py-1 text-hint font-medium transition-colors ${
+                                  gIdx > 0 ? 'border-l border-[var(--border)]' : ''
+                                } ${
+                                  gActive
+                                    ? 'bg-[var(--teal-mid)] font-semibold text-white'
+                                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                }`}
+                              >
+                                {g}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

@@ -3,7 +3,7 @@ import { isRegionKey } from '@/domain/assessment/upcast';
 import { Button } from '@/components/Button';
 import type { RetestItem } from '@/domain/assessment/retest';
 import { inferRegionFromFindingName } from '@/domain/assessment/keyFindings';
-import type { MmtGrade, RegionKey, Side, StrengthRowV14 } from '@/domain/assessment/payload';
+import type { MmtGrade, RegionKey, Side, StrengthRowV14, StrengthToolV14 } from '@/domain/assessment/payload';
 import { regionPrefix, splitRegionPrefix, storedRowName } from '@/domain/assessment/regionPrefix';
 import { regionLabel } from '@/domain/assessment/regions';
 import { peakOf, strengthLsi, trialMean } from '@/domain/assessment/symmetry';
@@ -18,7 +18,13 @@ import {
 } from './AssessmentControls';
 import { handleNumberEnterNav, useUndoRemove } from './AssessmentRefinements';
 import { ExamAreaSelect } from './ExamAreaSelect';
-import { isImplausibleForce, makePinId, MMT_BY_REGION, sidesForRegion } from './objectiveCatalogs';
+import {
+  isImplausibleForce,
+  makePinId,
+  MMT_BY_REGION,
+  sidesForRegion,
+  STRENGTH_TOOLS,
+} from './objectiveCatalogs';
 import { MMT_SCALE_KEY } from './scaleKeys';
 
 interface StrengthEntry {
@@ -153,7 +159,7 @@ export function ObjectiveStrengthCard({
   // Per-row measure configs, meta, & detail open state (once touched, stays as left)
   const [rowConfigs, setRowConfigs] = useState<Record<string, RowMeasureConfig>>({});
   const [rowMeta, setRowMeta] = useState<
-    Record<string, { method?: 'make' | 'break'; position?: string }>
+    Record<string, { method?: 'make' | 'break'; position?: string; tool?: StrengthToolV14 }>
   >({});
   const [detailOpen, setDetailOpen] = useState<Record<string, boolean>>({});
   const [trialDrafts, setTrialDrafts] = useState<Record<string, [string, string, string]>>({});
@@ -378,6 +384,7 @@ export function ObjectiveStrengthCard({
         siblings.find((r) => r.method)?.method ??
         (cfg.showHhd ? stripMethod : undefined));
     const sharedPosition = meta?.position ?? siblings.find((r) => r.position)?.position;
+    const sharedTool = meta && 'tool' in meta ? meta.tool : siblings.find((r) => r.tool)?.tool;
 
     const rowRegion =
       splitRegionPrefix(muscle).region ?? entry.entryRegion ?? (resolvedPrimary || undefined);
@@ -389,6 +396,7 @@ export function ObjectiveStrengthCard({
       ...(!cfg.showMmt ? { gradeHidden: true } : {}),
       ...(sharedMethod ? { method: sharedMethod } : {}),
       ...(sharedPosition ? { position: sharedPosition } : {}),
+      ...(sharedTool ? { tool: sharedTool } : {}),
     };
     const updated = updater({ ...base });
 
@@ -401,6 +409,7 @@ export function ObjectiveStrengthCard({
     if (!updated.painful) delete updated.painful;
     if (!updated.method) delete updated.method;
     if (!updated.position?.trim()) delete updated.position;
+    if (!updated.tool) delete updated.tool;
     if (updated.peak === undefined && !updated.trials?.length) {
       delete updated.unit;
     } else if (!updated.unit) {
@@ -423,15 +432,16 @@ export function ObjectiveStrengthCard({
 
   function updateMuscleShared(
     entry: StrengthEntry,
-    patch: Partial<Pick<StrengthRowV14, 'unit' | 'method' | 'position' | 'gradeHidden'>>
+    patch: Partial<Pick<StrengthRowV14, 'unit' | 'method' | 'position' | 'tool' | 'gradeHidden'>>
   ) {
-    if ('method' in patch || 'position' in patch) {
+    if ('method' in patch || 'position' in patch || 'tool' in patch) {
       setRowMeta((prev) => ({
         ...prev,
         [entry.id]: {
           ...prev[entry.id],
           ...('method' in patch ? { method: patch.method } : {}),
           ...('position' in patch ? { position: patch.position } : {}),
+          ...('tool' in patch ? { tool: patch.tool } : {}),
         },
       }));
     }
@@ -443,6 +453,7 @@ export function ObjectiveStrengthCard({
         const copy = { ...r, ...patch };
         if (!copy.method) delete copy.method;
         if (!copy.position?.trim()) delete copy.position;
+        if (!copy.tool) delete copy.tool;
         if (!copy.gradeHidden) delete copy.gradeHidden;
         return copy;
       })
@@ -795,8 +806,11 @@ export function ObjectiveStrengthCard({
             meta && 'position' in meta
               ? (meta.position ?? '')
               : (entryRows.find((r) => r.position)?.position ?? '');
+          const rowTool =
+            meta && 'tool' in meta ? meta.tool : entryRows.find((r) => r.tool)?.tool;
           const hasMoreData = Boolean(
             rowPosition ||
+            rowTool ||
             (rowMethod && rowMethod !== stripMethod) ||
             entryRows.some((r) => r.trials && r.trials.length > 0)
           );
@@ -1400,6 +1414,39 @@ export function ObjectiveStrengthCard({
                             </div>
                           </div>
                         )}
+
+                        {/* Tool (sports spec 6.3): LSI only compares rows with the same tool and position */}
+                        <div className="inline-flex items-center gap-1">
+                          <span className="text-hint text-[var(--muted)]">Tool</span>
+                          <div
+                            role="group"
+                            aria-label={`${entry.name || 'Muscle'} tool`}
+                            className="inline-flex overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)]"
+                          >
+                            {STRENGTH_TOOLS.map((t, idx) => (
+                              <Button
+                                key={t.key}
+                                type="button"
+                                disabled={readOnly}
+                                aria-pressed={rowTool === t.key}
+                                onClick={() =>
+                                  updateMuscleShared(entry, {
+                                    tool: rowTool === t.key ? undefined : t.key,
+                                  })
+                                }
+                                className={`px-2 py-0.5 text-hint font-medium transition-colors ${
+                                  idx > 0 ? 'border-l border-[var(--border)]' : ''
+                                } ${
+                                  rowTool === t.key
+                                    ? 'bg-[var(--teal-mid)] text-white'
+                                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                                }`}
+                              >
+                                {t.label}
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
 
                         {/* Position input capped at 16rem (max-w-64), wraps cleanly on narrow screens */}
                         <div className="inline-flex w-full max-w-64 items-center gap-1.5">

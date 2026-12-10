@@ -83,6 +83,17 @@ describe('readMeasure: existing cards', () => {
       },
     });
     expect(readMeasure(n, 'knee.lachman')!.grades).toEqual({ right: 'Positive' });
+    // A graded special test (Lachman's 2+, pivot shift Clunk) reads as its grade; the binary result is the fallback.
+    const g = note('g', '2026-03-02', {
+      objective: {
+        specialTests: [
+          { test: "Lachman's", side: 'R', result: 'Positive', grade: '2+' },
+          { test: 'Pivot shift', side: 'L', result: 'Positive', grade: 'Clunk' },
+        ],
+      },
+    });
+    expect(readMeasure(g, 'knee.lachman')!.grades).toEqual({ right: '2+' });
+    expect(readMeasure(g, 'knee.pivotshift')!.grades).toEqual({ left: 'Clunk' });
     const sq = readMeasure(n, 'movement.slsquat')!;
     expect(sq.right!.landing).toEqual({ quality: 'fair', faults: ['knee_collapse'] });
     expect(sq.left!.landing!.quality).toBe('good');

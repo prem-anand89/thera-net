@@ -468,6 +468,20 @@ export function ObjectiveSection({
                 >
                   Incision / girth…
                 </ChipButton>
+                {/* Knee: the sweep-test effusion grade lives in the same swelling block; this chip opens it directly. */}
+                {examinedRegions(effectiveRegionKey, secondaryRegions).includes('Knee') && (
+                  <ChipButton
+                    selected={openSwelling}
+                    disabled={readOnly}
+                    ariaLabel="Effusion (sweep test)"
+                    onClick={() => {
+                      if (!openSwelling) reveal('objective-block-swelling');
+                      setOpenSwelling(true);
+                    }}
+                  >
+                    Effusion (sweep)…
+                  </ChipButton>
+                )}
               </>
             }
           >

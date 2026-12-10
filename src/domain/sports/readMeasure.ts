@@ -260,7 +260,8 @@ function readSpecialTests(obj: Rec, measureId: string, date: string): MeasureRea
     const name = str(raw.test);
     const side = normSide(raw.side);
     if (!name || !re.test(name) || !side) continue;
-    const g = str(raw.result);
+    // A graded result (Lachman's 2+, pivot shift Clunk) wins over the binary result it implies.
+    const g = str(raw.grade) ?? str(raw.result);
     if (g) grades[side === 'R' ? 'right' : 'left'] = g;
   }
   if (!grades.right && !grades.left) return null;

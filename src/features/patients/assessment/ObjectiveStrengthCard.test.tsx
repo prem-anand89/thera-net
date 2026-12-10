@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import { AssessmentUndoProvider } from './AssessmentRefinements';
+import { readMeasure } from '@/domain/sports/readMeasure';
 import { ObjectiveSection } from './ObjectiveSection';
+
+function noteLike(p: ReturnType<typeof emptyPayloadV14>) {
+  return { id: 'n', assessmentPayload: p as unknown as Record<string, unknown>, updatedAt: '2026-12-01T00:00:00Z' };
+}
 
 afterEach(cleanup);
 
@@ -70,5 +76,58 @@ describe('Strength card mixed rows', () => {
     );
     const spine = within(screen.getByTestId('strength-row-Deep neck flexors'));
     expect(spine.getByTestId('row-side-spacer')).toBeInTheDocument();
+  });
+});
+
+describe('Strength card tool', () => {
+  function renderKnee(rows: NonNullable<ReturnType<typeof emptyPayloadV14>['objective']['strength']>) {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Knee';
+    p.chiefComplaint.side = 'Right';
+    p.objective.strength = rows;
+    let latest = p;
+    function H() {
+      const [payload, setPayload] = useState(p);
+      latest = payload;
+      return (
+        <AssessmentUndoProvider>
+          <ObjectiveSection payload={payload} onChange={(u) => setPayload(u)} readOnly={false} />
+        </AssessmentUndoProvider>
+      );
+    }
+    render(<H />);
+    return () => latest;
+  }
+
+  it('the Tool chip group writes tool on both legs and a second tap clears it', () => {
+    const get = renderKnee([
+      { muscle: 'Quadriceps', side: 'R', trials: [300], unit: 'N' },
+      { muscle: 'Quadriceps', side: 'L', trials: [350], unit: 'N' },
+    ]);
+    // Rows with trials open their options line by themselves.
+    if (!screen.queryByRole('group', { name: 'Quadriceps tool' })) {
+      fireEvent.click(screen.getAllByRole('button', { name: 'More options for Quadriceps' })[0]!);
+    }
+    const group = screen.getByRole('group', { name: 'Quadriceps tool' });
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'HHD',
+      '1RM-5RM',
+      'Isokinetic',
+      'No equipment',
+    ]);
+    fireEvent.click(within(group).getByRole('button', { name: 'Isokinetic' }));
+    expect(get().objective.strength?.map((r) => r.tool)).toEqual(['isokinetic', 'isokinetic']);
+    expect(readMeasure(noteLike(get()), 'strength.quad')!.tool).toBe('isokinetic');
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Quadriceps tool' })).getByRole('button', { name: 'Isokinetic' })
+    );
+    expect(get().objective.strength?.every((r) => r.tool === undefined)).toBe(true);
+    expect(readMeasure(noteLike(get()), 'strength.quad')!.tool).toBe('hhd');
+  });
+
+  it('an old row with no tool stays blank and reads as HHD', () => {
+    const get = renderKnee([{ muscle: 'Quadriceps', side: 'R', trials: [300], unit: 'N' }]);
+    expect(get().objective.strength?.[0]?.tool).toBeUndefined();
+    expect(readMeasure(noteLike(get()), 'strength.quad')!.tool).toBe('hhd');
   });
 });

@@ -242,6 +242,7 @@ export interface RomRowV14 {
   unit: 'deg' | 'cm';
 }
 export type MmtGrade = '0' | '1' | '2' | '2-' | '2+' | '3' | '3-' | '3+' | '4' | '4-' | '4+' | '5';
+export type StrengthToolV14 = 'hhd' | '1rm' | 'isokinetic' | 'none';
 export interface StrengthRowV14 {
   /** Region the row was examined under (see RomRowV14.region). */
   region?: RegionKey;
@@ -255,6 +256,9 @@ export interface StrengthRowV14 {
   painful?: boolean;
   method?: 'make' | 'break';
   position?: string;
+  /** How the force was measured (sports spec 6.3): LSI only compares rows with the same tool and position.
+   *  Blank reads as a hand-held dynamometer when the row has a force value. */
+  tool?: StrengthToolV14;
 }
 export interface NamedFindingV14 {
   name: string;
@@ -308,6 +312,9 @@ export interface ObjectiveV14 {
     test: string;
     side?: 'R' | 'L';
     result: 'Positive' | 'Negative' | 'Equivocal';
+    /** Optional graded result (Knee only): Lachman's '0' | '1+' | '2+' | '3+'; pivot shift '0' | 'Glide' | 'Clunk' | 'Gross'.
+     *  `result` stays the binary reading; a grade sets it (0 = Negative, else Positive). */
+    grade?: string;
     note?: string;
     region?: RegionKey;
   }[];

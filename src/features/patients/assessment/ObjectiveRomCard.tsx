@@ -46,6 +46,11 @@ function romRowHasValue(row: RomRowV14): boolean {
   );
 }
 
+/** Prone hang is a heel-height difference in cm, not a joint angle: no degrees, Full or Passive. */
+function isCmMovement(movement: string): boolean {
+  return /prone hang/i.test(splitRegionPrefix(movement).display);
+}
+
 function isAffectedSide(complaintSide: Side | undefined, side: 'R' | 'L' | 'Value'): boolean {
   if (side === 'Value') return false;
   return (
@@ -59,7 +64,7 @@ function formatPreviousRom(row: RomRowV14 | undefined): string | null {
   if (!row) return null;
   if (row.full) return 'last: WNL';
   if (typeof row.active === 'number' && Number.isFinite(row.active)) {
-    return `last: ${row.active}°`;
+    return `last: ${row.active}${row.unit === 'cm' ? ' cm' : '°'}`;
   }
   if (typeof row.passive === 'number' && Number.isFinite(row.passive)) {
     return `last: ${row.passive}° (pass.)`;
@@ -73,14 +78,17 @@ function DegreeBox({
   placeholder,
   ariaLabel,
   onChange,
+  cm = false,
 }: {
   value: number | undefined;
   disabled: boolean;
   placeholder: string;
   ariaLabel: string;
   onChange: (next: number | undefined) => void;
+  /** A distance in cm (prone hang): no degree plausibility check. */
+  cm?: boolean;
 }) {
-  const implausible = !disabled && isImplausibleDeg(value);
+  const implausible = !cm && !disabled && isImplausibleDeg(value);
 
   function step(delta: number) {
     if (disabled) return;
@@ -315,7 +323,7 @@ export function ObjectiveRomCard({
     const base: RomRowV14 = findSideRow(entry.name, side) ?? {
       movement,
       side,
-      unit: 'deg',
+      unit: isCmMovement(movement) ? 'cm' : 'deg',
       // The region this row was examined under, so the body chart places its finding correctly after a region change.
       ...(rowRegion ? { region: rowRegion } : {}),
     };
@@ -520,7 +528,8 @@ export function ObjectiveRomCard({
             effectiveEntryRegion && resolvedPrimary && effectiveEntryRegion !== resolvedPrimary
           );
           const movementRows = movement ? rows.filter((r) => r.movement === movement) : [];
-          const diff = entry.sides.length === 2 ? romDifference(movementRows) : null;
+          const cmRow = isCmMovement(movement);
+          const diff = entry.sides.length === 2 && !cmRow ? romDifference(movementRows) : null;
           const pinId = makePinId('rom', effectiveEntryRegion ?? region, display);
           const isPinned = Boolean(pinnedIds?.includes(pinId));
 
@@ -614,7 +623,8 @@ export function ObjectiveRomCard({
                       const hasPassiveData = Boolean(
                         sideRow?.passive !== undefined || sideRow?.endFeel
                       );
-                      const isPassiveOpen = Boolean(passiveOpen[sideKey] || hasPassiveData);
+                      const isPassiveOpen =
+                        !cmRow && Boolean(passiveOpen[sideKey] || hasPassiveData);
                       const affected = isAffectedSide(complaintSide, side);
                       const sideLabel =
                         side === 'Value' ? display || 'ROM' : `${display || 'ROM'} ${side}`;
@@ -649,7 +659,12 @@ export function ObjectiveRomCard({
                                 value={sideRow?.active}
                                 disabled={readOnly || isFull}
                                 placeholder={isFull ? 'WNL' : '—'}
-                                ariaLabel={`${sideLabel} active degrees`}
+                                ariaLabel={
+                                  cmRow
+                                    ? `${sideLabel} heel height cm`
+                                    : `${sideLabel} active degrees`
+                                }
+                                cm={cmRow}
                                 onChange={(val) =>
                                   upsertSideRow(entry, side, (cur) => ({
                                     ...cur,
@@ -657,57 +672,62 @@ export function ObjectiveRomCard({
                                   }))
                                 }
                               />
-                              <span className="text-hint text-[var(--muted)]">°</span>
+                              <span className="text-hint text-[var(--muted)]">
+                                {cmRow ? 'cm' : '°'}
+                              </span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1">
-                              <Button
-                                type="button"
-                                disabled={readOnly}
-                                aria-pressed={isFull}
-                                aria-label={`${sideLabel} Full`}
-                                onClick={() =>
-                                  upsertSideRow(entry, side, (cur) => {
-                                    const nextFull = !cur.full;
-                                    return {
-                                      ...cur,
-                                      full: nextFull,
-                                      ...(nextFull
-                                        ? { active: undefined, passive: undefined }
-                                        : {}),
-                                    };
-                                  })
-                                }
-                                className={`rounded border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
-                                  isFull
-                                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
-                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                                }`}
-                              >
-                                Full
-                              </Button>
+                              {!cmRow && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    disabled={readOnly}
+                                    aria-pressed={isFull}
+                                    aria-label={`${sideLabel} Full`}
+                                    onClick={() =>
+                                      upsertSideRow(entry, side, (cur) => {
+                                        const nextFull = !cur.full;
+                                        return {
+                                          ...cur,
+                                          full: nextFull,
+                                          ...(nextFull
+                                            ? { active: undefined, passive: undefined }
+                                            : {}),
+                                        };
+                                      })
+                                    }
+                                    className={`rounded border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
+                                      isFull
+                                        ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+                                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                                    }`}
+                                  >
+                                    Full
+                                  </Button>
 
-                              <Button
-                                type="button"
-                                disabled={readOnly}
-                                aria-expanded={isPassiveOpen}
-                                aria-label={`${sideLabel} Passive`}
-                                onClick={() => {
-                                  if (isPassiveOpen && hasPassiveData) return;
-                                  setPassiveOpen((prev) => ({
-                                    ...prev,
-                                    [sideKey]: !isPassiveOpen,
-                                  }));
-                                }}
-                                className={`rounded border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
-                                  isPassiveOpen
-                                    ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
-                                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
-                                }`}
-                              >
-                                Passive
-                              </Button>
-
+                                  <Button
+                                    type="button"
+                                    disabled={readOnly}
+                                    aria-expanded={isPassiveOpen}
+                                    aria-label={`${sideLabel} Passive`}
+                                    onClick={() => {
+                                      if (isPassiveOpen && hasPassiveData) return;
+                                      setPassiveOpen((prev) => ({
+                                        ...prev,
+                                        [sideKey]: !isPassiveOpen,
+                                      }));
+                                    }}
+                                    className={`rounded border px-1.5 py-0.5 text-hint font-medium transition-colors disabled:opacity-50 ${
+                                      isPassiveOpen
+                                        ? 'border-[var(--teal)] bg-[var(--teal-mid)] text-white'
+                                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--ink)]'
+                                    }`}
+                                  >
+                                    Passive
+                                  </Button>
+                                </>
+                              )}
                               <Button
                                 type="button"
                                 disabled={readOnly}
