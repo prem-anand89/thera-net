@@ -62,15 +62,19 @@ const EXT_METRICS: Metric[] = [
   { type: 'deficit', measureId: 'knee.ext.rom', direction: 'uninv_minus_inv', threshold: 3, amberUpTo: 5 },
 ];
 const gExtension = gate('extension', 'Full knee extension', EXT_METRICS, 'lte', 1);
-const gFlexion1 = gate('flexion', 'Knee flexion', [{ type: 'involved', measureId: 'knee.flex.rom' }], 'gte', 120);
-const gFullFlexion = gate('flexion', 'Knee flexion near the other leg', [{ type: 'deficit', measureId: 'knee.flex.rom', direction: 'uninv_minus_inv' }], 'lte', 10);
+const gFlexion1 = gate('flexion', 'Knee flexion', [{ type: 'involved', measureId: 'knee.flex.rom' }], 'gte', 90);
+// Within 10 degrees of the other knee; if the other knee was not measured, at least 125 degrees.
+const gFullFlexion = gate('flexion', 'Knee flexion near the other leg', [
+  { type: 'deficit', measureId: 'knee.flex.rom', direction: 'uninv_minus_inv' },
+  { type: 'involved', measureId: 'knee.flex.rom', comparison: 'gte', threshold: 125 },
+], 'lte', 10);
 const effusion = (id: string, label: string, max: '0' | 'Trace' | '1+'): GateDef =>
   gate(id, label, [{ type: 'value', measureId: 'knee.effusion' }], 'lte', effusionThreshold(max));
 const gEffusion1 = effusion('effusion', 'Effusion trace or 1+', '1+');
 const gEffusion2 = effusion('effusion', 'Effusion 0 or trace', 'Trace');
 const gQuadLag = gate('quadlag', 'No quad lag', [{ type: 'involved', measureId: 'knee.quadlag' }], 'lte', 0);
 const gSquat = gate('squat', 'Single-leg squat Good', [{ type: 'landing', measureIds: ['movement.slsquat'] }], 'gte', 1);
-const gEndurance = gate('endurance', 'Endurance LSI above 85%', [lsi(ENDURANCE)], 'gt', 85, { amberFrom: 80 });
+const gEndurance = gate('endurance', 'Endurance LSI above 85%', [{ type: 'lsi', measureIds: ENDURANCE, minTested: 3 }], 'gt', 85, { amberFrom: 80 });
 const gGivingWay = gate('giving_way', 'No giving-way episodes', [{ type: 'context', key: 'givingWayEpisodes' }], 'lte', 0);
 
 export interface TileDef {
@@ -155,6 +159,7 @@ const PHASE_4: PhaseDef = {
   phase: 4, name: 'Return to sport', typical: 'about month 9 and on',
   gates: [
     // Hurdles first: testing pauses if either fails (proceed anyway with a reason).
+    asRole(gExtension, 'hurdle'), asRole(gEffusion2, 'hurdle'),
     { ...gate('tsk11', 'TSK-11 at most 18', [{ type: 'value', measureId: 'tsk11' }], 'lte', TSK11_WARN_ABOVE), role: 'hurdle' },
     { ...gate('rsi_floor', 'ACL-RSI at least 56', [{ type: 'value', measureId: 'acl.rsi' }], 'gte', ACL_RSI.redBelow), role: 'hurdle' },
     gate('quad', 'Quad LSI at least 90%', [lsi(['strength.quad'])], 'gte', 90, { amberFrom: 80 }),

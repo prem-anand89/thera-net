@@ -5,7 +5,7 @@ import {
   ACL_TEMPLATE_V1, aclRsiBand, aclRsiRealChange, keyTiles, phaseDef, resolveTemplate, rtsTargetsTrack,
   tsk11Warns,
 } from './aclTemplate';
-import { ENROLLMENT, SURGERY, landing, note, row, tests } from './__fixtures__/aclEpisode';
+import { ENROLLMENT, SURGERY, enduranceRows, landing, note, row, tests } from './__fixtures__/aclEpisode';
 import { FULL_EPISODE, P1, P2, P3A, P3B, RTS1, RTS2 } from './__fixtures__/fullEpisode';
 import { PRE_OP_NOTE } from './__fixtures__/aclEpisode';
 import type { NoteLike } from './readMeasure';
@@ -268,10 +268,10 @@ describe('configs: revision and non-operative', () => {
 });
 
 describe('phase shape matches the spec', () => {
-  it('phase 5 has no gates; phase 4 has two hurdles and seven gates', () => {
+  it('phase 5 has no gates; phase 4 has four hurdles and seven gates', () => {
     expect(phaseDef('aclr', 5).gates).toHaveLength(0);
     const p4 = phaseDef('aclr', 4).gates;
-    expect(p4.filter((g) => g.role === 'hurdle')).toHaveLength(2);
+    expect(p4.filter((g) => g.role === 'hurdle')).toHaveLength(4);
     expect(p4.filter((g) => g.role === 'gate')).toHaveLength(7);
   });
   it('full extension: 1 cm prone hang, or within 3 degrees (4-5 amber, more red)', () => {
@@ -282,6 +282,47 @@ describe('phase shape matches the spec', () => {
     expect(deg(0, 3)).toMatchObject({ status: 'met' });
     expect(deg(0, 5)).toMatchObject({ status: 'not_met', band: 'amber' });
     expect(deg(0, 10)).toMatchObject({ status: 'not_met', band: 'red' });
+  });
+  it('flexion: phase 1 needs 90; later phases within 10 of the other knee, else 125', () => {
+    const flex = (inv: number, un?: number) => note('x', '2026-04-01', { objective: { rom: [
+      { region: 'Knee', movement: 'Flexion', side: 'R', passive: inv, unit: 'deg' },
+      ...(un === undefined ? [] : [{ region: 'Knee', movement: 'Flexion', side: 'L', passive: un, unit: 'deg' }])] } });
+    expect(byId(run('aclr', 1, ctx([flex(95)], '2026-04-01')), 'flexion').status).toBe('met');
+    expect(byId(run('aclr', 1, ctx([flex(85)], '2026-04-01')), 'flexion').status).toBe('not_met');
+    expect(byId(run('aclr', 2, ctx([flex(130, 138)], '2026-04-01')), 'flexion').status).toBe('met');
+    expect(byId(run('aclr', 2, ctx([flex(120, 138)], '2026-04-01')), 'flexion').status).toBe('not_met');
+    expect(byId(run('aclr', 2, ctx([flex(126)], '2026-04-01')), 'flexion').status).toBe('met');
+    expect(byId(run('aclr', 2, ctx([flex(110)], '2026-04-01')), 'flexion').status).toBe('not_met');
+  });
+  it('endurance counts with 3 of 4 tests, names the skipped one, and the worst still decides', () => {
+    const three = note('e', '2026-04-01', tests(...enduranceRows(95, 100).slice(0, 3)));
+    const r = byId(run('aclr', 2, ctx([three], '2026-04-01')), 'endurance');
+    expect(r.status).toBe('met');
+    expect(r.notes.join(' ')).toMatch(/3 of 4/);
+    const two = note('e2', '2026-04-01', tests(...enduranceRows(95, 100).slice(0, 2)));
+    expect(byId(run('aclr', 2, ctx([two], '2026-04-01')), 'endurance').status).toBe('not_tested');
+    const low = note('e3', '2026-04-01', tests(...enduranceRows(80, 100).slice(0, 3)));
+    expect(byId(run('aclr', 2, ctx([low], '2026-04-01')), 'endurance').status).toBe('not_met');
+  });
+  it('a Poor landing on the other leg adds a quiet note and never blocks', () => {
+    const n = note('l', '2026-06-01', tests(row('acl.hop.single', [150], [160], landing('good', 'poor')), row('acl.hop.triple', [450], [480], landing('good', 'good'))));
+    const r = byId(run('aclr', 3, ctx([n], '2026-06-01')), 'landing');
+    expect(r.status).toBe('met');
+    expect(r.notes.join(' ')).toMatch(/other leg landed Poor/);
+  });
+  it('phase 4 has effusion and extension hurdles', () => {
+    const ids = phaseDef('aclr', 4).gates.filter((g) => g.role === 'hurdle').map((g) => g.id);
+    expect(ids).toEqual(expect.arrayContaining(['extension', 'effusion', 'tsk11', 'rsi_floor']));
+  });
+  it('timed fitness tests: no more than 10% slower than the earlier time passes', () => {
+    const t = (id: string, date: string, v: number, grade?: string) =>
+      note(`${id}${date}`, date, tests(row(id, undefined, undefined, { value: v, ...(grade ? { grade } : {}) })));
+    const g = phaseDef('aclr', 4).gates.find((x) => x.id === 'fitness')!;
+    const pass = t('speed.505', '2026-09-01', 3, 'pass');
+    const ok = [t('fitness.shuttle', '2026-01-01', 10), t('fitness.shuttle', '2026-09-01', 10.9), pass];
+    expect(evaluateGate(g, ctx(ok, '2026-09-02')).status).toBe('met');
+    const slow = [t('fitness.shuttle', '2026-01-01', 10), t('fitness.shuttle', '2026-09-01', 11.5), pass];
+    expect(evaluateGate(g, ctx(slow, '2026-09-02')).status).toBe('not_met');
   });
   it('phase 3 keeps full extension as a hurdle', () => {
     expect(phaseDef('aclr', 3).gates.find((g) => g.id === 'extension')?.role).toBe('hurdle');

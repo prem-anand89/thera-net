@@ -22,16 +22,21 @@ export type GateRole = 'gate' | 'hurdle' | 'target';
 
 export type Metric =
   /** Limb symmetry (%) of one or more measures; the worst tested one counts. */
-  | { type: 'lsi'; measureIds: string[]; fatigued?: boolean }
+  | {
+      type: 'lsi'; measureIds: string[]; fatigued?: boolean;
+      /** Enough when this many of the measures are recorded; the ones skipped are named in a note. */
+      minTested?: number;
+    }
   /** The measure's own number (score, effusion rank, ...). */
   | { type: 'value'; measureId: string }
   /** Involved leg's own number (e.g. quad lag degrees, flexion range). */
-  | { type: 'involved'; measureId: string }
+  | { type: 'involved'; measureId: string; comparison?: Comparison; threshold?: number }
   /** Difference between legs in the measure's unit. */
   | {
       type: 'deficit'; measureId: string; direction: 'inv_minus_uninv' | 'uninv_minus_inv';
       /** Overrides the gate's threshold for this measure (its own unit). */
       threshold?: number;
+      comparison?: Comparison;
       /** A miss up to this value shows amber, not red. */
       amberUpTo?: number;
     }
@@ -219,8 +224,10 @@ function evalLsi(def: GateDef, m: Extract<Metric, { type: 'lsi' }>, ctx: GateCon
     const j = judge(def, failing.lsi, '%', `${failing.lsi}%`, name(failing.id));
     return { ...j, notes: [...(j.notes ?? []), ...notes] };
   }
-  if (missing.length > 0) return notTested(missing.join('; '));
+  const tested = m.measureIds.length - missing.length;
+  if (missing.length > 0 && !(m.minTested !== undefined && tested >= m.minTested && worst)) return notTested(missing.join('; '));
   if (!worst) return notTested('Not yet tested');
+  if (missing.length > 0) notes.push(`Counted on ${tested} of ${m.measureIds.length} tests; not recorded: ${missing.map((x) => x.split(' not yet')[0].split(':')[0]).join(', ')}.`);
   const j = judge(def, worst.lsi, '%', `${worst.lsi}%`, m.measureIds.length > 1 ? 'Lowest limb symmetry' : name(worst.id));
   return { ...j, viaBaseline, notes: [...(j.notes ?? []), ...notes] };
 }
@@ -241,7 +248,9 @@ function evalValue(def: GateDef, id: string, ctx: GateContext): Partial_ {
   return j;
 }
 
-function evalInvolved(def: GateDef, id: string, ctx: GateContext): Partial_ {
+function evalInvolved(def0: GateDef, m: Extract<Metric, { type: 'involved' }>, ctx: GateContext): Partial_ {
+  const id = m.measureId;
+  const def: GateDef = { ...def0, ...(m.comparison ? { comparison: m.comparison } : {}), ...(m.threshold !== undefined ? { threshold: m.threshold } : {}) };
   const r = latest(ctx, id);
   const s = r ? sideOf(r, ctx.involved) : undefined;
   if (!r || !s) return notTested(`${name(id)} not yet recorded on the injured leg`);
@@ -256,7 +265,7 @@ function evalDeficit(def: GateDef, m: Extract<Metric, { type: 'deficit' }>, ctx:
   if ((inv.unit ?? null) !== (un.unit ?? null)) return notTested(`${name(m.measureId)}: units differ between the legs`);
   const d = Math.round((m.direction === 'inv_minus_uninv' ? inv.value - un.value : un.value - inv.value) * 10) / 10;
   const unit = inv.unit ?? measureDef(m.measureId)?.unit ?? '';
-  const res = judge(m.threshold === undefined ? def : { ...def, threshold: m.threshold }, d, unit, `${d} ${unit} difference`.trim(), `${name(m.measureId)}`);
+  const res = judge({ ...def, ...(m.threshold !== undefined ? { threshold: m.threshold } : {}), ...(m.comparison ? { comparison: m.comparison } : {}) }, d, unit, `${d} ${unit} difference`.trim(), `${name(m.measureId)}`);
   if (res.status === 'not_met' && m.amberUpTo !== undefined && d <= m.amberUpTo) res.band = 'amber';
   return res;
 }
@@ -282,7 +291,14 @@ function evalLanding(m: Extract<Metric, { type: 'landing' }>, ctx: GateContext):
     };
   }
   if (missing.length > 0) return notTested(missing.join('; '));
-  return { status: 'met', band: 'green', valueText: 'Good', reason: 'Landing rated Good' };
+  const notes: string[] = [];
+  for (const id of m.measureIds) {
+    const r = latest(ctx, id);
+    if (r && sideOf(r, otherSide(ctx.involved))?.landing?.quality === 'poor') {
+      notes.push(`${name(id)}: the other leg landed Poor too (a second-ACL risk). Worth working on.`);
+    }
+  }
+  return { status: 'met', band: 'green', valueText: 'Good', reason: 'Landing rated Good', notes };
 }
 
 /** Did this reading pass? pre-injury value when there is one, else the physio's pass / fail grade. */
@@ -327,7 +343,7 @@ function evalOne(def: GateDef, m: Metric, ctx: GateContext): Partial_ {
   switch (m.type) {
     case 'lsi': return evalLsi(def, m, ctx);
     case 'value': return evalValue(def, m.measureId, ctx);
-    case 'involved': return evalInvolved(def, m.measureId, ctx);
+    case 'involved': return evalInvolved(def, m, ctx);
     case 'deficit': return evalDeficit(def, m, ctx);
     case 'landing': return evalLanding(m, ctx);
     case 'fitness': return evalFitness(m, ctx);
