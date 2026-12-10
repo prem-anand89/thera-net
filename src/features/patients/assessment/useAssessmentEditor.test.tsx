@@ -12,6 +12,7 @@ let mockIsUnlinkedTherapist = false;
 let mockTherapists: Therapist[] = [];
 let mockVisit: Visit | undefined;
 let mockVisitList: Visit[] = [];
+let mockPatientRow: Record<string, unknown> = {};
 let mockExistingNote: ConsultationNote | undefined;
 let mockOpenDraft: ConsultationNote | undefined;
 let mockOutboxEntries: OutboxEntry[] = [];
@@ -89,7 +90,7 @@ vi.mock('@/services', () => ({
   repos: {
     patients: {
       get: async () =>
-        ({ id: 'p1', clinicId: 'c1', name: 'Test Patient', mrno: '001' }) as unknown as Patient,
+        ({ id: 'p1', clinicId: 'c1', name: 'Test Patient', mrno: '001', ...mockPatientRow }) as unknown as Patient,
     },
     therapists: {
       list: async () => mockTherapists,
@@ -193,6 +194,7 @@ describe('useAssessmentEditor default therapist & self-lockout protection', () =
     mockVisit = undefined;
     // The patient's most recent visit: the admin's fallback attending therapist (th-1) when nothing else applies.
     mockVisitList = [{ id: 'v-last', therapistId: 'th-1', visitDate: '2026-11-01' } as Visit];
+    mockPatientRow = {};
     mockExistingNote = undefined;
     mockOpenDraft = undefined;
     mockOutboxEntries = [];
@@ -575,6 +577,25 @@ describe('useAssessmentEditor review fixes', () => {
       await new Promise((r) => setTimeout(r, 30));
     });
     expect(lastEditor!.payload.chiefComplaint.presentingProblem).toBe('typed text');
+  });
+
+  it('completing stores the athlete profile as athleteSnapshot in the note', async () => {
+    mockPatientRow = { athleteProfile: { sport: 'Football', level: 'state', legDominance: 'left' } };
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('true'));
+    await waitFor(() => expect(lastEditor!.patient?.athleteProfile).toBeTruthy());
+    act(() => {
+      lastEditor!.updatePayload((prev) => ({
+        ...prev,
+        chiefComplaint: { ...prev.chiefComplaint, anatomicalRegion: 'Knee' },
+      }));
+    });
+    await act(async () => {
+      expect(await lastEditor!.save('completed')).toBe(true);
+    });
+    const saved = saveAssessmentV14Mock.mock.calls.at(-1)!;
+    expect(saved[2]).toBe('completed');
+    expect((saved[1] as { athleteSnapshot?: unknown }).athleteSnapshot).toEqual({ sport: 'Football', level: 'state', legDominance: 'left' });
   });
 
   describe('reopening a completed assessment (Part 3)', () => {

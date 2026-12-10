@@ -133,3 +133,23 @@ export function patientAge(
   if (!patient) return null;
   return ageFromDateOfBirth(patient.dateOfBirth, today) ?? patient.age ?? null;
 }
+
+/** Ranges the database accepts (athlete_profile_is_valid); the editor checks the same ones before saving. */
+export const ATHLETE_NUMBER_RANGES = {
+  shankLengthCm: { min: 15, max: 80, label: 'Shank length' },
+  sessionsPerWeek: { min: 0, max: 28, label: 'Sessions per week' },
+  hoursPerWeek: { min: 0, max: 80, label: 'Hours per week' },
+  matchesPerMonth: { min: 0, max: 60, label: 'Matches per month' },
+} as const;
+export type AthleteNumberKey = keyof typeof ATHLETE_NUMBER_RANGES;
+export const TARGET_EVENT_NAME_MAX = 80;
+
+/** Blank means "not set" (value undefined, no error); otherwise a finite number inside the range, or an error message. */
+export function parseAthleteNumber(key: AthleteNumberKey, text: string): { value?: number; error?: string } {
+  const t = text.trim();
+  if (!t) return {};
+  const { min, max, label } = ATHLETE_NUMBER_RANGES[key];
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < min || n > max) return { error: `${label} must be between ${min} and ${max}.` };
+  return { value: n };
+}

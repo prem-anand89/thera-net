@@ -27,6 +27,7 @@ import {
 } from './AssessmentRefinements';
 import { AssessmentRightRail } from './AssessmentRightRail';
 import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
+import { AthleteBlock } from './AthleteBlock';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
 import { ContextCard } from './ContextCard';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
@@ -2090,6 +2091,13 @@ function AssessmentEditorInner() {
                 previous={editor.previous ?? null}
                 intakeCondition={editor.patient.primaryCondition}
                 today={editor.today ?? editor.visitDate ?? undefined}
+                onChange={editor.updatePayload}
+                readOnly={editor.readOnly}
+              />
+              <AthleteBlock
+                payload={editor.payload}
+                patient={editor.patient}
+                previous={editor.previous ?? null}
                 onChange={editor.updatePayload}
                 readOnly={editor.readOnly}
               />

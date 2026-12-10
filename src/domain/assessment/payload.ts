@@ -534,6 +534,8 @@ export interface AssessmentPayloadV14 {
   /** Sports / ACL (additive, optional): the attached pathway, the packs the physio removed, and "No problem: check-up". */
   pathway?: import('../sports/pathway').PathwayRecord;
   packsDismissed?: string[];
+  /** Athlete profile as it stood when the physio last edited the Athlete block or completed the note (the live profile is on the patient). */
+  athleteSnapshot?: import('../athleteProfile').AthleteProfile;
   checkup?: boolean;
   /** Check-up: the small niggles a person mentions ("Any niggles?"). A niggle's region also unlocks that region's pack. */
   niggles?: { region: string; side?: 'Right' | 'Left' | 'Both'; nrs?: number; affectsTraining?: boolean }[];

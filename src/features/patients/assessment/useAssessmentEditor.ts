@@ -11,6 +11,8 @@ import type { EarlierVisit } from '@/domain/fm/fmGrid';
 import { computeDerivedFieldsV14, emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { usualTreatments, type TreatmentCategory } from '@/domain/assessment/treatmentCatalog';
+import { sameAthleteProfile } from '@/domain/athleteProfile';
+import { unlockedPacks } from '@/domain/sports/packs';
 import { upcastToV14 } from '@/domain/assessment/upcast';
 import { attendingSourceLabel, defaultAttendingTherapist, type AttendingSource } from '@/domain/assessment/attendingTherapist';
 import { buildFreshAssessment, latestCompletedAssessment } from '@/domain/assessment/freshAssessment';
@@ -575,7 +577,15 @@ export function useAssessmentEditor({
       else setSaveIndicator('saving');
       setError(null);
 
-      const sentSnapshot = JSON.stringify({ payload, therapistId });
+      // On completion, keep a copy of the athlete profile in the note (the live one stays on the patient).
+      const liveProfile = patient?.athleteProfile ?? null;
+      const addSnapshot =
+        isFinishing &&
+        liveProfile !== null &&
+        !sameAthleteProfile(liveProfile, payload.athleteSnapshot) &&
+        unlockedPacks(payload, patient, previous).some((pk) => pk.id === 'sport');
+      const payloadToSave: AssessmentPayloadV14 = addSnapshot ? { ...payload, athleteSnapshot: liveProfile } : payload;
+      const sentSnapshot = JSON.stringify({ payload: payloadToSave, therapistId });
       try {
         // One save at a time: a second call (autosave + Complete) waits for the first, then saves with the same id.
         const previousSave = saveChainRef.current;
@@ -597,7 +607,7 @@ export function useAssessmentEditor({
               reopenedAt,
               editedAfterCompletionAt,
             },
-            payload,
+            payloadToSave,
             effectiveStatus,
             finishEditing ? { finishEditing: true } : undefined
           );
@@ -608,8 +618,12 @@ export function useAssessmentEditor({
         hydratedNoteIdRef.current = saved.id;
         savedSnapshotRef.current = sentSnapshot;
         // Edits typed while this save was in flight are not saved yet: stay dirty and let autosave go again.
+        const latestWithSnapshot = addSnapshot
+          ? { ...latestPayloadRef.current, athleteSnapshot: payloadToSave.athleteSnapshot }
+          : latestPayloadRef.current;
+        if (addSnapshot) setPayload((prev) => ({ ...prev, athleteSnapshot: payloadToSave.athleteSnapshot }));
         const stillDirty =
-          JSON.stringify({ payload: latestPayloadRef.current, therapistId: latestTherapistIdRef.current }) !== sentSnapshot;
+          JSON.stringify({ payload: latestWithSnapshot, therapistId: latestTherapistIdRef.current }) !== sentSnapshot;
         isDirtyRef.current = stillDirty;
         setStatus(effectiveStatus);
         setReopenedAt(saved.reopenedAt ?? null);
@@ -639,6 +653,8 @@ export function useAssessmentEditor({
       reopenedAt,
       editedAfterCompletionAt,
       payload,
+      patient,
+      previous,
       derived.redFlagCount,
       persistedNoteId,
       existingNote?.id,
