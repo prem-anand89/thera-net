@@ -3,6 +3,101 @@
 > Supersedes `docs/superpowers/specs/2026-09-26-theranet-hr-module-design.md` (never built; it duplicated the shift tables we shipped in `2026-10-10-shift-based-scheduling-design.md`).
 > Reports-phase work (utilisation, therapist comparison, retention) is specified and implemented separately and is independent of HR; see the Reports plan. Nothing in this document depends on it.
 
+## 0. Revision 2026-12-11: what changed since this spec was written
+
+Reviewed against the code after the place-splits and therapist-pay work (plan `2026-12-10-place-splits-prices-therapist-pay.md`, pushed 2026-12-10). **Where this section and the rest of the spec disagree, this section wins.** The sections it overrides are marked "(see §0)".
+
+### 0.1 Therapist pay is built, and it replaces "compensation" and the payroll math
+
+- **The pay model.** `therapist_pay_rules` (migration `20261210120000`) replaces `therapist_compensation`.
+  - Each rule takes effect from the 1st of a month, and the history is kept.
+  - It has an optional monthly salary.
+  - It has one component per place (OP / Home / IP): included in fixed pay, a commission % or a fee per visit.
+  - The single "base + share % of **billed**" model is dropped. The owner rejected billed as the basis on 2026-12-10, because a package one therapist bills is often delivered by colleagues and the partner takes a cut first.
+- **The basis.** Commission is a % of **net revenue**: the bill after discounts, minus the hospital partner's share. Optionally it is net revenue after TDS.
+  - Not profit: no expenses are taken off.
+  - A clinic without a partner sees no basis choice.
+- **Where the amounts come from.** Earnings are worked out by `therapistEarnings` (`src/domain/therapistPay.ts`) from `payBaseByTherapistAndPlace` and `deliveredVisitCounts` (`src/domain/payBase.ts`), on the device of the admin (or later the manager), from the Dexie visits already there.
+  - `reportService.monthly().billPaise` is **not** the payroll input any more.
+  - It now also takes a `department` argument.
+  - The "Refresh billed" step in §3.6 goes away.
+- **Payments.** `therapist_pay_payments` (therapist, year, month, amount, paid date, notes) already records what was paid against a month.
+
+### 0.2 Pay data moves to the server only, now (privacy invariant P1 brought forward)
+
+The owner asked for this on 2026-12-11. Several admins already handle the data, and a manager / HR role is coming. On 2026-12-11 the live database held 0 pay rules and 0 payments, so nothing is lost.
+
+- `therapist_pay_rules` and `therapist_pay_payments` leave Dexie, `ALL_SYNCED_TABLES`, `CLIENT_WRITABLE_TABLES`, the backup export and `dropOthersPayRows`.
+  - `therapistPayService` calls Supabase directly and keeps results in React state, as §3.9 P1 says for HR data.
+  - Pay screens need a connection. That is acceptable for a monthly admin task, and the screen says so when offline.
+- **Who can read and write.**
+  - RLS becomes `is_clinic_admin(clinic_id) or hr_can_manage(clinic_id)`. The second half is added with the manager role. Until then it is admin only.
+  - Therapist pay is **not** gated by `hr_enabled`: a clinic without the HR module still pays its team.
+- **The therapist's own read.** The therapist own-read RLS policies are dropped. A therapist sees their pay only through one RPC, `list_my_pay(p_clinic)`, which returns locked months only (P3).
+  - It replaces `list_my_payslips`.
+
+### 0.3 Payroll becomes "lock the month" on Therapist pay; there is no second payroll screen
+
+The HR spec's payroll (draft → locked, bonuses and deductions, payslips) is the same thing as the Therapist pay month sheet. It is built once, inside **Payouts**, not again under `/hr`.
+
+| HR spec (old) | Now |
+|---|---|
+| `payroll_runs` | `pay_months` (clinic, `period_month`, status `open`/`locked`, `locked_by`/`locked_at`, `unlock_count`). A month with no row is open. |
+| `payroll_lines` (base, billed, share_bps …) | `pay_month_lines`, written only when the month is locked: the therapist, a snapshot of their name, the `EarningsLine[]` as jsonb, fixed pay, variable pay, adjustments and net pay. Before the lock, figures are computed live. |
+| `payroll_adjustments` hung off a line | `pay_adjustments` keyed by clinic + therapist + `period_month`, so a bonus or an advance recovery can be entered before the lock. The kinds and deduction types are unchanged (bonus / reimbursement / deduction: lop, advance_recovery, professional_tax, tds, other). |
+| `payroll_audit` | `pay_audit`, the same rules: the unlock reason is required and NULL-safe. |
+| finalize / unlock admin-only | Unchanged: only an admin locks or unlocks. A manager drafts adjustments. |
+| Payslip print, My payslips | A payslip print from a locked month, and **My pay** for the therapist (account menu), fed by `list_my_pay`. |
+
+The net formula stays the one in §3.5: fixed + variable + signed adjustments. `therapistEarnings` is the single place it is computed for live figures; the locked snapshot is the record.
+
+### 0.4 Where things live: Payouts, then HR
+
+- **Payouts** gets its own page: Reports › Payouts on desktop, More › Payouts on a phone. It has four tabs:
+  - **Overview:** the year by month, with partner and therapist columns and a "To pay now" list.
+  - **Hospital partner:** the settlement per month, plus earlier months.
+  - **Therapist pay:** a year matrix of therapists by months, the month sheet, pay plans, lock, adjustments and payments.
+  - **Expenses:** arrives with HR Phase 1.
+
+  The settlement card and the earnings card leave the Monthly statement, which goes back to being about revenue. Mockups: claude.ai artifact "Payouts, therapist pay and services redesign" (v2, 2026-12-11).
+- **HR Phase 1 shrinks** to:
+  - the `hr_enabled` gate;
+  - the `manager` role (§3.2, unchanged);
+  - expenses with private receipts (§3.7, unchanged, shown as the Payouts › Expenses tab and in `/hr`);
+  - widening the pay RLS to `hr_can_manage`.
+- **Navigation (replaces §3.3):**
+  - Payouts sits next to Reports.
+  - A manager sees Payouts (Therapist pay and Expenses tabs) plus HR plus More.
+  - **Open for the owner:** may a manager see the Hospital partner tab? This spec assumes no.
+- **The P&L line in §3.7** calls income **net revenue** (after the partner's share), the same term the pay plan uses, and takes locked net pay from `pay_month_lines`.
+
+### 0.5 Facts re-checked on 2026-12-11
+
+- **Still true:**
+  - the role check constraint has 3 roles (`20260815000001`);
+  - `UNRESOLVED_THERAPIST_SENTINEL` is in `useWorkspaceScope.ts`;
+  - `MorePage.tsx`, `AccountMenu.tsx`, `navActive.ts`, `printChrome.tsx` and `resizeImage.ts` exist;
+  - `clinic-assets` is still public.
+- **Changed:**
+  - `ReportsPage` has the views `overview` | `monthly` ("Monthly statement"), and `canViewPayouts` gates the settlement there and in `CreditsTab`;
+  - clinics have `place_splits` (OP / Home / IP partner rates);
+  - services may carry `home_price_paise` / `ward_price_paise`;
+  - a package stays in the place it was bought.
+- **Migration numbers.** The Phase 1 plan's `20261012090000…` numbers are stale. Take the build date's numbers (`ls supabase/migrations | tail`).
+
+### 0.6 Wording (owner, 2026-12-11)
+
+| Term | Meaning |
+|---|---|
+| Net revenue | The bill after discounts, minus the partner's share. Never "what the clinic keeps": to a clinic without a partner, that reads like profit after expenses. |
+| Partner share | The hospital partner's part. Replaces the old wording "their cut". |
+| Fixed pay (salary) · Commission · Fee per visit | The three ways a pay plan pays. Replaces "in the salary / a share / per visit". |
+| Included in fixed pay | A place covered by the salary. |
+| Net pay | Fixed + variable ± adjustments. |
+| Pay plan | Replaces "pay rule" on screen. The code may keep `TherapistPayRule`. |
+| Payouts | The page that holds everything above. |
+
+
 ## 1. Problem and scope
 
 Small clinics have no HR person or manager, so the admin does expenses, therapist pay and leave by hand. This module is **optional per clinic**, run by an **admin** or a new **manager** role. Three phases, each with its own implementation plan:
@@ -16,7 +111,7 @@ Small clinics have no HR person or manager, so the admin does expenses, therapis
 ### Confirmed product decisions
 
 - Separate opt-in module; new `manager` role; three phases.
-- Payroll = optional base pay + a share % of the therapist's **billed** visits (editable at payroll time) + **typed manual adjustments**. Pure salary, pure split and hybrid all work.
+- (see §0.1) Payroll = optional base pay + a share % of the therapist's **billed** visits (editable at payroll time) + **typed manual adjustments**. Pure salary, pure split and hybrid all work.
 - Expenses carry an optional receipt photo that is **always resized before upload**.
 - **No automated incentives.** A bonus is a manually typed adjustment line.
 - Phase 1 expenses are **manager/admin-entered only**. Therapist expense claims, the approval queue and claim-sourced reimbursements are deferred; payroll reimbursement lines stay manual. There is no `expense_claims` table in Phase 1.
@@ -70,7 +165,7 @@ Invariants (each has a test in the Phase 1 plan):
 | R5 | A therapist or front-desk user cannot call any HR RPC or read any HR table. |
 | R6 | A clinic with `hr_enabled=false` rejects every HR RPC for admin and manager alike. |
 
-### 3.3 Navigation
+### 3.3 Navigation (see §0.4)
 
 - **Phone:** the 5-item bottom bar is unchanged for admin/front desk/therapist. HR is a row in `MorePage.tsx` ("HR & payroll") shown when `canManageHr`. A **manager's** bottom bar is `HR` + `More` only (their other tabs would be empty).
 - **Desktop, admin:** HR is a row in the account menu (`AccountMenu.tsx`), under Settings, alongside the existing admin-only Settings link. The header nav stays at five items.
@@ -126,7 +221,7 @@ begin
   end if;
 end $$;
 
--- Compensation (online-only, never synced) ----------------------------
+-- Compensation (online-only, never synced). SUPERSEDED by therapist_pay_rules, see §0.1 --
 create table public.therapist_compensation (
   id             uuid primary key default gen_random_uuid(),
   clinic_id      uuid not null references public.clinics(id) on delete cascade,
@@ -166,7 +261,7 @@ create index expenses_clinic_date_idx on public.expenses (clinic_id, expense_dat
 alter table public.expenses enable row level security;
 create policy expenses_select on public.expenses for select using (hr_can_manage(clinic_id));
 
--- Payroll --------------------------------------------------------------
+-- Payroll. SUPERSEDED by pay_months / pay_month_lines / pay_adjustments / pay_audit, see §0.3 --
 create table public.payroll_runs (
   id            uuid primary key default gen_random_uuid(),
   clinic_id     uuid not null references public.clinics(id) on delete cascade,
@@ -287,7 +382,7 @@ Every RPC is `language plpgsql security definer set search_path = public`, `revo
 
 **Net formula (the only place it is defined):** `net = base_pay + share_paise + signed(adjustments)`; `signed` = `+amount` for `bonus` and `reimbursement`, `-amount` for `deduction`. The client mirrors this in `src/domain/payroll.ts` for live previews; the server value is authoritative.
 
-### 3.6 Payroll flow
+### 3.6 Payroll flow (see §0.3: replaced by "lock the month" on Payouts › Therapist pay)
 
 1. Manager/admin opens `/hr?tab=payroll`, picks a month, taps **Start payroll**.
 2. Client reads `reportService.monthly(clinicId, month)` (Dexie), maps each active therapist's `TherapistMonthRow.billPaise` into `p_lines`, and calls `create_payroll_run`. The server fills base/share from `therapist_compensation`.
@@ -305,7 +400,7 @@ Entry form: date, category, class (operating or equipment), amount, vendor, paym
 
 **Month summary + CSV:** Income is the clinic's own share (`clinicSharePaise` after the partner-hospital share, from `reportService.monthly().total`), **not** gross billed; gross billed is shown next to it so the difference is visible. Indicative net = clinic share - expenses - locked payroll net. "Export month P&L (CSV)" produces rows for income, each expense, and payroll totals. No depreciation, no tax meters.
 
-### 3.8 My Payslips and printing
+### 3.8 My Payslips and printing (see §0.3: `list_my_pay`, My pay)
 
 `MyPayslipsSheet` (account menu, therapist role, `hrEnabled` only) calls `list_my_payslips`, lists months newest first, and shows a read-only breakdown. Payslip print route `/hr/payslip/$lineId/print` is admin/manager (fetches under RLS); a therapist's own printable view reuses the same component fed from `list_my_payslips` data.
 

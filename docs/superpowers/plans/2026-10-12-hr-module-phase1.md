@@ -1,6 +1,12 @@
 # HR Module Phase 1 Implementation Plan (Gate, Manager Role, Compensation, Expenses, Payroll)
 
-**Status (2026-11-08):** Not started. Part of the Home visits, therapist pay and HR program in `~/.claude/plans/calm-nibbling-stroustrup.md`, which waits for the owner's go-ahead (after the current app issues are fixed).
+**Status (2026-12-11):** Not started, and **needs rewriting before anyone builds it**. Read §0 of the spec first.
+
+- Therapist pay, payroll lock, adjustments, payslips and My pay now belong to the Payouts work, so Tasks 2, 3 (compensation and payroll parts), 9, 10, 12 and 13 shrink or go.
+- Compensation is replaced by `therapist_pay_rules`.
+- Billed totals from `reportService` are replaced by `therapistEarnings`.
+- The migration numbers below are stale.
+- Still valid as written: Task 1 (gate, role, predicates), Task 4 (receipts bucket), Tasks 5–8 (role plumbing, invite, navigation, settings card), Task 11 (expenses), Task 14, and the Global Constraints.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
