@@ -1,3 +1,4 @@
+import { placeSplitsVary } from '@/domain/split';
 import { settlementBalance, type SettlementBalance } from '@/domain/partnerSettlement';
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -242,7 +243,9 @@ export function MonthlyStatementPage() {
                 {report ? formatAmount(report.total.partnerSharePaise) : '—'}
               </div>
               <div className="mt-0.5 text-[11px] text-[var(--muted)] truncate">
-                {100 - clinic.clinicSplitPct}% contractual cut
+                {report && placeSplitsVary(clinic.placeSplits) && report.total.billPaise > 0
+                  ? `${Math.round((report.total.partnerSharePaise / report.total.billPaise) * 1000) / 10}% of billed (varies by place)`
+                  : `${100 - clinic.clinicSplitPct}% contractual cut`}
               </div>
             </div>
           )}

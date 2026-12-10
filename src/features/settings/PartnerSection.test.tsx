@@ -205,3 +205,43 @@ describe('Who collects patient payments', () => {
   });
 });
 
+describe('PartnerSection: a different split by place', () => {
+  it('offers Home only when the clinic sees patients at home, and saves "Clinic keeps 100%"', async () => {
+    clinicRef.current = { ...base, hasPartner: true, partnerHospitalName: 'City Hospital', careLocations: ['clinic'] };
+    const { unmount } = render(<PartnerSection onDirtyChange={vi.fn()} allowed />);
+    expect(screen.queryByTestId('place-splits')).toBeNull();
+    unmount();
+
+    clinicRef.current = { ...base, hasPartner: true, partnerHospitalName: 'City Hospital', careLocations: ['clinic', 'home'] };
+    render(<PartnerSection onDirtyChange={vi.fn()} allowed />);
+    expect(screen.getByTestId('place-splits')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Inpatient')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Home visits'), { target: { value: 'keep_all' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(expect.objectContaining({ placeSplits: { home: { mode: 'keep_all' } } }))
+    );
+    await waitFor(() => expect(recompute).toHaveBeenCalled());
+  });
+
+  it('"A different split" starts from the clinic split and saves its own percentages', async () => {
+    clinicRef.current = { ...base, hasPartner: true, careLocations: ['clinic', 'home'], taxPct: 0 };
+    render(<PartnerSection onDirtyChange={vi.fn()} allowed />);
+    fireEvent.change(screen.getByLabelText('Home visits'), { target: { value: 'own' } });
+    const pct = screen.getAllByLabelText('Your share %').at(-1) as HTMLInputElement;
+    expect(pct.value).toBe('60');
+    fireEvent.change(pct, { target: { value: '85' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        expect.objectContaining({ placeSplits: { home: { mode: 'own', clinicSplitPct: 85, taxPct: 0, tdsBasis: 'gross_bill' } } })
+      )
+    );
+  });
+
+  it('a change to a place rule counts as a split change, so visits are re-applied', () => {
+    const b = { hasPartner: true, clinicSplitPct: 60, taxPct: 0, tdsBasis: 'gross_bill' as const };
+    expect(partnerSplitChanged(b, { ...b, placeSplits: { home: { mode: 'keep_all' } } })).toBe(true);
+    expect(partnerSplitChanged(b, { ...b, placeSplits: { home: { mode: 'same' } } })).toBe(false);
+  });
+});

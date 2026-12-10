@@ -9,7 +9,8 @@ import {
 } from '@/domain/types';
 import { roundToRupeeHalfUp, type Paise, currencySymbol } from '@/domain/money';
 import { packageValidityOf } from '@/domain/packageTracking';
-import { computeVisitSplit, uninvoicedSplitRates, visitNeedsSplitUpdate, type SplitRates } from '@/domain/split';
+import { computeVisitSplit, splitRatesFor, visitNeedsSplitUpdate } from '@/domain/split';
+import { departmentOf } from '@/domain/departments';
 import {
   SHARE_BELOW_PACKAGE,
   SHARE_BELOW_ZERO,
@@ -408,10 +409,13 @@ export function createVisitService(repos: Repos) {
       // the clinic's, no tax withheld. Snapshots stored as 100 / 0 keep the
       // visit self-consistent (share=bill, post-tax=bill, tds=0, hv=0) so
       // reports reconcile and the immutability trigger stays satisfied.
-      const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
-      const splitPct = partnerSplit ? clinic.clinicSplitPct : 100;
-      const taxPct = partnerSplit ? clinic.taxPct : 0;
-      const tdsBasis = partnerSplit ? clinic.tdsBasis : 'gross_bill';
+      const { therapistSplit } = clinicBillingConfig(clinic);
+      // The rates come from one place (`splitRatesFor`): the clinic's, or Home / Inpatient's own rule.
+      const {
+        clinicSplitPct: splitPct,
+        taxPct,
+        tdsBasis,
+      } = splitRatesFor(clinic, departmentOf({ location: input.location, admissionId: input.admissionId }));
       const split = computeVisitSplit(actualBillPaise, splitPct, taxPct, tdsBasis);
 
       const pkgSpec = specs.find((s) => s.isPackage);
@@ -906,11 +910,10 @@ export function createVisitService(repos: Repos) {
     async recomputeUninvoicedSplits(clinicId: UUID): Promise<{ updated: number }> {
       const clinic = await repos.clinics.get(clinicId);
       if (!clinic) throw new Error(`Clinic not found (id: ${clinicId})`);
-      const rates = uninvoicedSplitRates(clinic);
-
       const visits = await repos.visits.list({ clinicId });
       let updated = 0;
       for (const v of visits) {
+        const rates = splitRatesFor(clinic, departmentOf(v));
         if (!visitNeedsSplitUpdate(v, rates)) continue;
         const split = computeVisitSplit(v.actualBillPaise, rates.clinicSplitPct, rates.taxPct, rates.tdsBasis);
         await repos.visits.put({
@@ -928,10 +931,9 @@ export function createVisitService(repos: Repos) {
      * How many visits {@link recomputeUninvoicedSplits} would update if the clinic's partner settings were `settings`
      * (the unsaved form). Local data only, so Settings can ask before saving without waiting on the network.
      */
-    async countUninvoicedSplitChanges(clinicId: UUID, settings: Parameters<typeof uninvoicedSplitRates>[0]): Promise<number> {
-      const rates: SplitRates = uninvoicedSplitRates(settings);
+    async countUninvoicedSplitChanges(clinicId: UUID, settings: Parameters<typeof splitRatesFor>[0]): Promise<number> {
       const visits = await repos.visits.list({ clinicId });
-      return visits.filter((v) => visitNeedsSplitUpdate(v, rates)).length;
+      return visits.filter((v) => visitNeedsSplitUpdate(v, splitRatesFor(settings, departmentOf(v)))).length;
     },
   };
 }

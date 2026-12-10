@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeVisitSplit, uninvoicedSplitRates, visitNeedsSplitUpdate } from './split';
+import { computeVisitSplit, placeSplitsVary, splitRatesFor, uninvoicedSplitRates, visitNeedsSplitUpdate } from './split';
 import { rupeesToPaise as rs } from './money';
 
 // Vectors taken directly from a real clinic and partner-hospital FY26-27
@@ -103,6 +103,40 @@ describe('computeVisitSplit', () => {
   });
 });
 
+describe('splitRatesFor (split rates by place)', () => {
+  const clinic = {
+    hasPartner: true,
+    clinicSplitPct: 80,
+    taxPct: 10,
+    tdsBasis: 'gross_bill' as const,
+  };
+  it('OP always uses the clinic rates, whatever the place rules say', () => {
+    const c = { ...clinic, placeSplits: { home: { mode: 'keep_all' as const } } };
+    expect(splitRatesFor(c, 'clinic')).toEqual({ clinicSplitPct: 80, taxPct: 10, tdsBasis: 'gross_bill' });
+  });
+  it('no rule, or "same", means the clinic rates', () => {
+    expect(splitRatesFor(clinic, 'home')).toEqual({ clinicSplitPct: 80, taxPct: 10, tdsBasis: 'gross_bill' });
+    expect(splitRatesFor({ ...clinic, placeSplits: { home: { mode: 'same' } } }, 'home').clinicSplitPct).toBe(80);
+  });
+  it('keep_all gives the clinic 100% with no tax', () => {
+    const c = { ...clinic, placeSplits: { home: { mode: 'keep_all' as const } } };
+    expect(splitRatesFor(c, 'home')).toEqual({ clinicSplitPct: 100, taxPct: 0, tdsBasis: 'gross_bill' });
+    expect(splitRatesFor(c, 'ward').clinicSplitPct).toBe(80);
+  });
+  it('own rates apply to that place only', () => {
+    const c = {
+      ...clinic,
+      placeSplits: { ward: { mode: 'own' as const, clinicSplitPct: 60, taxPct: 5, tdsBasis: 'clinic_share' as const } },
+    };
+    expect(splitRatesFor(c, 'ward')).toEqual({ clinicSplitPct: 60, taxPct: 5, tdsBasis: 'clinic_share' });
+    expect(splitRatesFor(c, 'home').clinicSplitPct).toBe(80);
+  });
+  it('with no partner every place is 100% with no tax', () => {
+    const c = { ...clinic, hasPartner: false, placeSplits: { home: { mode: 'own' as const, clinicSplitPct: 50, taxPct: 0, tdsBasis: 'gross_bill' as const } } };
+    expect(splitRatesFor(c, 'home')).toEqual({ clinicSplitPct: 100, taxPct: 0, tdsBasis: 'gross_bill' });
+  });
+});
+
 describe('uninvoicedSplitRates / visitNeedsSplitUpdate', () => {
   const partner = { hasPartner: true, clinicSplitPct: 60, taxPct: 10, tdsBasis: 'gross_bill' as const };
 
@@ -118,5 +152,13 @@ describe('uninvoicedSplitRates / visitNeedsSplitUpdate', () => {
     expect(visitNeedsSplitUpdate({ ...visit, clinicSplitPct: 100 }, rates)).toBe(true);
     expect(visitNeedsSplitUpdate({ ...visit, tdsBasis: 'clinic_share' }, rates)).toBe(true);
     expect(visitNeedsSplitUpdate({ ...visit, clinicSplitPct: 100, invoiceId: 'inv1' }, rates)).toBe(false);
+  });
+});
+
+describe('placeSplitsVary', () => {
+  it('is true only when a place has a rule other than "same"', () => {
+    expect(placeSplitsVary(null)).toBe(false);
+    expect(placeSplitsVary({ home: { mode: 'same' } })).toBe(false);
+    expect(placeSplitsVary({ home: { mode: 'keep_all' } })).toBe(true);
   });
 });

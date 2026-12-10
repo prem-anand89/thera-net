@@ -619,6 +619,52 @@ describe('visitService.recomputeUninvoicedSplits', () => {
   });
 });
 
+describe('visitService: split rates by place', () => {
+  const base = {
+    clinicId: 'clinic-1',
+    patientId: 'p1',
+    therapistId: 'th-prem',
+    visitDate: '2026-05-10',
+    serviceCatalogId: 'svc-physio3',
+  };
+
+  it('a home visit takes the Home rule; an OP visit keeps the clinic rates', async () => {
+    const fake = makeFakeRepos(); // clinicSplitPct: 75, taxPct: 10, tdsBasis: 'gross_bill'
+    const svc = createVisitService(fake.repos);
+    const clinic = (await fake.repos.clinics.get('clinic-1'))!;
+    await fake.repos.clinics.put({ ...clinic, placeSplits: { home: { mode: 'keep_all' } } });
+
+    const home = await svc.create({ ...base, location: 'home' });
+    expect(home.clinicSplitPct).toBe(100);
+    expect(home.taxPct).toBe(0);
+    expect(home.partnerSharePaise).toBe(0);
+    expect(home.clinicSharePaise).toBe(home.actualBillPaise);
+
+    const op = await svc.create({ ...base, visitDate: '2026-05-11' });
+    expect(op.clinicSplitPct).toBe(75);
+    expect(op.partnerSharePaise).toBeGreaterThan(0);
+  });
+
+  it('recompute and its count follow each visit\'s place', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    await svc.create({ ...base, location: 'home' });
+    await svc.create({ ...base, visitDate: '2026-05-11' });
+    const clinic = (await fake.repos.clinics.get('clinic-1'))!;
+    const pending = {
+      hasPartner: clinic.hasPartner,
+      clinicSplitPct: clinic.clinicSplitPct,
+      taxPct: clinic.taxPct,
+      tdsBasis: clinic.tdsBasis,
+      placeSplits: { home: { mode: 'keep_all' as const } },
+    };
+    // Only the home visit changes; the OP one already matches the clinic rates.
+    expect(await svc.countUninvoicedSplitChanges('clinic-1', pending)).toBe(1);
+    await fake.repos.clinics.put({ ...clinic, placeSplits: pending.placeSplits });
+    expect((await svc.recomputeUninvoicedSplits('clinic-1')).updated).toBe(1);
+  });
+});
+
 describe('patientService MRNO fallback', () => {
   it('uses the typed hospital MRNO when given, generates W-prefixed sequential otherwise', async () => {
     const fake = makeFakeRepos();

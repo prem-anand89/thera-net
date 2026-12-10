@@ -3,6 +3,8 @@ import { visitService } from '@/services';
 import { getSupabase, publicLogoUrl } from '@/lib/supabase';
 import { clinicShareLabels, type Clinic } from '@/domain/types';
 import type { TdsBasis } from '@/domain/split';
+import { clinicCareLocations } from '@/domain/careLocations';
+import { PlaceSplitFields, cleanPlaceSplits } from './PlaceSplitFields';
 import { btnSecondary, ConfirmDialog, ErrorNote, Field, inputCls, SectionCard, InfoTip } from '@/components/ui';
 import { PLAN_TIER_LABELS, minimumTierFor } from '@/domain/plans';
 import { clinicDepartments, effectiveIpInvoicePrefix } from '@/domain/departments';
@@ -181,19 +183,21 @@ type PartnerFields = Pick<
   | 'clinicSplitPct'
   | 'taxPct'
   | 'tdsBasis'
+  | 'placeSplits'
   | 'lastSplitChangeAt'
 >;
 
 /** True when a saved change to these fields moves the split of visits not yet invoiced. */
 export function partnerSplitChanged(
-  before: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis'>,
-  after: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis'>
+  before: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis' | 'placeSplits'>,
+  after: Pick<Clinic, 'hasPartner' | 'clinicSplitPct' | 'taxPct' | 'tdsBasis' | 'placeSplits'>
 ): boolean {
   return (
     Boolean(before.hasPartner) !== Boolean(after.hasPartner) ||
     before.clinicSplitPct !== after.clinicSplitPct ||
     before.taxPct !== after.taxPct ||
-    before.tdsBasis !== after.tdsBasis
+    before.tdsBasis !== after.tdsBasis ||
+    JSON.stringify(cleanPlaceSplits(before.placeSplits)) !== JSON.stringify(cleanPlaceSplits(after.placeSplits))
   );
 }
 
@@ -221,10 +225,12 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
         clinicSplitPct: c.clinicSplitPct,
         taxPct: c.taxPct,
         tdsBasis: c.tdsBasis,
+        placeSplits: c.placeSplits ?? null,
       }),
       onDirtyChange
     );
   const labels = clinicShareLabels(form);
+  const splitPlaces = (['home', 'ward'] as const).filter((p) => clinicCareLocations(clinic).includes(p));
   const [recomputeMsg, setRecomputeMsg] = useState<string | null>(null);
   // Report column names and the TDS basis are rarely changed: tucked under "More options" unless already customised.
   const [moreOpenByHand, setMoreOpen] = useState(false);
@@ -265,6 +271,7 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
         clinicSplitPct: settings.clinicSplitPct,
         taxPct: settings.taxPct,
         tdsBasis: settings.tdsBasis,
+        placeSplits: cleanPlaceSplits(settings.placeSplits),
       });
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -513,6 +520,12 @@ export function PartnerSection({ onDirtyChange, allowed }: { onDirtyChange: (dir
                 )}
               </>
             )}
+            <PlaceSplitFields
+              places={splitPlaces}
+              value={form.placeSplits}
+              clinic={form}
+              onChange={(placeSplits) => set({ placeSplits })}
+            />
           </div>
         )}
         {recomputeMsg && <p className="mt-1 text-xs text-[var(--moss)]">{recomputeMsg}</p>}

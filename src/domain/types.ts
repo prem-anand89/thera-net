@@ -1,5 +1,5 @@
 import type { Paise } from './money';
-import type { TdsBasis } from './split';
+import type { PlaceSplits, TdsBasis } from './split';
 import type { AthleteProfile } from './athleteProfile';
 
 export type UUID = string;
@@ -24,6 +24,8 @@ export interface Clinic {
   clinicSplitPct: number;
   taxPct: number;
   tdsBasis: TdsBasis;
+  /** Home / Inpatient rules that differ from the clinic split above (`clinics.place_splits`). Absent = same everywhere. */
+  placeSplits?: PlaceSplits | null;
   fyStartMonth: number;
   /** Abbreviation for the clinic's own share, shown on reports/invoices
    *  (falls back to "Clinic" if unset — see `clinicShareLabels()`). */

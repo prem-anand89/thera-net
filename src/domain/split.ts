@@ -82,20 +82,61 @@ export interface SplitRates {
   tdsBasis: TdsBasis;
 }
 
+/** What a place other than the clinic does with the partner split. Absent or 'same' = the clinic's own rates. */
+export type PlaceSplitRule =
+  | { mode: 'same' }
+  | { mode: 'keep_all' }
+  | { mode: 'own'; clinicSplitPct: number; taxPct: number; tdsBasis: TdsBasis };
+
+/** Rules for the places that can differ from the clinic (OP always uses the clinic's rates). */
+export interface PlaceSplits {
+  home?: PlaceSplitRule;
+  ward?: PlaceSplitRule;
+}
+
+/** Places a visit can be at; 'clinic' is OP. */
+export type SplitPlace = 'clinic' | 'home' | 'ward';
+
 /**
- * The rates visits not yet invoiced take from the clinic's settings: with no partner the clinic keeps 100% with no tax.
- * Used both to count the visits a change will touch (Settings asks before saving) and to update them, so the number
- * shown is the number updated.
+ * The ONE place that decides which rates a visit takes. With no partner the clinic keeps 100% with no tax, whatever
+ * the place. With a partner, OP uses the clinic's rates; Home and Inpatient use their own rule when they have one:
+ * 'keep_all' is 100% / no tax, 'own' is its own percentages, 'same' (or no rule) is the clinic's rates.
+ * Used when a visit is logged and when Settings re-applies the split to visits not yet invoiced (and counts them), so
+ * the number shown is the number updated.
  */
-export function uninvoicedSplitRates(settings: {
-  hasPartner?: boolean | null;
-  clinicSplitPct: number;
-  taxPct: number;
-  tdsBasis: TdsBasis;
-}): SplitRates {
-  return settings.hasPartner
-    ? { clinicSplitPct: settings.clinicSplitPct, taxPct: settings.taxPct, tdsBasis: settings.tdsBasis }
-    : { clinicSplitPct: 100, taxPct: 0, tdsBasis: 'gross_bill' };
+export function splitRatesFor(
+  settings: {
+    hasPartner?: boolean | null;
+    clinicSplitPct: number;
+    taxPct: number;
+    tdsBasis: TdsBasis;
+    placeSplits?: PlaceSplits | null;
+  },
+  place: SplitPlace = 'clinic'
+): SplitRates {
+  if (!settings.hasPartner) return { clinicSplitPct: 100, taxPct: 0, tdsBasis: 'gross_bill' };
+  const rule = place === 'clinic' ? undefined : settings.placeSplits?.[place];
+  if (rule?.mode === 'keep_all') return { clinicSplitPct: 100, taxPct: 0, tdsBasis: 'gross_bill' };
+  if (rule?.mode === 'own') {
+    return { clinicSplitPct: rule.clinicSplitPct, taxPct: rule.taxPct, tdsBasis: rule.tdsBasis };
+  }
+  return { clinicSplitPct: settings.clinicSplitPct, taxPct: settings.taxPct, tdsBasis: settings.tdsBasis };
+}
+
+/** True when Home or Inpatient has a rule other than "same" (so one clinic-wide percentage no longer describes the cut). */
+export function placeSplitsVary(placeSplits: PlaceSplits | null | undefined): boolean {
+  return (['home', 'ward'] as const).some((p) => {
+    const mode = placeSplits?.[p]?.mode;
+    return mode !== undefined && mode !== 'same';
+  });
+}
+
+/** The rates visits not yet invoiced take from the clinic's settings (OP, or `place`); see {@link splitRatesFor}. */
+export function uninvoicedSplitRates(
+  settings: Parameters<typeof splitRatesFor>[0],
+  place: SplitPlace = 'clinic'
+): SplitRates {
+  return splitRatesFor(settings, place);
 }
 
 /** True when a visit has no invoice yet and its stored rates differ from `rates`. */
