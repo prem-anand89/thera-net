@@ -1,0 +1,74 @@
+/**
+ * The pathway record stored in the assessment payload (spec 6.1) and small pure helpers around it.
+ * Additive and optional on the payload (`payload.pathway`): old notes load unchanged.
+ * Dates are clinic dates (YYYY-MM-DD); callers pass "today" from the clinic's time zone.
+ */
+import { parseSurgeryDate, weeksSinceSurgery } from './time';
+import type { Pathway, PathwayKind, PathwayStatus, PhaseNumber } from './types';
+
+/** What the attach sheet writes. `milestones` and `events` are filled in by later steps. */
+export type PathwayRecord = Omit<Pathway, 'milestones' | 'events'> & {
+  milestones?: Pathway['milestones'];
+  events?: Pathway['events'];
+  /** ISO timestamp (or clinic date) when the pathway was attached to this episode. */
+  attachedAt: string;
+};
+
+/**
+ * Typical first week of each rehab phase, mirroring the `typical` wording in aclTemplate.ts
+ * (Recovery from week 0, Strength about week 3, Running about month 3, Return to sport about month 9).
+ * Used only to SUGGEST a starting phase; the physio always confirms (criteria decide, never dates).
+ * Phase 5 (Prevention) is never suggested.
+ */
+export const TYPICAL_PHASE_START_WEEKS: readonly { phase: PhaseNumber; fromWeek: number }[] = [
+  { phase: 1, fromWeek: 0 },
+  { phase: 2, fromWeek: 3 },
+  { phase: 3, fromWeek: 13 },
+  { phase: 4, fromWeek: 39 },
+];
+
+function monthOf(iso: string): string {
+  return iso.slice(0, 7);
+}
+
+/** True when surgery is still ahead. A month-only date is "ahead" only when the month itself is later than today's. */
+function surgeryIsAhead(surgeryDate: string | undefined | null, today: string): boolean | null {
+  const parsed = parseSurgeryDate(surgeryDate);
+  if (!parsed) return null;
+  if (parsed.approximate) return monthOf(parsed.date) > monthOf(today);
+  return parsed.date > today;
+}
+
+/**
+ * Suggested starting phase. Pre-op (0) when surgery is planned or the date is in the future; otherwise from
+ * weeks since surgery using the template's typical timings. Non-operative or no usable date: phase 1.
+ * A suggestion only, never a rule.
+ */
+export function suggestedStartPhase(
+  surgeryDate: string | undefined | null,
+  kind: PathwayKind,
+  today: string,
+): PhaseNumber {
+  if (kind === 'nonop') return 1;
+  const ahead = surgeryIsAhead(surgeryDate, today);
+  if (ahead === null) return 0;
+  if (ahead) return 0;
+  const weeks = weeksSinceSurgery(surgeryDate, today)?.weeks ?? 0;
+  let phase: PhaseNumber = 1;
+  for (const p of TYPICAL_PHASE_START_WEEKS) if (weeks >= p.fromWeek) phase = p.phase;
+  return phase;
+}
+
+/**
+ * Default status for the attach sheet: non-operative is active; a future (or missing) surgery date is
+ * planned surgery; a past date is active (post-op).
+ */
+export function defaultStatus(
+  surgeryDate: string | undefined | null,
+  kind: PathwayKind,
+  today: string,
+): PathwayStatus {
+  if (kind === 'nonop') return 'active';
+  const ahead = surgeryIsAhead(surgeryDate, today);
+  return ahead === null || ahead ? 'planned_surgery' : 'active';
+}

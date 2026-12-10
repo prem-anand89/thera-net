@@ -531,6 +531,10 @@ export interface AssessmentPayloadV14 {
   noteMode: 'initial' | 'followup';
   enrollmentId: string;
   lenses?: { msk: boolean; neuro: boolean; cardio: boolean; internal?: boolean };
+  /** Sports / ACL (additive, optional): the attached pathway, the packs the physio removed, and "No problem: check-up". */
+  pathway?: import('../sports/pathway').PathwayRecord;
+  packsDismissed?: string[];
+  checkup?: boolean;
   chiefComplaint: ChiefComplaintV14;
   history: HistoryV14;
   screening: ScreeningV14;
