@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatAmount, roundToRupeeHalfUp, currencySymbol } from '@/domain/money';
 import { type CatalogItem, type Therapist, type UUID, type VisitItem } from '@/domain/types';
 import { lineNets } from '@/domain/visitLines';
+import { priceAt, type PricePlace } from '@/domain/servicePrice';
 import { orderedServices, perSessionLabel, serviceSubline } from '@/domain/catalogDisplay';
 import {
   applyShareChoice,
@@ -86,15 +87,16 @@ export function rowName(row: DraftLine, catalog: CatalogItem[]): string {
   return row.continuation?.serviceName ?? catalogOf(row, catalog)?.name ?? 'Service';
 }
 
-/** What the row adds to the subtotal: ₹0 for a package session billed earlier. */
-export function rowPricePaise(row: DraftLine, catalog: CatalogItem[]): number {
+/** What the row adds to the subtotal at the visit's place (`priceAt`): ₹0 for a package session billed earlier. */
+export function rowPricePaise(row: DraftLine, catalog: CatalogItem[], place: PricePlace = 'clinic'): number {
   if (row.continuation) return 0;
-  return catalogOf(row, catalog)?.basePricePaise ?? 0;
+  const cat = catalogOf(row, catalog);
+  return cat ? priceAt(cat, place) : 0;
 }
 
-/** Sum of the rows' catalog prices — the visit-level adjustment applies to this. */
-export function draftSubtotalPaise(rows: DraftLine[], catalog: CatalogItem[]): number {
-  return rows.reduce((sum, r) => sum + rowPricePaise(r, catalog), 0);
+/** Sum of the rows' catalog prices at the visit's place — the visit-level adjustment applies to this. */
+export function draftSubtotalPaise(rows: DraftLine[], catalog: CatalogItem[], place: PricePlace = 'clinic'): number {
+  return rows.reduce((sum, r) => sum + rowPricePaise(r, catalog, place), 0);
 }
 
 /** The package-ness rule the visit service applies: a continuation, or a service with several sessions. */
@@ -123,7 +125,7 @@ export function rowProblems(rows: DraftLine[], catalog: CatalogItem[]): Map<numb
 }
 
 /** The rows as visit lines, so the credit math (`autoCredits`) can run before anything is saved. */
-export function draftLinesToItems(rows: DraftLine[], catalog: CatalogItem[]): VisitItem[] {
+export function draftLinesToItems(rows: DraftLine[], catalog: CatalogItem[], place: PricePlace = 'clinic'): VisitItem[] {
   const items: VisitItem[] = [];
   rows.forEach((r, position) => {
     const cat = catalogOf(r, catalog);
@@ -135,8 +137,8 @@ export function draftLinesToItems(rows: DraftLine[], catalog: CatalogItem[]): Vi
       position,
       serviceCatalogId: cat.id,
       serviceName: cat.name,
-      catalogPricePaise: cat.basePricePaise,
-      pricePaise: rowPricePaise(r, catalog),
+      catalogPricePaise: priceAt(cat, place),
+      pricePaise: rowPricePaise(r, catalog, place),
       assistingTherapistId: r.assistingTherapistId,
       ...(r.sessionShare
         ? { sessionShareTherapistId: r.sessionShare.therapistId, sessionSharePct: r.sessionShare.pct }
@@ -208,6 +210,8 @@ export interface ServiceRowsProps {
   visitDate?: string;
   /** The visit's bill after any discount. When given, the "≈ amount" on a Helped % chip uses the line's NET (the bill spread pro rata, like the real credit), not its list price. */
   billPaise?: number;
+  /** Where the visit is (OP 'clinic', 'home' or 'ward'): prices are that place's (`priceAt`). Default OP. */
+  place?: PricePlace;
 }
 
 /**
@@ -230,12 +234,13 @@ export function ServiceRows({
   askAdminToAdd = false,
   visitDate,
   billPaise,
+  place = 'clinic',
 }: ServiceRowsProps) {
   // Which row's service picker is open for a change, which row's assistant picker, and which to focus.
   // Each row's net of the bill (discount spread pro rata): what a Helped % is really a share of.
   const netByKey = useMemo(
-    () => (billPaise === undefined ? null : lineNets(draftLinesToItems(rows, catalog), billPaise)),
-    [rows, catalog, billPaise]
+    () => (billPaise === undefined ? null : lineNets(draftLinesToItems(rows, catalog, place), billPaise)),
+    [rows, catalog, billPaise, place]
   );
   const [changing, setChanging] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -256,16 +261,16 @@ export function ServiceRows({
     // ungrouped ones under "Other" — or one flat list with no headings when the clinic uses no groups.
     const services = orderedServices(catalog).map(({ item: i, heading }) => ({
       value: `svc:${i.id}`,
-      label: `${i.name} — ${formatAmount(i.basePricePaise)}${i.sessionCount > 1 ? ` (${i.sessionCount} sessions, ${perSessionLabel(i)})` : ''}`,
+      label: `${i.name} — ${formatAmount(priceAt(i, place))}${i.sessionCount > 1 ? ` (${i.sessionCount} sessions, ${perSessionLabel(i)})` : ''}`,
       title: i.name,
       subtitle: serviceSubline(i) || undefined,
-      price: formatAmount(i.basePricePaise),
+      price: formatAmount(priceAt(i, place)),
       // With no groups there is no heading, except next to "Open packages": then plain services are headed "Services"
       // so they aren't read as more open packages.
       group: heading || (packages.length > 0 ? 'Services' : undefined),
     }));
     return [...packages, ...services];
-  }, [openPackages, catalog, visitDate]);
+  }, [openPackages, catalog, visitDate, place]);
 
   function update(key: string, patch: Partial<DraftLine>) {
     onChange(
@@ -337,11 +342,11 @@ export function ServiceRows({
       (s) =>
         s.active &&
         // A shortcut is for the everyday paid service: not a free session, and not a second purchase of a package that is still open.
-        s.basePricePaise > 0 &&
+        priceAt(s, place) > 0 &&
         !(s.sessionCount > 1 && openPackages.some((p) => p.serviceCatalogId === s.id)) &&
         !rows.some((r) => r.serviceCatalogId === s.id)
     );
-  }, [quickServices, rows, openPackages]);
+  }, [quickServices, rows, openPackages, place]);
 
   function pickQuickService(service: CatalogItem) {
     const emptyAt = rows.findIndex((r) => !hasService(r));
@@ -453,7 +458,7 @@ export function ServiceRows({
                     </span>
                   </button>
                   <span className="shrink-0 text-right font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-                    {formatAmount(rowPricePaise(row, catalog))}
+                    {formatAmount(rowPricePaise(row, catalog, place))}
                   </span>
                   {rows.length > 1 ? (
                     <RemoveButton name={name} onClick={() => onChange(rows.filter((r) => r.key !== row.key))} />
@@ -525,7 +530,7 @@ export function ServiceRows({
                   row={row}
                   primaryId={primaryId}
                   therapists={therapists}
-                  pricePaise={netByKey?.get(row.key) ?? rowPricePaise(row, catalog)}
+                  pricePaise={netByKey?.get(row.key) ?? rowPricePaise(row, catalog, place)}
                   isPackage={isPackageRow(row, catalog)}
                   onApply={(nextFields) =>
                     update(row.key, {

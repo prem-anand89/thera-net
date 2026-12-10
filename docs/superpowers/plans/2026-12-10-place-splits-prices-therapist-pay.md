@@ -18,7 +18,7 @@ Reviewed 2026-12-10 against the code and a Gemini review; every point below was 
 
 **Follow-up 1a (built):** the statement is always scoped to one department, but settlement payments are per month, so the settlement card now reads every place and lists each place's share and cut; the department's partner card says its own cut. The PDF (`MonthlyLedgerPrintPage`) has no settlement section, so it is unchanged. Original note: when `placeSplitsVary`, the Monthly statement partner card and its PDF show a compact per-place line, e.g. "OP ₹12,000 (20%) · Home ₹0 (clinic keeps 100%)", from `reportService.monthly(clinic, month, department)` (already per department; the CSV already has department sections). So the owner need not explain to the partner why their share is not a flat % of everything billed.
 
-## Part 2. Price per place on a service
+## Part 2. Price per place on a service (built, not pushed; migration `20261210110000_service_place_prices.sql` not applied live)
 
 - Optional `home_price_paise` and `ward_price_paise` on `service_catalog`. **`null` = same as the OP price; `0` = free at that place** (always `??`, never `||`). Single-session services only; a package keeps one price (the fields are hidden and ignored when `session_count > 1`).
 - One pure helper, `priceAt(service, place)` in `domain/`, is the only place that reads them.

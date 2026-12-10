@@ -97,6 +97,7 @@ import { EditVisitModal } from './EditVisitModal';
 import { visitDateHint } from './visitDateHint';
 import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
 import { patientAge } from '@/domain/athleteProfile';
+import { priceAt } from '@/domain/servicePrice';
 
 // UPI first — the most common collection method at an Indian clinic front
 // desk, so it's both the default (see paymentMethod's useState below) and
@@ -928,7 +929,7 @@ export function NewVisitPage() {
       : null;
 
   // The bill: the discount / top-up applies to the rows' catalog total (₹0 for a package session).
-  const catalogPricePaise = draftSubtotalPaise(rows, catalogItems);
+  const catalogPricePaise = draftSubtotalPaise(rows, catalogItems, visitDept);
   const billPaise = computeAdjustedBillPaise(
     catalogPricePaise,
     billAdjustmentFromFields(adjustmentMode, adjustmentValueType, adjustmentValue)
@@ -994,7 +995,7 @@ export function NewVisitPage() {
         return `${cleanName} Pkg ${currencySymbol()}0`;
       }
       if (hasMultiple && hasContinuation && cat) {
-        return `${cleanName} ${formatAmount(cat.basePricePaise)}`;
+        return `${cleanName} ${formatAmount(priceAt(cat, visitDept))}`;
       }
       return cleanName;
     });
@@ -1048,6 +1049,7 @@ export function NewVisitPage() {
     servicesChosen,
     rows,
     catalogItems,
+    visitDept,
     treatmentIds,
     treatmentNameById,
     adjustmentMode,
@@ -1100,7 +1102,7 @@ export function NewVisitPage() {
   function changeRows(next: DraftLine[]) {
     setRows(next);
     setRowErrors(new Map());
-    const subtotal = draftSubtotalPaise(next, catalogItems);
+    const subtotal = draftSubtotalPaise(next, catalogItems, visitDept);
     if (!adjustmentSurvives(subtotal, adjustmentMode, adjustmentValueType, adjustmentValue)) resetBillAdjustment();
   }
 
@@ -2160,11 +2162,12 @@ export function NewVisitPage() {
             askAdminToAdd={!isAdmin}
             visitDate={visitDate}
             billPaise={billPaise}
+            place={visitDept}
           />
 
           {showAssistant && (
             <RevenueShareSummary
-              items={draftLinesToItems(rows, catalogItems)}
+              items={draftLinesToItems(rows, catalogItems, visitDept)}
               primaryId={therapistId}
               billPaise={billPaise}
               therapistsById={therapistsById}

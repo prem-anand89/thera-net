@@ -665,6 +665,41 @@ describe('visitService: split rates by place', () => {
   });
 });
 
+describe('visitService: price by place', () => {
+  const base = { clinicId: 'clinic-1', patientId: 'p1', therapistId: 'th-prem', visitDate: '2026-05-10' };
+
+  it('a new line takes the place price (null = OP price, 0 = free); a package keeps one price', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
+    consult.homePricePaise = rs(1200);
+    consult.wardPricePaise = 0;
+    fake.catalog.find((c) => c.id === 'svc-physio3')!.homePricePaise = rs(9999);
+
+    const home = await svc.create({ ...base, location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(home.catalogPricePaise).toBe(rs(1200));
+    const op = await svc.create({ ...base, visitDate: '2026-05-11', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(op.catalogPricePaise).toBe(rs(800));
+    const pkg = await svc.create({ ...base, visitDate: '2026-05-12', location: 'home', serviceCatalogId: 'svc-physio3' });
+    expect(pkg.catalogPricePaise).toBe(rs(2200));
+
+    consult.homePricePaise = null;
+    const sameAsOp = await svc.create({ ...base, visitDate: '2026-05-13', location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(sameAsOp.catalogPricePaise).toBe(rs(800));
+  });
+
+  it('a line added while editing a home visit takes the home price; the saved line keeps its snapshot', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
+    const v = await svc.create({ ...base, location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(v.catalogPricePaise).toBe(rs(800));
+    consult.homePricePaise = rs(1200);
+    const { visit } = await svc.updateLines(v.id, [{ serviceCatalogId: 'svc-consult' }, { serviceCatalogId: 'svc-consult' }]);
+    expect(visit.catalogPricePaise).toBe(rs(800) + rs(1200));
+  });
+});
+
 describe('patientService MRNO fallback', () => {
   it('uses the typed hospital MRNO when given, generates W-prefixed sequential otherwise', async () => {
     const fake = makeFakeRepos();

@@ -11,6 +11,7 @@ import { roundToRupeeHalfUp, type Paise, currencySymbol } from '@/domain/money';
 import { packageValidityOf } from '@/domain/packageTracking';
 import { computeVisitSplit, splitRatesFor, visitNeedsSplitUpdate } from '@/domain/split';
 import { departmentOf } from '@/domain/departments';
+import { priceAt, type PricePlace } from '@/domain/servicePrice';
 import {
   SHARE_BELOW_PACKAGE,
   SHARE_BELOW_ZERO,
@@ -213,8 +214,10 @@ export function createVisitService(repos: Repos) {
     position: number,
     sp: LineSpec,
     item: CatalogItem,
-    now: string
+    now: string,
+    place: PricePlace
   ): VisitItem {
+    const price = priceAt(item, place);
     return {
       id: crypto.randomUUID(),
       clinicId,
@@ -222,8 +225,8 @@ export function createVisitService(repos: Repos) {
       position,
       serviceCatalogId: item.id,
       serviceName: item.name,
-      catalogPricePaise: item.basePricePaise,
-      pricePaise: sp.zeroPrice ? 0 : item.basePricePaise,
+      catalogPricePaise: price,
+      pricePaise: sp.zeroPrice ? 0 : price,
       assistingTherapistId: sp.assistingTherapistId,
       durationMinutes: item.durationMinutes ?? null,
       isPackageLine: sp.isPackage,
@@ -253,7 +256,8 @@ export function createVisitService(repos: Repos) {
     specs: LineSpec[],
     catalog: Map<UUID, CatalogItem>,
     existing: VisitItem[],
-    now: string
+    now: string,
+    place: PricePlace
   ) {
     const matched = matchExisting(specs, existing);
     const pool = [...existing];
@@ -262,7 +266,7 @@ export function createVisitService(repos: Repos) {
     const taking: VisitItem[] = [];
     let keptPackage = false;
     specs.forEach((sp, position) => {
-      const fresh = freshLine(visitId, clinicId, position, sp, catalog.get(sp.serviceCatalogId)!, now);
+      const fresh = freshLine(visitId, clinicId, position, sp, catalog.get(sp.serviceCatalogId)!, now, place);
       const old = matched[position];
       if (!old) {
         live.push(fresh);
@@ -396,7 +400,7 @@ export function createVisitService(repos: Repos) {
       const visitId = crypto.randomUUID();
       const now = new Date().toISOString();
       const items = specs.map((sp, i) =>
-        freshLine(visitId, input.clinicId, i, sp, catalog.get(sp.serviceCatalogId)!, now)
+        freshLine(visitId, input.clinicId, i, sp, catalog.get(sp.serviceCatalogId)!, now, departmentOf({ location: input.location, admissionId: input.admissionId }))
       );
       const catalogPricePaise = items.reduce((sum, l) => sum + l.pricePaise, 0);
       const { actualBillPaise, adjustmentPaise } = billFor(
@@ -540,7 +544,8 @@ export function createVisitService(repos: Repos) {
         specs,
         catalog,
         existingItems,
-        now
+        now,
+        departmentOf(visit)
       );
 
       // A package PURCHASE can't be removed while later sessions of it are logged: they'd be orphaned.

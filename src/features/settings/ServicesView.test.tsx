@@ -444,7 +444,7 @@ describe('ServicesView - ServiceFormSheet departments', () => {
 
     // Fill form
     fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Inpatient Physio' } });
-    fireEvent.change(screen.getByLabelText(/Price/i), { target: { value: '1500' } });
+    fireEvent.change(screen.getByLabelText(/^Price$/i), { target: { value: '1500' } });
 
     // Tick only IP
     fireEvent.click(screen.getByLabelText('IP'));
@@ -456,6 +456,31 @@ describe('ServicesView - ServiceFormSheet departments', () => {
       name: 'Inpatient Physio',
       departments: ['ward'],
     });
+  });
+
+  it('a one-visit service can have its own home and ward price; blank stays "same as OP"', async () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home', 'ward'] };
+    catalogItems = [];
+    render(<ServicesView />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Home Physio' } });
+    fireEvent.change(screen.getByLabelText(/^Price$/i), { target: { value: '800' } });
+    fireEvent.change(screen.getByLabelText(/Price at home/i), { target: { value: '1200' } });
+    expect(screen.getByLabelText(/Price on the ward/i)).toHaveValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ homePricePaise: 120000, wardPricePaise: null });
+  });
+
+  it('hides the place prices for a place the service is not offered at, and for OP-only clinics', () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home'] };
+    catalogItems = [];
+    render(<ServicesView />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    expect(screen.getByLabelText(/Price at home/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Price on the ward/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('OP'));
+    expect(screen.queryByLabelText(/Price at home/i)).not.toBeInTheDocument();
   });
 
   it('does not show department checkboxes when clinic has only clinic (OP)', () => {

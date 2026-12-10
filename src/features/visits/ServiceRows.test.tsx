@@ -276,6 +276,13 @@ describe('draft helpers', () => {
   it('subtotal counts a continuation as zero', () => {
     expect(draftSubtotalPaise([pkgRow(), row('b', 'assess')], catalog)).toBe(80000);
   });
+  it('prices rows at the place of the visit (priceAt): home price, else the OP price', () => {
+    const withHome = catalog.map((c) => (c.id === 'assess' ? { ...c, homePricePaise: 120000 } : c));
+    expect(draftSubtotalPaise([row('b', 'assess')], withHome, 'home')).toBe(120000);
+    expect(draftSubtotalPaise([row('b', 'assess')], withHome, 'ward')).toBe(80000);
+    expect(draftSubtotalPaise([row('b', 'assess')], withHome)).toBe(80000);
+    expect(draftLinesToItems([row('b', 'assess')], withHome, 'home')[0].catalogPricePaise).toBe(120000);
+  });
 });
 
 describe('RevenueShareSummary', () => {

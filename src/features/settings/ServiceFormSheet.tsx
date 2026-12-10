@@ -86,6 +86,9 @@ function ServiceForm({
   const [name, setName] = useState(editing?.name ?? (mode.kind === 'add' ? mode.name ?? '' : ''));
   const [sessions, setSessions] = useState(editing && editing.sessionCount > 1 ? editing.sessionCount : 5);
   const [pricePaise, setPricePaise] = useState<number | null>(editing?.basePricePaise ?? null);
+  // A price of its own at Home / on the ward (single-session only). Blank (null) = the OP price; 0 = free there.
+  const [homePricePaise, setHomePricePaise] = useState<number | null>(editing?.homePricePaise ?? null);
+  const [wardPricePaise, setWardPricePaise] = useState<number | null>(editing?.wardPricePaise ?? null);
   const [group, setGroup] = useState((editing?.category ?? '').trim() ?? '');
   const [newGroup, setNewGroup] = useState<string | null>(null);
   const [duration, setDuration] = useState(editing?.durationMinutes != null ? String(editing.durationMinutes) : '');
@@ -99,6 +102,8 @@ function ServiceForm({
   const sessionsId = useId();
   const groupId = useId();
   const priceId = useId();
+  const homePriceId = useId();
+  const wardPriceId = useId();
   const lengthId = useId();
   const validityId = useId();
 
@@ -113,6 +118,12 @@ function ServiceForm({
   );
   const canDelete = Boolean(editing && !editing.active && historyCount === 0);
   const sessionCount = isPackage ? sessions : 1;
+  // A package keeps one price everywhere, so place prices are only kept for a one-visit service.
+  const savedHomePrice = isPackage ? null : homePricePaise;
+  const savedWardPrice = isPackage ? null : wardPricePaise;
+  // Boxes for the places the clinic runs and the service is offered at (no ticks = every place).
+  const offeredAt = (d: Department) => clinicDepts.includes(d) && (departments.length === 0 || departments.includes(d));
+  const placePriceBoxes = isPackage ? [] : (['home', 'ward'] as const).filter(offeredAt);
   const deptsKey = (depts: readonly Department[] | null | undefined) =>
     (normalizeServiceDepartments(depts ?? [], clinicDepts) ?? []).slice().sort().join(',');
   // Editing: Save stays off until something differs from what is stored (adding is never "unchanged").
@@ -121,6 +132,8 @@ function ServiceForm({
     name.trim() !== editing.name ||
     sessionCount !== editing.sessionCount ||
     pricePaise !== editing.basePricePaise ||
+    savedHomePrice !== (editing.homePricePaise ?? null) ||
+    savedWardPrice !== (editing.wardPricePaise ?? null) ||
     chosenGroup() !== (editing.category ?? '').trim() ||
     (parseDuration(duration) ?? null) !== (editing.durationMinutes ?? null) ||
     (isPackage ? parseValidity(validity) : null) !== (editing.validityDays ?? null) ||
@@ -152,6 +165,8 @@ function ServiceForm({
       category: chosenGroup(),
       sessionCount,
       basePricePaise: pricePaise,
+      homePricePaise: savedHomePrice,
+      wardPricePaise: savedWardPrice,
       durationMinutes,
       validityDays,
       departments: normalizeServiceDepartments(departments, clinicDepts),
@@ -325,6 +340,34 @@ function ServiceForm({
             <RupeeInput id={priceId} valuePaise={pricePaise} onChange={setPricePaise} className={`font-num ${inputCls} !pl-7`} />
           </div>
         </Field>
+        {placePriceBoxes.length > 0 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="place-prices">
+            {placePriceBoxes.map((d) => {
+              const id = d === 'home' ? homePriceId : wardPriceId;
+              const value = d === 'home' ? homePricePaise : wardPricePaise;
+              const set = d === 'home' ? setHomePricePaise : setWardPricePaise;
+              return (
+                <Field
+                  key={d}
+                  label={d === 'home' ? 'Price at home (optional)' : 'Price on the ward (optional)'}
+                  htmlFor={id}
+                  hint={value === 0 ? `Free ${d === 'home' ? 'at home' : 'on the ward'}` : `Blank: same as the ${DEPARTMENT_LABELS.clinic} price`}
+                >
+                  <div className="relative">
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">{currencySymbol()}</span>
+                    <RupeeInput
+                      id={id}
+                      valuePaise={value}
+                      onChange={set}
+                      placeholder={`Same as ${DEPARTMENT_LABELS.clinic}`}
+                      className={`font-num ${inputCls} !pl-7`}
+                    />
+                  </div>
+                </Field>
+              );
+            })}
+          </div>
+        )}
         {editing && (
           <p className="rounded-lg bg-[var(--paper)] px-3 py-2 text-hint text-[var(--muted)]">
             Applies to visits from now on. Past visits, open packages and issued invoices stay as they were.

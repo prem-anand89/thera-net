@@ -297,7 +297,7 @@ export function EditVisitModal({
     const saved = items.find((i) => i.id === r.key);
     return saved && !r.continuation && saved.serviceCatalogId === r.serviceCatalogId
       ? saved.pricePaise
-      : rowPricePaise(r, catalog);
+      : rowPricePaise(r, catalog, visitDept);
   };
   const subtotalPaise = hasLines && !frozen ? rows.reduce((sum, r) => sum + rowPrice(r), 0) : visit.catalogPricePaise;
   const billPaise = computeAdjustedBillPaise(
@@ -643,6 +643,7 @@ export function EditVisitModal({
                     errors={rowErrors}
                     patientName={patient?.name}
                     billPaise={billPaise}
+                    place={visitDept}
                   />
                 )}
 

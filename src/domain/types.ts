@@ -434,6 +434,10 @@ export interface CatalogItem {
   name: string;
   sessionCount: number;
   basePricePaise: Paise;
+  /** Price at a home visit (single-session services only). Null / absent = the OP price; 0 = free at home. Read through `priceAt`. */
+  homePricePaise?: Paise | null;
+  /** Price on the ward (inpatient), same rules as `homePricePaise`. */
+  wardPricePaise?: Paise | null;
   active: boolean;
   /** How long one session takes, 1–480 min (per session for a package). Optional/null = not set;
    *  older cached rows lack the key. Snapshotted onto a visit's service line when it's entered. */
