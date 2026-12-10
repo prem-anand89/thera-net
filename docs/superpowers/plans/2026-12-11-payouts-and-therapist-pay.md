@@ -78,6 +78,46 @@ Sports session commits to the same `main`, so those commits are left out of push
 6. **Offline.** Pay screens say "needs a connection" instead of failing silently. Everything else in the app stays
    offline-first.
 
+## Gemini review (2026-12-11), checked by Claude: all five points accepted
+
+1. **Locking freezes earnings and adjustments, never payments.**
+   - Admins often lock on the 1st and pay on the 3rd–5th, sometimes in two parts. `therapist_pay_payments` stays
+     writable for a locked month.
+   - The payslip, the month sheet and `list_my_pay` read payments **live**. They are never copied into
+     `pay_month_lines`, so a slip moves to "Paid · balance ₹0" without an unlock.
+2. **Re-lock drift.** Visits stay editable after a month is locked, so a back-dated edit can change a therapist's
+   recomputed figures.
+   - After a lock, the sheet shows the snapshot, never live figures.
+   - A small "N visits changed since the lock" note compares live figures with the snapshot.
+   - Re-locking an unlocked month shows a per-therapist diff ("Dr Sneha: +₹400 since the last lock") before it saves.
+   - The server refuses any insert, update or delete of `pay_adjustments` while the month is locked: a trigger
+     checks `pay_months.status`.
+3. **The snapshot shape is fixed once, in step 3.**
+   - `pay_adjustments` moves **into step 3** (it was step 6), so the first locked month is already complete.
+   - `pay_month_lines` holds:
+     - `earnings jsonb` (the earnings lines);
+     - `adjustments jsonb` (a copy of the month's adjustments, read **server-side** from `pay_adjustments` inside
+       `lock_pay_month`, never sent by the client);
+     - `total_earnings_paise`, `total_deductions_paise`, `net_pay_paise`, with a CHECK that net = earnings −
+       deductions;
+     - plus visit counts and the snapshot of the name and plan text.
+   - `lock_pay_month(clinic, month, lines)`:
+     - is admin only;
+     - refuses a month that is already locked, a month in the future, and any therapist not in the clinic;
+     - refuses a line whose sums don't add up;
+     - writes `pay_audit`.
+4. **Per-place package prices (step 5).**
+   - `servicePrice.ts` returns the OP price for any package (`sessionCount > 1`).
+   - `ServiceFormSheet.tsx:331` and `ServiceRows.tsx:264/505` call `perSessionLabel` with the OP price.
+   - When packages get place prices, `priceAt` drops the package exception, and every per-session label divides the
+     **place's** price by `sessionCount` (`perSessionLabel` takes a price, not the item). There will be a test per
+     place.
+5. **Payslip printing.**
+   - "Payslips (PDF)" skips a therapist with ₹0 net pay, no visits and no adjustments that month.
+   - The print route fetches through `list_my_pay` for anyone who isn't an admin or manager. That RPC is keyed to
+     `auth.uid()` and returns locked months only, so typing another therapist's ID or an open month into the URL
+     shows "Not available". Admins read under RLS.
+
 ## Payslips: how they are made
 
 1. The admin locks a month on Payouts › Therapist pay. `lock_pay_month(clinic, month, lines jsonb)` stores one
@@ -85,8 +125,11 @@ Sports session commits to the same `main`, so those commits are left out of push
    - a snapshot of the name and the pay plan text;
    - visit counts by place;
    - the earnings lines (fixed pay, commission per place with its base, per-visit fees, package adjustments);
-   - the adjustments (bonus, reimbursement; deductions: advance recovery, professional tax, TDS, loss of pay, other);
+   - the adjustments, copied server-side (bonus, reimbursement; deductions: advance recovery, professional tax, TDS,
+     loss of pay, other);
    - total earnings, total deductions and net pay.
+
+   Payments are **not** part of the snapshot (Gemini point 1).
 2. **Payslip print page** `/payouts/payslip/:therapistId/:month/print`:
    - It reuses `printChrome` (clinic letterhead) and is laid out like the mockup board.
    - It has Earnings and Deductions tables, the net pay box, and the payments made against the month.
@@ -100,7 +143,8 @@ Sports session commits to the same `main`, so those commits are left out of push
 
 ## Build steps
 
-1. **Pay data server-only, plus pay plan wording and the effective-from choice.** Built 2026-12-11:
+1. **Pay data server-only, plus pay plan wording and the effective-from choice.** Built 2026-12-11 (41a346dd). The
+   migration was applied live by the owner, and the history row was recorded as `20261211100000`.
    - Dexie v30 drops the two stores and their queued pushes.
    - `repositories/payRemote.ts` reads and writes through Supabase.
    - Sync lists, backup and `dropOthersPayRows` are removed.
@@ -113,9 +157,13 @@ Sports session commits to the same `main`, so those commits are left out of push
    - The month sheet from the mockup, the year matrix, and the pay plan sheet as designed.
    - The settlement and earnings cards leave the Monthly statement.
    - Reports › Payouts on desktop, More › Payouts on a phone; `canViewPayouts` gates it.
-3. **Lock the month.**
-   - Tables `pay_months`, `pay_month_lines` and `pay_audit`; RPCs `lock_pay_month` and `unlock_pay_month` (admin only).
-   - Lock is refused while unsynced or stale.
+3. **Lock the month, and adjustments.**
+   - Tables `pay_months`, `pay_month_lines`, `pay_adjustments` and `pay_audit`; RPCs `lock_pay_month` and
+     `unlock_pay_month` (admin only), with the server checks in Gemini point 3.
+   - The adjustments trigger refuses changes to a locked month.
+   - A bonus or deduction form on the month sheet.
+   - Lock is refused while this device is unsynced or stale. Re-locking shows a diff, and a locked sheet shows the
+     "changed since the lock" note.
    - The year view reads snapshots.
 4. **Partner settlement redesign** from the Partner board: the net revenue column, "Pay the balance", earlier months,
    and editing or removing a payment.
@@ -123,11 +171,8 @@ Sports session commits to the same `main`, so those commits are left out of push
    - one price column plus tags;
    - the per-place tick and price on the form;
    - **per-place package prices**: a package may now have a Home price, since a package stays in its place.
-6. **Adjustments, payslips and My pay:**
-   - the `pay_adjustments` table;
-   - the bonus or deduction form on the month sheet;
-   - the payslip print page and the "all payslips" print;
-   - `list_my_pay` and My pay.
+6. **Payslips and My pay:** the payslip print page; the "all payslips" print, which skips empty therapists;
+   `list_my_pay`; and My pay. Payments are read live (Gemini points 1 and 5).
 
 ## What is left for the HR module after this plan
 
