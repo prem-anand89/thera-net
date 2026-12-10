@@ -163,7 +163,7 @@ describe('payBase', () => {
     const clinicShare = Math.floor(rs(2250) / 100 / 3) * 100; // ₹750
     const movements = attributionMovements(input(visits));
     expect(movements).toEqual([
-      { mechanism: 'package_attribution', visitId: 'g1-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: clinicShare, postTaxPaise: share },
+      { mechanism: 'package_attribution', visitId: 'g1-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: clinicShare, postTaxPaise: share, fromVisitId: 'g1-1' },
     ]);
     const base = payBaseByTherapist(input(visits));
     expect(base.get(AISH)).toEqual({ grossPaise: 0, clinicSharePaise: clinicShare, postTaxPaise: share });
@@ -295,7 +295,7 @@ describe('payBase', () => {
       // Base = the package line's share of Post-Tax: ₹2,362 × 3000/3500 = ₹2,024.57 → ₹2,025; ÷ 3 → ₹675
       // (the whole visit's ₹2,362 would have given ₹787). Clinic share ₹2,625 × 3000/3500 = ₹2,250 → ₹750.
       expect(movements).toEqual([
-        { mechanism: 'package_attribution', visitId: 'gc-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675) },
+        { mechanism: 'package_attribution', visitId: 'gc-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675), fromVisitId: 'gc-1' },
       ]);
     });
 
@@ -315,7 +315,7 @@ describe('payBase', () => {
       const all = [v1, v2, v3];
       const movements = attributionMovements(input(all, all, { items, credits }));
       expect(movements).toEqual([
-        { mechanism: 'package_attribution', visitId: 'ga-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675) },
+        { mechanism: 'package_attribution', visitId: 'ga-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675), fromVisitId: 'ga-1' },
       ]);
     });
 
@@ -336,7 +336,7 @@ describe('payBase', () => {
       const movements = attributionMovements(input(all, all, { items, credits }));
       expect(movements).toEqual([
         { mechanism: 'line_share', visitId: 'gb-1', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: rs(3000), clinicSharePaise: rs(2250), postTaxPaise: rs(2025) },
-        { mechanism: 'package_attribution', visitId: 'gb-2', fromTherapistId: AISH, toTherapistId: RAVI, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675) },
+        { mechanism: 'package_attribution', visitId: 'gb-2', fromTherapistId: AISH, toTherapistId: RAVI, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675), fromVisitId: 'gb-1' },
       ]);
       const base = payBaseByTherapist(input(all, all, { items, credits }));
       expect(base.get(PREM)).toEqual({ grossPaise: 0, clinicSharePaise: 0, postTaxPaise: 0 });
@@ -355,7 +355,7 @@ describe('payBase', () => {
       const credits = [credit('gs-1', PREM, rs(3000)), credit('gs-2', AISH, 0)];
       const all = [v1, v2];
       const expected = [
-        { mechanism: 'package_attribution', visitId: 'gs-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675) },
+        { mechanism: 'package_attribution', visitId: 'gs-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(750), postTaxPaise: rs(675), fromVisitId: 'gs-1' },
       ];
       expect(attributionMovements(input(all, all, { items, credits, splitEnabled: false }))).toEqual(expected);
       // The biller follows the stored shares, not the live setting: switching split on later changes nothing.
@@ -454,7 +454,7 @@ describe('a helper given part of a package session', () => {
     const all = package3('hp', {}, {});
     const movements = attributionMovements(input(all, all, { items: itemsFor('hp', share(AISH, 40)), credits: credits('hp') }));
     expect(movements).toEqual([
-      { mechanism: 'package_attribution', visitId: 'hp-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(300), postTaxPaise: rs(270), sessionSharePct: 40, packageRole: 'helper' },
+      { mechanism: 'package_attribution', visitId: 'hp-2', fromTherapistId: PREM, toTherapistId: AISH, grossPaise: 0, clinicSharePaise: rs(300), postTaxPaise: rs(270), sessionSharePct: 40, packageRole: 'helper', fromVisitId: 'hp-1' },
     ]);
   });
 

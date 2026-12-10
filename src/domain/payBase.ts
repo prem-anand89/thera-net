@@ -1,6 +1,7 @@
 import type { UUID, Visit, VisitCredit, VisitItem } from './types';
 import type { Paise } from './money';
 import { largestRemainderRupees, roundToRupeeHalfUp } from './money';
+import { departmentOf } from './departments';
 import { autoCredits, clampSharePct, deliverer, lineNets } from './visitLines';
 
 /**
@@ -37,6 +38,8 @@ export type Movement = {
   sessionSharePct?: number;
   /** `package_attribution` only: this movement is the helper's part of a shared session (the other is the runner's). */
   packageRole?: 'helper';
+  /** `package_attribution` only: the billing visit the money is taken from (it can be in another place than `visitId`). */
+  fromVisitId?: UUID;
 };
 
 export interface PayBaseInput {
@@ -322,6 +325,7 @@ export function attributionMovements(input: PayBaseInput): Movement[] {
           postTaxPaise: r.postTax,
           ...(part && part.therapistId !== runner ? { sessionSharePct: part.pct } : {}),
           ...(r.helper ? { packageRole: 'helper' as const } : {}),
+          fromVisitId: billingVisit.id,
         });
       }
     }
@@ -361,3 +365,124 @@ export function payBaseByTherapist(input: PayBaseInput): Map<UUID, PayBase> {
   }
   return base;
 }
+
+export type PayPlace = 'clinic' | 'home' | 'ward';
+const PLACES: PayPlace[] = ['clinic', 'home', 'ward'];
+
+export interface PlaceBase {
+  clinicSharePaise: Paise;
+  postTaxPaise: Paise;
+  /** The part of the two figures above that came from package attribution (credits minus debits). Included in them. */
+  packageClinicSharePaise: Paise;
+  packagePostTaxPaise: Paise;
+}
+
+const emptyPlaces = (): Record<PayPlace, PlaceBase> => ({
+  clinic: { clinicSharePaise: 0, postTaxPaise: 0, packageClinicSharePaise: 0, packagePostTaxPaise: 0 },
+  home: { clinicSharePaise: 0, postTaxPaise: 0, packageClinicSharePaise: 0, packagePostTaxPaise: 0 },
+  ward: { clinicSharePaise: 0, postTaxPaise: 0, packageClinicSharePaise: 0, packagePostTaxPaise: 0 },
+});
+
+/**
+ * `payBaseByTherapist` split by place (OP / Home / Inpatient), from the same visits and movements, so the places
+ * always add up to it. A visit's own money and its line / manual shares stay in its place. A package session credits
+ * the delivering therapist in the SESSION's place and debits the biller in the BILLING visit's place.
+ */
+export function payBaseByTherapistAndPlace(input: PayBaseInput): Map<UUID, Record<PayPlace, PlaceBase>> {
+  const out = new Map<UUID, Record<PayPlace, PlaceBase>>();
+  const entry = (id: UUID) => out.get(id) ?? out.set(id, emptyPlaces()).get(id)!;
+  const byId = new Map<UUID, Visit>();
+  for (const g of input.packageGroups.values()) for (const v of g) byId.set(v.id, v);
+  for (const v of input.visits) byId.set(v.id, v);
+
+  for (const v of input.visits) {
+    const e = entry(v.therapistId)[departmentOf(v)];
+    e.clinicSharePaise += v.clinicSharePaise;
+    e.postTaxPaise += v.postTaxPaise;
+  }
+  for (const m of attributionMovements(input)) {
+    const toVisit = byId.get(m.visitId);
+    const fromVisit = byId.get(m.fromVisitId ?? m.visitId) ?? toVisit;
+    if (!toVisit || !fromVisit) continue;
+    const to = entry(m.toTherapistId)[departmentOf(toVisit)];
+    const from = entry(m.fromTherapistId)[departmentOf(fromVisit)];
+    to.clinicSharePaise += m.clinicSharePaise;
+    to.postTaxPaise += m.postTaxPaise;
+    from.clinicSharePaise -= m.clinicSharePaise;
+    from.postTaxPaise -= m.postTaxPaise;
+    if (m.mechanism === 'package_attribution') {
+      to.packageClinicSharePaise += m.clinicSharePaise;
+      to.packagePostTaxPaise += m.postTaxPaise;
+      from.packageClinicSharePaise -= m.clinicSharePaise;
+      from.packagePostTaxPaise -= m.postTaxPaise;
+    }
+  }
+  return out;
+}
+
+export type DeliveryKind = 'visit' | 'package_session' | 'complimentary';
+
+export interface DeliveredCount {
+  /** Delivered visits, shared ones counted by the therapist's share (so 0.5 for half of a visit). */
+  count: number;
+  packageSessions: number;
+  complimentary: number;
+}
+
+/**
+ * Delivered visits per therapist and place, for a flat amount per visit. Counts deliveries, not bills: every
+ * package session counts once (the billing session included, and ₹0 ones), a ₹0 visit that is not a package
+ * session counts and is tallied as complimentary. A shared visit or session splits by the same share the pay base
+ * uses; a ₹0 shared visit has no money to split by, so it uses `sharedPct`, else 100% to the primary.
+ */
+export function deliveredVisitCounts(input: PayBaseInput): Map<UUID, Record<PayPlace, DeliveredCount>> {
+  const splitEnabled = input.splitEnabled ?? true;
+  const out = new Map<UUID, Record<PayPlace, DeliveredCount>>();
+  const entry = (id: UUID, place: PayPlace) => {
+    let e = out.get(id);
+    if (!e) {
+      e = { clinic: { count: 0, packageSessions: 0, complimentary: 0 }, home: { count: 0, packageSessions: 0, complimentary: 0 }, ward: { count: 0, packageSessions: 0, complimentary: 0 } };
+      out.set(id, e);
+    }
+    return e[place];
+  };
+  const attributable = new Set(attributablePackageGroupIds(input.visits));
+  for (const v of input.visits) {
+    const place = departmentOf(v);
+    const isPackage = Boolean(v.packageGroupId && attributable.has(v.packageGroupId));
+    const give = (id: UUID, share: number) => {
+      if (share <= 0) return;
+      const e = entry(id, place);
+      e.count += share;
+      if (isPackage) e.packageSessions += share;
+      else if (v.actualBillPaise <= 0) e.complimentary += share;
+    };
+    if (isPackage) {
+      const runner = packageSessionRunner(v, input.items, splitEnabled);
+      const part = splitEnabled ? sessionShareOf(input.items, v.id) : undefined;
+      if (part && part.therapistId !== runner) {
+        give(part.therapistId, part.pct / 100);
+        give(runner, 1 - part.pct / 100);
+      } else give(runner, 1);
+      continue;
+    }
+    const credits = effectiveCredits(v, input);
+    if (credits && v.actualBillPaise > 0) {
+      let rest = 1;
+      for (const [id, amount] of credits.byTherapist) {
+        if (id === v.therapistId) continue;
+        const share = amount / v.actualBillPaise;
+        give(id, share);
+        rest -= share;
+      }
+      give(v.therapistId, rest);
+      continue;
+    }
+    const pct = v.sharedTherapistId && v.sharedPct ? v.sharedPct / 100 : 0;
+    if (pct > 0) give(v.sharedTherapistId!, pct);
+    give(v.therapistId, 1 - pct);
+  }
+  return out;
+}
+
+export { PLACES as PAY_PLACES };
