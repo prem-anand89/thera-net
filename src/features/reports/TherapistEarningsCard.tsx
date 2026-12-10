@@ -8,6 +8,8 @@ import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { ruleInForce, type EarningsLine, type PayComponent, type TherapistPayRule } from '@/domain/therapistPay';
 import type { PayPlace } from '@/domain/payBase';
 import { toFriendlyMessage } from '@/lib/errors';
+import { askConfirm } from '@/lib/notify';
+import { clinicToday } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput, SectionCard } from '@/components/ui';
 
 const BASIS_LABEL = { clinic_share: 'clinic share', post_tax: 'after tax' } as const;
@@ -50,7 +52,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       <p className="text-sm text-[var(--muted)]">
         From each therapist's pay rule, on the clinic share or the amount after tax (never the gross bill). Not payroll: no deductions or tax.
       </p>
-      {rows && rows.length === 0 && <p className="mt-2 text-sm text-[var(--muted)]">No pay rules yet. Add one for a therapist below.</p>}
+      {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay rules yet. Add one for a therapist below.</p>}
       <div className="mt-3 space-y-3">
         {(rows ?? []).map((r) => (
           <div key={r.therapistId} className="rounded-md border border-[var(--border)] p-3" data-testid={`earnings-${r.therapistId}`}>
@@ -83,7 +85,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         ))}
       </div>
       <div className="mt-3">
-        {editing === null ? (
+        {editing === null || rules === undefined ? (
           <div className="flex items-center gap-2">
             <select className={`${inputCls} max-w-56`} aria-label="Add a pay rule for" value="" onChange={(e) => e.target.value && setEditing(e.target.value)}>
               <option value="">+ Add a pay rule for…</option>
@@ -146,7 +148,8 @@ function RuleEditor({
 }) {
   const clinic = useClinic();
   const places = clinicDepartments(clinic) as PayPlace[];
-  const [from, setFrom] = useState((current?.effectiveFrom ?? defaultFrom).slice(0, 7));
+  // Starts at the month on screen, never at the current rule's start: saving there would rewrite every month since.
+  const [from, setFrom] = useState(defaultFrom.slice(0, 7));
   const [salary, setSalary] = useState<Paise | null>(current?.monthlySalaryPaise ?? null);
   const [comps, setComps] = useState<Record<PayPlace, PayComponent>>({
     clinic: current?.components.clinic ?? blankComponent(),
@@ -156,8 +159,20 @@ function RuleEditor({
   const [error, setError] = useState<string | null>(null);
   const set = (p: PayPlace, c: PayComponent) => setComps({ ...comps, [p]: c });
 
+  const thisMonth = clinicToday(clinic).slice(0, 7);
+  const monthWords = (ym: string) => `${monthName(Number(ym.slice(5, 7)))} ${ym.slice(0, 4)}`;
+
   async function save() {
     setError(null);
+    const replaces = rules.find((r) => r.effectiveFrom.slice(0, 7) === from);
+    if (from < thisMonth || replaces) {
+      const ok = await askConfirm({
+        title: from < thisMonth ? `Change pay from ${monthWords(from)}?` : `Replace the rule from ${monthWords(from)}?`,
+        message: `${replaces ? `This replaces ${name}'s rule that starts in ${monthWords(from)}. ` : ''}Earnings from ${monthWords(from)} onward are worked out again${from < thisMonth ? ', including months that may already be paid' : ''}.`,
+        confirmLabel: 'Save rule',
+      });
+      if (!ok) return;
+    }
     try {
       await therapistPayService.saveRule({ clinicId, therapistId, effectiveFrom: `${from}-01`, monthlySalaryPaise: salary && salary > 0 ? salary : null, components: comps });
       onDone();
@@ -166,6 +181,13 @@ function RuleEditor({
     }
   }
   async function remove(r: TherapistPayRule) {
+    const ok = await askConfirm({
+      title: `Remove the rule from ${monthWords(r.effectiveFrom.slice(0, 7))}?`,
+      message: `Earnings from ${monthWords(r.effectiveFrom.slice(0, 7))} are worked out again under the rule before it, or with no rule.`,
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
     try { await therapistPayService.removeRule(r); } catch (e) { setError(toFriendlyMessage(e)); }
   }
 

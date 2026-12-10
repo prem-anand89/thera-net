@@ -274,8 +274,12 @@ export function createVisitService(repos: Repos) {
         return;
       }
       pool.splice(pool.indexOf(old), 1);
+      // A saved line keeps its price. Only for a package line does ₹0-ness matter: it tells the billing line from a
+      // continuation session. A one-visit line whose place price became (or stopped being) ₹0 keeps its snapshot,
+      // as Edit visit shows it, so the bill and its lines never disagree.
       const sameSnapshot =
-        old.isPackageLine === fresh.isPackageLine && (old.pricePaise === 0) === (fresh.pricePaise === 0);
+        old.isPackageLine === fresh.isPackageLine &&
+        (!fresh.isPackageLine || (old.pricePaise === 0) === (fresh.pricePaise === 0));
       const sessionShareFields = sp.sessionShare
         ? { sessionShareTherapistId: sp.sessionShare.therapistId, sessionSharePct: sp.sessionShare.pct }
         : old.sessionShareTherapistId

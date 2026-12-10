@@ -700,6 +700,23 @@ describe('visitService: price by place', () => {
     const { visit } = await svc.updateLines(v.id, [{ serviceCatalogId: 'svc-consult' }, { serviceCatalogId: 'svc-consult' }]);
     expect(visit.catalogPricePaise).toBe(rs(800) + rs(1200));
   });
+
+  it('a saved one-visit line keeps its price when the place price later becomes ₹0 (and back)', async () => {
+    const fake = makeFakeRepos();
+    const svc = createVisitService(fake.repos);
+    const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
+    const v = await svc.create({ ...base, location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    consult.homePricePaise = 0;
+    const { visit } = await svc.updateLines(v.id, [{ serviceCatalogId: 'svc-consult', assistingTherapistId: 'th-aish' }], { actualBillPaise: rs(800) });
+    expect(visit.catalogPricePaise).toBe(rs(800));
+    expect(visit.adjustmentPaise).toBe(0);
+
+    const free = await svc.create({ ...base, visitDate: '2026-05-12', location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
+    expect(free.catalogPricePaise).toBe(0);
+    consult.homePricePaise = rs(500);
+    const after = await svc.updateLines(free.id, [{ serviceCatalogId: 'svc-consult', assistingTherapistId: 'th-aish' }], { actualBillPaise: 0 });
+    expect(after.visit.catalogPricePaise).toBe(0);
+  });
 });
 
 describe('patientService MRNO fallback', () => {

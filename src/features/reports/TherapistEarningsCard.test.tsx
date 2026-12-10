@@ -17,6 +17,9 @@ vi.mock('dexie-react-hooks', () => ({
 }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', careLocations: ['clinic', 'home'] }) }));
 
+const askConfirm = vi.fn(async (_o: unknown) => true);
+vi.mock('@/lib/notify', () => ({ askConfirm: (o: unknown) => askConfirm(o) }));
+
 const saveRule = vi.fn(async (r: unknown) => r);
 const earnings = vi.fn(async () => [
   {
@@ -53,11 +56,23 @@ describe('TherapistEarningsCard', () => {
     fireEvent.change(screen.getByLabelText('Home percent'), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
     await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
+    // May 2026 is before this month: the admin is asked first, since paid months may change.
+    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Change pay from May 2026?' }));
     expect(saveRule.mock.calls[0][0]).toMatchObject({
       therapistId: 't1',
       effectiveFrom: '2026-05-01',
       components: { home: { kind: 'percent', basis: 'post_tax', pct: 35 }, clinic: { kind: 'covered' } },
     });
+  });
+
+  it('saves nothing when the admin cancels the change to a past month', async () => {
+    askConfirm.mockResolvedValueOnce(false);
+    saveRule.mockClear();
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay rule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalled());
+    expect(saveRule).not.toHaveBeenCalled();
   });
 });
 

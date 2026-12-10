@@ -1098,6 +1098,18 @@ export function NewVisitPage() {
     setAdjustmentReason('');
   }
 
+  // Switching OP / Home / ward re-prices the rows (`priceAt`): the same rule as a row edit, so a ₹ discount that no
+  // longer fits the new subtotal is dropped rather than silently making the bill ₹0.
+  const pricedDeptRef = useRef(visitDept);
+  useEffect(() => {
+    if (pricedDeptRef.current === visitDept) return;
+    pricedDeptRef.current = visitDept;
+    const subtotal = draftSubtotalPaise(rows, catalogItems, visitDept);
+    if (!adjustmentSurvives(subtotal, adjustmentMode, adjustmentValueType, adjustmentValue)) resetBillAdjustment();
+    // Only a change of place should run this; rows and the adjustment have their own checks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visitDept]);
+
   /** Row edits keep the discount; it is dropped only when a ₹ discount no longer fits the new subtotal. */
   function changeRows(next: DraftLine[]) {
     setRows(next);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { attributionMovements, payBaseByTherapist, type PayBaseInput } from './payBase';
+import { attributionMovements, deliveredVisitCounts, payBaseByTherapist, payBaseByTherapistAndPlace, type PayBaseInput } from './payBase';
+import { therapistEarnings, type TherapistPayRule } from './therapistPay';
 import type { UUID, Visit, VisitCredit, VisitItem } from './types';
 import { roundToRupeeHalfUp, rupeesToPaise as rs } from './money';
 
@@ -502,5 +503,53 @@ describe('a helper given part of a package session', () => {
     const movements = attributionMovements(input(all, all, { items: itemsFor('ht', { assistingTherapistId: AISH }), credits: credits('ht') }));
     expect(movements).toHaveLength(1);
     expect(movements[0]).toMatchObject({ toTherapistId: AISH, postTaxPaise: rs(675) });
+  });
+});
+
+describe('pay base by place and delivered visits (therapist pay)', () => {
+  it('a package billed at OP and run at home by a colleague: credit at home, debit at OP, places add up to the total', () => {
+    const all = package3('pp', { therapistId: AISH, location: 'home' }, { therapistId: RAVI });
+    const ward = visit({ id: 'w1', admissionId: 'adm-1', sharedTherapistId: AISH, sharedPct: 50 });
+    const inp = input([...all, ward], [...all, ward]);
+    const byPlace = payBaseByTherapistAndPlace(inp);
+    const combined = payBaseByTherapist(inp);
+    for (const [id, places] of byPlace) {
+      const sum = places.clinic.postTaxPaise + places.home.postTaxPaise + places.ward.postTaxPaise;
+      expect(sum).toBe(combined.get(id)!.postTaxPaise);
+      const clinicSum = places.clinic.clinicSharePaise + places.home.clinicSharePaise + places.ward.clinicSharePaise;
+      expect(clinicSum).toBe(combined.get(id)!.clinicSharePaise);
+    }
+    expect(byPlace.get(AISH)!.home).toMatchObject({ clinicSharePaise: rs(750), packageClinicSharePaise: rs(750) });
+    expect(byPlace.get(PREM)!.clinic.packageClinicSharePaise).toBe(-rs(1500));
+    expect(byPlace.get(PREM)!.home.clinicSharePaise).toBe(0);
+    expect(byPlace.get(AISH)!.ward.postTaxPaise).toBe(roundToRupeeHalfUp(rs(3645) / 2));
+  });
+
+  it('a % at OP: own base apart from the package part, which is its own negative line (no double count)', () => {
+    const all = package3('pq', { therapistId: AISH }, {});
+    const places = payBaseByTherapistAndPlace(input(all, all)).get(PREM)!;
+    const rule: TherapistPayRule = {
+      id: 'r', clinicId: 'c', therapistId: PREM, effectiveFrom: '2026-01-01', monthlySalaryPaise: null, deleted: false, updatedAt: '',
+      components: { clinic: { kind: 'percent', basis: 'clinic_share', pct: 50 }, home: { kind: 'covered' }, ward: { kind: 'covered' } },
+    };
+    const e = therapistEarnings(PREM, rule, places, undefined);
+    expect(e.lines).toEqual([
+      expect.objectContaining({ kind: 'percent', basePaise: rs(2250), amountPaise: rs(1125) }),
+      expect.objectContaining({ kind: 'package_adjustment', basePaise: -rs(750), amountPaise: -rs(375) }),
+    ]);
+    expect(e.totalPaise).toBe(roundToRupeeHalfUp((places.clinic.clinicSharePaise * 50) / 100));
+  });
+
+  it('delivered visits: every package session once (billing one included), a helper by their share', () => {
+    const all = package3('pr', { therapistId: AISH }, {});
+    const items = [
+      item('pr-1', { pricePaise: rs(3000), isPackageLine: true }),
+      item('pr-2', { pricePaise: 0, isPackageLine: true, assistingTherapistId: AISH, sessionShareTherapistId: RAVI, sessionSharePct: 30 }),
+      item('pr-3', { pricePaise: 0, isPackageLine: true }),
+    ];
+    const counts = deliveredVisitCounts(input(all, all, { items }));
+    expect(counts.get(PREM)!.clinic).toMatchObject({ count: 2, packageSessions: 2, complimentary: 0 });
+    expect(counts.get(AISH)!.clinic.count).toBeCloseTo(0.7);
+    expect(counts.get(RAVI)!.clinic.count).toBeCloseTo(0.3);
   });
 });

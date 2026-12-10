@@ -18,6 +18,9 @@ export function cleanPlaceSplits(value: PlaceSplits | null | undefined): PlaceSp
   return Object.keys(out).length ? out : null;
 }
 
+/** A typed % kept inside 0–100 (blank or not a number = 0), so a place rule can never give out more than the bill. */
+const pct0to100 = (text: string) => Math.min(100, Math.max(0, Number(text) || 0));
+
 export function PlaceSplitFields({
   places,
   value,
@@ -82,7 +85,7 @@ export function PlaceSplitFields({
                     max={100}
                     className={inputCls}
                     value={own.clinicSplitPct}
-                    onChange={(e) => setRule(place, { ...own, clinicSplitPct: Number(e.target.value) })}
+                    onChange={(e) => setRule(place, { ...own, clinicSplitPct: pct0to100(e.target.value) })}
                   />
                 </Field>
                 <Field label="Tax / TDS % (optional)" htmlFor={`place-split-${place}-tax`}>
@@ -94,7 +97,7 @@ export function PlaceSplitFields({
                     className={inputCls}
                     placeholder="0"
                     value={own.taxPct ?? ''}
-                    onChange={(e) => setRule(place, { ...own, taxPct: e.target.value === '' ? 0 : Number(e.target.value) })}
+                    onChange={(e) => setRule(place, { ...own, taxPct: pct0to100(e.target.value) })}
                   />
                 </Field>
                 {own.taxPct > 0 && (
