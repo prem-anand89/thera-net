@@ -9,7 +9,7 @@ import {
   applyConfirmation, OVERRIDE_REASONS, proceededAnyway, type ConfirmInput, type OverrideKind,
 } from '@/domain/sports/overrides';
 import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
-import { canStartPhaseCheck, startPhaseCheck } from '@/domain/sports/phaseCheck';
+import { canCancelPhaseCheck, canStartPhaseCheck, cancelPhaseCheck, checkCanMoveForward, startPhaseCheck } from '@/domain/sports/phaseCheck';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -215,7 +215,18 @@ export function ConditionCard({
       {line && <p data-testid="condition-summary" className="mt-2 text-sm text-[var(--ink)]">{line.text}</p>}
       {payload.phaseCheck && (
         <p data-testid="phase-check-banner" className="mt-2 rounded-lg bg-[var(--teal-mist)] px-3 py-2 text-sm text-[var(--ink)]">
-          <span className="font-semibold">Phase check</span> · started at phase {payload.phaseCheck.phase} on {formatDateDMY(payload.phaseCheck.startedOn)}. A carried Chief complaint and History are marked Still the same; red flags are asked fresh. Confirm the phase here.
+          <span className="font-semibold">Phase check</span> · started at phase {payload.phaseCheck.phase} on {formatDateDMY(payload.phaseCheck.startedOn)}.{' '}
+          {pathway.phase !== payload.phaseCheck.phase
+            ? `Now in phase ${pathway.phase}; one phase move per check.`
+            : 'A carried Chief complaint and History are marked Still the same; red flags are asked fresh. Confirm the phase here.'}
+          {!readOnly && canCancelPhaseCheck(payload) && (
+            <>
+              {' '}
+              <Button type="button" data-testid="cancel-phase-check" className="min-h-11 px-1 font-semibold text-[var(--teal-strong)] underline" onClick={() => onChange((prev) => cancelPhaseCheck(prev))}>
+                Cancel check
+              </Button>
+            </>
+          )}
         </p>
       )}
       {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong)]">Proceeding past a paused hurdle (reason saved).</p>}
@@ -232,7 +243,7 @@ export function ConditionCard({
               Start phase check
             </Button>
           )}
-          {inCheck && canAdvance && (
+          {checkCanMoveForward(payload) && canAdvance && (
             <Button type="button" data-testid="advance-phase" className={actionBtn} onClick={() => confirm({ kind: 'phase_change' })}>
               {pathway.phase === 0 ? 'Surgery done: move to phase 1' : `All gates met: move to phase ${nextPhase}`}
             </Button>

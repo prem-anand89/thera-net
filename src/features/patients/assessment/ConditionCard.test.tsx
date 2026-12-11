@@ -61,12 +61,28 @@ describe('ConditionCard phase check', () => {
     render(<H />);
     fireEvent.click(screen.getByTestId('start-phase-check'));
     expect(started).toBe(1);
-    expect(seen.phaseCheck).toEqual({ phase: 3, startedOn: '2026-12-10', by: 'AK' });
+    expect(seen.phaseCheck).toMatchObject({ phase: 3, startedOn: '2026-12-10', by: 'AK' });
     expect(seen.chiefComplaintCarried?.confirmed).toBe(true);
     expect(seen.historyCarried?.confirmed).toBe(true);
     expect(screen.queryByTestId('start-phase-check')).toBeNull();
     expect(screen.getByTestId('phase-check-banner').textContent).toContain('started at phase 3 on 10/12/26');
     expect(screen.getByTestId('tick-gate')).toBeTruthy();
+  });
+  it('Cancel check undoes a mistaken start', () => {
+    const p = payloadWith(record(), false);
+    p.chiefComplaintCarried = { from: '2026-11-20', confirmed: false };
+    let seen: AssessmentPayloadV14 = p;
+    function H() {
+      const [x, setX] = useState(p);
+      seen = x;
+      return <ConditionCard payload={x} onChange={(u) => setX(u)} readOnly={false} today="2026-12-10" by="AK" />;
+    }
+    render(<H />);
+    fireEvent.click(screen.getByTestId('start-phase-check'));
+    fireEvent.click(screen.getByTestId('cancel-phase-check'));
+    expect(seen.phaseCheck).toBeUndefined();
+    expect(seen.chiefComplaintCarried?.confirmed).toBe(false);
+    expect(screen.getByTestId('start-phase-check')).toBeTruthy();
   });
   it('is not offered for a read-only note, in Prevention, or after leaving', () => {
     render(<Harness initial={payloadWith(record(), false)} readOnly />);
@@ -208,6 +224,9 @@ describe('ConditionCard', () => {
     render(<Harness initial={payloadWith(record({ phase: 0, status: 'planned_surgery' }))} />);
     fireEvent.click(screen.getByRole('button', { name: 'Surgery done: move to phase 1' }));
     expect(saved().phase).toBe(1);
+    // One move per check, and nothing left to cancel once a phase was confirmed.
+    expect(screen.getByTestId('phase-check-banner').textContent).toContain('Now in phase 1; one phase move per check.');
+    expect(screen.queryByTestId('cancel-phase-check')).toBeNull();
     cleanup();
     render(<Harness initial={payloadWith(record({ phase: 0, status: 'paused', surgeryDate: '2027-01-20' }))} />);
     expect(screen.queryByTestId('advance-phase')).toBeNull();
