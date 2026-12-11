@@ -41,6 +41,22 @@ describe('ConditionCard joined mid-rehab', () => {
     expect(screen.getByTestId('phase-step-2').textContent).toContain('not seen here');
     expect(screen.getByTestId('condition-joined').textContent).toContain('Joined at phase 3 on 01/12/26');
   });
+  it('lists outside results and can remove one without touching the other rows', () => {
+    const p = payloadWith(record({ events: [{ type: 'joined', date: '2026-12-01', phase: 3 }] }));
+    p.objective.tests = [
+      { measureId: 'acl.hop.single', unit: 'cm', right: { trials: [150] } },
+      { measureId: 'acl.hop.single', unit: 'cm', source: 'external', date: '2026-11-20', right: { value: 140 }, left: { value: 160 } },
+    ];
+    function H() {
+      const [x, setX] = useState(p);
+      return (<><ConditionCard payload={x} onChange={(u) => setX(u)} readOnly={false} today="2026-12-10" by="AK" /><pre data-testid="tests-json">{JSON.stringify(x.objective.tests ?? null)}</pre></>);
+    }
+    render(<H />);
+    expect(screen.getByTestId('condition-outside').textContent).toContain('Single hop for distance · 20/11/26 · R 140 · L 160 cm · external');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove outside Single hop for distance result' }));
+    expect(screen.queryByTestId('condition-outside')).toBeNull();
+    expect(JSON.parse(screen.getByTestId('tests-json').textContent!)).toEqual([{ measureId: 'acl.hop.single', unit: 'cm', right: { trials: [150] } }]);
+  });
   it('shows nothing extra when the pathway began here', () => {
     render(<Harness initial={payloadWith(record())} />);
     expect(screen.queryByTestId('condition-joined')).toBeNull();

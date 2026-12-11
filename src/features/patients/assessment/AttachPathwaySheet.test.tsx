@@ -107,10 +107,14 @@ describe('AttachPathwaySheet', () => {
     // A full date is needed: month-only keeps Add disabled.
     fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Month"]')!, { target: { value: '11' } });
     fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Year"]')!, { target: { value: '2026' } });
-    fireEvent.change(screen.getByLabelText('Right'), { target: { value: '140' } });
+    fireEvent.change(screen.getByLabelText('Right (cm)'), { target: { value: '140' } });
     expect((screen.getByRole('button', { name: 'Add result' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Day"]')!, { target: { value: '20' } });
-    fireEvent.change(screen.getByLabelText('Left'), { target: { value: '160' } });
+    fireEvent.change(screen.getByLabelText('Left (cm)'), { target: { value: '160' } });
+    fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Year"]')!, { target: { value: '2027' } });
+    expect(screen.getByRole('alert').textContent).toContain('after today');
+    expect((screen.getByRole('button', { name: 'Add result' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Year"]')!, { target: { value: '2026' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add result' }));
     expect(within(screen.getByTestId('outside-results')).getByRole('list').textContent).toContain('Single hop for distance · 20/11/26 · R 140 · L 160');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));

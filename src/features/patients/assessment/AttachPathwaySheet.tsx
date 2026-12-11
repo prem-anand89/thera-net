@@ -4,7 +4,7 @@ import { Field, inputCls, SheetDialog } from '@/components/ui';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { patientAge } from '@/domain/athleteProfile';
 import { ACL_TEMPLATE_V1, resolveTemplate } from '@/domain/sports/aclTemplate';
-import { EXTERNAL_MEASURE_IDS, externalMeasureName, externalRow, markJoined, type ExternalResultInput } from '@/domain/sports/join';
+import { EXTERNAL_MEASURE_IDS, externalMeasureName, externalMeasureUnit, externalRow, markJoined, type ExternalResultInput } from '@/domain/sports/join';
 import { defaultStatus, suggestedStartPhase, type PathwayRecord } from '@/domain/sports/pathway';
 import { parseSurgeryDate, weeksSinceSurgery } from '@/domain/sports/time';
 import type { Graft, OtherProcedure, PathwayKind, PathwayStatus, PhaseNumber, Side, TestRow } from '@/domain/sports/types';
@@ -247,7 +247,7 @@ function when(date: string, today: string): string | null {
 }
 
 /** Results typed in from another clinic's report (spec 6.9). Each becomes an external test row with its own date. */
-function OutsideResults({ rows, onChange }: { rows: ExternalResultInput[]; onChange: (rows: ExternalResultInput[]) => void }) {
+function OutsideResults({ rows, onChange, today }: { rows: ExternalResultInput[]; onChange: (rows: ExternalResultInput[]) => void; today: string }) {
   const [measureId, setMeasureId] = useState<string>(EXTERNAL_MEASURE_IDS[0]);
   const [date, setDate] = useState('');
   const [dateKey, setDateKey] = useState(0);
@@ -255,7 +255,10 @@ function OutsideResults({ rows, onChange }: { rows: ExternalResultInput[]; onCha
   const [left, setLeft] = useState('');
   const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
   const draft: ExternalResultInput = { measureId, date, right: num(right), left: num(left) };
-  const valid = externalRow(draft) !== null;
+  const valid = externalRow(draft, today) !== null;
+  const unit = externalMeasureUnit(measureId);
+  const badNumber = [right, left].some((v) => v.trim() !== '' && !(Number.isFinite(Number(v)) && Number(v) >= 0));
+  const future = /^\d{4}-\d{2}-\d{2}$/.test(date) && date > today;
   function add() {
     if (!valid) return;
     onChange([...rows, draft]);
@@ -287,14 +290,17 @@ function OutsideResults({ rows, onChange }: { rows: ExternalResultInput[]; onCha
         </select>
       </Field>
       <SurgeryDateField key={dateKey} label="Test date" value={date} onChange={setDate} />
+      {future && <p role="alert" className="text-xs text-[var(--rust-text)]">The test date is after today</p>}
       <div className="flex gap-2">
-        <Field label="Right" htmlFor="outside-right">
+        <Field label={`Right (${unit})`} htmlFor="outside-right">
           <input id="outside-right" inputMode="decimal" autoComplete="off" className={inputCls} value={right} onChange={(e) => setRight(e.target.value)} />
         </Field>
-        <Field label="Left" htmlFor="outside-left">
+        <Field label={`Left (${unit})`} htmlFor="outside-left">
           <input id="outside-left" inputMode="decimal" autoComplete="off" className={inputCls} value={left} onChange={(e) => setLeft(e.target.value)} />
         </Field>
       </div>
+      {badNumber && <p role="alert" className="text-xs text-[var(--rust-text)]">Type plain numbers, e.g. 145 or 145.5</p>}
+      <p className="text-hint text-[var(--muted)]">{`Values in ${unit}, as the Battery records them. Convert first if the report used another unit.`}</p>
       <Button type="button" className="btn btn-secondary min-h-11" disabled={!valid} onClick={add}>
         Add result
       </Button>
@@ -401,7 +407,7 @@ function SheetBody({
       events: existing?.events ?? [],
     };
     const out = joined ? markJoined(record, today) : record;
-    const rows = joined ? outside.map(externalRow).filter((r): r is TestRow => r !== null) : [];
+    const rows = joined ? outside.map((r) => externalRow(r, today)).filter((r): r is TestRow => r !== null) : [];
     onConfirm(out, rows.length ? rows : undefined);
   }
 
@@ -582,7 +588,7 @@ function SheetBody({
           {joined && (
             <div className="mt-3">
               <h3 className="mb-1.5 text-label font-semibold text-[var(--muted)]">Outside results (optional)</h3>
-              <OutsideResults rows={outside} onChange={setOutside} />
+              <OutsideResults rows={outside} onChange={setOutside} today={today} />
             </div>
           )}
           <p className="mt-2 text-xs text-[var(--muted)]">Graft cautions and questionnaires come later.</p>

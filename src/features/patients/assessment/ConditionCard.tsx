@@ -8,7 +8,7 @@ import type { EpisodeNote } from '@/domain/sports/episode';
 import {
   applyConfirmation, OVERRIDE_REASONS, proceededAnyway, type ConfirmInput, type OverrideKind,
 } from '@/domain/sports/overrides';
-import { joinedAtPhase, joinedOn } from '@/domain/sports/join';
+import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -117,6 +117,20 @@ export function ConditionCard({
   const nextPhase = (pathway.phase + 1) as PhaseNumber;
   const joinedAt = joinedAtPhase(pathway);
   const joinDate = joinedOn(pathway);
+  const outside = (payload.objective.tests ?? []).filter(isExternalRow);
+  const sideText = (e: { value?: number; trials?: number[] } | undefined) => e?.value ?? e?.trials?.[0] ?? '–';
+
+  /** Remove the n-th outside result (the Battery never shows them, so this is the only place to correct one). */
+  function removeOutside(n: number) {
+    onChange((prev) => {
+      let seen = -1;
+      const tests = (prev.objective.tests ?? []).filter((r) => !(isExternalRow(r) && ++seen === n));
+      const objective = { ...prev.objective };
+      if (tests.length) objective.tests = tests;
+      else delete objective.tests;
+      return { ...prev, objective };
+    });
+  }
 
   return (
     <section data-testid="condition-card" className="mb-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
@@ -172,8 +186,27 @@ export function ConditionCard({
 
       {joinedAt !== undefined && (
         <p data-testid="condition-joined" className="mt-2 text-sm text-[var(--muted)]">
-          Joined at phase {joinedAt}{joinDate ? ` on ${formatDateDMY(joinDate)}` : ''}. Earlier phases were not seen at this clinic, so with no pre-op baseline the legs are compared with each other only.
+          Joined at phase {joinedAt}{joinDate ? ` on ${formatDateDMY(joinDate)}` : ''}. Earlier phases were not seen at this clinic.
         </p>
+      )}
+      {outside.length > 0 && (
+        <div data-testid="condition-outside" className="mt-2">
+          <p className="text-sm font-semibold text-[var(--ink)]">Outside results</p>
+          <ul className="mt-1 space-y-1">
+            {outside.map((r, i) => (
+              <li key={`${r.measureId}-${r.date ?? ''}-${i}`} className="flex min-h-11 items-center justify-between gap-2 text-sm text-[var(--ink)]">
+                <span>
+                  {externalMeasureName(r.measureId)}{r.date ? ` · ${formatDateDMY(r.date)}` : ''} · R {sideText(r.right)} · L {sideText(r.left)}{r.unit ? ` ${r.unit}` : ''} · external
+                </span>
+                {!readOnly && (
+                  <Button type="button" aria-label={`Remove outside ${externalMeasureName(r.measureId)} result`} className="min-h-11 px-2 text-[var(--rust)] underline" onClick={() => removeOutside(i)}>
+                    Remove
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {line && <p data-testid="condition-summary" className="mt-2 text-sm text-[var(--ink)]">{line.text}</p>}
       {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong)]">Proceeding past a paused hurdle (reason saved).</p>}

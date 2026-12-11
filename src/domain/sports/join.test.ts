@@ -23,6 +23,10 @@ describe('externalRow', () => {
     expect(externalRow({ measureId: 'acl.hop.single', date: '2026-11-20' })).toBeNull();
     expect(externalRow({ measureId: 'acl.hop.single', date: '2026-11-20', right: -3 })).toBeNull();
   });
+  it('refuses a date after today (the newest reading wins in the gates)', () => {
+    expect(externalRow({ measureId: 'acl.hop.single', date: '2027-11-20', right: 1 }, '2026-12-10')).toBeNull();
+    expect(externalRow({ measureId: 'acl.hop.single', date: '2026-12-10', right: 1 }, '2026-12-10')).not.toBeNull();
+  });
   it('keeps one side when only one was reported', () => {
     expect(externalRow({ measureId: 'strength.quad', date: '2026-11-20', left: 300 })).toMatchObject({ left: { value: 300 } });
     expect(externalRow({ measureId: 'strength.quad', date: '2026-11-20', left: 300 })!.right).toBeUndefined();

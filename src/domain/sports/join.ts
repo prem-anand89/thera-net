@@ -31,12 +31,21 @@ export function externalMeasureName(measureId: string): string {
   return measureDef(measureId)?.name ?? measureId;
 }
 
+export function externalMeasureUnit(measureId: string): string {
+  return measureDef(measureId)?.unit ?? '';
+}
+
 const FULL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** One outside result as a test row. Null when the test is unknown, the date is not a full real date, or no side has a number. */
-export function externalRow(i: ExternalResultInput): TestRow | null {
+/**
+ * One outside result as a test row. Null when the test is unknown, the date is not a full real date, the date is after
+ * `today` (the newest reading wins in the gates, so a mistyped future date would hide every real test), or no side has
+ * a number.
+ */
+export function externalRow(i: ExternalResultInput, today?: string): TestRow | null {
   const def = measureDef(i.measureId);
   if (!def || !FULL_DATE.test(i.date) || !parseSurgeryDate(i.date)) return null;
+  if (today && i.date > today) return null;
   const ok = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   if (!ok(i.right) && !ok(i.left)) return null;
   return {
