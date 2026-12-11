@@ -189,6 +189,18 @@ export interface TherapistPayRuleRepo {
   put(rule: TherapistPayRule): Promise<void>;
 }
 
+import type { LockLineInput, PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
+
+/** Month lock, adjustments and snapshots: server-only like the other pay data. */
+export interface PayMonthRepo {
+  listAdjustments(clinicId: UUID, year: number, month: number): Promise<PayAdjustment[]>;
+  putAdjustment(adjustment: PayAdjustment): Promise<void>;
+  getMonth(clinicId: UUID, year: number, month: number): Promise<PayMonthStatus | null>;
+  lines(clinicId: UUID, year: number, month: number): Promise<PayMonthLine[]>;
+  lock(clinicId: UUID, year: number, month: number, lines: LockLineInput[]): Promise<void>;
+  unlock(clinicId: UUID, year: number, month: number, reason: string): Promise<void>;
+}
+
 export interface TherapistPayPaymentRepo {
   listByPeriod(clinicId: UUID, year: number, month: number): Promise<TherapistPayPayment[]>;
   list(clinicId: UUID): Promise<TherapistPayPayment[]>;
@@ -367,6 +379,7 @@ export interface Repos {
   settlementPayments: SettlementPaymentRepo;
   therapistPayRules: TherapistPayRuleRepo;
   therapistPayPayments: TherapistPayPaymentRepo;
+  payMonths: PayMonthRepo;
   consultationNotes: ConsultationNoteRepo;
   patientModuleEnrollments: PatientModuleEnrollmentRepo;
   patientAdvances: PatientAdvanceRepo;

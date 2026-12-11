@@ -3,7 +3,7 @@ import { useClinic } from '@/app/clinicContext';
 import { formatAmount, type Paise } from '@/domain/money';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 import { monthName } from '@/domain/fiscalYear';
-import type { PayComponent, TherapistPayRule } from '@/domain/therapistPay';
+import { componentText, type PayComponent, type TherapistPayRule } from '@/domain/therapistPay';
 import type { PayPlace } from '@/domain/payBase';
 import { therapistPayService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -21,13 +21,6 @@ function addMonth(ym: string): string {
 }
 const monthWords = (ym: string) => `${monthName(Number(ym.slice(5, 7)))} ${ym.slice(0, 4)}`;
 const sameComponent = (a: PayComponent, b: PayComponent) => JSON.stringify(a) === JSON.stringify(b);
-
-/** A place's pay in a few words: "Included in fixed pay", "35% of net revenue", "₹300 per visit". */
-export function componentText(c: PayComponent): string {
-  if (c.kind === 'percent') return `${c.pct || 0}% of net revenue${c.basis === 'post_tax' ? ' after tax' : ''}`;
-  if (c.kind === 'per_visit') return `${formatAmount(c.amountPaise)} per visit`;
-  return 'Included in fixed pay';
-}
 
 /**
  * The pay plan sheet: start month, fixed pay, then variable pay by place. Places are collapsed rows (only the one

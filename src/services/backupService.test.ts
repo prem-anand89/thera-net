@@ -110,6 +110,7 @@ function makeFakeRepos() {
     },
     therapistPayRules: { list: async () => [], put: async () => undefined },
     therapistPayPayments: { list: async () => [], listByPeriod: async () => [], put: async () => undefined },
+    payMonths: { listAdjustments: async () => [], putAdjustment: async () => undefined, getMonth: async () => null, lines: async () => [], lock: async () => undefined, unlock: async () => undefined },
     consultationNotes: {
       listByClinic: async () => [...consultationNotes.values()],
       put: async (n: ConsultationNote) => void consultationNotes.set(n.id, n),

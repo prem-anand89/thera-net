@@ -1,5 +1,5 @@
 import { db, type SyncedTable } from '@/lib/db';
-import { remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
+import { remotePayMonths, remoteTherapistPayPayments, remoteTherapistPayRules } from './payRemote';
 import { listPendingLinks, withPendingLinks } from '@/sync/pendingLinks';
 import type {
   UserSeenMarker,
@@ -384,6 +384,7 @@ const settlements: SettlementRepo = {
 // Therapist pay is server-only: see ./payRemote.
 const therapistPayRules = remoteTherapistPayRules;
 const therapistPayPayments = remoteTherapistPayPayments;
+const payMonths = remotePayMonths;
 
 const settlementPayments: SettlementPaymentRepo = {
   listByPeriod: (clinicId, year, month) =>
@@ -624,6 +625,7 @@ export const repos: Repos = {
   settlementPayments,
   therapistPayRules,
   therapistPayPayments,
+  payMonths,
   consultationNotes,
   patientModuleEnrollments,
   patientAdvances,

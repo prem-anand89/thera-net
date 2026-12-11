@@ -1,5 +1,6 @@
 import type { Paise } from './money';
-import { roundToRupeeHalfUp } from './money';
+import { formatAmount, roundToRupeeHalfUp } from './money';
+import { DEPARTMENT_LABELS } from './departments';
 import type { UUID } from './types';
 import type { DeliveredCount, PayPlace, PlaceBase } from './payBase';
 import { PAY_PLACES } from './payBase';
@@ -115,4 +116,22 @@ export function therapistEarnings(
     }
   }
   return { therapistId, hasRule: true, lines, totalPaise: lines.reduce((s, l) => s + l.amountPaise, 0) };
+}
+
+/** A place's pay in a few words: "Included in fixed pay", "35% of net revenue", "₹300 per visit". */
+export function componentText(c: PayComponent): string {
+  if (c.kind === 'percent') return `${c.pct || 0}% of net revenue${c.basis === 'post_tax' ? ' after tax' : ''}`;
+  if (c.kind === 'per_visit') return `${formatAmount(c.amountPaise)} per visit`;
+  return 'Included in fixed pay';
+}
+
+/** A whole pay plan in one line, kept on a payslip: "₹30,000 fixed pay + 35% of net revenue at Home". */
+export function ruleText(rule: TherapistPayRule, places: PayPlace[]): string {
+  const parts: string[] = [];
+  if (rule.monthlySalaryPaise && rule.monthlySalaryPaise > 0) parts.push(`${formatAmount(rule.monthlySalaryPaise)} fixed pay`);
+  for (const p of places) {
+    const c = rule.components[p] ?? DEFAULT_COMPONENT;
+    if (c.kind !== 'covered') parts.push(`${componentText(c)} at ${DEPARTMENT_LABELS[p]}`);
+  }
+  return parts.length ? parts.join(' + ') : 'No pay';
 }

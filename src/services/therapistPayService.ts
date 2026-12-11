@@ -1,8 +1,10 @@
 import { monthDateRange } from '@/domain/fiscalYear';
 import type { Paise } from '@/domain/money';
 import { deliveredVisitCounts, payBaseByTherapistAndPlace } from '@/domain/payBase';
+import { payTotals, type AdjustmentLine, type LockLineInput, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
 import {
   isMonthStart,
+  ruleText,
   ruleInForce,
   therapistEarnings,
   type PayComponent,
@@ -21,10 +23,22 @@ export interface RuleInput {
   components: TherapistPayRule['components'];
 }
 
+/** `totalPaise` is net pay (earnings lines + bonuses − deductions); `duePaise` is net pay less payments. */
 export interface TherapistPayRow extends TherapistEarnings {
   name: string;
   paidPaise: Paise;
   duePaise: Paise;
+  adjustments: AdjustmentLine[];
+  deductionsPaise: Paise;
+  /** True when the figures come from the month's locked snapshot. */
+  locked: boolean;
+}
+
+export interface LockDiff {
+  therapistId: UUID;
+  name: string;
+  /** Live net pay minus the saved net pay: above 0 means the therapist would now be paid more. */
+  deltaPaise: number;
 }
 
 function validateComponent(c: PayComponent): string | null {
@@ -104,38 +118,162 @@ export function createTherapistPayService(repos: Repos) {
       await repos.therapistPayPayments.put({ ...payment, deleted: true, updatedAt: new Date().toISOString() });
     },
 
+    /** Adjustments of one month (a locked month's are frozen by the server). */
+    listAdjustments(clinicId: UUID, year: number, month: number): Promise<PayAdjustment[]> {
+      return repos.payMonths.listAdjustments(clinicId, year, month);
+    },
+
+    async addAdjustment(
+      clinicId: UUID,
+      therapistId: UUID,
+      year: number,
+      month: number,
+      input: { kind: PayAdjustmentKind; amountPaise: Paise; note: string | null }
+    ): Promise<PayAdjustment> {
+      if (!(input.amountPaise > 0)) throw new Error('Enter an amount above 0.');
+      const adjustment: PayAdjustment = {
+        id: crypto.randomUUID(),
+        clinicId,
+        therapistId,
+        year,
+        month,
+        kind: input.kind,
+        amountPaise: input.amountPaise,
+        note: input.note?.trim() || null,
+        deleted: false,
+        updatedAt: new Date().toISOString(),
+      };
+      await repos.payMonths.putAdjustment(adjustment);
+      return adjustment;
+    },
+
+    async removeAdjustment(a: PayAdjustment): Promise<void> {
+      await repos.payMonths.putAdjustment({ ...a, deleted: true, updatedAt: new Date().toISOString() });
+    },
+
+    monthStatus(clinicId: UUID, year: number, month: number): Promise<PayMonthStatus | null> {
+      return repos.payMonths.getMonth(clinicId, year, month);
+    },
+
     /**
-     * Every therapist's earnings for a month: the rule in force for that month applied to the pay base by place
-     * and the delivered-visit counts (both from `domain/payBase`, the same figures the Monthly statement uses),
-     * less what has been paid. A therapist with a rule, a visit or a payment gets a row.
+     * Every therapist's pay for a month. A locked month reads its saved snapshot (the lock is the record); an open
+     * one is worked out from the pay plans and this device's visits. Payments are always read live.
      */
     async earnings(clinicId: UUID, year: number, month: number): Promise<TherapistPayRow[]> {
-      const { from, to } = monthDateRange({ year, month });
-      const [visits, therapists, rules, payments] = await Promise.all([
-        repos.visits.list({ clinicId, from, to }),
-        repos.therapists.list(clinicId, true),
-        repos.therapistPayRules.list(clinicId),
-        repos.therapistPayPayments.listByPeriod(clinicId, year, month),
-      ]);
-      const input = await loadPayBaseInput(clinicId, visits, from, to, repos);
-      const places = payBaseByTherapistAndPlace(input);
-      const delivered = deliveredVisitCounts(input);
-      const paid = new Map<UUID, Paise>();
-      for (const p of payments) paid.set(p.therapistId, ((paid.get(p.therapistId) ?? 0) + p.amountPaise) as Paise);
-      const names = new Map(therapists.map((t) => [t.id, t.name]));
-      const ids = new Set<UUID>([
-        ...rules.filter((r) => !r.deleted).map((r) => r.therapistId),
-        ...places.keys(),
-        ...delivered.keys(),
-        ...paid.keys(),
-      ]);
-      return [...ids]
-        .map((id) => {
-          const e = therapistEarnings(id, ruleInForce(rules, id, from), places.get(id), delivered.get(id));
-          const paidPaise = (paid.get(id) ?? 0) as Paise;
-          return { ...e, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (e.totalPaise - paidPaise) as Paise };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
+      const status = await repos.payMonths.getMonth(clinicId, year, month);
+      if (status?.status === 'locked') return lockedRows(clinicId, year, month);
+      return (await computeLive(clinicId, year, month)).rows;
+    },
+
+    /** Locks the month with the figures worked out now; the server adds the adjustments and the totals. */
+    async lockMonth(clinicId: UUID, year: number, month: number): Promise<void> {
+      const { rows, extras } = await computeLive(clinicId, year, month);
+      const lines: LockLineInput[] = rows
+        .filter((r) => r.lines.length > 0 || r.adjustments.length > 0)
+        .map((r) => ({
+          therapistId: r.therapistId,
+          name: r.name,
+          planText: extras.get(r.therapistId)?.planText ?? null,
+          visitCounts: extras.get(r.therapistId)?.visitCounts ?? {},
+          earnings: r.lines,
+        }));
+      await repos.payMonths.lock(clinicId, year, month, lines);
+    },
+
+    async unlockMonth(clinicId: UUID, year: number, month: number, reason: string): Promise<void> {
+      if (!reason.trim()) throw new Error('Give a reason for unlocking this month.');
+      await repos.payMonths.unlock(clinicId, year, month, reason.trim());
+    },
+
+    /**
+     * Net pay now (worked out live) against the last saved snapshot, per therapist, only where they differ. For a
+     * locked month this says "visits changed since the lock"; before a re-lock it is the diff the admin confirms.
+     */
+    async diffAgainstSnapshot(clinicId: UUID, year: number, month: number): Promise<LockDiff[]> {
+      const [{ rows }, saved] = await Promise.all([computeLive(clinicId, year, month), repos.payMonths.lines(clinicId, year, month)]);
+      if (saved.length === 0) return [];
+      const live = new Map(rows.map((r) => [r.therapistId, r]));
+      const out: LockDiff[] = [];
+      for (const s of saved) {
+        const now = live.get(s.therapistId)?.totalPaise ?? 0;
+        if (now !== s.netPayPaise) out.push({ therapistId: s.therapistId, name: s.therapistName, deltaPaise: now - s.netPayPaise });
+      }
+      for (const r of rows) {
+        if (!saved.some((s) => s.therapistId === r.therapistId) && r.totalPaise !== 0) out.push({ therapistId: r.therapistId, name: r.name, deltaPaise: r.totalPaise });
+      }
+      return out.sort((a, b) => a.name.localeCompare(b.name));
     },
   };
+
+  async function lockedRows(clinicId: UUID, year: number, month: number): Promise<TherapistPayRow[]> {
+    const [lines, payments] = await Promise.all([repos.payMonths.lines(clinicId, year, month), repos.therapistPayPayments.listByPeriod(clinicId, year, month)]);
+    const paid = new Map<UUID, Paise>();
+    for (const p of payments) paid.set(p.therapistId, ((paid.get(p.therapistId) ?? 0) + p.amountPaise) as Paise);
+    const rows = lines.map((l: PayMonthLine): TherapistPayRow => {
+      const paidPaise = (paid.get(l.therapistId) ?? 0) as Paise;
+      return {
+        therapistId: l.therapistId,
+        name: l.therapistName,
+        hasRule: true,
+        lines: l.earnings,
+        adjustments: l.adjustments,
+        deductionsPaise: l.totalDeductionsPaise,
+        totalPaise: l.netPayPaise,
+        paidPaise,
+        duePaise: (l.netPayPaise - paidPaise) as Paise,
+        locked: true,
+      };
+    });
+    // A payment to someone with no saved line still has to show.
+    for (const [id, paidPaise] of paid) {
+      if (!lines.some((l) => l.therapistId === id)) {
+        rows.push({ therapistId: id, name: 'Unknown', hasRule: false, lines: [], adjustments: [], deductionsPaise: 0 as Paise, totalPaise: 0, paidPaise, duePaise: (0 - paidPaise) as Paise, locked: true });
+      }
+    }
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
+   * The month worked out from the pay plans, this device's visits and the month's adjustments: the rule in force for
+   * the month applied to the pay base by place (from `domain/payBase`, the figures the Monthly statement uses).
+   * A therapist with a plan, a visit, an adjustment or a payment gets a row.
+   */
+  async function computeLive(clinicId: UUID, year: number, month: number) {
+    const { from, to } = monthDateRange({ year, month });
+    const [visits, therapists, rules, payments, adjustments] = await Promise.all([
+      repos.visits.list({ clinicId, from, to }),
+      repos.therapists.list(clinicId, true),
+      repos.therapistPayRules.list(clinicId),
+      repos.therapistPayPayments.listByPeriod(clinicId, year, month),
+      repos.payMonths.listAdjustments(clinicId, year, month),
+    ]);
+    const input = await loadPayBaseInput(clinicId, visits, from, to, repos);
+    const places = payBaseByTherapistAndPlace(input);
+    const delivered = deliveredVisitCounts(input);
+    const paid = new Map<UUID, Paise>();
+    for (const p of payments) paid.set(p.therapistId, ((paid.get(p.therapistId) ?? 0) + p.amountPaise) as Paise);
+    const adjBy = new Map<UUID, AdjustmentLine[]>();
+    for (const a of adjustments) adjBy.set(a.therapistId, [...(adjBy.get(a.therapistId) ?? []), { id: a.id, kind: a.kind, amountPaise: a.amountPaise, note: a.note }]);
+    const names = new Map(therapists.map((t) => [t.id, t.name]));
+    const ids = new Set<UUID>([
+      ...rules.filter((r) => !r.deleted).map((r) => r.therapistId),
+      ...places.keys(),
+      ...delivered.keys(),
+      ...paid.keys(),
+      ...adjBy.keys(),
+    ]);
+    const extras = new Map<UUID, { planText: string | null; visitCounts: Record<string, unknown> }>();
+    const rows = [...ids]
+      .map((id): TherapistPayRow => {
+        const rule = ruleInForce(rules, id, from);
+        const e = therapistEarnings(id, rule, places.get(id), delivered.get(id));
+        const adj = adjBy.get(id) ?? [];
+        const t = payTotals(e.lines, adj);
+        const paidPaise = (paid.get(id) ?? 0) as Paise;
+        extras.set(id, { planText: rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null, visitCounts: (delivered.get(id) ?? {}) as Record<string, unknown> });
+        return { ...e, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { rows, extras };
+  }
 }

@@ -8,10 +8,15 @@ import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { ruleInForce, type EarningsLine } from '@/domain/therapistPay';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PayPlanSheet } from './PayPlanSheet';
+import { AdjustmentForm, MonthBanner } from './PayMonthControls';
+import { ADJUSTMENT_LABELS, isEarningKind } from '@/domain/payAdjustments';
+import { clinicToday } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput, SectionCard } from '@/components/ui';
 
 const BASIS_LABEL = { clinic_share: 'net revenue', post_tax: 'net revenue after tax' } as const;
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
+
+const monthStartDate = (m: FyMonth) => `${m.year}-${String(m.month).padStart(2, '0')}-01`;
 
 /** One line of a therapist's earnings in words, e.g. "Home: 40% of net revenue (₹12,000)". */
 export function earningsLineText(l: EarningsLine): string {
@@ -41,20 +46,39 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   // Visits still come from Dexie (so a synced visit re-runs this); the pay rows come from the server.
   const loaded = useLiveQuery(
     () =>
-      Promise.all([therapistPayService.earnings(clinic.id, month.year, month.month), therapistPayService.listRules(clinic.id)]).then(
-        ([rows, rules]) => ({ rows, rules, error: null as string | null }),
-        (e: unknown) => ({ rows: undefined, rules: undefined, error: toFriendlyMessage(e) })
+      Promise.all([
+        therapistPayService.earnings(clinic.id, month.year, month.month),
+        therapistPayService.listRules(clinic.id),
+        therapistPayService.monthStatus(clinic.id, month.year, month.month),
+      ]).then(
+        async ([rows, rules, status]) => ({
+          rows, rules, status,
+          // Only a locked month shows the "changed since the lock" note.
+          changed: status?.status === 'locked' ? await therapistPayService.diffAgainstSnapshot(clinic.id, month.year, month.month) : [],
+          error: null as string | null,
+        }),
+        (e: unknown) => ({ rows: undefined, rules: undefined, status: null, changed: [], error: toFriendlyMessage(e) })
       ),
     [clinic.id, month.year, month.month, rev]
   );
   const rows = loaded?.rows;
   const rules = loaded?.rules;
+  const status = loaded?.status ?? null;
+  const locked = status?.status === 'locked';
+  const started = monthStartDate(month) <= clinicToday(clinic);
+  const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const toPay = (rows ?? []).filter((r) => r.duePaise > 0).length;
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
+
+  async function removeAdjustment(id: string) {
+    const all = await therapistPayService.listAdjustments(clinic.id, month.year, month.month);
+    const a = all.find((x) => x.id === id);
+    if (a) { await therapistPayService.removeAdjustment(a); refresh(); }
+  }
 
   return (
     <SectionCard title={`Therapist pay — ${monthName(month.month)} ${month.year}`}>
@@ -63,11 +87,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       </p>
       {loaded?.error && <ErrorNote message={loaded.error} />}
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}
-      {rows && rows.length > 0 && (
-        <p className="mt-2 text-sm font-medium text-[var(--ink)]" data-testid="month-status">
-          {toPay === 0 ? 'Everyone is paid' : `${toPay} ${toPay === 1 ? 'person' : 'people'} still to pay`}
-        </p>
-      )}
+      {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} changed={loaded?.changed ?? []} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {
           const isOpen = open === r.therapistId;
@@ -98,6 +118,21 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                       </li>
                     ))}
                   </ul>
+                  {r.adjustments.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-sm text-[var(--muted)]">
+                      {r.adjustments.map((a, i) => (
+                        <li key={a.id ?? i} className="flex justify-between gap-3">
+                          <span>
+                            {ADJUSTMENT_LABELS[a.kind]}{a.note ? ` — ${a.note}` : ''}
+                            {!locked && a.id && (
+                              <button type="button" className="ml-2 text-xs text-[var(--rust)] hover:underline" onClick={() => void removeAdjustment(a.id!)}>Remove</button>
+                            )}
+                          </span>
+                          <span className="font-num shrink-0 text-[var(--ink)]">{isEarningKind(a.kind) ? '' : '−'}{formatAmount(a.amountPaise)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <p className="mt-1 text-xs text-[var(--muted)]">
                     Net pay {signed(r.totalPaise)} · Paid {formatAmount(r.paidPaise)} · {r.duePaise >= 0 ? 'Still to pay' : 'Overpaid by'} {formatAmount(Math.abs(r.duePaise) as Paise)}
                   </p>
@@ -105,10 +140,16 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                     <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setPaying(paying === r.therapistId ? null : r.therapistId)}>
                       + Record a payment
                     </button>
+                    {!locked && (
+                      <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setAdding(adding === r.therapistId ? null : r.therapistId)}>
+                        + Bonus or deduction
+                      </button>
+                    )}
                     <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(r.therapistId)}>
                       Pay plan
                     </button>
                   </div>
+                  {adding === r.therapistId && <AdjustmentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} onDone={() => setAdding(null)} onSaved={refresh} />}
                   {paying === r.therapistId && <PaymentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} onDone={() => setPaying(null)} onSaved={refresh} />}
                 </div>
               )}

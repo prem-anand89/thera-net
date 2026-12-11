@@ -3,13 +3,34 @@ import { createTherapistPayService } from './therapistPayService';
 import type { Repos } from '@/repositories/types';
 import type { TherapistPayRule } from '@/domain/therapistPay';
 import type { TherapistPayPayment, Visit } from '@/domain/types';
+import type { LockLineInput, PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
 
 function setup(visits: Partial<Visit>[] = []) {
   const rules: TherapistPayRule[] = [];
   const payments: TherapistPayPayment[] = [];
   const full = visits.map((v, i) => ({ id: `v${i}`, clinicId: 'c', therapistId: 't1', patientId: 'p', visitDate: '2026-05-10', location: 'clinic',
     actualBillPaise: 100000, clinicSharePaise: 80000, postTaxPaise: 72000, deleted: false, ...v }) as unknown as Visit);
+  const adjustments: PayAdjustment[] = [];
+  let status: PayMonthStatus | null = null;
+  let saved: PayMonthLine[] = [];
   const repos = {
+    payMonths: {
+      listAdjustments: async () => adjustments.filter((a) => !a.deleted),
+      putAdjustment: async (a: PayAdjustment) => { const i = adjustments.findIndex((x) => x.id === a.id); if (i >= 0) adjustments[i] = a; else adjustments.push(a); },
+      getMonth: async () => status,
+      lines: async () => saved,
+      // Stands in for the server: totals worked out here from the sent earnings and the stored adjustments.
+      lock: async (_c: string, y: number, m: number, lines: LockLineInput[]) => {
+        status = { year: y, month: m, status: 'locked', lockedAt: 'now', unlockedAt: null, unlockReason: null };
+        saved = lines.map((l) => {
+          const adj = adjustments.filter((a) => !a.deleted && a.therapistId === l.therapistId).map((a) => ({ id: a.id, kind: a.kind, amountPaise: a.amountPaise, note: a.note }));
+          const earn = l.earnings.reduce((n, e) => n + e.amountPaise, 0) + adj.filter((a) => a.kind === 'bonus').reduce((n, a) => n + a.amountPaise, 0);
+          const ded = adj.filter((a) => a.kind !== 'bonus').reduce((n, a) => n + a.amountPaise, 0);
+          return { therapistId: l.therapistId, therapistName: l.name, planText: l.planText, visitCounts: l.visitCounts, earnings: l.earnings, adjustments: adj, totalEarningsPaise: earn, totalDeductionsPaise: ded, netPayPaise: earn - ded } as PayMonthLine;
+        });
+      },
+      unlock: async () => { status = status && { ...status, status: 'open' }; },
+    },
     visits: { list: async () => full, listByPackageGroup: async () => [] },
     visitItems: { listByVisitIds: async () => [] },
     visitCredits: { listByVisitIds: async () => [] },
@@ -25,7 +46,7 @@ function setup(visits: Partial<Visit>[] = []) {
       put: async (p: TherapistPayPayment) => { payments.push(p); },
     },
   } as unknown as Repos;
-  return { svc: createTherapistPayService(repos), rules };
+  return { svc: createTherapistPayService(repos), rules, full };
 }
 const comps = { clinic: { kind: 'percent', basis: 'post_tax', pct: 50 }, home: { kind: 'covered' }, ward: { kind: 'covered' } } as const;
 
@@ -52,5 +73,31 @@ describe('therapistPayService', () => {
     await svc.addPayment('c', 't1', 2026, 5, { amountPaise: 20000, paidDate: '2026-06-01', notes: null });
     const [row] = await svc.earnings('c', 2026, 5);
     expect(row).toMatchObject({ name: 'Asha', totalPaise: 72000, paidPaise: 20000, duePaise: 52000 });
+  });
+
+  it('bonuses add and deductions come off net pay; payments come off what is due', async () => {
+    const { svc } = setup([{ id: 'a' }, { id: 'b' }]);
+    await svc.saveRule({ clinicId: 'c', therapistId: 't1', effectiveFrom: '2026-01-01', monthlySalaryPaise: null, components: { ...comps } });
+    await svc.addAdjustment('c', 't1', 2026, 5, { kind: 'bonus', amountPaise: 10000, note: null });
+    await svc.addAdjustment('c', 't1', 2026, 5, { kind: 'advance_recovery', amountPaise: 5000, note: 'Advance' });
+    const [row] = await svc.earnings('c', 2026, 5);
+    expect(row).toMatchObject({ totalPaise: 72000 + 10000 - 5000, deductionsPaise: 5000, locked: false });
+  });
+
+  it('a locked month reads its snapshot, not the live visits, and diffAgainstSnapshot says what moved', async () => {
+    const { svc, full } = setup([{ id: 'a' }, { id: 'b' }]);
+    await svc.saveRule({ clinicId: 'c', therapistId: 't1', effectiveFrom: '2026-01-01', monthlySalaryPaise: null, components: { ...comps } });
+    await svc.lockMonth('c', 2026, 5);
+    full.pop(); // a back-dated edit after the lock
+    const [row] = await svc.earnings('c', 2026, 5);
+    expect(row).toMatchObject({ totalPaise: 72000, locked: true });
+    expect(await svc.diffAgainstSnapshot('c', 2026, 5)).toEqual([{ therapistId: 't1', name: 'Asha', deltaPaise: -36000 }]);
+    await svc.addPayment('c', 't1', 2026, 5, { amountPaise: 72000, paidDate: null, notes: null });
+    expect((await svc.earnings('c', 2026, 5))[0]).toMatchObject({ duePaise: 0, paidPaise: 72000 });
+  });
+
+  it('unlocking needs a reason', async () => {
+    const { svc } = setup();
+    await expect(svc.unlockMonth('c', 2026, 5, '  ')).rejects.toThrow(/reason/);
   });
 });

@@ -171,7 +171,7 @@ Sports session commits to the same `main`, so those commits are left out of push
    - The month sheet from the mockup, the year matrix, and the pay plan sheet as designed.
    - The settlement and earnings cards leave the Monthly statement.
    - Reports › Payouts on desktop, More › Payouts on a phone; `canViewPayouts` gates it.
-3. **Lock the month, and adjustments.**
+3. **Lock the month, and adjustments.** Built 2026-12-11 (migration `20261211110000_pay_month_lock.sql` written, NOT yet applied live). Still to do from this step: the year view's lock marks.
    - Tables `pay_months`, `pay_month_lines`, `pay_adjustments` and `pay_audit`; RPCs `lock_pay_month` and
      `unlock_pay_month` (admin only), with the server checks in Gemini point 3.
    - The adjustments trigger refuses changes to a locked month.

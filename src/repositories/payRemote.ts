@@ -2,7 +2,8 @@ import type { TherapistPayRule } from '@/domain/therapistPay';
 import type { TherapistPayPayment } from '@/domain/types';
 import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from './rowMapping';
-import type { TherapistPayPaymentRepo, TherapistPayRuleRepo } from './types';
+import type { PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
+import type { PayMonthRepo, TherapistPayPaymentRepo, TherapistPayRuleRepo } from './types';
 
 /**
  * Therapist pay is server-only (2026-12-11): it is never cached in Dexie, queued in the outbox or written to a
@@ -61,6 +62,42 @@ export const remoteTherapistPayPayments: TherapistPayPaymentRepo = {
   },
   async put(payment) {
     const { error } = await client().from('therapist_pay_payments').upsert(domainToRow({ ...payment }));
+    if (error) fail(error);
+  },
+};
+
+export const remotePayMonths: PayMonthRepo = {
+  async listAdjustments(clinicId, year, month) {
+    const { data, error } = await client()
+      .from('pay_adjustments')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .eq('year', year)
+      .eq('month', month)
+      .eq('deleted', false);
+    if (error) fail(error);
+    return (data ?? []).map((r) => rowToDomain<PayAdjustment>(r));
+  },
+  async putAdjustment(adjustment) {
+    const { error } = await client().from('pay_adjustments').upsert(domainToRow({ ...adjustment }));
+    if (error) fail(error);
+  },
+  async getMonth(clinicId, year, month) {
+    const { data, error } = await client().from('pay_months').select('*').eq('clinic_id', clinicId).eq('year', year).eq('month', month).maybeSingle();
+    if (error) fail(error);
+    return data ? rowToDomain<PayMonthStatus>(data) : null;
+  },
+  async lines(clinicId, year, month) {
+    const { data, error } = await client().from('pay_month_lines').select('*').eq('clinic_id', clinicId).eq('year', year).eq('month', month);
+    if (error) fail(error);
+    return (data ?? []).map((r) => rowToDomain<PayMonthLine>(r));
+  },
+  async lock(clinicId, year, month, lines) {
+    const { error } = await client().rpc('lock_pay_month', { p_clinic: clinicId, p_year: year, p_month: month, p_lines: lines });
+    if (error) fail(error);
+  },
+  async unlock(clinicId, year, month, reason) {
+    const { error } = await client().rpc('unlock_pay_month', { p_clinic: clinicId, p_year: year, p_month: month, p_reason: reason });
     if (error) fail(error);
   },
 };
