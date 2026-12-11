@@ -140,4 +140,15 @@ describe('buildFreshAssessment — lenses (C6)', () => {
     expect(r.payload.pathway).not.toBe(prev.pathway);
     expect(buildFreshAssessment({ enrollmentId: 'enr', mode: 'initial', latestSigned: n }).payload.pathway).toBeUndefined();
   });
+
+  it('a phase check belongs to its own note: the next visit starts without one', () => {
+    const prev = withHistory();
+    prev.pathway = {
+      kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1',
+      attachedAt: '2026-10-01T00:00:00.000Z', surgeryDate: '2026-09-01',
+    };
+    prev.phaseCheck = { phase: 2, startedOn: '2026-11-01', by: 'AK' };
+    const r = buildFreshAssessment({ enrollmentId: 'enr', mode: 'followup', latestSigned: note('a', '2026-11-01T09:00:00Z', prev) });
+    expect(r.payload.phaseCheck).toBeUndefined();
+  });
 });

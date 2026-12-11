@@ -574,6 +574,8 @@ export interface AssessmentPayloadV14 {
   /** Sports / ACL (additive, optional): the attached pathway, the packs the physio removed, and "No problem: check-up". */
   pathway?: import('../sports/pathway').PathwayRecord;
   packsDismissed?: string[];
+  /** A phase check began on this note (sports spec 6.7): the only place a phase is confirmed forward. */
+  phaseCheck?: import('../sports/phaseCheck').PhaseCheck;
   /** Athlete profile as it stood when the physio last edited the Athlete block or completed the note (the live profile is on the patient). */
   athleteSnapshot?: import('../athleteProfile').AthleteProfile;
   /** Sports participation at this visit (asked fresh each note, never carried forward). */

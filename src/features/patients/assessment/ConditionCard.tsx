@@ -9,6 +9,7 @@ import {
   applyConfirmation, OVERRIDE_REASONS, proceededAnyway, type ConfirmInput, type OverrideKind,
 } from '@/domain/sports/overrides';
 import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
+import { canStartPhaseCheck, startPhaseCheck } from '@/domain/sports/phaseCheck';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -32,12 +33,14 @@ type Asking =
 
 /** The condition card (sports spec section 3): what the pathway is, where the athlete is in it, and the physio's confirmations. */
 export function ConditionCard({
-  payload, onChange, readOnly, onAttachPathway, episode = [], today, by,
+  payload, onChange, readOnly, onAttachPathway, onPhaseCheckStarted, episode = [], today, by,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
   readOnly: boolean;
   onAttachPathway?: () => void;
+  /** Called after a phase check begins, so the page can open the Objective section (the Battery). */
+  onPhaseCheckStarted?: () => void;
   episode?: readonly EpisodeNote[];
   /** The note's clinic date (YYYY-MM-DD). */
   today: string;
@@ -67,6 +70,7 @@ export function ConditionCard({
   const surgeryDone = Boolean(since && since.weeks >= 0);
   const canAdvance = Boolean(gates) && (pathway.phase === 0 ? surgeryDone : pathway.phase < 4 && gates!.summary.suggestAdvance);
   const minPhase: PhaseNumber = pathway.kind === 'nonop' ? 1 : 0;
+  const inCheck = Boolean(payload.phaseCheck);
   const handTickable = gates?.results.filter((r) => r.manualTickAllowed && r.status !== 'met') ?? [];
 
   function confirm(input: Omit<ConfirmInput, 'results' | 'by' | 'at' | 'onDate'>): boolean {
@@ -209,22 +213,37 @@ export function ConditionCard({
         </div>
       )}
       {line && <p data-testid="condition-summary" className="mt-2 text-sm text-[var(--ink)]">{line.text}</p>}
+      {payload.phaseCheck && (
+        <p data-testid="phase-check-banner" className="mt-2 rounded-lg bg-[var(--teal-mist)] px-3 py-2 text-sm text-[var(--ink)]">
+          <span className="font-semibold">Phase check</span> · started at phase {payload.phaseCheck.phase} on {formatDateDMY(payload.phaseCheck.startedOn)}. A carried Chief complaint and History are marked Still the same; red flags are asked fresh. Confirm the phase here.
+        </p>
+      )}
       {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong)]">Proceeding past a paused hurdle (reason saved).</p>}
 
       {!readOnly && gates && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {canAdvance && (
+          {canStartPhaseCheck(payload) && (
+            <Button
+              type="button"
+              data-testid="start-phase-check"
+              className={actionBtn}
+              onClick={() => { onChange((prev) => startPhaseCheck(prev, today, by)); onPhaseCheckStarted?.(); }}
+            >
+              Start phase check
+            </Button>
+          )}
+          {inCheck && canAdvance && (
             <Button type="button" data-testid="advance-phase" className={actionBtn} onClick={() => confirm({ kind: 'phase_change' })}>
               {pathway.phase === 0 ? 'Surgery done: move to phase 1' : `All gates met: move to phase ${nextPhase}`}
             </Button>
           )}
-          {paused && (
+          {inCheck && paused && (
             <Button type="button" data-testid="proceed-anyway" className={actionBtn} onClick={() => ask({ kind: 'proceed_anyway' })}>Proceed anyway…</Button>
           )}
           {pathway.phase > minPhase && (
             <Button type="button" data-testid="step-back" className={actionBtn} onClick={() => ask({ kind: 'step_back' })}>Step back a phase…</Button>
           )}
-          {handTickable.length > 0 && (
+          {inCheck && handTickable.length > 0 && (
             <select
               aria-label="Count a gate by hand"
               data-testid="tick-gate"

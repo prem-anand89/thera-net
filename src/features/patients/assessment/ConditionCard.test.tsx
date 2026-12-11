@@ -17,9 +17,13 @@ function record(over: Partial<PathwayRecord> = {}): PathwayRecord {
     surgeryDate: '2026-05-12', attachedAt: '2026-12-01T00:00:00Z', milestones: [], events: [], ...over,
   };
 }
-function payloadWith(p?: PathwayRecord): AssessmentPayloadV14 {
+/** Most tests are inside a phase check (the only place a phase moves forward); pass `check = false` for one outside it. */
+function payloadWith(p?: PathwayRecord, check = true): AssessmentPayloadV14 {
   const x = emptyPayloadV14();
-  if (p) x.pathway = p;
+  if (p) {
+    x.pathway = p;
+    if (check) x.phaseCheck = { phase: p.phase, startedOn: '2026-12-10', by: 'AK' };
+  }
   return x;
 }
 
@@ -33,6 +37,48 @@ function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14;
   );
 }
 const saved = () => JSON.parse(screen.getByTestId('pathway-json').textContent!) as PathwayRecord;
+
+describe('ConditionCard phase check', () => {
+  it('outside a check there is no way to move forward, count a gate or proceed; step back stays', () => {
+    render(<Harness initial={payloadWith(record(), false)} />);
+    expect(screen.getByTestId('start-phase-check')).toBeTruthy();
+    expect(screen.queryByTestId('advance-phase')).toBeNull();
+    expect(screen.queryByTestId('tick-gate')).toBeNull();
+    expect(screen.queryByTestId('phase-check-banner')).toBeNull();
+    expect(screen.getByTestId('step-back')).toBeTruthy();
+  });
+  it('starting one marks carried sections Still the same, shows the banner and unlocks the actions', () => {
+    const p = payloadWith(record(), false);
+    p.chiefComplaintCarried = { from: '2026-11-20', confirmed: false };
+    p.historyCarried = { from: '2026-11-20', confirmed: false };
+    let seen: AssessmentPayloadV14 = p;
+    let started = 0;
+    function H() {
+      const [x, setX] = useState(p);
+      seen = x;
+      return <ConditionCard payload={x} onChange={(u) => setX(u)} readOnly={false} today="2026-12-10" by="AK" onPhaseCheckStarted={() => { started += 1; }} />;
+    }
+    render(<H />);
+    fireEvent.click(screen.getByTestId('start-phase-check'));
+    expect(started).toBe(1);
+    expect(seen.phaseCheck).toEqual({ phase: 3, startedOn: '2026-12-10', by: 'AK' });
+    expect(seen.chiefComplaintCarried?.confirmed).toBe(true);
+    expect(seen.historyCarried?.confirmed).toBe(true);
+    expect(screen.queryByTestId('start-phase-check')).toBeNull();
+    expect(screen.getByTestId('phase-check-banner').textContent).toContain('started at phase 3 on 10/12/26');
+    expect(screen.getByTestId('tick-gate')).toBeTruthy();
+  });
+  it('is not offered for a read-only note, in Prevention, or after leaving', () => {
+    render(<Harness initial={payloadWith(record(), false)} readOnly />);
+    expect(screen.queryByTestId('start-phase-check')).toBeNull();
+    cleanup();
+    render(<Harness initial={payloadWith(record({ phase: 5 }), false)} />);
+    expect(screen.queryByTestId('start-phase-check')).toBeNull();
+    cleanup();
+    render(<Harness initial={payloadWith(record({ status: 'discharged', dischargeReason: 'moved' }), false)} />);
+    expect(screen.queryByTestId('start-phase-check')).toBeNull();
+  });
+});
 
 describe('ConditionCard joined mid-rehab', () => {
   it('marks earlier phases as not seen here and explains the missing baseline', () => {
