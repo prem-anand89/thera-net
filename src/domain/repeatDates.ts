@@ -94,3 +94,8 @@ export function daysInMonthOf(iso: string): number {
 export function mondayIndexOf(iso: string): number {
   return (weekdayOf(iso) + 6) % 7;
 }
+
+/** Whole days from `a` to `b` (negative when `b` is earlier). */
+export function daysBetween(a: string, b: string): number {
+  return toDay(b) - toDay(a);
+}

@@ -367,52 +367,80 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     expect(payload.lines.map((l) => l.serviceCatalogId)).toEqual(['s1', 's1']);
   });
 
-  it('repeats the whole visit on a range of earlier days, one visit per ticked day', async () => {
+  /** A day of the month on show (always last month here, so every day is in the past). */
+  function day(n: number) {
+    return [...screen.getByTestId('repeat-calendar').querySelectorAll('button')].find((b) =>
+      (b.getAttribute('aria-label') ?? '').startsWith(`${n} `)
+    )!;
+  }
+  function openLastMonth() {
+    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+  }
+  function dragAcross(from: number, to: number) {
+    fireEvent.pointerDown(day(from));
+    for (let n = from + 1; n <= to; n += 1) fireEvent.pointerEnter(day(n));
+    fireEvent.pointerUp(window);
+  }
+  const total = () => screen.getByTestId('repeat-total').textContent;
+
+  it('repeats the whole visit on days dragged across, one visit per day', async () => {
     render(<NewVisitPage />);
     await selectPatient();
     await pickExerciseTherapy();
+    openLastMonth();
 
-    // The form is one line until days are chosen; they are picked in a sheet.
-    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
-    const total = () => screen.getByTestId('repeat-total').textContent;
-    expect(total()).toMatch(/^8 visits/);
-
+    dragAcross(3, 7);
+    expect(total()).toMatch(/^6 visits/);
     // A tap on a chosen day takes it off.
-    const calendar = screen.getByTestId('repeat-calendar');
-    const logged = [...calendar.querySelectorAll('button')].filter((b) => /: logged$/.test(b.getAttribute('aria-label') ?? ''));
-    expect(logged.length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(logged[0]!);
-    expect(total()).toMatch(/^7 visits/);
+    fireEvent.click(day(5));
+    expect(total()).toMatch(/^5 visits/);
     expect(screen.queryByTestId('repeat-day-panel')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByTestId('repeat-summary')).toHaveTextContent('Also on 6 other days');
-    expect(screen.getByRole('button', { name: 'Save 7 visits' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Save 7 visits' }));
-    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(7));
+    expect(screen.getByTestId('repeat-summary')).toHaveTextContent('Also on 4 other days');
+    fireEvent.click(screen.getByRole('button', { name: 'Save 5 visits' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(5));
     const dates = createVisitMock.mock.calls.map((c) => (c[0] as { visitDate: string }).visitDate);
-    expect(new Set(dates).size).toBe(7);
+    expect(new Set(dates).size).toBe(5);
     for (const call of createVisitMock.mock.calls) {
       expect((call[0] as { lines: unknown[] }).lines).toHaveLength(1);
     }
   });
 
-  it('a day opens with the visit\'s own treatments, so one tap edits instead of replacing', async () => {
+  it('a drag starting on a chosen day takes the days off; the weekday chips filter a drag', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    openLastMonth();
+
+    // Leave Sundays out, then drag a whole fortnight: 12 days, not 14.
+    fireEvent.click(screen.getByRole('button', { name: 'Sun' }));
+    dragAcross(1, 14);
+    expect(total()).toMatch(/^13 visits/);
+    // Every other day (Sundays back in), from day 15 to 19: 15, 17 and 19.
+    fireEvent.click(screen.getByRole('button', { name: 'Sun' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Every other day' }));
+    dragAcross(15, 19);
+    expect(total()).toMatch(/^16 visits/);
+    // Starting on a chosen day takes days off.
+    fireEvent.click(screen.getByRole('button', { name: 'Every other day' }));
+    dragAcross(15, 19);
+    expect(total()).toMatch(/^13 visits/);
+  });
+
+  it('a day opens with the visit\'s own treatments in Change a day, so one tap edits instead of replacing', async () => {
     render(<NewVisitPage />);
     await selectPatient();
     await pickExerciseTherapy();
     fireEvent.click(screen.getByRole('button', { name: 'Treatment A' }));
     fireEvent.click(screen.getByRole('button', { name: 'Treatment B' }));
+    openLastMonth();
+    dragAcross(3, 4);
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
     fireEvent.click(screen.getByRole('button', { name: 'Change a day' }));
-    const calendar = screen.getByTestId('repeat-calendar');
-    const first = [...calendar.querySelectorAll('button')].find((b) => /: logged$/.test(b.getAttribute('aria-label') ?? ''))!;
-    fireEvent.click(first);
-
+    fireEvent.click(day(3));
+    expect(total()).toMatch(/^3 visits/); // Change a day never adds or takes off
     const panel = screen.getByTestId('repeat-day-panel');
     const chip = (name: string) => [...panel.querySelectorAll('button')].find((b) => b.textContent === name)!;
     expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
@@ -420,36 +448,5 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     fireEvent.click(chip('Treatment C'));
     expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
     expect(chip('Treatment C')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('in Pick days a tap takes a chosen day off and the next puts it back; Change a day never toggles', async () => {
-    render(<NewVisitPage />);
-    await selectPatient();
-    await pickExerciseTherapy();
-    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
-    const total = () => screen.getByTestId('repeat-total').textContent;
-    expect(total()).toMatch(/^8 visits/);
-
-    const first = [...screen.getByTestId('repeat-calendar').querySelectorAll('button')].find((b) =>
-      /: logged$/.test(b.getAttribute('aria-label') ?? '')
-    )!;
-    const label = first.getAttribute('aria-label')!.split(':')[0];
-    const byLabel = () =>
-      [...screen.getByTestId('repeat-calendar').querySelectorAll('button')].find((b) =>
-        (b.getAttribute('aria-label') ?? '').startsWith(`${label}:`)
-      )!;
-    fireEvent.click(byLabel());
-    expect(byLabel().getAttribute('aria-label')).toMatch(/not in the list$/);
-    expect(total()).toMatch(/^7 visits/);
-    fireEvent.click(byLabel());
-    expect(byLabel().getAttribute('aria-label')).toMatch(/logged$/);
-    expect(total()).toMatch(/^8 visits/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Change a day' }));
-    fireEvent.click(byLabel());
-    expect(byLabel().getAttribute('aria-label')).toMatch(/logged$/);
-    expect(screen.getByTestId('repeat-day-panel')).toBeInTheDocument();
-    expect(total()).toMatch(/^8 visits/);
   });
 });

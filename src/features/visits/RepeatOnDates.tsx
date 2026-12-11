@@ -1,16 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import {
   addDaysIso,
-  datesForCount,
-  datesInRange,
+  daysBetween,
   daysInMonthOf,
   MAX_REPEAT_VISITS,
   mondayIndexOf,
-  monthEndOf,
   monthStartOf,
-  type RepeatPattern,
   weekdayOf,
 } from '@/domain/repeatDates';
 import type { Therapist, TreatmentItem, UUID } from '@/domain/types';
@@ -39,8 +36,6 @@ const WEEKDAY_CHIPS: Array<{ n: number; label: string }> = [
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-type Quick = 'week' | 'fortnight' | 'month' | 'lastMonth' | 'custom';
-type PatternKey = 'daily' | 'alternate' | 'monsat' | 'choose';
 
 const chip = (on: boolean) => `toggle-chip ${on ? 'on' : ''}`;
 const linkBtn =
@@ -192,19 +187,19 @@ function DatesSheet({
   billPaise,
   onClose,
 }: Omit<Props, 'blockedReason' | 'disabled'> & { onClose: () => void }) {
-  const [quick, setQuick] = useState<Quick | null>(null);
-  const [pattern, setPattern] = useState<PatternKey>('daily');
-  const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [countMode, setCountMode] = useState(false);
-  const [count, setCount] = useState('10');
   const [viewMonth, setViewMonth] = useState(() =>
     busiestMonth(entries.filter((e) => e.included).map((e) => e.date)) ?? monthStartOf(today)
   );
   const [selected, setSelected] = useState<string | null>(null);
-  // Picking days and changing one day are separate, so a tap does one thing: add or take off a day, or open it.
+  // Picking days and changing one day are separate, so a tap or drag does one thing.
   const [mode, setMode] = useState<'pick' | 'change'>('pick');
+  // Which days of the week a drag takes in, and whether it takes every other day.
+  const [weekdays, setWeekdays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [alternate, setAlternate] = useState(false);
+  // A drag in progress: where it started, where it is now, and whether it adds days or takes them off.
+  const [drag, setDrag] = useState<{ start: string; current: string; add: boolean } | null>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
   // Two months side by side from the iPad breakpoint (`--breakpoint-tab`), one on a phone.
   const wide = useMediaQuery('(min-width: 46.5rem)');
   const [note, setNote] = useState<string | null>(null);
@@ -214,80 +209,100 @@ function DatesSheet({
   const total = included.length + 1;
   const sel = selected ? byDate.get(selected) : undefined;
 
-  /** Replace the list with the days a range and pattern give, keeping what was changed on days that stay. */
-  function generate(rangeFrom: string, rangeTo: string, p: PatternKey, wd: number[], byCount?: number) {
-    const rule =
-      p === 'daily'
-        ? { pattern: 'daily' as RepeatPattern, weekdays: [] }
-        : p === 'alternate'
-          ? { pattern: 'alternate' as RepeatPattern, weekdays: [] }
-          : { pattern: 'weekdays' as RepeatPattern, weekdays: p === 'monsat' ? [1, 2, 3, 4, 5, 6] : wd };
-    const raw =
-      byCount !== undefined
-        ? datesForCount(rangeFrom, byCount, rule, today)
-        : datesInRange(rangeFrom, rangeTo, rule, today);
-    const fit = raw.filter((d) => d !== visitDate);
-    const days = fit.slice(0, MAX_REPEAT_VISITS - 1);
-    if (days.length === 0) {
-      onChange([]);
-      setNote('No days fit. Check the dates (none can be in the future) and the pattern.');
-      return;
-    }
-    onChange(
-      days.map((date): RepeatEntry => {
-        const before = byDate.get(date);
-        // A day this patient already has a visit on starts skipped: it is probably the same session.
-        return before ?? { date, included: !existingByDate.has(date) };
-      })
-    );
-    setNote(fit.length > days.length ? `Up to ${MAX_REPEAT_VISITS} visits can be saved at once.` : null);
-    setSelected(null);
-    setViewMonth(busiestMonth(days) ?? monthStartOf(today));
-  }
-
-  function pickQuick(q: Quick) {
-    setQuick(q);
-    if (q === 'custom') return;
-    const range: [string, string] =
-      q === 'week'
-        ? [addDaysIso(today, -7), today]
-        : q === 'fortnight'
-          ? [addDaysIso(today, -14), today]
-          : q === 'month'
-            ? [monthStartOf(today), today]
-            : [monthStartOf(today, -1), monthEndOf(monthStartOf(today, -1))];
-    setFrom(range[0]);
-    setTo(range[1]);
-    generate(range[0], range[1], pattern, weekdays);
-  }
-
-  function pickPattern(p: PatternKey) {
-    setPattern(p);
-    if (from && (countMode ? count : to)) {
-      generate(from, to || today, p, weekdays, countMode ? Number(count) : undefined);
-    }
-  }
-
-  function toggleWeekday(n: number) {
-    const next = weekdays.includes(n) ? weekdays.filter((d) => d !== n) : [...weekdays, n];
-    setWeekdays(next);
-    if (from) generate(from, to || today, 'choose', next, countMode ? Number(count) : undefined);
-  }
-
-  function applyCustom() {
-    if (!from) return setNote('Choose the first day.');
-    generate(from, to || today, pattern, weekdays, countMode ? Number(count) : undefined);
-  }
-
   function patch(date: string, p: Partial<RepeatEntry>) {
     onChange(entries.map((e) => (e.date === date ? { ...e, ...p } : e)));
   }
 
+  /** The days a drag from `a` to `b` covers (either direction), after the weekday and every-other-day filters. */
+  function dragDays(a: string, b: string): string[] {
+    const [lo, hi] = a <= b ? [a, b] : [b, a];
+    const out: string[] = [];
+    for (let d = lo; d <= hi; d = addDaysIso(d, 1)) {
+      if (d > today || d === visitDate) continue;
+      if (!weekdays.includes(weekdayOf(d))) continue;
+      // Every other day counts from where the finger went down, so the first day is always taken.
+      if (alternate && Math.abs(daysBetween(a, d)) % 2 === 1) continue;
+      out.push(d);
+    }
+    return out;
+  }
+
   /**
-   * Pick days: a tap adds a day, a tap on a chosen day takes it off (a day the patient already has a visit on goes
-   * back to unticked). Change a day: a tap on a chosen day opens it below; other days do nothing.
+   * Adds or takes off a set of days. Adding: a day the patient already has a visit on is added unticked (it is
+   * probably the same session) unless it is the only day, i.e. a deliberate tap. Taking off drops the day.
    */
-  // Opening a day in "Change a day" brings its panel into view (on a phone it is below the fold).
+  function apply(days: string[], add: boolean) {
+    if (days.length === 0) return;
+    if (!add) {
+      const off = new Set(days);
+      if (selected && off.has(selected)) setSelected(null);
+      onChange(entries.filter((e) => !off.has(e.date)));
+      setNote(null);
+      return;
+    }
+    const room = MAX_REPEAT_VISITS - 1 - included.length;
+    const next = new Map(byDate);
+    let added = 0;
+    for (const d of days) {
+      const e = next.get(d);
+      if (e?.included) continue;
+      const tick = days.length === 1 || !existingByDate.has(d);
+      if (tick && added >= room) continue;
+      next.set(d, { ...(e ?? { date: d }), included: tick });
+      if (tick) added += 1;
+    }
+    onChange([...next.values()].sort((x, y) => x.date.localeCompare(y.date)));
+    const capped = days.filter((d) => !byDate.get(d)?.included && (days.length === 1 || !existingByDate.has(d))).length > room;
+    setNote(capped ? `Up to ${MAX_REPEAT_VISITS} visits can be saved at once.` : null);
+  }
+
+  // Finish a drag wherever the pointer is let go, even outside the calendar.
+  useEffect(() => {
+    if (!drag) return;
+    function end() {
+      const d = dragRef.current;
+      if (!d) return;
+      setDrag(null);
+      apply(d.start === d.current ? [d.start] : dragDays(d.start, d.current), d.add);
+    }
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    // apply / dragDays read the latest entries through this render; the listener is re-bound per drag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.start, entries, weekdays, alternate]);
+
+  function dayDown(date: string, e: React.PointerEvent<HTMLButtonElement>) {
+    if (mode !== 'pick' || e.button > 0) return;
+    // Let pointerenter reach the other days on touch too (touch captures the pointer to the first element).
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    setDrag({ start: date, current: date, add: !byDate.get(date)?.included });
+  }
+
+  function dayEnter(date: string) {
+    if (drag && drag.current !== date) setDrag({ ...drag, current: date });
+  }
+
+  /** Touch fallback: find the day under the finger. */
+  function gridMove(e: React.PointerEvent) {
+    if (!drag || typeof document.elementFromPoint !== 'function') return;
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-date]');
+    const date = el?.getAttribute('data-date');
+    if (date && !el?.hasAttribute('disabled')) dayEnter(date);
+  }
+
+  /** Keyboard (Enter / Space) and Change-a-day taps come through click; pointer picks are handled above. */
+  function dayClick(date: string, e: React.MouseEvent) {
+    if (mode === 'change') {
+      if (byDate.get(date)?.included) setSelected(date);
+      return;
+    }
+    if (e.detail === 0) apply([date], !byDate.get(date)?.included);
+  }
+
   useEffect(() => {
     if (mode !== 'change' || !selected) return;
     const el = document.querySelector('[data-testid="repeat-day-panel"]');
@@ -295,23 +310,6 @@ function DatesSheet({
       (el as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
   }, [mode, selected]);
-
-  function tapDay(date: string) {
-    const e = byDate.get(date);
-    if (mode === 'change') {
-      if (e?.included) setSelected(date);
-      return;
-    }
-    if (e?.included) {
-      if (selected === date) setSelected(null);
-      if (existingByDate.has(date) && !hasChanges(e)) patch(date, { included: false });
-      else onChange(entries.filter((x) => x.date !== date));
-    } else if (e) {
-      patch(date, { included: true });
-    } else {
-      onChange([...entries, { date, included: true }].sort((x, y) => x.date.localeCompare(y.date)));
-    }
-  }
 
   // The months on show: one, or two side by side with this month never left of a future one.
   const thisMonth = monthStartOf(today);
@@ -327,6 +325,9 @@ function DatesSheet({
         ? `${MONTH_NAMES[Number(leftMonth.slice(5, 7)) - 1]} – ${monthName(lastShown)}`
         : `${monthName(leftMonth)} – ${monthName(lastShown)}`;
   const inView = included.filter((e) => shownMonths.some((m) => e.date.startsWith(m.slice(0, 7)))).length;
+  const preview = useMemo(() => (drag ? new Set(dragDays(drag.start, drag.current)) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drag, weekdays, alternate]);
 
   function calendar(month: string) {
     const lead = mondayIndexOf(month);
@@ -340,6 +341,7 @@ function DatesSheet({
       const future = date > today;
       const own = date === visitDate;
       const existing = existingByDate.has(date);
+      const inDrag = preview?.has(date) ?? false;
       let cls = 'border border-transparent text-[var(--ink)]';
       let state = 'not in the list';
       if (own) {
@@ -348,6 +350,12 @@ function DatesSheet({
       } else if (future) {
         cls = 'border border-transparent text-[var(--muted)]/50';
         state = 'in the future';
+      } else if (inDrag && drag?.add) {
+        cls = 'border-transparent bg-[var(--teal)]/70 font-semibold text-white';
+        state = e?.included ? 'logged' : 'not in the list';
+      } else if (inDrag && !drag?.add) {
+        cls = 'border border-dashed border-[var(--rust)] bg-[var(--rust-light)] text-[var(--rust-text)]';
+        state = 'logged';
       } else if (e?.included) {
         cls = 'border-transparent bg-[var(--teal)] font-semibold text-white';
         state = hasChanges(e) ? 'logged, changed' : 'logged';
@@ -362,14 +370,17 @@ function DatesSheet({
         <button
           key={date}
           type="button"
+          data-date={date}
           disabled={own || future}
           aria-label={`${d} ${title}: ${state}`}
           aria-pressed={isSel}
-          onClick={() => tapDay(date)}
-          className={`relative flex h-11 flex-col items-center justify-center rounded-[10px] text-[13px] tab:h-10 ${cls} ${isSel ? 'outline outline-[3px] outline-offset-2 outline-[var(--teal-mid)]' : ''}`}
+          onPointerDown={(ev) => dayDown(date, ev)}
+          onPointerEnter={() => dayEnter(date)}
+          onClick={(ev) => dayClick(date, ev)}
+          className={`relative flex h-11 select-none flex-col items-center justify-center rounded-[10px] text-[13px] tab:h-10 ${cls} ${isSel ? 'outline outline-[3px] outline-offset-2 outline-[var(--teal-mid)]' : ''}`}
         >
           {d}
-          {e?.included && hasChanges(e) && (
+          {e?.included && hasChanges(e) && !inDrag && (
             <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white" />
           )}
           {existing && !own && (
@@ -423,141 +434,76 @@ function DatesSheet({
           Each day becomes its own visit with the same services, price, shares and payment.
         </p>
 
-        <div className="space-y-2">
-          <p className="text-xs font-semibold text-[var(--muted)]">Days</p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which days">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="What a tap does" className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
             {(
               [
-                ['week', 'Last 7 days'],
-                ['fortnight', 'Last 2 weeks'],
-                ['month', 'This month'],
-                ['lastMonth', 'Last month'],
-                ['custom', 'Custom…'],
+                ['pick', 'Pick days'],
+                ['change', 'Change a day'],
               ] as const
-            ).map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={quick === key} className={chip(quick === key)} onClick={() => pickQuick(key)}>
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {quick === 'custom' && (
-            <div className="space-y-2 rounded-lg bg-[var(--paper)] p-2.5">
-              <div className="grid gap-2 tab:grid-cols-3">
-                <label className="block text-xs text-[var(--muted)]">
-                  {countMode ? 'Starting' : 'From'}
-                  <input type="date" className={inputCls} value={from} max={today} onChange={(e) => setFrom(e.target.value)} />
-                </label>
-                {countMode ? (
-                  <label className="block text-xs text-[var(--muted)]">
-                    Sessions
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={MAX_REPEAT_VISITS - 1}
-                      className={inputCls}
-                      value={count}
-                      onChange={(e) => setCount(e.target.value)}
-                    />
-                  </label>
-                ) : (
-                  <label className="block text-xs text-[var(--muted)]">
-                    To
-                    <input type="date" className={inputCls} value={to} max={today} onChange={(e) => setTo(e.target.value)} />
-                  </label>
-                )}
-                <div className="flex items-end gap-2">
-                  <button type="button" className={btnPrimary} onClick={applyCustom}>
-                    Apply
-                  </button>
-                </div>
-              </div>
-              <button type="button" className={linkBtn} onClick={() => setCountMode((m) => !m)}>
-                {countMode ? 'Use an end date instead' : 'Count sessions instead of an end date'}
-              </button>
-            </div>
-          )}
-
-          <p className="pt-1 text-xs font-semibold text-[var(--muted)]">On</p>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which days of the week">
-            {(
-              [
-                ['daily', 'Every day'],
-                ['alternate', 'Alternate days'],
-                ['monsat', 'Mon–Sat'],
-                ['choose', 'Choose days…'],
-              ] as const
-            ).map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={pattern === key} className={chip(pattern === key)} onClick={() => pickPattern(key)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          {pattern === 'choose' && (
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Days of the week">
-              {WEEKDAY_CHIPS.map(({ n, label }) => (
-                <button key={n} type="button" aria-pressed={weekdays.includes(n)} className={chip(weekdays.includes(n))} onClick={() => toggleWeekday(n)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {note ? (
-              <p className="text-xs text-[var(--muted)]" role="status">
-                {note}
-              </p>
-            ) : (
-              <span />
-            )}
-            {entries.length > 0 && (
+            ).map(([value, label]) => (
               <button
+                key={value}
                 type="button"
-                className={`${linkBtn} !text-[var(--rust)]`}
+                aria-pressed={mode === value}
+                disabled={value === 'change' && included.length === 0}
+                className={`min-h-11 rounded-full px-3.5 font-medium disabled:opacity-40 tab:min-h-8 ${mode === value ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}
                 onClick={() => {
-                  onChange([]);
-                  setSelected(null);
-                  setQuick(null);
-                  setNote(null);
+                  setMode(value);
+                  if (value === 'pick') setSelected(null);
                 }}
               >
-                Clear all days
+                {label}
               </button>
-            )}
+            ))}
           </div>
+          {entries.length > 0 && (
+            <button
+              type="button"
+              className={`${linkBtn} !text-[var(--rust)]`}
+              onClick={() => {
+                onChange([]);
+                setSelected(null);
+                setNote(null);
+              }}
+            >
+              Clear all days
+            </button>
+          )}
         </div>
+        <p className="text-xs text-[var(--muted)]">
+          {mode === 'pick'
+            ? 'Tap a day, or drag across days, to add them. Tap or drag over chosen days to take them off.'
+            : 'Tap a chosen day to change its treatments, notes or therapist.'}
+        </p>
+
+        {mode === 'pick' && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Days a drag takes in">
+            <span className="mr-1 text-xs font-semibold text-[var(--muted)]">A drag takes in</span>
+            {WEEKDAY_CHIPS.map(({ n, label }) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={weekdays.includes(n)}
+                className={chip(weekdays.includes(n))}
+                onClick={() => setWeekdays(weekdays.includes(n) ? weekdays.filter((d) => d !== n) : [...weekdays, n])}
+              >
+                {label}
+              </button>
+            ))}
+            <span className="mx-1 h-5 w-px bg-[var(--border)]" aria-hidden="true" />
+            <button type="button" aria-pressed={alternate} className={chip(alternate)} onClick={() => setAlternate((a) => !a)}>
+              Every other day
+            </button>
+          </div>
+        )}
+        {note && (
+          <p className="text-xs text-[var(--muted)]" role="status">
+            {note}
+          </p>
+        )}
 
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div role="group" aria-label="What a tap does" className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
-              {(
-                [
-                  ['pick', 'Pick days'],
-                  ['change', 'Change a day'],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={mode === value}
-                  disabled={value === 'change' && included.length === 0}
-                  className={`min-h-11 rounded-full px-3.5 font-medium disabled:opacity-40 tab:min-h-8 ${mode === value ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}
-                  onClick={() => {
-                    setMode(value);
-                    if (value === 'pick') setSelected(null);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-[var(--muted)]">
-              {mode === 'pick'
-                ? 'Tap a day to add it; tap it again to take it off.'
-                : 'Tap a chosen day to change its treatments, notes or therapist.'}
-            </p>
-          </div>
           <div className={`mx-auto flex items-center justify-between gap-2 ${wide ? 'max-w-3xl' : 'max-w-md'}`}>
             <button
               type="button"
@@ -584,14 +530,17 @@ function DatesSheet({
               ›
             </button>
           </div>
-          <div className={`mx-auto grid gap-6 ${wide ? 'max-w-3xl grid-cols-2' : 'max-w-md'}`} data-testid="repeat-calendar">
+          <div
+            className={`mx-auto grid gap-6 ${wide ? 'max-w-3xl grid-cols-2' : 'max-w-md'} ${mode === 'pick' ? 'touch-none' : ''}`}
+            data-testid="repeat-calendar"
+            onPointerMove={gridMove}
+          >
             {shownMonths.map((m) => calendar(m))}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--muted)]">
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)]" />Logged</span>
             <span className="inline-flex items-center gap-1.5"><span className="relative h-3 w-3 rounded bg-[var(--teal)]"><span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-white" /></span>Changed</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-[var(--muted)]" />Skipped</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[var(--amber)]" />Already has a visit</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[var(--amber)]" />Already has a visit (dashed: left out)</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border-2 border-[var(--ink)]" />This visit</span>
             {mode === 'change' && (
               <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)] outline outline-2 outline-offset-1 outline-[var(--teal-mid)]" />Open below</span>
