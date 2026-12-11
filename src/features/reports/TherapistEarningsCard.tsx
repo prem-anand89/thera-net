@@ -4,15 +4,17 @@ import { repos, therapistPayService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { formatAmount, type Paise } from '@/domain/money';
 import { DEPARTMENT_LABELS } from '@/domain/departments';
-import { monthName, type FyMonth } from '@/domain/fiscalYear';
+import { formatDateDMY, monthName, type FyMonth } from '@/domain/fiscalYear';
 import { ruleInForce, type EarningsLine } from '@/domain/therapistPay';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PayPlanSheet } from './PayPlanSheet';
 import { useInFlight } from './useInFlight';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
-import { adjustmentLabel, isEarningKind } from '@/domain/payAdjustments';
+import { PayPaymentForm } from './PayPaymentForm';
+import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
 import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
-import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput, SectionCard } from '@/components/ui';
+import { askConfirm } from '@/lib/notify';
+import { ErrorNote, inputCls, SectionCard } from '@/components/ui';
 
 const BASIS_LABEL = { clinic_share: 'net revenue', post_tax: 'net revenue after tax' } as const;
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
@@ -51,14 +53,15 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         therapistPayService.earnings(clinic.id, month.year, month.month),
         therapistPayService.listRules(clinic.id),
         therapistPayService.monthStatus(clinic.id, month.year, month.month),
+        therapistPayService.listPayments(clinic.id, month.year, month.month),
       ]).then(
-        async ([rows, rules, status]) => ({
-          rows, rules, status,
+        async ([rows, rules, status, payments]) => ({
+          rows, rules, status, payments,
           // Only a locked month shows the "changed since the lock" note.
           changed: status?.status === 'locked' ? await therapistPayService.diffAgainstSnapshot(clinic.id, month.year, month.month) : [],
           error: null as string | null,
         }),
-        (e: unknown) => ({ rows: undefined, rules: undefined, status: null, changed: [], error: toFriendlyMessage(e) })
+        (e: unknown) => ({ rows: undefined, rules: undefined, status: null, payments: [], changed: [], error: toFriendlyMessage(e) })
       ),
     [clinic.id, month.year, month.month, rev]
   );
@@ -67,6 +70,9 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const status = loaded?.status ?? null;
   const locked = status?.status === 'locked';
   const started = monthStartDate(month) <= clinicToday(clinic);
+  // The month is still running until the clinic's date reaches the 1st of the next one.
+  const ended = clinicToday(clinic) >= (month.month === 12 ? `${month.year + 1}-01-01` : `${month.year}-${String(month.month + 1).padStart(2, '0')}-01`);
+  const [editingPayment, setEditingPayment] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
@@ -76,6 +82,14 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
   const [actionError, setActionError] = useState<string | null>(null);
+  async function removePayment(id: string) {
+    const p = (loaded?.payments ?? []).find((x) => x.id === id);
+    if (!p) return;
+    const ok = await askConfirm({ title: 'Remove this payment?', message: `${formatAmount(p.amountPaise)} will no longer count as paid.`, confirmLabel: 'Remove', destructive: true });
+    if (!ok) return;
+    setActionError(null);
+    try { await therapistPayService.removePayment(p); refresh(); } catch (e) { setActionError(toFriendlyMessage(e)); }
+  }
   const removing = useInFlight();
   const removeAdjustment = (id: string) => removing.run(() => removeAdjustmentNow(id));
   async function removeAdjustmentNow(id: string) {
@@ -97,11 +111,11 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       {loaded?.error && <ErrorNote message={loaded.error} />}
       <ErrorNote message={actionError} />
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}
-      {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} changed={loaded?.changed ?? []} onChanged={refresh} />}
+      {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {
           const isOpen = open === r.therapistId;
-          const chip = !r.hasRule ? 'No plan' : r.duePaise <= 0 && r.paidPaise > 0 ? 'Paid' : r.paidPaise > 0 ? 'Part paid' : r.totalPaise > 0 ? 'To pay' : '—';
+          const chip = !r.hasRule ? 'No plan' : r.duePaise <= 0 && r.paidPaise > 0 ? 'Paid' : r.paidPaise > 0 ? 'Part paid' : !ended && !locked ? 'Running' : r.totalPaise > 0 ? 'To pay' : '—';
           return (
             <li key={r.therapistId} data-testid={`earnings-${r.therapistId}`}>
               <button
@@ -111,9 +125,17 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                 className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left"
                 onClick={() => setOpen(isOpen ? null : r.therapistId)}
               >
-                <span className="font-medium text-[var(--ink)]">{r.name}</span>
+                <span className="min-w-0">
+                  <span className="block font-medium text-[var(--ink)]">{r.name}</span>
+                  {r.visits !== null && (
+                    <span className="block text-xs text-[var(--muted)]">
+                      {Math.round(r.visits * 100) / 100} visit{r.visits === 1 ? '' : 's'}
+                      {r.netRevenuePaise ? ` · ${formatAmount(r.netRevenuePaise as Paise)} net revenue` : ''}
+                    </span>
+                  )}
+                </span>
                 <span className="flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${chip === 'Paid' ? 'bg-[var(--teal-soft,#eaf3f2)] text-[var(--ink)]' : chip === 'No plan' || chip === '—' ? 'bg-[var(--paper)] text-[var(--muted)]' : 'bg-orange-100 text-orange-800'}`}>{chip}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs ${chip === 'Paid' ? 'bg-[var(--teal-soft,#eaf3f2)] text-[var(--ink)]' : chip === 'No plan' || chip === '—' || chip === 'Running' ? 'bg-[var(--paper)] text-[var(--muted)]' : 'bg-orange-100 text-orange-800'}`}>{chip}</span>
                   <span className="font-num text-sm font-semibold text-[var(--ink)]">{signed(r.totalPaise)}</span>
                 </span>
               </button>
@@ -143,6 +165,29 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                       ))}
                     </ul>
                   )}
+                  {(loaded?.payments ?? []).filter((p) => p.therapistId === r.therapistId).length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-xs text-[var(--muted)]" aria-label={`Payments to ${r.name}`}>
+                      {(loaded?.payments ?? []).filter((p) => p.therapistId === r.therapistId).map((p) => (
+                        <li key={p.id}>
+                          {editingPayment === p.id ? (
+                            <PayPaymentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} duePaise={0} existing={p} onDone={() => setEditingPayment(null)} onSaved={refresh} />
+                          ) : (
+                            <span className="flex flex-wrap items-center justify-between gap-2">
+                              <span>
+                                Paid {p.paidDate ? formatDateDMY(p.paidDate) : 'on an unrecorded date'}
+                                {p.method ? ` · ${PAY_METHOD_LABELS[p.method]}` : ''}{p.reference ? ` · ${p.reference}` : ''}
+                              </span>
+                              <span className="flex items-center gap-2">
+                                <span className="font-num text-[var(--ink)]">{formatAmount(p.amountPaise)}</span>
+                                <button type="button" className="min-h-9 text-[var(--teal)] hover:underline" onClick={() => setEditingPayment(p.id)}>Edit</button>
+                                <button type="button" className="min-h-9 text-[var(--rust)] hover:underline" onClick={() => void removePayment(p.id)}>Remove</button>
+                              </span>
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <p className="mt-1 text-xs text-[var(--muted)]">
                     Net pay {signed(r.totalPaise)} · Paid {formatAmount(r.paidPaise)} · {r.duePaise >= 0 ? 'Still to pay' : 'Overpaid by'} {formatAmount(Math.abs(r.duePaise) as Paise)}
                   </p>
@@ -160,7 +205,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                     </button>
                   </div>
                   {adding === r.therapistId && <AdjustmentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} onDone={() => setAdding(null)} onSaved={refresh} />}
-                  {paying === r.therapistId && <PaymentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} onDone={() => setPaying(null)} onSaved={refresh} />}
+                  {paying === r.therapistId && <PayPaymentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} duePaise={r.duePaise} onDone={() => setPaying(null)} onSaved={refresh} />}
                 </div>
               )}
             </li>
@@ -192,36 +237,5 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         )}
       </div>
     </SectionCard>
-  );
-}
-
-function PaymentForm({ clinicId, therapistId, month, onDone, onSaved }: { clinicId: string; therapistId: string; month: FyMonth; onDone: () => void; onSaved: () => void }) {
-  const [amount, setAmount] = useState<Paise | null>(null);
-  const [date, setDate] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const { busy, run } = useInFlight();
-  const submit = () => run(submitNow);
-  async function submitNow() {
-    setError(null);
-    try {
-      await therapistPayService.addPayment(clinicId, therapistId, month.year, month.month, { amountPaise: (amount ?? 0) as Paise, paidDate: date || null, notes: null });
-      onSaved();
-      onDone();
-    } catch (e) {
-      setError(toFriendlyMessage(e));
-    }
-  }
-  return (
-    <div className="mt-2 rounded-md bg-[var(--paper)] p-3">
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Amount paid"><RupeeInput valuePaise={amount} onChange={setAmount} /></Field>
-        <Field label="Paid on"><input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-      </div>
-      <div className="mt-2 flex gap-2">
-        <button type="button" className={btnPrimary} onClick={() => void submit()} disabled={busy}>Add payment</button>
-        <button type="button" className={btnSecondary} onClick={onDone}>Cancel</button>
-      </div>
-      <ErrorNote message={error} />
-    </div>
   );
 }

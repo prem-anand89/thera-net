@@ -101,3 +101,15 @@ export const remotePayMonths: PayMonthRepo = {
     if (error) fail(error);
   },
 };
+
+/** Names for "locked by": the clinic's logins by user id (display name, else email). Best effort: empty when it fails. */
+export async function memberNames(clinicId: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  try {
+    const { data } = await client().rpc('list_clinic_members_with_email', { p_clinic_id: clinicId });
+    for (const m of (data ?? []) as { user_id: string; email: string; display_name: string | null }[]) out.set(m.user_id, m.display_name || m.email);
+  } catch {
+    /* the banner then says "an admin" */
+  }
+  return out;
+}

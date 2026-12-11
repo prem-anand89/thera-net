@@ -75,6 +75,7 @@ export interface PayMonthStatus {
   month: number;
   status: 'locked' | 'open';
   lockedAt: string | null;
+  lockedBy?: UUID | null;
   unlockedAt: string | null;
   unlockReason: string | null;
 }
@@ -110,3 +111,8 @@ export function lockBlockedReason(s: { online?: boolean; pending?: number; lastS
   if (s.lastSuccessAt === undefined || now - s.lastSuccessAt > LOCK_MAX_SYNC_AGE_MS) return 'This device has not synced in the last few minutes. Sync first, so the figures are current, then lock.';
   return null;
 }
+
+import type { PayMethod } from './types';
+/** Payment methods offered for a pay payment; UPI is India-only (FEATURES_AND_SCHEMA §0e). */
+export const PAY_METHOD_LABELS: Record<PayMethod, string> = { cash: 'Cash', bank: 'Bank transfer', upi: 'UPI', cheque: 'Cheque', other: 'Other' };
+export const payMethodsFor = (india: boolean): PayMethod[] => (india ? ['bank', 'upi', 'cash', 'cheque', 'other'] : ['bank', 'cash', 'cheque', 'other']);

@@ -11,7 +11,7 @@ import {
   type TherapistEarnings,
   type TherapistPayRule,
 } from '@/domain/therapistPay';
-import type { TherapistPayPayment, UUID } from '@/domain/types';
+import type { PayMethod, TherapistPayPayment, UUID } from '@/domain/types';
 import type { Repos } from '@/repositories/types';
 import { loadPayBaseInput } from './reportService';
 
@@ -30,6 +30,9 @@ export interface TherapistPayRow extends TherapistEarnings {
   duePaise: Paise;
   adjustments: AdjustmentLine[];
   deductionsPaise: Paise;
+  /** Delivered visits and net revenue behind the figures (null when a locked snapshot predates them). */
+  visits: number | null;
+  netRevenuePaise: number | null;
   /** True when the figures come from the month's locked snapshot. */
   locked: boolean;
 }
@@ -95,7 +98,7 @@ export function createTherapistPayService(repos: Repos) {
       therapistId: UUID,
       year: number,
       month: number,
-      input: { amountPaise: Paise; paidDate: string | null; notes: string | null }
+      input: { amountPaise: Paise; paidDate: string | null; notes: string | null; method?: PayMethod | null; reference?: string | null }
     ): Promise<TherapistPayPayment> {
       if (!(input.amountPaise > 0)) throw new Error('Enter an amount above 0.');
       const payment: TherapistPayPayment = {
@@ -107,11 +110,29 @@ export function createTherapistPayService(repos: Repos) {
         amountPaise: input.amountPaise,
         paidDate: input.paidDate,
         notes: input.notes,
+        method: input.method ?? null,
+        reference: input.reference?.trim() || null,
         deleted: false,
         updatedAt: new Date().toISOString(),
       };
       await repos.therapistPayPayments.put(payment);
       return payment;
+    },
+
+    /** Corrects a payment in place (amount, date, method, reference). */
+    async editPayment(
+      payment: TherapistPayPayment,
+      input: { amountPaise: Paise; paidDate: string | null; method: PayMethod | null; reference: string | null }
+    ): Promise<void> {
+      if (!(input.amountPaise > 0)) throw new Error('Enter an amount above 0.');
+      await repos.therapistPayPayments.put({
+        ...payment,
+        amountPaise: input.amountPaise,
+        paidDate: input.paidDate,
+        method: input.method,
+        reference: input.reference?.trim() || null,
+        updatedAt: new Date().toISOString(),
+      });
     },
 
     async removePayment(payment: TherapistPayPayment): Promise<void> {
@@ -218,6 +239,8 @@ export function createTherapistPayService(repos: Repos) {
         lines: l.earnings,
         adjustments: l.adjustments,
         deductionsPaise: l.totalDeductionsPaise,
+        visits: typeof l.visitCounts?.visits === 'number' ? l.visitCounts.visits : null,
+        netRevenuePaise: typeof l.visitCounts?.netRevenuePaise === 'number' ? l.visitCounts.netRevenuePaise : null,
         totalPaise: l.netPayPaise,
         paidPaise,
         duePaise: (l.netPayPaise - paidPaise) as Paise,
@@ -227,7 +250,7 @@ export function createTherapistPayService(repos: Repos) {
     // A payment to someone with no saved line still has to show.
     for (const [id, paidPaise] of paid) {
       if (!lines.some((l) => l.therapistId === id)) {
-        rows.push({ therapistId: id, name: 'Unknown', hasRule: false, lines: [], adjustments: [], deductionsPaise: 0 as Paise, totalPaise: 0, paidPaise, duePaise: (0 - paidPaise) as Paise, locked: true });
+        rows.push({ therapistId: id, name: 'Unknown', hasRule: false, lines: [], adjustments: [], deductionsPaise: 0 as Paise, visits: null, netRevenuePaise: null, totalPaise: 0, paidPaise, duePaise: (0 - paidPaise) as Paise, locked: true });
       }
     }
     return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -270,8 +293,12 @@ export function createTherapistPayService(repos: Repos) {
         const adj = adjBy.get(id) ?? [];
         const t = payTotals(e.lines, adj);
         const paidPaise = (paid.get(id) ?? 0) as Paise;
-        extras.set(id, { planText: rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null, visitCounts: (delivered.get(id) ?? {}) as Record<string, unknown> });
-        return { ...e, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
+        const byPlace = (delivered.get(id) ?? {}) as Record<string, { count?: number }>;
+        const visitTotal = Object.values(byPlace).reduce((n, d) => n + (d?.count ?? 0), 0);
+        const netRevenue = Object.values(places.get(id) ?? {}).reduce((n, b) => n + (b?.clinicSharePaise ?? 0), 0);
+        // Kept in the snapshot so a locked row can show the same summary line.
+        extras.set(id, { planText: rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null, visitCounts: { ...byPlace, visits: visitTotal, netRevenuePaise: netRevenue } });
+        return { ...e, visits: visitTotal, netRevenuePaise: netRevenue, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     return { rows, extras };

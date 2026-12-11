@@ -28,8 +28,16 @@ export function PayoutsPage() {
   const today = clinicToday(clinic);
   const now = useMemo(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }), [today]);
   const currentFy = fiscalYearOf(new Date(now.year, now.month - 1, 1), clinic.fyStartMonth);
-  const [fyStartYear, setFyStartYear] = useState(currentFy.startYear);
-  const [month, setMonth] = useState(`${now.year}-${now.month}`);
+  // In the first days of a month the admin is settling the one that just ended, so open on that (and on its
+  // financial year, which differs at a year boundary).
+  const initial = useMemo(() => {
+    const back = Number(today.slice(8, 10)) <= 10;
+    const m = back ? (now.month === 1 ? 12 : now.month - 1) : now.month;
+    const y = back && now.month === 1 ? now.year - 1 : now.year;
+    return { year: y, month: m };
+  }, [today, now]);
+  const [fyStartYear, setFyStartYear] = useState(fiscalYearOf(new Date(initial.year, initial.month - 1, 1), clinic.fyStartMonth).startYear);
+  const [month, setMonth] = useState(`${initial.year}-${initial.month}`);
   const months = useMemo(() => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth), [fyStartYear, clinic.fyStartMonth]);
   const selected: FyMonth = useMemo(() => {
     const [year, m] = month.split('-').map(Number);

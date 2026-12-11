@@ -20,10 +20,11 @@ vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', careLocati
 const askConfirm = vi.fn(async (_o: unknown) => true);
 vi.mock('@/lib/notify', () => ({ askConfirm: (o: unknown) => askConfirm(o) }));
 
+const payments = [{ id: 'p1', therapistId: 't1', amountPaise: 1000000, paidDate: '2026-06-03', method: 'bank', reference: 'UTR123' }];
 const saveRule = vi.fn(async (r: unknown) => r);
 const earnings = vi.fn(async () => [
   {
-    therapistId: 't1', name: 'Asha', hasRule: true, adjustments: [{ id: 'a1', kind: 'advance_recovery', amountPaise: 5000, note: 'Advance' }], deductionsPaise: 5000, locked: false, totalPaise: 3004000, paidPaise: 1000000, duePaise: 2004000,
+    therapistId: 't1', name: 'Asha', hasRule: true, adjustments: [{ id: 'a1', kind: 'advance_recovery', amountPaise: 5000, note: 'Advance' }], deductionsPaise: 5000, locked: false, visits: 18, netRevenuePaise: 4200000, totalPaise: 3004000, paidPaise: 1000000, duePaise: 2004000,
     lines: [
       { kind: 'salary', amountPaise: 3000000 },
       { kind: 'percent', place: 'home', basis: 'post_tax', pct: 40, basePaise: 20000, amountPaise: 8000 },
@@ -33,7 +34,7 @@ const earnings = vi.fn(async () => [
 ]);
 vi.mock('@/services', () => ({
   repos: { therapists: { list: async () => [{ id: 't1', name: 'Asha', active: true }] } },
-  therapistPayService: { earnings: () => earnings(), monthStatus: async () => null, diffAgainstSnapshot: async () => [], listAdjustments: async () => [], addAdjustment: vi.fn(), removeAdjustment: vi.fn(), lockMonth: vi.fn(), unlockMonth: vi.fn(), listRules: async () => [], saveRule: (r: unknown) => saveRule(r), addPayment: vi.fn(), removeRule: vi.fn() },
+  therapistPayService: { earnings: () => earnings(), listPayments: async () => payments, editPayment: vi.fn(), removePayment: vi.fn(), monthStatus: async () => null, diffAgainstSnapshot: async () => [], listAdjustments: async () => [], addAdjustment: vi.fn(), removeAdjustment: vi.fn(), lockMonth: vi.fn(), unlockMonth: vi.fn(), listRules: async () => [], saveRule: (r: unknown) => saveRule(r), addPayment: vi.fn(), removeRule: vi.fn() },
 }));
 
 import { TherapistEarningsCard, earningsLineText } from './TherapistEarningsCard';
@@ -44,6 +45,7 @@ describe('TherapistEarningsCard', () => {
   it('shows each line and the negative package adjustment as its own minus line', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
     expect(await screen.findByTestId('month-status')).toHaveTextContent('1 person still to pay');
+    expect(screen.getByText(/18 visits · ₹42,000/)).toBeInTheDocument();
     expect(screen.queryByText('Fixed pay (monthly salary)')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Asha expand' }));
     expect(await screen.findByText('Fixed pay (monthly salary)')).toBeInTheDocument();
@@ -51,6 +53,7 @@ describe('TherapistEarningsCard', () => {
     expect(screen.getAllByText(/^−/, { selector: 'span.font-num' })).toHaveLength(2); // the package line and the deduction
     expect(screen.getByText(/Still to pay/)).toBeInTheDocument();
     expect(screen.getByText(/Advance recovery — Advance/)).toBeInTheDocument();
+    expect(screen.getByText(/Bank transfer · UTR123/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lock month' })).toBeInTheDocument();
   });
 

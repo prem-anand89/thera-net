@@ -1179,6 +1179,9 @@ export interface SettlementPayment {
   updatedBy?: UUID | null;
 }
 
+/** How a payment was made. UPI is India-only (FEATURES_AND_SCHEMA §0e). */
+export type PayMethod = 'cash' | 'bank' | 'upi' | 'cheque' | 'other';
+
 /** One payment made to a therapist against a month's earnings (plan 2026-12-10, part 3). Soft-deleted. */
 export interface TherapistPayPayment {
   id: UUID;
@@ -1189,6 +1192,9 @@ export interface TherapistPayPayment {
   amountPaise: Paise;
   paidDate: string | null;
   notes: string | null;
+  /** Optional (older payments have neither). */
+  method?: PayMethod | null;
+  reference?: string | null;
   deleted: boolean;
   updatedAt: string;
   createdBy?: UUID | null;

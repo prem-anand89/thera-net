@@ -57,6 +57,25 @@ describe('PayoutsPage', () => {
     }
   });
 
+  it('opens on last month in the first days of a month, across a year boundary too', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-02T06:00:00Z'));
+      render(<PayoutsPage />);
+      expect(screen.getByLabelText('Month')).toHaveValue('2026-11');
+      cleanup();
+      vi.setSystemTime(new Date('2027-01-03T06:00:00Z'));
+      render(<PayoutsPage />);
+      expect(screen.getByLabelText('Month')).toHaveValue('2026-12');
+      cleanup();
+      vi.setSystemTime(new Date('2027-04-04T06:00:00Z')); // April belongs to the new FY; March to the old one
+      render(<PayoutsPage />);
+      expect(screen.getByLabelText('Month')).toHaveValue('2027-3');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is for admins only', () => {
     perms = { canViewTeamPay: false, canViewPayouts: false };
     render(<PayoutsPage />);

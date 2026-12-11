@@ -1,5 +1,7 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { therapistPayService } from '@/services';
+import { memberNames } from '@/repositories/payRemote';
+import { formatDateDM } from '@/domain/fiscalYear';
 import { formatAmount, type Paise } from '@/domain/money';
 import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { adjustmentKindsFor, adjustmentLabel, isEarningKind, lockBlockedReason, type PayAdjustmentKind, type PayMonthStatus } from '@/domain/payAdjustments';
@@ -17,9 +19,9 @@ const signedAmount = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` :
 
 /** The month's state at the top of the sheet: how many are still to pay, and Lock / Unlock. */
 export function MonthBanner({
-  clinicId, month, status, toPay, started, changed, onChanged,
+  clinicId, month, status, toPay, started, ended, changed, onChanged,
 }: {
-  clinicId: string; month: FyMonth; status: PayMonthStatus | null; toPay: number; started: boolean; changed: LockDiff[]; onChanged: () => void;
+  clinicId: string; month: FyMonth; status: PayMonthStatus | null; toPay: number; started: boolean; ended: boolean; changed: LockDiff[]; onChanged: () => void;
 }) {
   const clinic = useClinic();
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
@@ -28,6 +30,12 @@ export function MonthBanner({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const locked = status?.status === 'locked';
+  const [names, setNames] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (locked) void memberNames(clinicId).then(setNames);
+  }, [locked, clinicId]);
+  const lockedOn = status?.lockedAt ? formatDateDM(clinicToday(clinic, new Date(status.lockedAt))) : null;
+  const lockedBy = status?.lockedBy ? (names.get(status.lockedBy) ?? 'an admin') : null;
   const label = `${monthName(month.month)} ${month.year}`;
 
   async function lock() {
@@ -72,12 +80,12 @@ export function MonthBanner({
     <div className="mt-2 rounded-md bg-[var(--paper)] p-3" data-testid="month-banner">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-medium text-[var(--ink)]" data-testid="month-status">
-          {locked ? 'Locked' : 'Open'} · {toPay === 0 ? 'everyone is paid' : `${toPay} ${toPay === 1 ? 'person' : 'people'} still to pay`}
+          {locked ? `Locked${lockedOn ? ` ${lockedOn}` : ''}${lockedBy ? ` by ${lockedBy}` : ''}` : ended ? 'Open' : 'Month still running'} · {!ended && !locked ? 'pay is worked out as visits are logged' : toPay === 0 ? 'everyone is paid' : `${toPay} ${toPay === 1 ? 'person' : 'people'} still to pay`}
         </p>
         {locked ? (
           <button type="button" className={btnSecondary} onClick={() => setUnlocking(true)} disabled={busy || unlocking}>Unlock…</button>
         ) : (
-          <button type="button" className={btnPrimary} onClick={() => void lock()} disabled={busy || !started}>Lock month</button>
+          <button type="button" className={ended ? btnPrimary : btnSecondary} onClick={() => void lock()} disabled={busy || !started}>Lock month</button>
         )}
       </div>
       {!locked && !started && <p className="mt-1 text-xs text-[var(--muted)]">A month can be locked once it has started.</p>}
