@@ -43,6 +43,9 @@ afterEach(cleanup);
 describe('TherapistEarningsCard', () => {
   it('shows each line and the negative package adjustment as its own minus line', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    expect(await screen.findByTestId('month-status')).toHaveTextContent('1 person still to pay');
+    expect(screen.queryByText('Fixed pay (monthly salary)')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Asha expand' }));
     expect(await screen.findByText('Fixed pay (monthly salary)')).toBeInTheDocument();
     expect(screen.getByText(/Package sessions run by colleagues/)).toBeInTheDocument();
     expect(screen.getByText(/^−/, { selector: 'span.font-num' })).toBeInTheDocument();
@@ -51,7 +54,10 @@ describe('TherapistEarningsCard', () => {
 
   it('saves a rule from the 1st of the chosen month with a % for home', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Same for every place' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Home' }));
     fireEvent.change(screen.getByLabelText('Home pay'), { target: { value: 'percent' } });
     fireEvent.change(screen.getByLabelText('Home percent'), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
@@ -69,10 +75,27 @@ describe('TherapistEarningsCard', () => {
     askConfirm.mockResolvedValueOnce(false);
     saveRule.mockClear();
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
     await waitFor(() => expect(askConfirm).toHaveBeenCalled());
     expect(saveRule).not.toHaveBeenCalled();
+  });
+});
+
+describe('PayPlanSheet', () => {
+  it('sets every place at once when the switch is on, and says it in the summary', async () => {
+    saveRule.mockClear();
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Every place' }));
+    fireEvent.change(screen.getByLabelText('Every place pay'), { target: { value: 'percent' } });
+    fireEvent.change(screen.getByLabelText('Every place percent'), { target: { value: '30' } });
+    expect(screen.getByTestId('pay-plan-summary')).toHaveTextContent('Asha: 30% of net revenue from May 2026.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
+    await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
+    expect(saveRule.mock.calls[0][0]).toMatchObject({ components: { clinic: { kind: 'percent', pct: 30 }, home: { kind: 'percent', pct: 30 } } });
   });
 });
 

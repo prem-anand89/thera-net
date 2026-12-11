@@ -166,7 +166,7 @@ Sports session commits to the same `main`, so those commits are left out of push
      the tombstone triggers, and adds a server-stamped actor plus a therapist-in-clinic check.
    - The card says Pay plan / Net revenue / Included in fixed pay / Commission / Fee per visit, and offers
      This month / Next month / Another month.
-2. **Payouts page and earnings layout.** Built so far (2026-12-11): the tab under Numbers, the settlement and pay cards moved off the Monthly statement, the Overview (year table + To pay now) and the therapist year table. Still to do: the redesigned month sheet and pay plan sheet. Locked months will read saved figures after step 3.
+2. **Payouts page and earnings layout.** Built so far (2026-12-11): the tab under Numbers, the settlement and pay cards moved off the Monthly statement, the Overview (year table + To pay now) and the therapist year table. The month sheet (collapsed rows, status line) and the pay plan sheet (`PayPlanSheet.tsx`) are built too; the Lock banner, "as of last sync", Payslips button, the worked example in the plan footer, and phone card layouts of the year tables wait for step 3/6. Locked months will read saved figures after step 3.
    - A new `/payouts` route with the tabs Overview · Hospital partner · Therapist pay (Expenses later).
    - The month sheet from the mockup, the year matrix, and the pay plan sheet as designed.
    - The settlement and earnings cards leave the Monthly statement.
