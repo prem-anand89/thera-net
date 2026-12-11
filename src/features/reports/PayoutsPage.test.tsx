@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-let perms = { isAdmin: true, canViewPayouts: true };
+let perms = { canViewTeamPay: true, canViewPayouts: true };
 let clinic: Record<string, unknown> = { id: 'c1', fyStartMonth: 4, hasPartner: true, partnerHospitalName: 'Holistic', clinicSplitPct: 80, taxPct: 0, tdsBasis: 'gross_bill', careLocations: ['clinic'] };
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
@@ -30,9 +30,9 @@ describe('PayoutsPage', () => {
   });
 
   it('is for admins only', () => {
-    perms = { isAdmin: false, canViewPayouts: false };
+    perms = { canViewTeamPay: false, canViewPayouts: false };
     render(<PayoutsPage />);
-    expect(screen.getByText(/visible to admins/)).toBeInTheDocument();
-    perms = { isAdmin: true, canViewPayouts: true };
+    expect(screen.getByText(/Clinic plan and above/)).toBeInTheDocument();
+    perms = { canViewTeamPay: true, canViewPayouts: true };
   });
 });

@@ -81,6 +81,13 @@ The Payouts work (server-only pay, the Payouts page, lock the month, payslips, M
 `docs/superpowers/plans/2026-12-11-payouts-and-therapist-pay.md`, together with the UX and architecture review of the
 mockups. Step 1 (server-only pay data) was built on 2026-12-11.
 
+### 0.4b Naming and tiers (owner, 2026-12-11)
+
+"Reports" is now **Numbers** (Trends, Monthly statement, Payouts, Expenses). HR stays its own area (account menu and
+More; a manager's bottom bar is Numbers + HR + More), because leave, attendance and reviews are about people and used
+by therapists too. HR is **Clinic+ only** (a new plan feature when built); Payouts is Clinic and above (`teamPay`);
+Lite and Solo have neither. `hr_enabled` stays as the per-clinic switch inside the tier.
+
 ### 0.5 Facts re-checked on 2026-12-11
 
 - **Still true:**

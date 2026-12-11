@@ -37,6 +37,7 @@ export function PlanSection() {
     { key: 'advancedModules', label: 'Advanced assessment modules' },
     { key: 'notePrinting', label: 'Print / PDF of notes' },
     { key: 'inpatient', label: 'Inpatient admissions and ward rounds' },
+    { key: 'teamPay', label: 'Payouts: partner settlement, therapist pay and payslips' },
   ];
 
   return (

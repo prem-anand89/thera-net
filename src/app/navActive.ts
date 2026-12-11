@@ -29,7 +29,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/schedule', 'Schedule'],
   ['/ledger', 'Ledger'],
   ['/patients', 'Patients'],
-  ['/insights', 'Reports'],
+  ['/insights', 'Numbers'],
   ['/hep', 'HEP'],
   ['/settings', 'Settings'],
   ['/setup', 'Setup'],

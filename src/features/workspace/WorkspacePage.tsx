@@ -1186,7 +1186,7 @@ export function WorkspacePage() {
               {monthCaption}: {monthReport ? formatAmount(monthReport.total.netPostTaxPaise) : '—'} net revenue ·{' '}
               {monthReport ? monthReport.total.visitCount : '—'} visits
             </span>
-            <span className="hidden shrink-0 font-medium text-[var(--teal)] sm:inline">Reports ›</span>
+            <span className="hidden shrink-0 font-medium text-[var(--teal)] sm:inline">Numbers ›</span>
           </Link>
         )}
 

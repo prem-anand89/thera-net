@@ -16,7 +16,7 @@ type Section = 'partner' | 'therapists';
  */
 export function PayoutsPage() {
   const clinic = useClinic();
-  const { isAdmin, canViewPayouts } = usePermissions();
+  const { canViewTeamPay, canViewPayouts } = usePermissions();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   const showPartner = partnerSplit && canViewPayouts;
@@ -31,7 +31,7 @@ export function PayoutsPage() {
     return { year, month: m };
   }, [month]);
 
-  if (!isAdmin) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins.</p>;
+  if (!canViewTeamPay) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on the Clinic plan and above.</p>;
 
   const tabs: { key: Section; label: string }[] = [
     ...(showPartner ? [{ key: 'partner' as const, label: `${labels.partner} settlement` }] : []),

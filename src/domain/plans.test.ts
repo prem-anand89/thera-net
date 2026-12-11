@@ -3,7 +3,7 @@ import { visitCapStatus, tierIncludes, PLAN_TIER_LABELS, currentMonthRange, mini
 import type { PlanTier } from './types';
 
 const TIERS: PlanTier[] = ['lite', 'solo', 'clinic', 'clinic_plus'];
-const FEATURES: PlanFeature[] = ['invoicing', 'revenueSplit', 'advancedModules', 'notePrinting', 'inpatient'];
+const FEATURES: PlanFeature[] = ['invoicing', 'revenueSplit', 'advancedModules', 'notePrinting', 'inpatient', 'teamPay'];
 
 describe('tierIncludes', () => {
   it('every tier × feature cell is defined (no accidental undefined)', () => {

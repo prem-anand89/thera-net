@@ -20,7 +20,7 @@ type InsightsView = 'overview' | 'monthly' | 'payouts';
  * already admin or front_desk.
  */
 export function ReportsPage() {
-  const { canViewMonthlyStatement, isAdmin, role, entitlementsLoading } = usePermissions();
+  const { canViewMonthlyStatement, canViewTeamPay, role, entitlementsLoading } = usePermissions();
   const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
@@ -42,8 +42,8 @@ export function ReportsPage() {
   useEffect(() => {
     if (entitlementsLoading) return;
     if (view === 'monthly' && role !== 'unknown' && !canViewMonthlyStatement) setView('overview');
-    if (view === 'payouts' && role !== 'unknown' && !isAdmin) setView('overview');
-  }, [view, canViewMonthlyStatement, isAdmin, role, entitlementsLoading, setView]);
+    if (view === 'payouts' && role !== 'unknown' && !entitlementsLoading && !canViewTeamPay) setView('overview');
+  }, [view, canViewMonthlyStatement, canViewTeamPay, role, entitlementsLoading, setView]);
 
   // Nav already hides the Reports link for a plain therapist (Shell.tsx);
   // this guard covers a direct URL hit (old bookmark, typed link) instead
@@ -53,9 +53,9 @@ export function ReportsPage() {
   if (!isClinicWideView) {
     return (
       <div className="space-y-4">
-        <h1 className="font-display text-lg font-semibold text-[var(--ink)]">Reports</h1>
+        <h1 className="font-display text-lg font-semibold text-[var(--ink)]">Numbers</h1>
         <p className="text-sm text-[var(--muted)]">
-          Reports are visible to admins and front desk. Your own numbers are on Workspace.
+          Numbers are visible to admins and front desk. Your own numbers are on Workspace.
         </p>
       </div>
     );
@@ -65,7 +65,7 @@ export function ReportsPage() {
     <div className="space-y-5">
       {/* Phones reach Reports through More, so it keeps a compact title
           there; from sm: the top nav names the page. */}
-      <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:sr-only">Reports</h1>
+      <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:sr-only">Numbers</h1>
       <div className="flex w-fit gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
         {(
           [
@@ -77,7 +77,7 @@ export function ReportsPage() {
           .filter(
             (v) =>
               v.key === 'overview' ||
-              (v.key === 'payouts' ? isAdmin : entitlementsLoading || canViewMonthlyStatement)
+              (v.key === 'payouts' ? canViewTeamPay : entitlementsLoading || canViewMonthlyStatement)
           )
           .map((v) => (
             <button
@@ -97,7 +97,7 @@ export function ReportsPage() {
 
       {view === 'overview' && <ReportsOverviewPage />}
       {view === 'monthly' && canViewMonthlyStatement && <MonthlyStatementPage />}
-      {view === 'payouts' && isAdmin && <PayoutsPage />}
+      {view === 'payouts' && canViewTeamPay && <PayoutsPage />}
     </div>
   );
 }

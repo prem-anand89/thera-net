@@ -25,7 +25,7 @@ export function MorePage() {
       <h1 className="font-display text-lg font-semibold text-[var(--ink)]">More</h1>
       <ul className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
         <MoreItem to="/patients" label="Patients" icon={<IconPatients />} />
-        {showReports && <MoreItem to="/insights" label="Reports" icon={<IconReports />} />}
+        {showReports && <MoreItem to="/insights" label="Numbers" icon={<IconReports />} />}
         {canUseExercises && <MoreItem to="/hep" label="HEP" icon={<IconHep />} dot={hepPainDot} />}
         {canSeeHepRow && !canUseExercises && <MoreComingSoonItem label="HEP" icon={<IconHep />} />}
         {canEditSettings && <MoreItem to="/settings" label="Settings" icon={<IconSettings />} />}

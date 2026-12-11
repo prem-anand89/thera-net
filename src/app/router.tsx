@@ -555,7 +555,7 @@ const importVisitsRedirectRoute = createRoute({
   },
 });
 
-// Nav label is "Reports" (renamed from "Insights") — path stays /insights
+// Nav label is "Numbers" (renamed from "Reports", earlier "Insights") — path stays /insights
 // since /reports is already the monthly-statement redirect above and can't
 // be reused. Same rename-only-where-it-matters pattern as LedgerPage/
 // SettingsPage: the label people see changed, the URL didn't need to.

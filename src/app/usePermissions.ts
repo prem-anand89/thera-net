@@ -14,6 +14,8 @@ export interface Permissions {
    * per-therapist Bill/Clinic Share/TDS/Post-Tax/Partner Share monthly breakdown).
    */
   canViewPayouts: boolean;
+  /** Numbers › Payouts (therapist pay plans, month lock, payslips): an admin on a plan with a team to pay (Clinic and up). */
+  canViewTeamPay: boolean;
   /** Clinical consultation notes — reception has no clinical-documentation need. */
   canViewClinicalNotes: boolean;
   /** HEP (home exercise programs): clinical staff only, like clinical notes. Front desk never sees the module. Display-level; RLS and `is_hep_staff` are the real boundary. */
@@ -92,6 +94,7 @@ export function usePermissions(): Permissions {
     // Revenue-split money detail (Ledger → Credits bill amounts) is a Clinic/Clinic+ feature
     // regardless of role — an admin on Lite/Solo doesn't get it either.
     canViewPayouts: scope.isAdmin && entitlements.can('revenueSplit'),
+    canViewTeamPay: scope.isAdmin && entitlements.can('teamPay'),
     canViewClinicalNotes: !scope.isFrontDesk,
     canUseExercises: (scope.role === 'admin' || scope.role === 'therapist') && hepAvailableForClinic(clinic),
     // Plan tier is the outermost gate (a Lite clinic can't bill no matter

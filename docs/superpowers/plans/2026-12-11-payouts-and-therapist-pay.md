@@ -34,6 +34,20 @@ Sports session commits to the same `main`, so those commits are left out of push
   tag ("Home ₹1,200", "OP only", "Not at IP"). A service priced the same everywhere shows nothing extra. A clinic
   with only OP sees today's list.
 
+## Naming and plan tiers (owner, 2026-12-11)
+
+- **Reports is renamed Numbers** (nav, More, title; the route stays `/insights`). Tabs: Trends · Monthly statement ·
+  Payouts · Expenses (later). Built with step 2.
+- **HR stays a separate area** from Numbers, shown in the account menu and More, not the main bar: leave,
+  attendance, reviews and the manager role. Reasons: it is about people, not money; therapists use it too (request
+  leave, clock in); it has its own tier; its phases come later. The one crossing is unpaid leave suggesting a
+  "loss of pay" deduction on the month sheet.
+- **Plan tiers.** Lite and Solo (one login, no team) have no Payouts and no HR. A new plan feature `teamPay`
+  (Clinic and Clinic+) gates Numbers › Payouts: partner settlement, therapist pay, month lock and payslips. The
+  partner section additionally needs `revenueSplit`. HR will be its own feature, Clinic+ only, added when HR is built.
+- Server side, `lock_pay_month` (step 3) refuses a clinic whose plan lacks the feature, so hiding the tab is not
+  the only gate.
+
 ## Review (UX/UI and architecture) of the mockups, 2026-12-11
 
 **Applied to the v3 mockups:**

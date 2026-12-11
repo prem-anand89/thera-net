@@ -69,7 +69,7 @@ export const NAV = [
   { to: '/workspace', label: 'Workspace', Icon: IconWorkspace },
   { to: '/schedule', label: 'Schedule', Icon: IconCalendar },
   { to: '/ledger', label: 'Ledger', Icon: IconLedger },
-  { to: '/insights', label: 'Reports', Icon: IconReports },
+  { to: '/insights', label: 'Numbers', Icon: IconReports },
   { to: '/hep', label: 'HEP', Icon: IconHep },
 ] as const;
 
