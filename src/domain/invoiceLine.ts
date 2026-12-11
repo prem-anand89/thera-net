@@ -50,6 +50,11 @@ export function sessionCountLabel(li: InvoiceLineItem): string {
   const authorized = normalizeAuthorizedCount(li.authorizedSessionCount ?? null);
   const billed = li.billedSessionCount ?? li.sessionCount;
   if (authorized == null) {
+    // Done more than once a day (a ×n row, or several lines of one service): say so, so 30 sessions over 15 dates reads as "2 a day".
+    const days = new Set(li.sessionDates).size;
+    if (days > 0 && billed > days && billed % days === 0) {
+      return `${billed} sessions (${billed / days} a day)`;
+    }
     return `${billed} session${billed === 1 ? '' : 's'}`;
   }
   const clampedBilled = Math.min(billed, authorized);
@@ -78,7 +83,8 @@ export function sessionDatesDisplay(li: InvoiceLineItem): SessionDatesDisplay {
   const dates = li.sessionDates;
   if (dates.length <= SESSION_DATE_LIST_THRESHOLD) return { mode: 'list', dates };
   const sorted = [...dates].sort();
-  return { mode: 'range', from: sorted[0], to: sorted[sorted.length - 1], count: dates.length };
+  // The count is sessions billed, not days: a service done twice a day has fewer dates than sessions.
+  return { mode: 'range', from: sorted[0], to: sorted[sorted.length - 1], count: li.billedSessionCount ?? dates.length };
 }
 
 export interface DatePeriod {

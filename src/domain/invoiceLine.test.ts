@@ -118,6 +118,25 @@ describe('lineRatePerSessionPaise', () => {
 });
 
 describe('sessionCountLabel', () => {
+  it('says "N a day" when a service is done more than once on each date', () => {
+    const li: InvoiceLineItem = {
+      serviceName: 'X',
+      sessionCount: 30,
+      sessionDates: Array.from({ length: 15 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`),
+      catalogPricePaise: rs(30000),
+      adjustmentPaise: 0,
+      adjustmentReason: null,
+      totalPaise: rs(30000),
+      lineItemVersion: 2,
+      billedSessionCount: 30,
+      authorizedSessionCount: null,
+      ratePerSessionPaise: rs(1000),
+      rateBasis: 'per_session',
+    };
+    expect(sessionCountLabel(li)).toBe('30 sessions (2 a day)');
+    expect(sessionDatesDisplay(li)).toMatchObject({ mode: 'range', count: 30 });
+  });
+
   it('reads "N sessions" for a legacy line', () => {
     const li: InvoiceLineItem = {
       serviceName: 'X',
