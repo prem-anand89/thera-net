@@ -85,6 +85,8 @@ export interface Pathway {
   templateVersion: string;
   milestones: PathwayMilestone[];
   events: PathwayEvent[];
+  /** Snapshots saved when the physio confirmed something (spec 6.12), oldest first. Absent until the first one. */
+  confirmations?: ConfirmationSnapshot[];
 }
 
 export type LandingQuality = 'good' | 'fair' | 'poor';
@@ -205,5 +207,10 @@ export interface ConfirmationSnapshot {
   by: string;
   /** ISO timestamp. */
   at: string;
+  /** The reason chip chosen (see overrides.ts); required for a tick, "Proceed anyway" and a step back. */
+  reasonCode?: string;
+  /** Free-text note (required when the chip is "other"). */
   reason?: string;
+  /** The gate ticked (manual_tick only). */
+  gateId?: string;
 }

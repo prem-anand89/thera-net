@@ -1,0 +1,159 @@
+/**
+ * Overrides (spec 4, 6.12): a manual gate tick (which also covers "Fair counted as pass"), "Proceed anyway" past a
+ * paused hurdle, a phase change and stepping back a phase. Every override asks why (a reason chip, plus a note when the
+ * chip is "other") and saves a confirmation snapshot. Pure: callers pass the clock and the user, nothing is read here.
+ * Gate results stay derived; the only things stored are the snapshots on the pathway record.
+ */
+import { confirmationSnapshot, type GateResult } from './gates';
+import type { PathwayRecord } from './pathway';
+import type { ConfirmationKind, ConfirmationSnapshot, PathwayEvent, PhaseNumber } from './types';
+
+export interface ReasonChip {
+  code: string;
+  label: string;
+}
+
+const OTHER: ReasonChip = { code: 'other', label: 'Other (say why)' };
+
+/** Chips per override kind. Phase changes need no reason. */
+export const OVERRIDE_REASONS: Readonly<Record<'manual_tick' | 'proceed_anyway' | 'step_back', readonly ReasonChip[]>> = {
+  manual_tick: [
+    { code: 'clinical_judgement', label: 'Clinically sound despite the number' },
+    { code: 'tool_or_position', label: 'Tool or position differed from the usual' },
+    { code: 'pain_limited', label: 'Pain or fear limited the effort' },
+    { code: 'fair_acceptable', label: 'Fair landing accepted' },
+    OTHER,
+  ],
+  proceed_anyway: [
+    { code: 'surgeon_agreed', label: 'Surgeon agreed' },
+    { code: 'support_in_place', label: 'Support in place for the concern' },
+    { code: 'retest_planned', label: 'Re-test planned' },
+    OTHER,
+  ],
+  step_back: [
+    { code: 'effusion_flare', label: 'Effusion flare' },
+    { code: 'lost_extension', label: 'Lost extension' },
+    { code: 'giving_way', label: 'New giving way' },
+    { code: 'new_pain', label: 'New pain' },
+    OTHER,
+  ],
+};
+
+export type OverrideKind = keyof typeof OVERRIDE_REASONS;
+
+export function reasonLabel(kind: OverrideKind, code: string | undefined): string | undefined {
+  return OVERRIDE_REASONS[kind].find((c) => c.code === code)?.label;
+}
+
+export interface ConfirmInput {
+  kind: Exclude<ConfirmationKind, 'clearance'>;
+  /** The current phase's gate results (from `usePathwayStatus`). */
+  results: readonly GateResult[];
+  /** manual_tick only. */
+  gateId?: string;
+  /** phase_change / step_back only; defaults to the next phase for a phase change. */
+  toPhase?: PhaseNumber;
+  reasonCode?: string;
+  note?: string;
+  lsiTarget?: PathwayRecord['lsiTarget'];
+  /** Signed-in user's name. */
+  by: string;
+  /** ISO timestamp. */
+  at: string;
+  /** Clinic date, for the timeline event. */
+  onDate: string;
+}
+
+export type ConfirmResult = { ok: true; pathway: PathwayRecord } | { ok: false; error: string };
+
+function reasonError(kind: OverrideKind, code: string | undefined, note: string | undefined): string | null {
+  if (!code || !OVERRIDE_REASONS[kind].some((c) => c.code === code)) return 'Pick a reason';
+  if (code === 'other' && !note?.trim()) return 'Say why in a few words';
+  return null;
+}
+
+/** Confirmations since the phase was last entered (a phase change or step-back starts a fresh phase). */
+function sincePhaseEntry(confirmations: readonly ConfirmationSnapshot[]): ConfirmationSnapshot[] {
+  let start = 0;
+  confirmations.forEach((c, i) => { if (c.kind === 'phase_change' || c.kind === 'step_back') start = i + 1; });
+  return confirmations.slice(start);
+}
+
+/** Gates the physio ticked in the current phase, as `${phase}:${gateId}` (what `GateContext.manualTicks` expects). */
+export function manualTicksOf(p: Pick<PathwayRecord, 'confirmations'> | undefined): string[] {
+  return sincePhaseEntry(p?.confirmations ?? [])
+    .filter((c) => c.kind === 'manual_tick' && c.gateId)
+    .map((c) => `${c.phase}:${c.gateId}`);
+}
+
+/** True once the physio chose "Proceed anyway" in the current phase. */
+export function proceededAnyway(p: Pick<PathwayRecord, 'confirmations'> | undefined): boolean {
+  return sincePhaseEntry(p?.confirmations ?? []).some((c) => c.kind === 'proceed_anyway');
+}
+
+/**
+ * Confirm something: validates the reason and the rule for the kind, then returns the pathway with the snapshot and a
+ * timeline event added. Nothing is saved on an error.
+ */
+export function applyConfirmation(pathway: PathwayRecord, i: ConfirmInput): ConfirmResult {
+  const phase = pathway.phase;
+  let event: PathwayEvent;
+  let nextPhase: PhaseNumber = phase;
+  let reasonCode: string | undefined;
+  let note: string | undefined;
+
+  if (i.kind === 'manual_tick' || i.kind === 'proceed_anyway' || i.kind === 'step_back') {
+    const err = reasonError(i.kind, i.reasonCode, i.note);
+    if (err) return { ok: false, error: err };
+    reasonCode = i.reasonCode;
+    note = i.note?.trim() || undefined;
+  }
+
+  if (i.kind === 'manual_tick') {
+    const g = i.results.find((r) => r.gateId === i.gateId);
+    if (!g) return { ok: false, error: 'That gate is not in this phase' };
+    if (!g.manualTickAllowed) return { ok: false, error: 'This gate cannot be ticked by hand' };
+    if (g.status === 'met') return { ok: false, error: 'This gate is already met' };
+    event = { type: 'override', date: i.onDate, phase, note: `Ticked: ${g.label}` };
+  } else if (i.kind === 'proceed_anyway') {
+    if (!i.results.some((r) => r.pauses)) return { ok: false, error: 'Nothing is paused' };
+    if (proceededAnyway(pathway)) return { ok: false, error: 'Already proceeding' };
+    event = { type: 'override', date: i.onDate, phase, note: 'Proceeded past a paused hurdle' };
+  } else if (i.kind === 'step_back') {
+    const to = i.toPhase ?? ((phase - 1) as PhaseNumber);
+    if (!(to >= 0 && to < phase)) return { ok: false, error: 'Step back to an earlier phase' };
+    nextPhase = to;
+    event = { type: 'step_back', date: i.onDate, phase: to, note: `Stepped back from phase ${phase}` };
+  } else {
+    const to = i.toPhase ?? ((phase + 1) as PhaseNumber);
+    if (!(to > phase && to <= 5)) return { ok: false, error: 'Move to a later phase' };
+    nextPhase = to;
+    note = i.note?.trim() || undefined;
+    event = { type: 'phase_confirmed', date: i.onDate, phase: to };
+  }
+
+  const snap: ConfirmationSnapshot = {
+    ...confirmationSnapshot({
+      kind: i.kind,
+      phase,
+      ...(nextPhase !== phase ? { toPhase: nextPhase } : {}),
+      results: i.results,
+      thresholdVersion: pathway.templateVersion,
+      lsiTarget: i.lsiTarget ?? pathway.lsiTarget,
+      by: i.by,
+      at: i.at,
+      ...(note ? { reason: note } : {}),
+    }),
+    ...(reasonCode ? { reasonCode } : {}),
+    ...(i.kind === 'manual_tick' && i.gateId ? { gateId: i.gateId } : {}),
+  };
+  return {
+    ok: true,
+    pathway: {
+      ...pathway,
+      phase: nextPhase,
+      events: [...(pathway.events ?? []), event],
+      confirmations: [...(pathway.confirmations ?? []), snap],
+    },
+  };
+}

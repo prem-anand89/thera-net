@@ -6,6 +6,7 @@
 import type { AssessmentPayloadV14 } from '../assessment/payload';
 import { phaseDef as templatePhaseDef, type PhaseDef } from './aclTemplate';
 import type { EpisodeNote } from './episode';
+import { manualTicksOf, proceededAnyway } from './overrides';
 import { evaluateGates, summarisePhase, type GateContext, type GateResult, type PhaseSummary } from './gates';
 import type { LsiTargetPct, PathwayKind, PhaseNumber, Side } from './types';
 
@@ -14,6 +15,8 @@ export interface PathwayGates {
   results: GateResult[];
   summary: PhaseSummary;
   phaseDef: PhaseDef;
+  /** The physio chose "Proceed anyway" in this phase: paused hurdles no longer stop testing (they still show). */
+  proceeded: boolean;
 }
 
 export interface PathwayStatus {
@@ -35,6 +38,12 @@ export interface PathwayStatusInput {
   episode: readonly EpisodeNote[];
   /** The note's clinic date (YYYY-MM-DD). */
   onDate: string;
+}
+
+/** After "Proceed anyway" the paused hurdles stop pausing, so the next phase can be suggested again. */
+function withProceed(s: PhaseSummary, proceeded: boolean): PhaseSummary {
+  if (!proceeded || !s.paused) return s;
+  return { ...s, paused: false, suggestAdvance: s.blockingCount > 0 && s.metCount === s.blockingCount };
 }
 
 export function buildPathwayStatus({ payload, episode, onDate }: PathwayStatusInput): PathwayStatus {
@@ -63,10 +72,12 @@ export function buildPathwayStatus({ payload, episode, onDate }: PathwayStatusIn
     ...(pathway.lsiTarget ? { lsiTarget: pathway.lsiTarget } : {}),
     onDate,
     episode: [...episode, live],
+    manualTicks: manualTicksOf(pathway),
   };
   const def = templatePhaseDef(pathway.kind, pathway.phase);
   const results = evaluateGates(def, ctx);
-  return { involved, sideSource, injuryDate, rowPathway, gates: { ctx, results, summary: summarisePhase(results), phaseDef: def } };
+  const proceeded = proceededAnyway(pathway);
+  return { involved, sideSource, injuryDate, rowPathway, gates: { ctx, results, summary: withProceed(summarisePhase(results), proceeded), phaseDef: def, proceeded } };
 }
 
 export interface PhaseSummaryLine {
