@@ -86,6 +86,11 @@ describe('applyConfirmation', () => {
     expect(manualTicksOf(back.pathway)).toEqual([]);
   });
 
+  it('a non-operative pathway cannot step back to pre-op', () => {
+    const p = record({ kind: 'nonop', surgeryDate: undefined, phase: 1 });
+    expect(applyConfirmation(p, { ...base, kind: 'step_back', results: [], reasonCode: 'new_pain' })).toMatchObject({ ok: false });
+  });
+
   it('a phase change needs no reason, moves forward only, and records the gates', () => {
     const p = record({ phase: 2 });
     const res = applyConfirmation(p, { ...base, kind: 'phase_change', results: status(p).gates!.results });

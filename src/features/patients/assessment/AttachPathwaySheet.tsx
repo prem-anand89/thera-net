@@ -297,11 +297,17 @@ function SheetBody({
   const [picking, setPicking] = useState(false);
 
   const nonop = kind === 'nonop';
-  const status: PathwayStatus = nonop ? 'active' : (statusPick ?? defaultStatus(surgeryDate, kind, today, !existing && initial.postOpEvidence));
+  // Editing keeps the status and phase: those change on the condition card, where a phase move asks why and is snapshotted.
+  const editing = Boolean(existing);
+  const status: PathwayStatus = existing
+    ? (nonop && existing.status === 'planned_surgery' ? 'active' : existing.status)
+    : nonop ? 'active' : (statusPick ?? defaultStatus(surgeryDate, kind, today, initial.postOpEvidence));
   const suggested = suggestedStartPhase(surgeryDate, kind, today);
   // Post-op with no usable date still starts in recovery, not pre-op.
   const autoPhase: PhaseNumber = status === 'planned_surgery' ? 0 : suggested === 0 ? 1 : suggested;
-  const phase: PhaseNumber = nonop && phasePick === 0 ? 1 : (phasePick ?? autoPhase);
+  const phase: PhaseNumber = existing
+    ? (nonop && existing.phase === 0 ? 1 : existing.phase)
+    : nonop && phasePick === 0 ? 1 : (phasePick ?? autoPhase);
   const template = resolveTemplate(kind);
   const phases = template.phases.filter((p) => !(nonop && p.phase === 0));
   const age = patientAge(patient, today);
@@ -309,21 +315,27 @@ function SheetBody({
   const ago = surgeryDate && !nonop ? when(surgeryDate, today) : null;
 
   function confirm() {
+    // Start from the existing record so confirmations, discharge reason, milestones and events survive an edit;
+    // the edited fields are dropped first so a cleared one (graft, surgeon...) really clears.
+    const {
+      surgeryDate: _sd, injuryDate: _id, graft: _g, procedures: _p, surgeon: _su, ...keep
+    } = existing ?? ({} as Partial<PathwayRecord>);
+    void _sd; void _id; void _g; void _p; void _su;
     const record: PathwayRecord = {
+      ...keep,
       kind,
       status,
       side: side || 'R',
       ...(nonop ? {} : surgeryDate ? { surgeryDate } : {}),
       ...(nonop && injuryDate ? { injuryDate } : {}),
-      ...(existing?.lsiTarget ? { lsiTarget: existing.lsiTarget } : {}),
       ...(!nonop && graft ? { graft } : {}),
       ...(!nonop && procedures.length ? { procedures } : {}),
       ...(!nonop && surgeon.trim() ? { surgeon: surgeon.trim() } : {}),
       phase,
-      templateVersion: ACL_TEMPLATE_V1,
+      templateVersion: existing?.templateVersion ?? ACL_TEMPLATE_V1,
       attachedAt: existing?.attachedAt ?? new Date().toISOString(),
-      ...(existing?.milestones ? { milestones: existing.milestones } : {}),
-      ...(existing?.events ? { events: existing.events } : {}),
+      milestones: existing?.milestones ?? [],
+      events: existing?.events ?? [],
     };
     onConfirm(record);
   }
@@ -339,7 +351,7 @@ function SheetBody({
             Not now
           </Button>
           <Button type="button" className="btn btn-primary" disabled={!side || dateInvalid || (nonop && injuryInvalid)} onClick={confirm}>
-            {`Confirm: start at phase ${phase}`}
+            {editing ? 'Save changes' : `Confirm: start at phase ${phase}`}
           </Button>
         </>
       }
@@ -357,7 +369,7 @@ function SheetBody({
           />
         </Group>
 
-        {!nonop && (
+        {!nonop && !editing && (
           <Group label="Status">
             <Chips
               label="Status"
@@ -455,7 +467,8 @@ function SheetBody({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-[var(--ink)]">{p.phase === 0 ? p.name : `${p.phase} ${p.name}`}</span>
-                    {here && (
+                    {here && editing && <span className="text-xs text-[var(--teal-strong)]">current phase</span>}
+                    {here && !editing && (
                       <span className="text-xs text-[var(--teal-strong)]">
                         starts here ·{' '}
                         <Button type="button" className="underline" onClick={() => setPicking((v) => !v)}>

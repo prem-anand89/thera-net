@@ -92,6 +92,11 @@ export const DISCHARGE_REASONS: readonly { reason: DischargeReason; label: strin
   { reason: 'other', label: 'Other' },
 ];
 
+const STATUS_LABEL: Record<PathwayStatus, string> = {
+  planned_surgery: 'Planned surgery', active: 'Active', paused: 'Paused', cleared: 'Cleared',
+  discharged: 'Left before clearance', reinjury: 'Re-injury', referred_back: 'Referred back',
+};
+
 /** Change the status and note it on the timeline. "Left before clearance" needs a reason; other statuses drop any old one. */
 export function setPathwayStatus(
   pathway: PathwayRecord,
@@ -99,11 +104,16 @@ export function setPathwayStatus(
   onDate: string,
   dischargeReason?: DischargeReason,
 ): { ok: true; pathway: PathwayRecord } | { ok: false; error: string } {
-  if (status === pathway.status && status !== 'discharged') return { ok: true, pathway };
   if (status === 'discharged' && !dischargeReason) return { ok: false, error: 'Pick why they left' };
+  if (status === pathway.status) {
+    // Same status: only a new leaving reason is saved, and no second timeline event.
+    return status === 'discharged' && dischargeReason !== pathway.dischargeReason
+      ? { ok: true, pathway: { ...pathway, dischargeReason } }
+      : { ok: true, pathway };
+  }
   const { dischargeReason: _old, ...rest } = pathway;
   void _old;
-  const label = MANUAL_STATUSES.find((s) => s.status === status)?.label ?? status;
+  const label = STATUS_LABEL[status];
   return {
     ok: true,
     pathway: {

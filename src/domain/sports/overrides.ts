@@ -121,7 +121,8 @@ export function applyConfirmation(pathway: PathwayRecord, i: ConfirmInput): Conf
     event = { type: 'override', date: i.onDate, phase, note: 'Proceeded past a paused hurdle' };
   } else if (i.kind === 'step_back') {
     const to = i.toPhase ?? ((phase - 1) as PhaseNumber);
-    if (!(to >= 0 && to < phase)) return { ok: false, error: 'Step back to an earlier phase' };
+    const floor = pathway.kind === 'nonop' ? 1 : 0;
+    if (!(to >= floor && to < phase)) return { ok: false, error: 'Step back to an earlier phase' };
     nextPhase = to;
     event = { type: 'step_back', date: i.onDate, phase: to, note: `Stepped back from phase ${phase}` };
   } else {

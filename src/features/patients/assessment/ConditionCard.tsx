@@ -48,7 +48,8 @@ export function ConditionCard({
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
-  const [leaving, setLeaving] = useState<DischargeReason | ''>('');
+  // "Left before clearance" is held here until a reason is picked; nothing is saved without one.
+  const [leavingPending, setLeavingPending] = useState(false);
   const pathway = payload.pathway;
   if (!isAclPathwayEnabled() || !pathway) return null;
 
@@ -60,18 +61,25 @@ export function ConditionCard({
   const side = pathway.side === 'R' ? 'Right' : 'Left';
   const proceeded = proceededAnyway(pathway);
   const paused = Boolean(gates?.results.some((r) => r.pauses)) && !proceeded;
-  const canAdvance = Boolean(gates) && pathway.phase < 5 && (gates!.summary.suggestAdvance || (pathway.phase === 0 && pathway.status !== 'planned_surgery'));
+  // Pre-op ends when surgery has happened (by the date), not by a status. Phase 4 ends with the clearance record
+  // (Step 3), never a plain phase move, so there is no advance from 4 here.
+  const surgeryDone = Boolean(since && since.weeks >= 0);
+  const canAdvance = Boolean(gates) && (pathway.phase === 0 ? surgeryDone : pathway.phase < 4 && gates!.summary.suggestAdvance);
+  const minPhase: PhaseNumber = pathway.kind === 'nonop' ? 1 : 0;
   const handTickable = gates?.results.filter((r) => r.manualTickAllowed && r.status !== 'met') ?? [];
-
-  function save(next: typeof pathway) {
-    onChange((prev) => ({ ...prev, pathway: next }));
-  }
 
   function confirm(input: Omit<ConfirmInput, 'results' | 'by' | 'at' | 'onDate'>): boolean {
     if (!pathway || !gates) return false;
-    const r = applyConfirmation(pathway, { ...input, results: gates.results, by, at: new Date().toISOString(), onDate: today });
-    if (!r.ok) { setError(r.error); return false; }
-    save(r.pathway);
+    const full: ConfirmInput = { ...input, results: gates.results, by, at: new Date().toISOString(), onDate: today };
+    // Check against what is on screen (to show the error), then apply to the latest pathway inside the updater so a
+    // change that landed in between (the attach sheet, a merge) is never overwritten.
+    const check = applyConfirmation(pathway, full);
+    if (!check.ok) { setError(check.error); return false; }
+    onChange((prev) => {
+      if (!prev.pathway) return prev;
+      const r = applyConfirmation(prev.pathway, full);
+      return r.ok ? { ...prev, pathway: r.pathway } : prev;
+    });
     setError('');
     return true;
   }
@@ -85,18 +93,23 @@ export function ConditionCard({
 
   function ask(a: Asking) { setAsking(a); setCode(''); setNote(''); setError(''); }
 
+  function applyStatus(s: PathwayStatus, reason?: DischargeReason) {
+    onChange((prev) => {
+      if (!prev.pathway) return prev;
+      const r = setPathwayStatus(prev.pathway, s, today, reason);
+      return r.ok ? { ...prev, pathway: r.pathway } : prev;
+    });
+  }
+
   function changeStatus(s: PathwayStatus) {
-    if (!pathway) return;
-    if (s === 'discharged') { setLeaving(pathway.dischargeReason ?? ''); save({ ...pathway, status: 'discharged' }); return; }
-    const r = setPathwayStatus(pathway, s, today);
-    if (r.ok) { setLeaving(''); save(r.pathway); }
+    if (s === 'discharged' && pathway?.status !== 'discharged') { setLeavingPending(true); return; }
+    setLeavingPending(false);
+    applyStatus(s);
   }
 
   function pickLeaving(reason: DischargeReason) {
-    if (!pathway) return;
-    setLeaving(reason);
-    const r = setPathwayStatus({ ...pathway, status: 'active' }, 'discharged', today, reason);
-    if (r.ok) save(r.pathway);
+    setLeavingPending(false);
+    applyStatus('discharged', reason);
   }
 
   const confirmedOn = (phase: PhaseNumber) => pathway.events?.filter((e) => e.type === 'phase_confirmed' && e.phase === phase).at(-1)?.date;
@@ -161,13 +174,13 @@ export function ConditionCard({
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {canAdvance && (
             <Button type="button" data-testid="advance-phase" className={actionBtn} onClick={() => confirm({ kind: 'phase_change' })}>
-              All gates met: move to phase {nextPhase}
+              {pathway.phase === 0 ? 'Surgery done: move to phase 1' : `All gates met: move to phase ${nextPhase}`}
             </Button>
           )}
           {paused && (
             <Button type="button" data-testid="proceed-anyway" className={actionBtn} onClick={() => ask({ kind: 'proceed_anyway' })}>Proceed anyway…</Button>
           )}
-          {pathway.phase > 0 && (
+          {pathway.phase > minPhase && (
             <Button type="button" data-testid="step-back" className={actionBtn} onClick={() => ask({ kind: 'step_back' })}>Step back a phase…</Button>
           )}
           {handTickable.length > 0 && (
@@ -224,21 +237,21 @@ export function ConditionCard({
             data-testid="pathway-status"
             disabled={readOnly || pathway.status === 'cleared'}
             className={`${assessmentInputCls} min-h-11 w-auto`}
-            value={pathway.status}
+            value={leavingPending ? 'discharged' : pathway.status}
             onChange={(e) => changeStatus(e.target.value as PathwayStatus)}
           >
-            {pathway.status === 'planned_surgery' && <option value="planned_surgery">Planned surgery</option>}
+            {(pathway.phase === 0 || pathway.status === 'planned_surgery') && pathway.kind !== 'nonop' && <option value="planned_surgery">Planned surgery</option>}
             {pathway.status === 'cleared' && <option value="cleared">Cleared</option>}
             {MANUAL_STATUSES.map((s) => <option key={s.status} value={s.status}>{s.label}</option>)}
           </select>
         </label>
-        {pathway.status === 'discharged' && (
+        {(pathway.status === 'discharged' || leavingPending) && (
           <select
             aria-label="Why they left"
             data-testid="discharge-reason"
             disabled={readOnly}
             className={`${assessmentInputCls} min-h-11 w-auto`}
-            value={leaving || pathway.dischargeReason || ''}
+            value={leavingPending ? '' : pathway.dischargeReason ?? ''}
             onChange={(e) => pickLeaving(e.target.value as DischargeReason)}
           >
             <option value="">Why they left…</option>

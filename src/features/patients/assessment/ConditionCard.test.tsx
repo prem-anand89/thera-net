@@ -122,4 +122,41 @@ describe('ConditionCard', () => {
     expect(screen.queryByTestId('step-back')).toBeNull();
     expect((screen.getByTestId('pathway-status') as HTMLSelectElement).disabled).toBe(true);
   });
+
+  it('a non-operative pathway cannot step back below phase 1', () => {
+    render(<Harness initial={payloadWith(record({ kind: 'nonop', surgeryDate: undefined, phase: 1 }))} />);
+    expect(screen.queryByTestId('step-back')).toBeNull();
+  });
+
+  it('pre-op moves on once the surgery date has passed, whatever the status; not before', () => {
+    render(<Harness initial={payloadWith(record({ phase: 0, status: 'planned_surgery' }))} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Surgery done: move to phase 1' }));
+    expect(saved().phase).toBe(1);
+    cleanup();
+    render(<Harness initial={payloadWith(record({ phase: 0, status: 'paused', surgeryDate: '2027-01-20' }))} />);
+    expect(screen.queryByTestId('advance-phase')).toBeNull();
+  });
+
+  it('planned surgery stays selectable in pre-op', () => {
+    render(<Harness initial={payloadWith(record({ phase: 0, status: 'active', surgeryDate: '2027-01-20' }))} />);
+    fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'planned_surgery' } });
+    expect(saved().status).toBe('planned_surgery');
+  });
+
+  it('phase 4 never moves on with a plain phase change (clearance comes later)', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    expect(screen.queryByTestId('advance-phase')).toBeNull();
+  });
+
+  it('leaving before clearance saves nothing until a reason; a changed reason adds no second event', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'discharged' } });
+    expect(saved().status).toBe('active');
+    fireEvent.change(screen.getByTestId('discharge-reason'), { target: { value: 'cost' } });
+    expect(saved()).toMatchObject({ status: 'discharged', dischargeReason: 'cost' });
+    const events = saved().events!.length;
+    fireEvent.change(screen.getByTestId('discharge-reason'), { target: { value: 'moved' } });
+    expect(saved()).toMatchObject({ status: 'discharged', dischargeReason: 'moved' });
+    expect(saved().events!.length).toBe(events);
+  });
 });

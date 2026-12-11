@@ -131,7 +131,7 @@ describe('AttachPathwaySheet', () => {
     const p = aclPayload();
     p.pathway = { kind: 'aclr', status: 'active', side: 'R', phase: 2, templateVersion: 'aclTemplate@1', attachedAt: '2026-10-01T00:00:00.000Z' };
     const { onConfirm } = setup(p);
-    fireEvent.click(screen.getByRole('button', { name: /Confirm: start at phase/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(onConfirm.mock.calls[0][0].attachedAt).toBe('2026-10-01T00:00:00.000Z');
   });
 
@@ -173,7 +173,25 @@ describe('AttachPathwaySheet', () => {
       surgeryDate: SURGERY_17W, attachedAt: '2026-08-20T00:00:00Z', lsiTarget: 95,
     };
     const { onConfirm } = setup(payload);
-    fireEvent.click(screen.getByRole('button', { name: /^Confirm: start at phase/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(onConfirm.mock.calls[0]![0].lsiTarget).toBe(95);
+  });
+
+  it('Edit keeps confirmations, status, phase and the leaving reason, and hides the status and phase pickers', () => {
+    const payload = aclPayload();
+    const snap = { kind: 'manual_tick' as const, phase: 3 as const, gates: [], thresholdVersion: 'aclTemplate@1', by: 'AK', at: '2026-12-01T00:00:00Z', gateId: 'landing', reasonCode: 'fair_acceptable' };
+    payload.pathway = {
+      kind: 'aclr', status: 'discharged', dischargeReason: 'cost', side: 'R', phase: 3, templateVersion: 'aclTemplate@1',
+      surgeryDate: SURGERY_17W, attachedAt: '2026-08-20T00:00:00Z', surgeon: 'Dr Old', milestones: [], events: [], confirmations: [snap],
+    };
+    const { onConfirm } = setup(payload);
+    expect(screen.queryByRole('button', { name: 'Post-op' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'change' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Surgeon'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    const r = onConfirm.mock.calls[0]![0];
+    expect(r.confirmations).toEqual([snap]);
+    expect(r).toMatchObject({ status: 'discharged', dischargeReason: 'cost', phase: 3 });
+    expect(r.surgeon).toBeUndefined();
   });
 });
