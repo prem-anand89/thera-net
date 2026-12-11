@@ -11,7 +11,7 @@ export type RepeatPattern = 'daily' | 'alternate' | 'weekdays';
 export interface RepeatRule {
   pattern: RepeatPattern;
   /** Days of the week for the `weekdays` pattern; 0 = Sunday … 6 = Saturday. */
-  weekdays: number[];
+  weekdays: readonly number[];
 }
 
 const DAY_MS = 86_400_000;
