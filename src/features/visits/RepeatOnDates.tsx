@@ -135,7 +135,7 @@ export function RepeatOnDates({
     <div className="space-y-3" data-testid="repeat-on-dates">
       <button
         type="button"
-        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--teal)] hover:underline"
+        className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--teal)] hover:underline tab:min-h-8"
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
@@ -163,7 +163,7 @@ export function RepeatOnDates({
                   key={value}
                   type="button"
                   aria-pressed={mode === value}
-                  className={`rounded-full px-3 py-1 font-medium ${mode === value ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}
+                  className={`min-h-11 rounded-full px-3 font-medium tab:min-h-8 ${mode === value ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}
                   onClick={() => setMode(value)}
                 >
                   {label}
@@ -228,14 +228,14 @@ export function RepeatOnDates({
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              className="inline-flex h-9 items-center rounded-full bg-[var(--teal)] px-4 text-xs font-semibold text-white disabled:opacity-50"
+              className="inline-flex min-h-11 items-center rounded-full bg-[var(--teal)] px-4 tab:min-h-9 text-xs font-semibold text-white disabled:opacity-50"
               disabled={!from}
               onClick={addDates}
             >
               Add these dates
             </button>
             {entries.length > 0 && (
-              <button type="button" className="text-xs font-medium text-[var(--rust)] hover:underline" onClick={() => onChange([])}>
+              <button type="button" className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--rust)] hover:underline tab:min-h-8" onClick={() => onChange([])}>
                 Clear all
               </button>
             )}
@@ -254,9 +254,10 @@ export function RepeatOnDates({
                 return (
                   <li key={e.date} className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <label className="flex min-w-0 items-center gap-2 text-sm">
+                      <label className="flex min-h-11 min-w-0 items-center gap-3 text-sm tab:min-h-8">
                         <input
                           type="checkbox"
+                          className="h-5 w-5 shrink-0"
                           checked={e.included}
                           onChange={(ev) => patch(e.date, { included: ev.target.checked })}
                         />
@@ -273,7 +274,7 @@ export function RepeatOnDates({
                       <span className="ml-auto flex items-center gap-3">
                         <button
                           type="button"
-                          className="text-xs font-medium text-[var(--teal)] hover:underline"
+                          className="inline-flex min-h-11 items-center px-1 text-xs font-medium text-[var(--teal)] hover:underline tab:min-h-8"
                           aria-expanded={editing === e.date}
                           onClick={() => setEditing(editing === e.date ? null : e.date)}
                         >
@@ -282,7 +283,7 @@ export function RepeatOnDates({
                         <button
                           type="button"
                           aria-label={`Remove ${formatDateDMY(e.date)}`}
-                          className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center text-xs text-[var(--muted)] hover:text-[var(--rust)] tab:min-h-8 tab:min-w-8"
                           onClick={() => onChange(entries.filter((x) => x.date !== e.date))}
                         >
                           ✕
@@ -311,7 +312,7 @@ export function RepeatOnDates({
                         <input
                           className={inputCls}
                           aria-label={`Other treatments / notes on ${formatDateDMY(e.date)}`}
-                          placeholder="Other treatments / notes for this day"
+                          placeholder="Notes for this day"
                           value={e.notes ?? ''}
                           onChange={(ev) => patch(e.date, { notes: ev.target.value })}
                         />
@@ -332,12 +333,12 @@ export function RepeatOnDates({
                         <div className="flex gap-3">
                           <button
                             type="button"
-                            className="text-xs font-medium text-[var(--muted)] hover:underline"
+                            className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--muted)] hover:underline tab:min-h-8"
                             onClick={() => patch(e.date, { treatmentIds: undefined, notes: undefined, therapistId: undefined })}
                           >
                             Same as the form
                           </button>
-                          <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(null)}>
+                          <button type="button" className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline tab:min-h-8" onClick={() => setEditing(null)}>
                             Done
                           </button>
                         </div>

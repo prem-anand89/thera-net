@@ -478,20 +478,13 @@ export function ServiceRows({
                       setFocusKey(row.key);
                     }}
                   >
-                    <span className="inline-flex items-baseline gap-1 text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--teal)] transition-colors">
+                    <span className="inline-flex max-w-full min-w-0 items-baseline gap-1 text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--teal)] transition-colors">
                       <span className="truncate">{name}</span>
                       <span aria-hidden="true" className="text-[11px] font-normal text-[var(--muted)] group-hover:text-[var(--teal)]">
                         ▾
                       </span>
                     </span>
                   </button>
-                  {allowQuantity && !isPackageRow(row, catalog) && (
-                    <QuantityStepper
-                      name={name}
-                      value={rowQuantity(row)}
-                      onChange={(q) => update(row.key, { quantity: q === 1 ? undefined : q })}
-                    />
-                  )}
                   <span className="shrink-0 text-right font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
                     {formatAmount(rowPricePaise(row, catalog, place) * rowQuantity(row))}
                   </span>
@@ -558,6 +551,17 @@ export function ServiceRows({
                     Keep the new package
                   </button>
                 </p>
+              )}
+
+              {allowQuantity && named && !isPackageRow(row, catalog) && (
+                <div className="mt-1.5 flex items-center gap-2 text-xs text-[var(--muted)]">
+                  <span>Times done</span>
+                  <QuantityStepper
+                    name={name}
+                    value={rowQuantity(row)}
+                    onChange={(q) => update(row.key, { quantity: q === 1 ? undefined : q })}
+                  />
+                </div>
               )}
 
               {named && showAssistant && (
@@ -948,7 +952,7 @@ const chip =
 /** "− 2 +": how many times this service was done in the visit. */
 function QuantityStepper({ name, value, onChange }: { name: string; value: number; onChange: (q: number) => void }) {
   const btn =
-    'flex h-8 w-8 items-center justify-center rounded-full text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--teal)] disabled:opacity-40 disabled:hover:bg-transparent transition-colors';
+    'flex h-11 w-11 items-center justify-center rounded-full text-sm tab:h-8 tab:w-8 text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--teal)] disabled:opacity-40 disabled:hover:bg-transparent transition-colors';
   return (
     <span
       className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--surface)]"
