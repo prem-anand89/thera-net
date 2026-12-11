@@ -8,6 +8,7 @@ import { syncStatus } from '@/sync/status';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { useClinic } from '@/app/clinicContext';
+import { useInFlight } from './useInFlight';
 import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput } from '@/components/ui';
 
@@ -111,7 +112,9 @@ export function AdjustmentForm({
   const [amount, setAmount] = useState<Paise | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  async function submit() {
+  const { busy, run } = useInFlight();
+  const submit = () => run(submitNow);
+  async function submitNow() {
     setError(null);
     try {
       await therapistPayService.addAdjustment(clinicId, therapistId, month.year, month.month, { kind, amountPaise: (amount ?? 0) as Paise, note });
@@ -135,7 +138,7 @@ export function AdjustmentForm({
       </div>
       <div className="mt-2"><Field label="Note (optional)"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field></div>
       <div className="mt-2 flex gap-2">
-        <button type="button" className={btnPrimary} onClick={() => void submit()}>Add</button>
+        <button type="button" className={btnPrimary} onClick={() => void submit()} disabled={busy}>Add</button>
         <button type="button" className={btnSecondary} onClick={onDone}>Cancel</button>
       </div>
       <ErrorNote message={error} />

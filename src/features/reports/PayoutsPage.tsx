@@ -36,6 +36,16 @@ export function PayoutsPage() {
     return { year, month: m };
   }, [month]);
 
+  // A new financial year keeps the month inside it: this month if it belongs to that year, else its latest month
+  // that has started (or its first month).
+  function changeFy(startYear: number) {
+    setFyStartYear(startYear);
+    const inYear = monthsOfFiscalYear(startYear, clinic.fyStartMonth);
+    const started = inYear.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
+    const pick = started[started.length - 1] ?? inYear[0];
+    setMonth(`${pick.year}-${pick.month}`);
+  }
+
   if (!canViewTeamPay) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on the Clinic plan and above.</p>;
 
   const elapsed = months.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
@@ -61,7 +71,7 @@ export function PayoutsPage() {
           </p>
         </div>
         <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <select className={chipSelect} style={chevron} aria-label="Fiscal year" value={fyStartYear} onChange={(e) => setFyStartYear(Number(e.target.value))}>
+          <select className={chipSelect} style={chevron} aria-label="Fiscal year" value={fyStartYear} onChange={(e) => changeFy(Number(e.target.value))}>
             {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
               <option key={y} value={y}>
                 FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}

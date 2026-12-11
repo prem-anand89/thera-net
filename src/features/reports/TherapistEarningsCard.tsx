@@ -8,6 +8,7 @@ import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { ruleInForce, type EarningsLine } from '@/domain/therapistPay';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PayPlanSheet } from './PayPlanSheet';
+import { useInFlight } from './useInFlight';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
 import { adjustmentLabel, isEarningKind } from '@/domain/payAdjustments';
 import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
@@ -75,7 +76,9 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
   const [actionError, setActionError] = useState<string | null>(null);
-  async function removeAdjustment(id: string) {
+  const removing = useInFlight();
+  const removeAdjustment = (id: string) => removing.run(() => removeAdjustmentNow(id));
+  async function removeAdjustmentNow(id: string) {
     setActionError(null);
     try {
       const a = (await therapistPayService.listAdjustments(clinic.id, month.year, month.month)).find((x) => x.id === id);
@@ -132,7 +135,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                           <span>
                             {adjustmentLabel(a.kind, isGstIndia(clinic))}{a.note ? ` — ${a.note}` : ''}
                             {!locked && a.id && (
-                              <button type="button" className="ml-2 text-xs text-[var(--rust)] hover:underline" onClick={() => void removeAdjustment(a.id!)}>Remove</button>
+                              <button type="button" className="ml-2 text-xs text-[var(--rust)] hover:underline" onClick={() => void removeAdjustment(a.id!)} disabled={removing.busy}>Remove</button>
                             )}
                           </span>
                           <span className="font-num shrink-0 text-[var(--ink)]">{isEarningKind(a.kind) ? '' : '−'}{formatAmount(a.amountPaise)}</span>
@@ -196,7 +199,9 @@ function PaymentForm({ clinicId, therapistId, month, onDone, onSaved }: { clinic
   const [amount, setAmount] = useState<Paise | null>(null);
   const [date, setDate] = useState('');
   const [error, setError] = useState<string | null>(null);
-  async function submit() {
+  const { busy, run } = useInFlight();
+  const submit = () => run(submitNow);
+  async function submitNow() {
     setError(null);
     try {
       await therapistPayService.addPayment(clinicId, therapistId, month.year, month.month, { amountPaise: (amount ?? 0) as Paise, paidDate: date || null, notes: null });
@@ -213,7 +218,7 @@ function PaymentForm({ clinicId, therapistId, month, onDone, onSaved }: { clinic
         <Field label="Paid on"><input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       </div>
       <div className="mt-2 flex gap-2">
-        <button type="button" className={btnPrimary} onClick={() => void submit()}>Add payment</button>
+        <button type="button" className={btnPrimary} onClick={() => void submit()} disabled={busy}>Add payment</button>
         <button type="button" className={btnSecondary} onClick={onDone}>Cancel</button>
       </div>
       <ErrorNote message={error} />

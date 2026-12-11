@@ -10,6 +10,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { splitRatesFor } from '@/domain/split';
+import { useInFlight } from './useInFlight';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput } from '@/components/ui';
 
 const blankComponent = (): PayComponent => ({ kind: 'covered' });
@@ -73,7 +74,10 @@ export function PayPlanSheet({
     return `${name}: ${parts.length ? parts.join(' + ') : 'no pay'} from ${monthWords(from)}.`;
   })();
 
-  async function save() {
+  const { busy, run } = useInFlight();
+  const save = () => run(saveNow);
+  const remove = (r: TherapistPayRule) => run(() => removeNow(r));
+  async function saveNow() {
     setError(null);
     const replaces = rules.find((r) => r.effectiveFrom.slice(0, 7) === from);
     if (from < thisMonth || replaces) {
@@ -92,7 +96,7 @@ export function PayPlanSheet({
       setError(toFriendlyMessage(e));
     }
   }
-  async function remove(r: TherapistPayRule) {
+  async function removeNow(r: TherapistPayRule) {
     const ok = await askConfirm({
       title: `Remove the pay plan from ${monthWords(r.effectiveFrom.slice(0, 7))}?`,
       message: `Pay from ${monthWords(r.effectiveFrom.slice(0, 7))} is worked out again under the plan before it, or with no plan.`,
@@ -215,7 +219,7 @@ export function PayPlanSheet({
               {rules.map((r) => (
                 <li key={r.id}>
                   From {monthWords(r.effectiveFrom.slice(0, 7))}{' '}
-                  <button type="button" className="text-[var(--rust)] hover:underline" onClick={() => void remove(r)}>Remove</button>
+                  <button type="button" className="text-[var(--rust)] hover:underline" onClick={() => void remove(r)} disabled={busy}>Remove</button>
                 </li>
               ))}
             </ul>
@@ -226,7 +230,7 @@ export function PayPlanSheet({
       <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 rounded-b-md border-t border-[var(--border)] bg-[var(--paper)] p-3">
         <p className="min-w-0 flex-1 text-sm text-[var(--ink)]" data-testid="pay-plan-summary">{summary}</p>
         <div className="flex gap-2">
-          <button type="button" className={btnPrimary} onClick={() => void save()}>Save pay plan</button>
+          <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>Save pay plan</button>
           <button type="button" className={btnSecondary} onClick={onDone}>Close</button>
         </div>
       </div>

@@ -39,6 +39,24 @@ describe('PayoutsPage', () => {
     expect(screen.getByText('therapist panel')).toBeInTheDocument();
   });
 
+  it('a different financial year moves the month into that year', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T06:00:00Z'));
+    try {
+      clinic = { ...clinic, hasPartner: true };
+      render(<PayoutsPage />);
+      expect(screen.getByLabelText('Month')).toHaveValue('2026-12');
+      fireEvent.change(screen.getByLabelText('Fiscal year'), { target: { value: '2025' } });
+      // FY 2025-26 has ended: its last month (March 2026) is picked, and the heading follows.
+      expect(screen.getByLabelText('Month')).toHaveValue('2026-3');
+      expect(screen.getByText('March 2026', { selector: 'p' })).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Fiscal year'), { target: { value: '2026' } });
+      expect(screen.getByLabelText('Month')).toHaveValue('2026-12');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is for admins only', () => {
     perms = { canViewTeamPay: false, canViewPayouts: false };
     render(<PayoutsPage />);
