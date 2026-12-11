@@ -5,9 +5,10 @@ import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/dom
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
 import { PartnerSettlementPanel } from './PartnerSettlement';
+import { PayoutsOverview, type PayoutsSection } from './PayoutsOverview';
+import { TherapistYearTable } from './TherapistYearTable';
 import { TherapistEarningsCard } from './TherapistEarningsCard';
 
-type Section = 'partner' | 'therapists';
 
 /**
  * Payouts (plan 2026-12-11): what the hospital partner and the therapists are owed and what was paid, one month at
@@ -20,7 +21,8 @@ export function PayoutsPage() {
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   const showPartner = partnerSplit && canViewPayouts;
-  const [section, setSection] = useState<Section>(showPartner ? 'partner' : 'therapists');
+  const [section, setSection] = useState<PayoutsSection>('overview');
+  const [therapistView, setTherapistView] = useState<'month' | 'year'>('month');
   const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
   const [fyStartYear, setFyStartYear] = useState(currentFy.startYear);
   const now = useMemo(() => new Date(), []);
@@ -33,7 +35,14 @@ export function PayoutsPage() {
 
   if (!canViewTeamPay) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on the Clinic plan and above.</p>;
 
-  const tabs: { key: Section; label: string }[] = [
+  const elapsed = months.filter((m) => m.year < now.getFullYear() || (m.year === now.getFullYear() && m.month <= now.getMonth() + 1));
+  const open = (m: FyMonth, to: Exclude<PayoutsSection, 'overview'>) => {
+    setMonth(`${m.year}-${m.month}`);
+    setTherapistView('month');
+    setSection(to);
+  };
+  const tabs: { key: PayoutsSection; label: string }[] = [
+    { key: 'overview', label: 'Overview' },
     ...(showPartner ? [{ key: 'partner' as const, label: `${labels.partner} settlement` }] : []),
     { key: 'therapists', label: 'Therapist pay' },
   ];
@@ -78,8 +87,20 @@ export function PayoutsPage() {
           </button>
         ))}
       </nav>
+      {active === 'overview' && <PayoutsOverview months={elapsed} showPartner={showPartner} onOpen={open} />}
       {active === 'partner' && <PartnerSettlementPanel month={selected} />}
-      {active === 'therapists' && <TherapistEarningsCard month={selected} />}
+      {active === 'therapists' && (
+        <div className="space-y-3">
+          <div className="flex w-fit gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
+            {(['month', 'year'] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={therapistView === v} onClick={() => setTherapistView(v)} className={`min-h-9 rounded-md px-3 text-xs font-medium ${therapistView === v ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}>
+                {v === 'month' ? 'This month' : 'Whole year'}
+              </button>
+            ))}
+          </div>
+          {therapistView === 'month' ? <TherapistEarningsCard month={selected} /> : <TherapistYearTable months={elapsed} onOpen={(m) => open(m, 'therapists')} />}
+        </div>
+      )}
     </div>
   );
 }

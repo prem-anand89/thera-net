@@ -8,6 +8,12 @@ let clinic: Record<string, unknown> = { id: 'c1', fyStartMonth: 4, hasPartner: t
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('./PartnerSettlement', () => ({ PartnerSettlementPanel: () => <div>partner panel</div> }));
+vi.mock('./PayoutsOverview', () => ({
+  PayoutsOverview: ({ onOpen }: { onOpen: (m: { year: number; month: number }, s: 'partner' | 'therapists') => void }) => (
+    <button type="button" onClick={() => onOpen({ year: 2026, month: 8 }, 'partner')}>overview open August</button>
+  ),
+}));
+vi.mock('./TherapistYearTable', () => ({ TherapistYearTable: () => <div>year table</div> }));
 vi.mock('./TherapistEarningsCard', () => ({ TherapistEarningsCard: () => <div>therapist panel</div> }));
 
 import { PayoutsPage } from './PayoutsPage';
@@ -15,18 +21,22 @@ import { PayoutsPage } from './PayoutsPage';
 afterEach(cleanup);
 
 describe('PayoutsPage', () => {
-  it('shows the partner settlement first and switches to therapist pay', () => {
+  it('starts on the overview, opens a month into the partner section, and can show the therapist year', () => {
     render(<PayoutsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'overview open August' }));
     expect(screen.getByText('partner panel')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Therapist pay' }));
     expect(screen.getByText('therapist panel')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Whole year' }));
+    expect(screen.getByText('year table')).toBeInTheDocument();
   });
 
   it('shows only therapist pay when the clinic has no partner', () => {
     clinic = { ...clinic, hasPartner: false };
     render(<PayoutsPage />);
+    expect(screen.queryByRole('button', { name: /settlement/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Therapist pay' }));
     expect(screen.getByText('therapist panel')).toBeInTheDocument();
-    expect(screen.queryByText('partner panel')).not.toBeInTheDocument();
   });
 
   it('is for admins only', () => {
