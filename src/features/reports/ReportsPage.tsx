@@ -3,8 +3,9 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
+import { PayoutsPage } from './PayoutsPage';
 import { MonthlyStatementPage } from './MonthlyStatementPage';
-type InsightsView = 'overview' | 'monthly';
+type InsightsView = 'overview' | 'monthly' | 'payouts';
 
 /**
  * Reports nav tab: what you read periodically, as opposed to Ledger (what
@@ -19,11 +20,11 @@ type InsightsView = 'overview' | 'monthly';
  * already admin or front_desk.
  */
 export function ReportsPage() {
-  const { canViewMonthlyStatement, role, entitlementsLoading } = usePermissions();
+  const { canViewMonthlyStatement, isAdmin, role, entitlementsLoading } = usePermissions();
   const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
-  const view: InsightsView = search.tab === 'monthly' ? 'monthly' : 'overview';
+  const view: InsightsView = search.tab === 'monthly' ? 'monthly' : search.tab === 'payouts' ? 'payouts' : 'overview';
 
   const setView = useCallback(
     (next: InsightsView) => {
@@ -41,7 +42,8 @@ export function ReportsPage() {
   useEffect(() => {
     if (entitlementsLoading) return;
     if (view === 'monthly' && role !== 'unknown' && !canViewMonthlyStatement) setView('overview');
-  }, [view, canViewMonthlyStatement, role, entitlementsLoading, setView]);
+    if (view === 'payouts' && role !== 'unknown' && !isAdmin) setView('overview');
+  }, [view, canViewMonthlyStatement, isAdmin, role, entitlementsLoading, setView]);
 
   // Nav already hides the Reports link for a plain therapist (Shell.tsx);
   // this guard covers a direct URL hit (old bookmark, typed link) instead
@@ -69,13 +71,13 @@ export function ReportsPage() {
           [
             { key: 'overview', label: 'Trends' },
             { key: 'monthly', label: 'Monthly statement' },
+            { key: 'payouts', label: 'Payouts' },
           ] as const
         )
           .filter(
             (v) =>
               v.key === 'overview' ||
-              entitlementsLoading ||
-              canViewMonthlyStatement
+              (v.key === 'payouts' ? isAdmin : entitlementsLoading || canViewMonthlyStatement)
           )
           .map((v) => (
             <button
@@ -95,6 +97,7 @@ export function ReportsPage() {
 
       {view === 'overview' && <ReportsOverviewPage />}
       {view === 'monthly' && canViewMonthlyStatement && <MonthlyStatementPage />}
+      {view === 'payouts' && isAdmin && <PayoutsPage />}
     </div>
   );
 }

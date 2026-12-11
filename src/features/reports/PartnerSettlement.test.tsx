@@ -62,13 +62,13 @@ vi.mock('@/services', () => ({
   settlementService: { listPayments: async () => [] },
 }));
 
-import { MonthlyStatementPage } from './MonthlyStatementPage';
+import { PartnerSettlementPanel } from './PartnerSettlement';
 
 afterEach(cleanup);
 
-describe('Monthly statement: partner settlement across places', () => {
+describe('Payouts: partner settlement across places', () => {
   it('settles the whole month and lists each place with its cut', async () => {
-    render(<MonthlyStatementPage />);
+    render(<PartnerSettlementPanel month={{ year: 2026, month: 11 }} />);
     const line = await screen.findByTestId('settlement-by-place');
     expect(line.textContent).toContain('OP');
     expect(line.textContent).toContain('20% contractual cut');

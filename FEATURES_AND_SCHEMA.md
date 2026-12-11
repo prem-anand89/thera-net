@@ -954,7 +954,7 @@ Additive optional fields on `AssessmentPayloadV14` (no version bump, no migratio
   method constraint, it's already a multi-row ledger — the toggle just
   does the same sequential `recordInvoicePayment`/`logPayment` calls in
   one sitting instead of three round trips.
-- **Monthly report** shows HV settlement card for variance tracking
+- **Payouts** (Reports › Payouts tab, `PayoutsPage.tsx`) shows the HV settlement card for variance tracking
 
 #### Advance Payments
 - **Department-scoped advances** (`patient_advances.department`): Each advance belongs to a specific department (`'clinic'`, `'home'`, or `'ward'`). Record advance dialog defaults to the active department. Draw-downs (`advanceService.applyAdvance`) enforce single-department matching: an advance can only pay for visits in the same department; cross-department draw-downs are rejected with a friendly error. `TakePaymentDialog` displays and applies advance balances scoped strictly to the visit's department. `AdvanceReceiptPrintPage` displays the department and scopes balance computations accordingly.
@@ -993,7 +993,7 @@ Additive optional fields on `AssessmentPayloadV14` (no version bump, no migratio
   - Reports overview (Trends), Monthly statement, Ledger → Credits, and print views (Monthly ledger print, Trends review print) scope strictly to the active department.
   - Totals in `reportService.monthly`, `reportService.totalsForRange`, `dashboardService.revenueTrend`, `repeatVisits`, `monthlyNewCounts`, `monthlyCollection`, and `referralSourceStats` equal exactly the active department's visits.
   - Legacy `CareLocationSplitCard` and `domain/careLocationSplit.ts` ("By place" card) are removed in favor of the universal department switch.
-- **Therapist pay** (`TherapistEarningsCard.tsx`, bottom of the Monthly statement for now, **admins only**; pay data is server-only, so the card needs a connection and re-reads after each save). Not payroll yet: no deductions, payslips or tax (plan `2026-12-11-payouts-and-therapist-pay.md` adds them on a Payouts page).
+- **Therapist pay** (`TherapistEarningsCard.tsx`, on **Reports › Payouts** (`/insights?tab=payouts`, `PayoutsPage.tsx`: a month picker plus the sections Partner settlement and Therapist pay; **admins only**, the partner section also needs `canViewPayouts`; it used to sit at the bottom of the Monthly statement, which is now about revenue only); pay data is server-only, so the card needs a connection and re-reads after each save). Not payroll yet: no deductions, payslips or tax (plan `2026-12-11-payouts-and-therapist-pay.md` adds them on a Payouts page).
   - **Wording on screen.** A therapist's **pay plan** (code: `TherapistPayRule` in `domain/therapistPay.ts`, `therapistPayService`) has **fixed pay** (an optional monthly salary). For each place the clinic runs (OP / Home / Inpatient) it has one component:
     - **Included in fixed pay** (`covered`);
     - **Commission**, a % of **net revenue** (`clinic_share`: the bill after discounts, minus the partner's share), or of net revenue after TDS (`post_tax`; the choice only shows when a partner deducts tax at some place, and says "tax" outside GST-India). Never a % of the gross bill, which is confusing when another therapist runs the rest of a package;
@@ -2917,7 +2917,7 @@ payout is often an advance plus a final payment, sometimes with a deduction
 that only makes sense noted against the specific tranche it applied to.
 Any number of rows can share `[clinic_id, year, month]`; the month's total
 received is their sum (`settlementService.totalReceived`), computed
-client-side, not stored. `SettlementCard` (Monthly Statement page) lists
+client-side, not stored. `SettlementCard` (`PartnerSettlement.tsx`, shown by `PartnerSettlementPanel` on the Payouts tab) lists
 every tranche with edit/delete, and a form to record another.
 
 ---
