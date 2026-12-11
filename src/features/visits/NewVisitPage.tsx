@@ -2528,7 +2528,7 @@ export function NewVisitPage() {
                 <div className="flex w-full sm:w-auto items-center gap-2.5 shrink-0">
                   <button
                     type="button"
-                    className={`${btnSecondary} flex-1 sm:flex-initial justify-center h-10 rounded-xl px-4 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface)]`}
+                    className={`${btnSecondary} inline-flex flex-1 items-center justify-center sm:min-w-24 sm:flex-initial h-11 rounded-xl px-5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface)]`}
                     disabled={busy}
                     onClick={requestExit}
                   >
@@ -2538,7 +2538,7 @@ export function NewVisitPage() {
                     type="button"
                     aria-label={busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}
                     title="Save visit (⌘ + Enter)"
-                    className={`${btnPrimary} flex-1 sm:flex-initial flex h-10 shrink-0 items-center justify-center rounded-xl whitespace-nowrap px-5 text-xs font-semibold shadow-xs hover:shadow-md transition-all`}
+                    className={`${btnPrimary} inline-flex flex-1 items-center justify-center sm:min-w-24 sm:flex-initial h-11 shrink-0 rounded-xl border border-transparent whitespace-nowrap px-5 text-xs font-semibold shadow-xs hover:shadow-md transition-all`}
                     disabled={busy || servicesChosen === 0}
                     onClick={() => void save()}
                   >
