@@ -3,6 +3,7 @@ import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
+import { clinicToday } from '@/domain/clinicRegion';
 import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
 import { PartnerSettlementPanel } from './PartnerSettlement';
 import { PayoutsOverview, type PayoutsSection } from './PayoutsOverview';
@@ -23,10 +24,12 @@ export function PayoutsPage() {
   const showPartner = partnerSplit && canViewPayouts;
   const [section, setSection] = useState<PayoutsSection>('overview');
   const [therapistView, setTherapistView] = useState<'month' | 'year'>('month');
-  const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
+  // "Now" is the clinic's date (its time zone), not the device clock.
+  const today = clinicToday(clinic);
+  const now = useMemo(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }), [today]);
+  const currentFy = fiscalYearOf(new Date(now.year, now.month - 1, 1), clinic.fyStartMonth);
   const [fyStartYear, setFyStartYear] = useState(currentFy.startYear);
-  const now = useMemo(() => new Date(), []);
-  const [month, setMonth] = useState(`${now.getFullYear()}-${now.getMonth() + 1}`);
+  const [month, setMonth] = useState(`${now.year}-${now.month}`);
   const months = useMemo(() => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth), [fyStartYear, clinic.fyStartMonth]);
   const selected: FyMonth = useMemo(() => {
     const [year, m] = month.split('-').map(Number);
@@ -35,7 +38,7 @@ export function PayoutsPage() {
 
   if (!canViewTeamPay) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on the Clinic plan and above.</p>;
 
-  const elapsed = months.filter((m) => m.year < now.getFullYear() || (m.year === now.getFullYear() && m.month <= now.getMonth() + 1));
+  const elapsed = months.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
   const open = (m: FyMonth, to: Exclude<PayoutsSection, 'overview'>) => {
     setMonth(`${m.year}-${m.month}`);
     setTherapistView('month');

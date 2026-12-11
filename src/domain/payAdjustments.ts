@@ -20,6 +20,15 @@ export const ADJUSTMENT_LABELS: Record<PayAdjustmentKind, string> = {
 };
 
 export const ADJUSTMENT_KINDS = Object.keys(ADJUSTMENT_LABELS) as PayAdjustmentKind[];
+
+/** India-only kinds (FEATURES_AND_SCHEMA §0e): outside GST-India "TDS" reads "Tax withheld" and professional tax is not offered. */
+export function adjustmentLabel(kind: PayAdjustmentKind, india: boolean): string {
+  if (!india && kind === 'tds') return 'Tax withheld';
+  return ADJUSTMENT_LABELS[kind];
+}
+export function adjustmentKindsFor(india: boolean): PayAdjustmentKind[] {
+  return india ? ADJUSTMENT_KINDS : ADJUSTMENT_KINDS.filter((k) => k !== 'professional_tax');
+}
 export const isEarningKind = (k: PayAdjustmentKind) => k === 'bonus' || k === 'reimbursement';
 
 export interface PayAdjustment {

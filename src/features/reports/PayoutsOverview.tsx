@@ -6,6 +6,7 @@ import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { clinicShareLabels } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { ErrorNote, SectionCard } from '@/components/ui';
+import { clinicToday } from '@/domain/clinicRegion';
 import type { PartnerYearMonth, TherapistYearPerson } from '@/services/payoutsYearService';
 
 const money = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
@@ -48,8 +49,8 @@ export function PayoutsOverview({
     return out;
   }, [clinic.id, key, showPartner]);
 
-  const now = new Date();
-  const current: FyMonth = { year: now.getFullYear(), month: now.getMonth() + 1 };
+  const today = clinicToday(clinic);
+  const current: FyMonth = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
   if (!data) return <p className="text-sm text-[var(--muted)]">Working out the year…</p>;
 
   const partner = data.partner;

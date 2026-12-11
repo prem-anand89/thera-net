@@ -9,8 +9,8 @@ import { ruleInForce, type EarningsLine } from '@/domain/therapistPay';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PayPlanSheet } from './PayPlanSheet';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
-import { ADJUSTMENT_LABELS, isEarningKind } from '@/domain/payAdjustments';
-import { clinicToday } from '@/domain/clinicRegion';
+import { adjustmentLabel, isEarningKind } from '@/domain/payAdjustments';
+import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput, SectionCard } from '@/components/ui';
 
 const BASIS_LABEL = { clinic_share: 'net revenue', post_tax: 'net revenue after tax' } as const;
@@ -74,10 +74,16 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
+  const [actionError, setActionError] = useState<string | null>(null);
   async function removeAdjustment(id: string) {
-    const all = await therapistPayService.listAdjustments(clinic.id, month.year, month.month);
-    const a = all.find((x) => x.id === id);
-    if (a) { await therapistPayService.removeAdjustment(a); refresh(); }
+    setActionError(null);
+    try {
+      const a = (await therapistPayService.listAdjustments(clinic.id, month.year, month.month)).find((x) => x.id === id);
+      if (a) await therapistPayService.removeAdjustment(a);
+      refresh();
+    } catch (e) {
+      setActionError(toFriendlyMessage(e));
+    }
   }
 
   return (
@@ -86,6 +92,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         From each therapist's pay plan: fixed pay, plus a commission on net revenue or a fee per visit. Net revenue: the bill after discounts, minus the partner's share.
       </p>
       {loaded?.error && <ErrorNote message={loaded.error} />}
+      <ErrorNote message={actionError} />
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}
       {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} changed={loaded?.changed ?? []} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
@@ -123,7 +130,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                       {r.adjustments.map((a, i) => (
                         <li key={a.id ?? i} className="flex justify-between gap-3">
                           <span>
-                            {ADJUSTMENT_LABELS[a.kind]}{a.note ? ` — ${a.note}` : ''}
+                            {adjustmentLabel(a.kind, isGstIndia(clinic))}{a.note ? ` — ${a.note}` : ''}
                             {!locked && a.id && (
                               <button type="button" className="ml-2 text-xs text-[var(--rust)] hover:underline" onClick={() => void removeAdjustment(a.id!)}>Remove</button>
                             )}

@@ -2,13 +2,16 @@ import { useState, useSyncExternalStore } from 'react';
 import { therapistPayService } from '@/services';
 import { formatAmount, type Paise } from '@/domain/money';
 import { monthName, type FyMonth } from '@/domain/fiscalYear';
-import { ADJUSTMENT_KINDS, ADJUSTMENT_LABELS, isEarningKind, lockBlockedReason, type PayAdjustmentKind, type PayMonthStatus } from '@/domain/payAdjustments';
+import { adjustmentKindsFor, adjustmentLabel, isEarningKind, lockBlockedReason, type PayAdjustmentKind, type PayMonthStatus } from '@/domain/payAdjustments';
 import type { LockDiff } from '@/services/therapistPayService';
 import { syncStatus } from '@/sync/status';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
+import { useClinic } from '@/app/clinicContext';
+import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput } from '@/components/ui';
 
+const nextMonthStart = (m: FyMonth) => (m.month === 12 ? `${m.year + 1}-01-01` : `${m.year}-${String(m.month + 1).padStart(2, '0')}-01`);
 const signedAmount = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : `+${formatAmount(p as Paise)}`);
 
 /** The month's state at the top of the sheet: how many are still to pay, and Lock / Unlock. */
@@ -17,6 +20,7 @@ export function MonthBanner({
 }: {
   clinicId: string; month: FyMonth; status: PayMonthStatus | null; toPay: number; started: boolean; changed: LockDiff[]; onChanged: () => void;
 }) {
+  const clinic = useClinic();
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const [error, setError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
@@ -36,7 +40,7 @@ export function MonthBanner({
       const detail = diff.length ? ` Since the last lock: ${diff.map((d) => `${d.name} ${signedAmount(d.deltaPaise)}`).join(', ')}.` : '';
       const ok = await askConfirm({
         title: `Lock ${label}?`,
-        message: `The earnings and adjustments are saved as they are now. Visits changed after this will not alter them. Payments can still be recorded.${detail}`,
+        message: `${clinicToday(clinic) < nextMonthStart(month) ? `${label} has not ended yet: visits logged later this month will not be counted. ` : ''}The earnings and adjustments are saved as they are now. Visits changed after this will not alter them. Payments can still be recorded.${detail}`,
         confirmLabel: 'Lock month',
       });
       if (!ok) return;
@@ -102,6 +106,7 @@ export function AdjustmentForm({
 }: {
   clinicId: string; therapistId: string; month: FyMonth; onDone: () => void; onSaved: () => void;
 }) {
+  const india = isGstIndia(useClinic());
   const [kind, setKind] = useState<PayAdjustmentKind>('bonus');
   const [amount, setAmount] = useState<Paise | null>(null);
   const [note, setNote] = useState('');
@@ -121,8 +126,8 @@ export function AdjustmentForm({
       <div className="grid grid-cols-2 gap-3">
         <Field label="Type">
           <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as PayAdjustmentKind)}>
-            {ADJUSTMENT_KINDS.map((k) => (
-              <option key={k} value={k}>{ADJUSTMENT_LABELS[k]}{isEarningKind(k) ? ' (adds)' : ' (deducts)'}</option>
+            {adjustmentKindsFor(india).map((k) => (
+              <option key={k} value={k}>{adjustmentLabel(k, india)}{isEarningKind(k) ? ' (adds)' : ' (deducts)'}</option>
             ))}
           </select>
         </Field>

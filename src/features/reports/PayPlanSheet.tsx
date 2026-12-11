@@ -79,7 +79,7 @@ export function PayPlanSheet({
     if (from < thisMonth || replaces) {
       const ok = await askConfirm({
         title: from < thisMonth ? `Change pay from ${monthWords(from)}?` : `Replace the plan from ${monthWords(from)}?`,
-        message: `${replaces ? `This replaces ${name}'s pay plan that starts in ${monthWords(from)}. ` : ''}Earnings from ${monthWords(from)} onward are worked out again${from < thisMonth ? ', including months that may already be paid' : ''}.`,
+        message: `${replaces ? `This replaces ${name}'s pay plan that starts in ${monthWords(from)}. ` : ''}Earnings from ${monthWords(from)} onward are worked out again${from < thisMonth ? ', including months that may already be paid' : ''}. Locked months keep their saved figures until they are unlocked.`,
         confirmLabel: 'Save pay plan',
       });
       if (!ok) return;
