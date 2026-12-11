@@ -113,18 +113,18 @@ export function RepeatOnDates({
 
   if (blockedReason) {
     return (
-      <p className="text-xs text-[var(--muted)]" data-testid="repeat-blocked">
+      <p className="w-full text-xs text-[var(--muted)]" data-testid="repeat-blocked">
         {blockedReason}
       </p>
     );
   }
 
   return (
-    <div data-testid="repeat-on-dates" className="space-y-1.5">
+    <div data-testid="repeat-on-dates" className={included.length === 0 ? '' : 'w-full space-y-1.5'}>
       {included.length === 0 ? (
         <button
           type="button"
-          className={linkBtn}
+          className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] transition-colors hover:border-[var(--teal)] disabled:opacity-50"
           disabled={disabled}
           onClick={() => setOpen(true)}
         >

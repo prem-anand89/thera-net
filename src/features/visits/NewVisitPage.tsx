@@ -2413,25 +2413,6 @@ export function NewVisitPage() {
                   </div>
                 )}
 
-                {/* Compact Adjustment: Discount / Extra */}
-                <div className="pt-0.5">
-                  <BillAdjustmentFields
-                    catalogPricePaise={catalogPricePaise}
-                    catalogLabel="Subtotal"
-                    totalLabel="Total"
-                    hideSummaryBoxes
-                    disabled={catalogPricePaise === 0}
-                    mode={adjustmentMode}
-                    valueType={adjustmentValueType}
-                    value={adjustmentValue}
-                    reason={adjustmentReason}
-                    onModeChange={setAdjustmentMode}
-                    onValueTypeChange={setAdjustmentValueType}
-                    onValueChange={setAdjustmentValue}
-                    onReasonChange={setAdjustmentReason}
-                    hasPackageInCart={hasPackageInCart}
-                  />
-                </div>
               </div>
             ) : billPaise === 0 && servicesChosen > 0 ? (
               <p className="text-xs text-[var(--muted)]">
@@ -2449,22 +2430,45 @@ export function NewVisitPage() {
               </p>
             )}
 
-            {patient && servicesChosen > 0 && (
-              <RepeatOnDates
-                visitDate={visitDate}
-                today={today}
-                entries={repeatEntries}
-                onChange={setRepeatEntries}
-                existingByDate={existingVisitsByDate}
-                treatments={orderedTreatments}
-                therapists={repeatTherapists}
-                primaryId={therapistId}
-                formTreatmentIds={treatmentIds}
-                formNotes={notes}
-                billPaise={billPaise}
-                blockedReason={repeatBlockedReason}
-                disabled={busy}
-              />
+            {((canCollectPayment && (catalogPricePaise > 0 || billPaise > 0)) || (patient && servicesChosen > 0)) && (
+              <div className="flex flex-wrap items-start gap-2 border-t border-[var(--border)] pt-3" data-testid="visit-extras">
+                {canCollectPayment && (catalogPricePaise > 0 || billPaise > 0) && (
+                  <BillAdjustmentFields
+                    chip
+                    catalogPricePaise={catalogPricePaise}
+                    catalogLabel="Subtotal"
+                    totalLabel="Total"
+                    hideSummaryBoxes
+                    disabled={catalogPricePaise === 0}
+                    mode={adjustmentMode}
+                    valueType={adjustmentValueType}
+                    value={adjustmentValue}
+                    reason={adjustmentReason}
+                    onModeChange={setAdjustmentMode}
+                    onValueTypeChange={setAdjustmentValueType}
+                    onValueChange={setAdjustmentValue}
+                    onReasonChange={setAdjustmentReason}
+                    hasPackageInCart={hasPackageInCart}
+                  />
+                )}
+                {patient && servicesChosen > 0 && (
+                  <RepeatOnDates
+                    visitDate={visitDate}
+                    today={today}
+                    entries={repeatEntries}
+                    onChange={setRepeatEntries}
+                    existingByDate={existingVisitsByDate}
+                    treatments={orderedTreatments}
+                    therapists={repeatTherapists}
+                    primaryId={therapistId}
+                    formTreatmentIds={treatmentIds}
+                    formNotes={notes}
+                    billPaise={billPaise}
+                    blockedReason={repeatBlockedReason}
+                    disabled={busy}
+                  />
+                )}
+              </div>
             )}
             {visitsToSave > 1 && billPaise > 0 && canCollectPayment && (
               <p className="text-xs text-[var(--muted)]" data-testid="repeat-payment-note">

@@ -39,6 +39,8 @@ export interface BillAdjustmentFieldsProps {
   hideSummaryBoxes?: boolean;
   /** True when the visit includes a multi-session package in the cart */
   hasPackageInCart?: boolean;
+  /** The collapsed "+ Discount / Extra" shows as a dashed pill (to sit beside other pills); the open editor takes the full row. */
+  chip?: boolean;
 }
 
 const DISCOUNT_PERCENT_PRESETS = [5, 10, 15, 20];
@@ -66,6 +68,7 @@ export function BillAdjustmentFields({
   hideTotalWhenPlain = false,
   hideSummaryBoxes = false,
   hasPackageInCart = false,
+  chip = false,
   disabled,
 }: BillAdjustmentFieldsProps) {
   const numericValue = Number(value);
@@ -168,7 +171,10 @@ export function BillAdjustmentFields({
       : 0;
 
   return (
-    <fieldset disabled={disabled} className="m-0 min-w-0 space-y-3 border-0 p-0">
+    <fieldset
+      disabled={disabled}
+      className={`m-0 min-w-0 space-y-3 border-0 p-0 ${chip && (expanded || hasAdjustment) ? 'w-full' : ''}`}
+    >
       {!hideSummaryBoxes && (hasAdjustment || !hideUnadjustedPrice) && (
         <div className="rounded-lg border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs">
           <span className="text-[var(--muted)]">{catalogLabel ?? 'Catalog price'}: </span>
@@ -182,7 +188,11 @@ export function BillAdjustmentFields({
             type="button"
             disabled={disabled || (continuationSession && catalogPricePaise === 0)}
             onClick={() => setExpanded(true)}
-            className="inline-flex h-8 items-center text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            className={
+              chip
+                ? 'inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--teal)] transition-colors hover:border-[var(--teal)] disabled:cursor-not-allowed disabled:opacity-50'
+                : 'inline-flex h-8 items-center text-xs font-medium text-[var(--teal)] hover:underline disabled:cursor-not-allowed disabled:opacity-50'
+            }
           >
             + Discount / Extra
           </button>
