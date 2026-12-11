@@ -34,6 +34,20 @@ function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14;
 }
 const saved = () => JSON.parse(screen.getByTestId('pathway-json').textContent!) as PathwayRecord;
 
+describe('ConditionCard joined mid-rehab', () => {
+  it('marks earlier phases as not seen here and explains the missing baseline', () => {
+    render(<Harness initial={payloadWith(record({ events: [{ type: 'joined', date: '2026-12-01', phase: 3, note: 'Joined mid-rehab' }] }))} />);
+    expect(screen.getByTestId('phase-step-1').textContent).toContain('not seen here');
+    expect(screen.getByTestId('phase-step-2').textContent).toContain('not seen here');
+    expect(screen.getByTestId('condition-joined').textContent).toContain('Joined at phase 3 on 01/12/26');
+  });
+  it('shows nothing extra when the pathway began here', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    expect(screen.queryByTestId('condition-joined')).toBeNull();
+    expect(screen.getByTestId('phase-step-2').textContent).not.toContain('not seen here');
+  });
+});
+
 describe('ConditionCard', () => {
   it('renders nothing without a pathway or with the beta switch off', () => {
     render(<Harness initial={payloadWith()} />);

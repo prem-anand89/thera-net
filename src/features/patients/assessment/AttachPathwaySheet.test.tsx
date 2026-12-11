@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import type { PathwayRecord } from '@/domain/sports/pathway';
+import type { TestRow } from '@/domain/sports/types';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
 
 afterEach(cleanup);
@@ -27,7 +28,7 @@ function aclPayload(over: Partial<AssessmentPayloadV14['chiefComplaint']> = {}):
 }
 
 function setup(payload = aclPayload(), patient: { age?: number | null; dateOfBirth?: string | null } = { age: 24 }) {
-  const onConfirm = vi.fn<(r: PathwayRecord) => void>();
+  const onConfirm = vi.fn<(r: PathwayRecord, rows?: TestRow[]) => void>();
   const onClose = vi.fn();
   render(<AttachPathwaySheet open payload={payload} patient={patient} today={TODAY} onClose={onClose} onConfirm={onConfirm} />);
   return { onConfirm, onClose };
@@ -93,6 +94,40 @@ describe('AttachPathwaySheet', () => {
       templateVersion: 'aclTemplate@1',
     });
     expect(Number.isNaN(Date.parse(rec.attachedAt))).toBe(false);
+  });
+
+  it('join mid-rehab: marks earlier phases, records a joined event and the outside results', () => {
+    const { onConfirm } = setup();
+    expect(screen.queryByTestId('outside-results')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, already in rehab' }));
+    expect(within(screen.getByTestId('preview-phase-1')).getByText('not seen at this clinic')).toBeTruthy();
+    expect(within(screen.getByTestId('preview-phase-3')).getByText(/joins here/)).toBeTruthy();
+    expect(within(screen.getByTestId('preview-phase-4')).queryByText('not seen at this clinic')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Test'), { target: { value: 'acl.hop.single' } });
+    // A full date is needed: month-only keeps Add disabled.
+    fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Month"]')!, { target: { value: '11' } });
+    fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Year"]')!, { target: { value: '2026' } });
+    fireEvent.change(screen.getByLabelText('Right'), { target: { value: '140' } });
+    expect((screen.getByRole('button', { name: 'Add result' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Test date').querySelector('input[aria-label="Day"]')!, { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Left'), { target: { value: '160' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add result' }));
+    expect(within(screen.getByTestId('outside-results')).getByRole('list').textContent).toContain('Single hop for distance · 20/11/26 · R 140 · L 160');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));
+    const [rec, rows] = onConfirm.mock.calls[0];
+    expect(rec.events).toEqual([{ type: 'joined', date: TODAY, phase: 3, note: 'Joined mid-rehab' }]);
+    expect(rows).toEqual([expect.objectContaining({ measureId: 'acl.hop.single', source: 'external', date: '2026-11-20', right: { value: 140 }, left: { value: 160 } })]);
+  });
+
+  it('a pathway begun here has no joined event and no rows; planned surgery cannot be a join', () => {
+    const { onConfirm } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));
+    expect(onConfirm.mock.calls[0][0].events).toEqual([]);
+    expect(onConfirm.mock.calls[0][1]).toBeUndefined();
+    cleanup();
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Planned surgery' }));
+    expect(screen.queryByRole('button', { name: 'Yes, already in rehab' })).toBeNull();
   });
 
   it('Not now writes nothing', () => {

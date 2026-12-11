@@ -8,6 +8,7 @@ import type { EpisodeNote } from '@/domain/sports/episode';
 import {
   applyConfirmation, OVERRIDE_REASONS, proceededAnyway, type ConfirmInput, type OverrideKind,
 } from '@/domain/sports/overrides';
+import { joinedAtPhase, joinedOn } from '@/domain/sports/join';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { weeksSinceSurgery } from '@/domain/sports/time';
@@ -114,6 +115,8 @@ export function ConditionCard({
 
   const confirmedOn = (phase: PhaseNumber) => pathway.events?.filter((e) => e.type === 'phase_confirmed' && e.phase === phase).at(-1)?.date;
   const nextPhase = (pathway.phase + 1) as PhaseNumber;
+  const joinedAt = joinedAtPhase(pathway);
+  const joinDate = joinedOn(pathway);
 
   return (
     <section data-testid="condition-card" className="mb-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
@@ -149,7 +152,7 @@ export function ConditionCard({
           const when = confirmedOn(p.phase);
           const sub = current
             ? line && line.kind === 'gates' ? `${line.metCount} of ${line.blockingCount} gates` : p.typical
-            : done ? (p.phase === 0 ? 'baseline saved' : when ? `done · ${formatDateDM(when)}` : 'done') : p.typical;
+            : done ? (joinedAt !== undefined && p.phase < joinedAt ? 'not seen here' : p.phase === 0 ? 'baseline saved' : when ? `done · ${formatDateDM(when)}` : 'done') : p.typical;
           return (
             <li key={p.phase} data-testid={`phase-step-${p.phase}`} aria-current={current ? 'step' : undefined} className="flex min-w-[88px] flex-1 flex-col items-center gap-1 text-center">
               <span
@@ -167,6 +170,11 @@ export function ConditionCard({
         })}
       </ol>
 
+      {joinedAt !== undefined && (
+        <p data-testid="condition-joined" className="mt-2 text-sm text-[var(--muted)]">
+          Joined at phase {joinedAt}{joinDate ? ` on ${formatDateDMY(joinDate)}` : ''}. Earlier phases were not seen at this clinic, so with no pre-op baseline the legs are compared with each other only.
+        </p>
+      )}
       {line && <p data-testid="condition-summary" className="mt-2 text-sm text-[var(--ink)]">{line.text}</p>}
       {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong)]">Proceeding past a paused hurdle (reason saved).</p>}
 

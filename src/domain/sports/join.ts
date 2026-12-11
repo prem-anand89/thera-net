@@ -1,0 +1,71 @@
+/**
+ * "Join the pathway here" (spec 6.9): a patient arriving mid-rehab from another clinic.
+ * No new payload fields. The join is a `joined` timeline event; outside results are ordinary test rows marked
+ * `source: 'external'` with their own date, so gates, LSI and trends read them through `readMeasure`.
+ * Pure; dates are clinic dates (YYYY-MM-DD).
+ */
+import { measureDef } from './measures';
+import type { PathwayRecord } from './pathway';
+import { parseSurgeryDate } from './time';
+import type { PhaseNumber, TestRow } from './types';
+
+/** Tests a physio can type in from an outside report: two-sided numbers the gates already read. */
+export const EXTERNAL_MEASURE_IDS = [
+  'strength.quad',
+  'strength.hamstring',
+  'acl.hop.single',
+  'acl.hop.triple',
+  'acl.hop.crossover',
+  'acl.hop.side',
+] as const;
+
+export interface ExternalResultInput {
+  measureId: string;
+  /** Full clinic date, YYYY-MM-DD. */
+  date: string;
+  right?: number;
+  left?: number;
+}
+
+export function externalMeasureName(measureId: string): string {
+  return measureDef(measureId)?.name ?? measureId;
+}
+
+const FULL_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** One outside result as a test row. Null when the test is unknown, the date is not a full real date, or no side has a number. */
+export function externalRow(i: ExternalResultInput): TestRow | null {
+  const def = measureDef(i.measureId);
+  if (!def || !FULL_DATE.test(i.date) || !parseSurgeryDate(i.date)) return null;
+  const ok = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  if (!ok(i.right) && !ok(i.left)) return null;
+  return {
+    measureId: i.measureId,
+    unit: def.unit,
+    source: 'external',
+    date: i.date,
+    ...(ok(i.right) ? { right: { value: i.right } } : {}),
+    ...(ok(i.left) ? { left: { value: i.left } } : {}),
+  };
+}
+
+/** Marks a freshly built record as joined at its current phase (adds the `joined` timeline event once). */
+export function markJoined(record: PathwayRecord, onDate: string): PathwayRecord {
+  if (joinedAtPhase(record) !== undefined) return record;
+  return {
+    ...record,
+    events: [...(record.events ?? []), { type: 'joined', date: onDate, phase: record.phase, note: 'Joined mid-rehab' }],
+  };
+}
+
+/** The phase the patient joined at, or undefined when the pathway began at this clinic. */
+export function joinedAtPhase(p: Pick<PathwayRecord, 'events'> | undefined): PhaseNumber | undefined {
+  return p?.events?.find((e) => e.type === 'joined')?.phase;
+}
+
+export function joinedOn(p: Pick<PathwayRecord, 'events'> | undefined): string | undefined {
+  return p?.events?.find((e) => e.type === 'joined')?.date;
+}
+
+/** Outside rows of a note's test list. */
+export const isExternalRow = (r: Pick<TestRow, 'source'>): boolean => r.source === 'external';

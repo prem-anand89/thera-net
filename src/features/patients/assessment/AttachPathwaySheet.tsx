@@ -4,9 +4,11 @@ import { Field, inputCls, SheetDialog } from '@/components/ui';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { patientAge } from '@/domain/athleteProfile';
 import { ACL_TEMPLATE_V1, resolveTemplate } from '@/domain/sports/aclTemplate';
+import { EXTERNAL_MEASURE_IDS, externalMeasureName, externalRow, markJoined, type ExternalResultInput } from '@/domain/sports/join';
 import { defaultStatus, suggestedStartPhase, type PathwayRecord } from '@/domain/sports/pathway';
 import { parseSurgeryDate, weeksSinceSurgery } from '@/domain/sports/time';
-import type { Graft, OtherProcedure, PathwayKind, PathwayStatus, PhaseNumber, Side } from '@/domain/sports/types';
+import type { Graft, OtherProcedure, PathwayKind, PathwayStatus, PhaseNumber, Side, TestRow } from '@/domain/sports/types';
+import { formatDateDMY } from '@/domain/fiscalYear';
 
 const KINDS: { value: PathwayKind; label: string }[] = [
   { value: 'aclr', label: 'Primary ACLR' },
@@ -244,6 +246,62 @@ function when(date: string, today: string): string | null {
   return `${about}${n} ${unit} ago`;
 }
 
+/** Results typed in from another clinic's report (spec 6.9). Each becomes an external test row with its own date. */
+function OutsideResults({ rows, onChange }: { rows: ExternalResultInput[]; onChange: (rows: ExternalResultInput[]) => void }) {
+  const [measureId, setMeasureId] = useState<string>(EXTERNAL_MEASURE_IDS[0]);
+  const [date, setDate] = useState('');
+  const [dateKey, setDateKey] = useState(0);
+  const [right, setRight] = useState('');
+  const [left, setLeft] = useState('');
+  const num = (v: string) => (v.trim() === '' ? undefined : Number(v));
+  const draft: ExternalResultInput = { measureId, date, right: num(right), left: num(left) };
+  const valid = externalRow(draft) !== null;
+  function add() {
+    if (!valid) return;
+    onChange([...rows, draft]);
+    setRight('');
+    setLeft('');
+    setDate('');
+    setDateKey((k) => k + 1);
+  }
+  return (
+    <div data-testid="outside-results" className="space-y-2">
+      <p className="text-hint text-[var(--muted)]">From a report or another clinic. Month-only dates are not enough: type the full test date.</p>
+      {rows.length > 0 && (
+        <ul className="space-y-1">
+          {rows.map((r, i) => (
+            <li key={`${r.measureId}-${r.date}-${i}`} className="flex min-h-11 items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 text-sm">
+              <span>
+                {externalMeasureName(r.measureId)} · {formatDateDMY(r.date)} · R {r.right ?? '–'} · L {r.left ?? '–'}
+              </span>
+              <Button type="button" aria-label={`Remove ${externalMeasureName(r.measureId)} result`} className="min-h-11 px-2 text-[var(--rust)] underline" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Field label="Test" htmlFor="outside-test">
+        <select id="outside-test" className={inputCls} value={measureId} onChange={(e) => setMeasureId(e.target.value)}>
+          {EXTERNAL_MEASURE_IDS.map((id) => <option key={id} value={id}>{externalMeasureName(id)}</option>)}
+        </select>
+      </Field>
+      <SurgeryDateField key={dateKey} label="Test date" value={date} onChange={setDate} />
+      <div className="flex gap-2">
+        <Field label="Right" htmlFor="outside-right">
+          <input id="outside-right" inputMode="decimal" autoComplete="off" className={inputCls} value={right} onChange={(e) => setRight(e.target.value)} />
+        </Field>
+        <Field label="Left" htmlFor="outside-left">
+          <input id="outside-left" inputMode="decimal" autoComplete="off" className={inputCls} value={left} onChange={(e) => setLeft(e.target.value)} />
+        </Field>
+      </div>
+      <Button type="button" className="btn btn-secondary min-h-11" disabled={!valid} onClick={add}>
+        Add result
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The attach / edit sheet for the ACL pathway (spec 3 and 6.1). Confirm hands back the PathwayRecord; the caller
  * writes it to `payload.pathway`. "Not now" writes nothing. Dates are clinic dates; `today` is the clinic's today.
@@ -261,7 +319,7 @@ export function AttachPathwaySheet({
   patient: { age?: number | null; dateOfBirth?: string | null } | null | undefined;
   today: string;
   onClose: () => void;
-  onConfirm: (record: PathwayRecord) => void;
+  onConfirm: (record: PathwayRecord, outsideRows?: TestRow[]) => void;
 }) {
   // Mounted fresh each time the sheet opens so the prefill is read once and typing is never overwritten.
   if (!open) return null;
@@ -279,7 +337,7 @@ function SheetBody({
   patient: { age?: number | null; dateOfBirth?: string | null } | null | undefined;
   today: string;
   onClose: () => void;
-  onConfirm: (record: PathwayRecord) => void;
+  onConfirm: (record: PathwayRecord, outsideRows?: TestRow[]) => void;
 }) {
   const existing = payload.pathway;
   const initial = useMemo(() => prefillFromPayload(payload), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -295,6 +353,8 @@ function SheetBody({
   const [surgeon, setSurgeon] = useState(initial.surgeon);
   const [phasePick, setPhasePick] = useState<PhaseNumber | null>(existing?.phase ?? null);
   const [picking, setPicking] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [outside, setOutside] = useState<ExternalResultInput[]>([]);
 
   const nonop = kind === 'nonop';
   // Editing keeps the status and phase: those change on the condition card, where a phase move asks why and is snapshotted.
@@ -313,6 +373,9 @@ function SheetBody({
   const age = patientAge(patient, today);
   const floor = template.config.floorMonths;
   const ago = surgeryDate && !nonop ? when(surgeryDate, today) : null;
+  // Only a new, active pathway can be a join: a planned surgery has no rehab elsewhere yet.
+  const canJoin = !editing && status === 'active';
+  const joined = canJoin && joining;
 
   function confirm() {
     // Start from the existing record so confirmations, discharge reason, milestones and events survive an edit;
@@ -337,7 +400,9 @@ function SheetBody({
       milestones: existing?.milestones ?? [],
       events: existing?.events ?? [],
     };
-    onConfirm(record);
+    const out = joined ? markJoined(record, today) : record;
+    const rows = joined ? outside.map(externalRow).filter((r): r is TestRow => r !== null) : [];
+    onConfirm(out, rows.length ? rows : undefined);
   }
 
   return (
@@ -379,6 +444,17 @@ function SheetBody({
                 setStatusPick(s);
                 setPhasePick(null);
               }}
+            />
+          </Group>
+        )}
+
+        {canJoin && (
+          <Group label="Joining from another clinic?" hint="Earlier phases show as not seen at this clinic. Without a pre-op baseline, LSI compares the legs only.">
+            <Chips
+              label="Joining from another clinic"
+              options={[{ value: 'no', label: 'No, started here' }, { value: 'yes', label: 'Yes, already in rehab' }]}
+              value={joining ? 'yes' : 'no'}
+              onPick={(v) => { setJoining(v === 'yes'); setPicking(false); }}
             />
           </Group>
         )}
@@ -470,20 +546,21 @@ function SheetBody({
                     {here && editing && <span className="text-xs text-[var(--teal-strong)]">current phase</span>}
                     {here && !editing && (
                       <span className="text-xs text-[var(--teal-strong)]">
-                        starts here ·{' '}
+                        {joined ? 'joins here' : 'starts here'} ·{' '}
                         <Button type="button" className="underline" onClick={() => setPicking((v) => !v)}>
                           change
                         </Button>
                       </span>
                     )}
                     {later && <span className="text-xs text-[var(--muted)]">later</span>}
+                    {joined && p.phase < phase && <span className="text-xs text-[var(--muted)]">not seen at this clinic</span>}
                   </div>
                   {tested && <p className="mt-0.5 text-xs text-[var(--muted)]">{tested}</p>}
                 </li>
               );
             })}
           </ol>
-          {picking && (
+          {(picking || joined) && (
             <div role="group" aria-label="Start phase" className="chip-row mt-2">
               {PHASES.filter((n) => !(nonop && n === 0)).map((n) => (
                 <Button
@@ -500,6 +577,12 @@ function SheetBody({
                   {n}
                 </Button>
               ))}
+            </div>
+          )}
+          {joined && (
+            <div className="mt-3">
+              <h3 className="mb-1.5 text-label font-semibold text-[var(--muted)]">Outside results (optional)</h3>
+              <OutsideResults rows={outside} onChange={setOutside} />
             </div>
           )}
           <p className="mt-2 text-xs text-[var(--muted)]">Graft cautions and questionnaires come later.</p>

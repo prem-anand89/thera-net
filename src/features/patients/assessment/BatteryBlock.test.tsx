@@ -75,6 +75,21 @@ describe('Battery block visibility', () => {
   });
 });
 
+describe('Outside results (join mid-rehab)', () => {
+  it('stay in the test list for the gates but never open a battery row, and survive editing', () => {
+    const p = aclPayload();
+    p.objective.tests = [{ measureId: 'acl.hop.single', unit: 'cm', source: 'external', date: '2026-11-20', right: { value: 140 }, left: { value: 160 } }];
+    render(<Harness initial={p} />);
+    expect(screen.queryByTestId('test-row-acl.hop.single')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /\+ Single hop for distance/ }));
+    type('Single hop for distance Right trial 1', '150');
+    const tests = out().objective.tests!;
+    expect(tests).toHaveLength(2);
+    expect(tests.find((r) => r.source === 'external')).toMatchObject({ date: '2026-11-20', right: { value: 140 } });
+    expect(tests.find((r) => !r.source)?.right?.trials).toEqual([150]);
+  });
+});
+
 describe('Test row', () => {
   it('adding a test opens a row and stores nothing until a result is typed', () => {
     render(<Harness initial={aclPayload()} />);

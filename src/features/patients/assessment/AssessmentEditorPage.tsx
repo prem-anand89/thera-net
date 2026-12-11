@@ -2031,8 +2031,13 @@ function AssessmentEditorInner() {
             patient={editor.patient}
             today={clinicToday({ timezone: editor.clinicTimezone })}
             onClose={() => setPathwaySheetOpen(false)}
-            onConfirm={(record) => {
-              editor.updatePayload((prev) => ({ ...prev, pathway: record }));
+            onConfirm={(record, outsideRows) => {
+              editor.updatePayload((prev) => ({
+                ...prev,
+                pathway: record,
+                // Outside results (join mid-rehab) are external test rows; the Battery never shows or edits them.
+                ...(outsideRows?.length ? { objective: { ...prev.objective, tests: [...(prev.objective.tests ?? []), ...outsideRows] } } : {}),
+              }));
               setPathwaySheetOpen(false);
             }}
           />

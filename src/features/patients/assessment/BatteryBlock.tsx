@@ -14,6 +14,7 @@ import { readMeasure } from '@/domain/sports/readMeasure';
 import {
   BATTERY_GROUPS, libraryEntry, searchLibrary, testName, TEST_LIBRARY, type TestLibraryEntry,
 } from '@/domain/sports/testLibrary';
+import { isExternalRow } from '@/domain/sports/join';
 import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
@@ -88,7 +89,8 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
   // The page always passes the clinic's today; the fallback is still the clinic's day, never the device's UTC day.
   const date = today ?? clinicToday({});
   const notifyRemove = useUndoRemove();
-  const stored = useMemo(() => payload.objective.tests ?? [], [payload.objective.tests]);
+  // Outside results (join mid-rehab) stay in the list for the gates but are never rows of this note's battery.
+  const stored = useMemo(() => (payload.objective.tests ?? []).filter((r) => !isExternalRow(r)), [payload.objective.tests]);
   const pathway = payload.pathway;
 
   // One source for the side, the injury date, the row's pathway slice and the gate results (never rebuilt here).
@@ -126,7 +128,9 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
 
   function mutateTests(fn: (tests: TestRowV14[]) => TestRowV14[]) {
     onChange((prev) => {
-      const next = fn(prev.objective.tests ?? []);
+      const all = prev.objective.tests ?? [];
+      const outside = all.filter(isExternalRow);
+      const next = [...fn(all.filter((r) => !isExternalRow(r))), ...outside];
       const objective = { ...prev.objective };
       if (next.length) objective.tests = next;
       else delete objective.tests;
