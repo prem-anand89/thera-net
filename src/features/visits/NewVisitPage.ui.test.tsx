@@ -356,6 +356,10 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     fireEvent.click(screen.getByTestId('row-quantity'));
     fireEvent.click(screen.getByRole('button', { name: 'More Exercise Therapy' }));
     expect(screen.getByTestId('row-quantity')).toHaveTextContent('×2');
+    // Escape folds the stepper back into the chip, which keeps the count.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More Exercise Therapy' }), { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'More Exercise Therapy' })).toBeNull();
+    expect(screen.getByTestId('row-quantity')).toHaveTextContent('×2');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
     await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
@@ -415,5 +419,32 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     fireEvent.click(chip('Treatment C'));
     expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
     expect(chip('Treatment C')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a second tap on a chosen day takes it off, and a third puts it back', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
+    const total = () => screen.getByTestId('repeat-total').textContent;
+    expect(total()).toMatch(/^8 visits/);
+
+    const dayButton = () =>
+      [...screen.getByTestId('repeat-calendar').querySelectorAll('button')].find((b) =>
+        /: logged$/.test(b.getAttribute('aria-label') ?? '')
+      )!;
+    const label = dayButton().getAttribute('aria-label')!.split(':')[0];
+    const byLabel = () =>
+      [...screen.getByTestId('repeat-calendar').querySelectorAll('button')].find((b) =>
+        (b.getAttribute('aria-label') ?? '').startsWith(`${label}:`)
+      )!;
+    fireEvent.click(byLabel()); // opens it
+    fireEvent.click(byLabel()); // takes it off
+    expect(byLabel().getAttribute('aria-label')).toMatch(/skipped$/);
+    expect(total()).toMatch(/^7 visits/);
+    fireEvent.click(byLabel()); // back on
+    expect(byLabel().getAttribute('aria-label')).toMatch(/logged$/);
+    expect(total()).toMatch(/^8 visits/);
   });
 });

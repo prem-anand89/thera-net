@@ -954,37 +954,75 @@ const chip =
   'inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]';
 
 /**
- * "×1": how many times this service was done in the visit. A quiet dashed chip while it is once (most visits);
- * tapping opens "− ×2 +", which stays (teal) while it is more than once.
+ * "×1": how many times this service was done in the visit. A small chip (dashed at ×1, teal above it); a tap opens
+ * "− ×2 +" in its place, which folds back to the chip when focus leaves it, on Escape, or when − brings it to ×1.
  */
 function QuantityChip({ name, value, onChange }: { name: string; value: number; onChange: (q: number) => void }) {
   const [open, setOpen] = useState(false);
-  if (value === 1 && !open) {
+  const plusRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) plusRef.current?.focus();
+  }, [open]);
+
+  if (!open) {
+    const tone =
+      value > 1
+        ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--teal)]'
+        : 'border-dashed border-[var(--border)] bg-[var(--surface)] font-medium text-[var(--muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]';
     return (
       <button
         type="button"
-        className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 font-num text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]"
-        aria-label={`${name}: done once. Change how many times`}
+        className={`inline-flex h-8 min-w-[2.75rem] items-center justify-center rounded-full border px-3 font-num text-xs transition-colors ${tone}`}
+        aria-label={`${name}: done ${value === 1 ? 'once' : `${value} times`}. Change how many times`}
         title="Times done"
         data-testid="row-quantity"
         onClick={() => setOpen(true)}
       >
-        ×1
+        ×{value}
       </button>
     );
   }
+  // 32px to the eye like the chips beside it; the ::after reaches 44px tall for a finger.
   const btn =
-    'flex h-11 w-11 items-center justify-center rounded-full text-sm hover:bg-[var(--teal-light)] disabled:opacity-40 disabled:hover:bg-transparent transition-colors tab:h-8 tab:w-8';
-  const tone = value > 1 ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]';
+    "relative flex h-8 w-8 items-center justify-center rounded-full text-sm text-[var(--teal)] hover:bg-[var(--surface)] disabled:opacity-35 disabled:hover:bg-transparent after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] transition-colors";
   return (
-    <span className={`inline-flex shrink-0 items-center rounded-full border ${tone}`} role="group" aria-label={`${name}: times done`}>
-      <button type="button" className={btn} aria-label={`Fewer ${name}`} disabled={value <= 1} onClick={() => onChange(value - 1)}>
+    <span
+      className="inline-flex h-8 shrink-0 items-center rounded-full border border-[var(--teal)] bg-[var(--teal-light)]"
+      role="group"
+      aria-label={`${name}: times done`}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className={btn}
+        aria-label={`Fewer ${name}`}
+        disabled={value <= 1}
+        onClick={() => {
+          onChange(value - 1);
+          if (value - 1 <= 1) setOpen(false);
+        }}
+      >
         −
       </button>
-      <span className="min-w-[1.75rem] text-center font-num text-xs font-semibold tabular-nums" data-testid="row-quantity">
+      <span className="min-w-[1.5rem] text-center font-num text-xs font-semibold tabular-nums text-[var(--teal)]" data-testid="row-quantity">
         ×{value}
       </span>
-      <button type="button" className={btn} aria-label={`More ${name}`} disabled={value >= MAX_ROW_QUANTITY} onClick={() => onChange(value + 1)}>
+      <button
+        ref={plusRef}
+        type="button"
+        className={btn}
+        aria-label={`More ${name}`}
+        disabled={value >= MAX_ROW_QUANTITY}
+        onClick={() => onChange(value + 1)}
+      >
         +
       </button>
     </span>

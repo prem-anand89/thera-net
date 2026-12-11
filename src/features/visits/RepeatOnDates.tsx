@@ -58,6 +58,15 @@ export function rangeText(dates: string[]): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
+/** The month (its first day) holding the most of `dates`; the latest on a tie. Undefined for none. */
+export function busiestMonth(dates: string[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const d of dates) counts.set(monthStartOf(d), (counts.get(monthStartOf(d)) ?? 0) + 1);
+  let best: string | undefined;
+  for (const [m, n] of counts) if (!best || n > counts.get(best)! || (n === counts.get(best)! && m > best)) best = m;
+  return best;
+}
+
 interface Props {
   /** The date on the form: the visit that is logged anyway. */
   visitDate: string;
@@ -189,7 +198,9 @@ function DatesSheet({
   const [to, setTo] = useState('');
   const [countMode, setCountMode] = useState(false);
   const [count, setCount] = useState('10');
-  const [viewMonth, setViewMonth] = useState(() => monthStartOf(today, -1));
+  const [viewMonth, setViewMonth] = useState(() =>
+    busiestMonth(entries.filter((e) => e.included).map((e) => e.date)) ?? monthStartOf(today)
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -210,7 +221,8 @@ function DatesSheet({
       byCount !== undefined
         ? datesForCount(rangeFrom, byCount, rule, today)
         : datesInRange(rangeFrom, rangeTo, rule, today);
-    const days = raw.filter((d) => d !== visitDate).slice(0, MAX_REPEAT_VISITS - 1);
+    const fit = raw.filter((d) => d !== visitDate);
+    const days = fit.slice(0, MAX_REPEAT_VISITS - 1);
     if (days.length === 0) {
       onChange([]);
       setNote('No days fit. Check the dates (none can be in the future) and the pattern.');
@@ -223,10 +235,9 @@ function DatesSheet({
         return before ?? { date, included: !existingByDate.has(date) };
       })
     );
-    setNote(raw.length > days.length ? `Up to ${MAX_REPEAT_VISITS} visits can be saved at once.` : null);
+    setNote(fit.length > days.length ? `Up to ${MAX_REPEAT_VISITS} visits can be saved at once.` : null);
     setSelected(null);
-    const first = monthStartOf(days[0]);
-    setViewMonth(first < monthStartOf(today, -1) ? first : monthStartOf(today, -1));
+    setViewMonth(busiestMonth(days) ?? monthStartOf(today));
   }
 
   function pickQuick(q: Quick) {
@@ -267,20 +278,33 @@ function DatesSheet({
     onChange(entries.map((e) => (e.date === date ? { ...e, ...p } : e)));
   }
 
+  /**
+   * A day not in the list is added (and opened); a ticked day is opened on the first tap and taken off on the
+   * next, so a double tap on a chosen day unselects it; a taken-off day comes back on a tap.
+   */
   function tapDay(date: string) {
-    if (!byDate.has(date)) {
+    const e = byDate.get(date);
+    if (!e) {
       onChange([...entries, { date, included: true }].sort((a, b) => a.date.localeCompare(b.date)));
+      setSelected(date);
+    } else if (!e.included) {
+      patch(date, { included: true });
+      setSelected(date);
+    } else if (selected !== date) {
+      setSelected(date);
+    } else {
+      patch(date, { included: false });
     }
-    setSelected(date);
   }
 
-  const second = monthStartOf(viewMonth, 1);
-  const canNext = monthStartOf(second, 1) <= monthStartOf(today, 1);
+  const canNext = viewMonth < monthStartOf(today);
+  const viewTitle = `${MONTH_NAMES[Number(viewMonth.slice(5, 7)) - 1]} ${viewMonth.slice(0, 4)}`;
+  const inView = included.filter((e) => e.date.startsWith(viewMonth.slice(0, 7))).length;
 
   function calendar(month: string) {
     const lead = mondayIndexOf(month);
     const days = daysInMonthOf(month);
-    const title = `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+    const title = viewTitle;
     const cells: JSX.Element[] = [];
     for (let i = 0; i < lead; i += 1) cells.push(<span key={`pad-${i}`} />);
     for (let d = 1; d <= days; d += 1) {
@@ -298,7 +322,7 @@ function DatesSheet({
         cls = 'border border-transparent text-[var(--muted)]/50';
         state = 'in the future';
       } else if (e?.included) {
-        cls = `border-transparent bg-[var(--teal)] font-semibold text-white ${hasChanges(e) ? 'ring-2 ring-[var(--teal)] ring-offset-2' : ''}`;
+        cls = 'border-transparent bg-[var(--teal)] font-semibold text-white';
         state = hasChanges(e) ? 'logged, changed' : 'logged';
       } else if (e) {
         cls = 'border border-dashed border-[var(--muted)] bg-[var(--surface)] text-[var(--muted)]';
@@ -315,9 +339,12 @@ function DatesSheet({
           aria-label={`${d} ${title}: ${state}`}
           aria-pressed={isSel}
           onClick={() => tapDay(date)}
-          className={`relative flex h-10 flex-col items-center justify-center rounded-[10px] text-[13px] tab:h-9 ${cls} ${isSel ? 'outline outline-2 outline-offset-1 outline-[var(--ink)]' : ''}`}
+          className={`relative flex h-11 flex-col items-center justify-center rounded-[10px] text-[13px] tab:h-10 ${cls} ${isSel ? 'outline outline-[3px] outline-offset-2 outline-[var(--teal-mid)]' : ''}`}
         >
           {d}
+          {e?.included && hasChanges(e) && (
+            <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-white" />
+          )}
           {existing && !own && (
             <span aria-hidden="true" className="absolute bottom-1 h-1.5 w-1.5 rounded-full bg-[var(--amber)]" />
           )}
@@ -325,8 +352,7 @@ function DatesSheet({
       );
     }
     return (
-      <div key={month} className="min-w-0 space-y-1.5">
-        <p className="text-sm font-semibold text-[var(--ink)]">{title}</p>
+      <div key={month} className="min-w-0">
         <div className="grid grid-cols-7 gap-1">
           {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((h, i) => (
             <span key={i} className="text-center text-[11px] font-semibold text-[var(--muted)]">
@@ -366,8 +392,8 @@ function DatesSheet({
     >
       <div className="space-y-4">
         <p className="text-xs text-[var(--muted)]">
-          Each day becomes its own visit with the same services, price, shares and payment. Tap a day to skip it or
-          change it.
+          Each day becomes its own visit with the same services, price, shares and payment. Tap a day to add it or open
+          it; tap it again to take it off.
         </p>
 
         <div className="space-y-2">
@@ -450,43 +476,68 @@ function DatesSheet({
               ))}
             </div>
           )}
-          {note && (
-            <p className="text-xs text-[var(--muted)]" role="status">
-              {note}
-            </p>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {note ? (
+              <p className="text-xs text-[var(--muted)]" role="status">
+                {note}
+              </p>
+            ) : (
+              <span />
+            )}
+            {entries.length > 0 && (
+              <button
+                type="button"
+                className={`${linkBtn} !text-[var(--rust)]`}
+                onClick={() => {
+                  onChange([]);
+                  setSelected(null);
+                  setQuick(null);
+                  setNote(null);
+                }}
+              >
+                Clear all days
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="mx-auto flex max-w-md items-center justify-between gap-2">
             <button
               type="button"
-              aria-label="Earlier months"
-              className="flex min-h-11 min-w-11 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] tab:min-h-8 tab:min-w-8"
+              aria-label="Previous month"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-lg text-[var(--ink)] hover:bg-[var(--paper)] tab:min-h-9 tab:min-w-9"
               onClick={() => setViewMonth(monthStartOf(viewMonth, -1))}
             >
               ‹
             </button>
+            <p className="text-center" aria-live="polite">
+              <span className="block text-sm font-semibold text-[var(--ink)]">{viewTitle}</span>
+              <span className="block text-xs text-[var(--muted)]">
+                {inView === 0 ? 'No days chosen' : `${inView} ${inView === 1 ? 'day' : 'days'} chosen`}
+                {included.length > inView ? ` · ${included.length} in all` : ''}
+              </span>
+            </p>
             <button
               type="button"
-              aria-label="Later months"
+              aria-label="Next month"
               disabled={!canNext}
-              className="flex min-h-11 min-w-11 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--paper)] disabled:opacity-30 tab:min-h-8 tab:min-w-8"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-lg text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-30 tab:min-h-9 tab:min-w-9"
               onClick={() => setViewMonth(monthStartOf(viewMonth, 1))}
             >
               ›
             </button>
           </div>
-          <div className="grid gap-4 tab:grid-cols-2" data-testid="repeat-calendar">
+          <div className="mx-auto max-w-md" data-testid="repeat-calendar">
             {calendar(viewMonth)}
-            {calendar(second)}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--muted)]">
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)]" />Logged</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)] ring-1 ring-[var(--teal)] ring-offset-1" />Changed</span>
+            <span className="inline-flex items-center gap-1.5"><span className="relative h-3 w-3 rounded bg-[var(--teal)]"><span className="absolute right-0.5 top-0.5 h-1 w-1 rounded-full bg-white" /></span>Changed</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-[var(--muted)]" />Skipped</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[var(--amber)]" />Already has a visit</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border-2 border-[var(--ink)]" />This visit</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)] outline outline-2 outline-offset-1 outline-[var(--teal-mid)]" />Open below</span>
           </div>
         </div>
 
