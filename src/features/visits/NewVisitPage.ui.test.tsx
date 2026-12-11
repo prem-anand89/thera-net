@@ -339,3 +339,58 @@ describe('NewVisitPage — Brief A (always-open Treatments + unified + Share)', 
     expect(await screen.findByTestId('patient-condition-updated')).toHaveTextContent("Patient's condition updated");
   });
 });
+
+describe('NewVisitPage — times done and repeat on other dates', () => {
+  async function pickExerciseTherapy() {
+    const combobox = screen.getByRole('combobox', { name: 'Service' });
+    fireEvent.focus(combobox);
+    fireEvent.mouseDown(screen.getByRole('option', { name: /Exercise Therapy/ }));
+  }
+
+  it('a row done twice saves two identical lines and doubles the bill', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More Exercise Therapy' }));
+    expect(screen.getByTestId('row-quantity')).toHaveTextContent('×2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(1));
+    const payload = createVisitMock.mock.calls[0]![0] as { lines: Array<{ serviceCatalogId: string }> };
+    expect(payload.lines.map((l) => l.serviceCatalogId)).toEqual(['s1', 's1']);
+  });
+
+  it('repeats the whole visit on a range of earlier days, one visit per ticked day', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Also log on other dates/ }));
+    const today = new Date();
+    const iso = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 5);
+    const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    const dateInputs = document.querySelectorAll('input[type="date"]');
+    // The first date input on the page is the visit's own date; the repeat panel's From and To follow it.
+    const from = dateInputs[dateInputs.length - 2]!;
+    const to = dateInputs[dateInputs.length - 1]!;
+    fireEvent.change(from, { target: { value: iso(start) } });
+    fireEvent.change(to, { target: { value: iso(end) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add these dates' }));
+
+    expect(screen.getByTestId('repeat-list').querySelectorAll('li')).toHaveLength(5);
+    // Untick one day that did not happen.
+    fireEvent.click(screen.getByTestId('repeat-list').querySelectorAll('input[type="checkbox"]')[2]!);
+    expect(screen.getByTestId('repeat-summary')).toHaveTextContent('5 visits in all');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(5));
+    const dates = createVisitMock.mock.calls.map((c) => (c[0] as { visitDate: string }).visitDate);
+    expect(new Set(dates).size).toBe(5);
+    for (const call of createVisitMock.mock.calls) {
+      expect((call[0] as { lines: unknown[] }).lines).toHaveLength(1);
+    }
+  });
+});

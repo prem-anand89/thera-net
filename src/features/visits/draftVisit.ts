@@ -2,7 +2,7 @@ import type { VisitLineInput } from '@/services/visitService';
 import type { BillAdjustmentMode, BillAdjustmentValueType } from '@/domain/billAdjustment';
 import type { UUID } from '@/domain/types';
 import type { Visit, VisitItem } from '@/domain/types';
-import { continuationLine, emptyDraftLine, hasService, type DraftLine, type OpenPackage } from './ServiceRows';
+import { continuationLine, emptyDraftLine, hasService, rowQuantity, type DraftLine, type OpenPackage } from './ServiceRows';
 
 /** The message an empty service row gets; the page checks for it to word its own summary. */
 export const CHOOSE_A_SERVICE = 'Choose a service.';
@@ -44,11 +44,14 @@ export function draftLinesToVisitLines(
       errors.set(i, CHOOSE_A_SERVICE);
       return;
     }
-    lines.push({
-      serviceCatalogId: r.serviceCatalogId!,
-      assistingTherapistId: r.assistingTherapistId,
-      ...(r.sessionShare ? { sessionShare: r.sessionShare } : {}),
-    });
+    // A row done several times is that many identical lines (`quantity`, New Visit only).
+    for (let copy = 0; copy < rowQuantity(r); copy += 1) {
+      lines.push({
+        serviceCatalogId: r.serviceCatalogId!,
+        assistingTherapistId: r.assistingTherapistId,
+        ...(r.sessionShare ? { sessionShare: r.sessionShare } : {}),
+      });
+    }
   });
   return errors.size > 0 ? { errors } : { lines };
 }

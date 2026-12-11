@@ -44,10 +44,12 @@ import { rankTreatmentsByUsage } from '@/domain/treatmentUsage';
 import { rankServicesByUsage } from '@/domain/serviceUsage';
 import {
   type Patient,
+  type Visit,
   type TreatmentItem,
   type CatalogItem,
   type UUID,
 } from '@/domain/types';
+import type { VisitLineInput } from '@/services/visitService';
 import type { ServiceUsageCountRow, TreatmentUsageRow } from '@/services/dashboardService';
 import { toFriendlyMessage } from '@/lib/errors';
 import { inputCls, btnPrimary, btnSecondary, ErrorNote, SectionCard, Pill, ConfirmDialog, pillSmAccent } from '@/components/ui';
@@ -77,6 +79,7 @@ import {
   newDraftKey,
   hasService,
   isPackageRow,
+  rowQuantity,
   rowName,
   rowProblems,
   type DraftLine,
@@ -92,6 +95,7 @@ import { formatAmount, currencySymbol } from '@/domain/money';
 import { treatmentsDisplayText } from '@/components/visit/formatters';
 import { PaymentMethodChips, type PaymentChipValue } from './PaymentMethodChips';
 import { VisitLoggedCard, type SavedVisitInfo } from './VisitLoggedCard';
+import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
 import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
 import { visitDateHint } from './visitDateHint';
@@ -391,6 +395,9 @@ export function NewVisitPage() {
   // haven't opted in see no change: save still navigates straight to
   // Workspace.
   const [justSaved, setJustSaved] = useState<SavedVisitInfo | null>(null);
+  // "Also log on other dates…": the extra days this visit is copied onto, and how saving them went.
+  const [repeatEntries, setRepeatEntries] = useState<RepeatEntry[]>([]);
+  const [repeatResult, setRepeatResult] = useState<{ saved: number; failed: Array<{ date: string; message: string }> } | null>(null);
   // Synchronous double-tap guard: `busy` is React state and lags one render.
   const savingRef = useRef(false);
 
@@ -935,7 +942,7 @@ export function NewVisitPage() {
     billAdjustmentFromFields(adjustmentMode, adjustmentValueType, adjustmentValue)
   );
   const adjustmentPaise = billPaise - catalogPricePaise;
-  const serviceLabel = rows.filter(hasService).map((r) => rowName(r, catalogItems)).join(' + ') || 'Visit';
+  const serviceLabel = rows.filter(hasService).map((r) => `${rowName(r, catalogItems)}${rowQuantity(r) > 1 ? ` ×${rowQuantity(r)}` : ''}`).join(' + ') || 'Visit';
 
   const dateHint = visitDateHint(visitDate, today);
   const servicesChosen = rows.filter(hasService).length;
@@ -981,6 +988,23 @@ export function NewVisitPage() {
       return Boolean(cat && cat.sessionCount > 1);
     });
   }, [rows, catalogItems]);
+
+  // Repeating copies a one-session visit onto earlier days; a package (bought or continued) is one thing across
+  // sessions, and an inpatient stay has its own admission dates, so neither is offered.
+  const repeatBlockedReason = useMemo(() => {
+    if (rows.some((r) => r.continuation) || hasPackageInCart) {
+      return 'Repeating on other dates is for single-session services. A package is logged one session at a time.';
+    }
+    if (visitDept === 'ward' || activeAdmission) {
+      return 'Repeating on other dates is not available for inpatient stays.';
+    }
+    return null;
+  }, [rows, hasPackageInCart, visitDept, activeAdmission]);
+  const existingVisitsByDate = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const v of patientVisits ?? []) if (!v.deleted) m.set(v.visitDate, (m.get(v.visitDate) ?? 0) + 1);
+    return m;
+  }, [patientVisits]);
 
   const footerSummaryLine = useMemo(() => {
     if (servicesChosen === 0) return null;
@@ -1073,6 +1097,8 @@ export function NewVisitPage() {
     setNotes('');
     setPendingNote('');
     setTreatmentIds([]);
+    setRepeatEntries([]);
+    setRepeatResult(null);
     setPaymentChoice(activeAdmission ? 'pending' : 'paid');
     paymentMethodTouchedRef.current = false;
     setPaymentMethod(
@@ -1111,7 +1137,9 @@ export function NewVisitPage() {
   }, [visitDept]);
 
   /** Row edits keep the discount; it is dropped only when a ₹ discount no longer fits the new subtotal. */
-  function changeRows(next: DraftLine[]) {
+  function changeRows(rowsIn: DraftLine[]) {
+    // A package row is never "done twice": drop a quantity left from before the service was changed to a package.
+    const next = rowsIn.map((r) => (r.quantity !== undefined && isPackageRow(r, catalogItems) ? { ...r, quantity: undefined } : r));
     setRows(next);
     setRowErrors(new Map());
     const subtotal = draftSubtotalPaise(next, catalogItems, visitDept);
@@ -1129,6 +1157,91 @@ export function NewVisitPage() {
   function patientAdded(created: Patient) {
     setAddingPatient(false);
     selectPatientFromSearch(created);
+  }
+
+  /**
+   * Billed and marked paid on the spot — log the cash/UPI/etc payment immediately so it counts toward "collected"
+   * without needing an invoice. A ₹0 continuation session or an explicit "collect later" choice skips this; the
+   * latter shows up on Workspace's pending list. Skipped entirely without billing access — the visit saves as
+   * genuinely unbilled. The visit is already saved, so a failure is returned, never thrown (a second Save would
+   * log the same visit again).
+   */
+  async function collectPayment(visit: Visit, onDate: string): Promise<{ paymentError?: string; paidFromAdvancePaise: number }> {
+    let paymentError: string | undefined;
+    let paidFromAdvancePaise = 0;
+    if (billPaise > 0 && canCollectPayment && paymentChoice === 'paid') {
+      try {
+        if (paymentMethod === 'advance') {
+          const open = await advanceService.openAdvancesWithBalance(clinic.id, patient!.id, visitDept);
+          if (open.length === 0) throw new Error('No advance balance on file.');
+          const ordered = [...open].sort((a, b) => a.advance.receivedDate.localeCompare(b.advance.receivedDate));
+          const advanceOnFile = open.reduce((sum, a) => sum + a.remainingPaise, 0);
+          let toApply = Math.min(billPaise, advanceOnFile);
+          const received = receivedDateAtVisit(onDate, today);
+          for (const { advance, remainingPaise } of ordered) {
+            if (toApply <= 0) break;
+            const slice = Math.min(remainingPaise, toApply);
+            await advanceService.applyAdvance(clinic.id, advance, [visit], slice, received);
+            paidFromAdvancePaise += slice;
+            toApply -= slice;
+          }
+          if (paidFromAdvancePaise <= 0) throw new Error('Could not apply advance.');
+        } else {
+          await directPaymentService.logPayment(
+            clinic.id,
+            visit.id,
+            billPaise,
+            paymentMethod,
+            // Cash taken at the visit; a future-dated visit can't have been paid yet.
+            receivedDateAtVisit(onDate, today),
+            paymentReferenceField(paymentMethod) ? paymentRef.trim() || null : null
+          );
+          rememberPaymentMethod(clinic.id, paymentMethod);
+        }
+      } catch (paymentFailure) {
+        paymentError = toFriendlyMessage(paymentFailure);
+      }
+    }
+    return { paymentError, paidFromAdvancePaise };
+  }
+
+  /**
+   * The same visit again on each extra date, oldest first, each with its own payment as chosen on the form.
+   * Stops at the first failure: the dates after it are not tried, and the result names what was and was not saved.
+   */
+  async function saveRepeats(entries: RepeatEntry[], lines: VisitLineInput[]) {
+    const failed: Array<{ date: string; message: string }> = [];
+    let saved = 0;
+    let unpaid = 0;
+    for (const [i, e] of entries.entries()) {
+      try {
+        const copy = await visitService.create({
+          clinicId: clinic.id,
+          patientId: patient!.id,
+          therapistId: e.therapistId ?? therapistId,
+          visitDate: e.date,
+          location,
+          lines,
+          condition,
+          treatmentNotes: e.notes ?? notes,
+          treatmentIds: e.treatmentIds ?? treatmentIds,
+          actualBillPaise: adjustmentPaise !== 0 ? billPaise : undefined,
+          adjustmentReason: adjustmentPaise !== 0 ? adjustmentReason : undefined,
+          ...(billPaise > 0 && canCollectPayment && paymentChoice === 'pending'
+            ? { pendingPaymentNote: pendingNote || null }
+            : {}),
+        });
+        saved += 1;
+        const { paymentError } = await collectPayment(copy, e.date);
+        if (paymentError) unpaid += 1;
+      } catch (failure) {
+        failed.push({ date: e.date, message: toFriendlyMessage(failure) });
+        // The dates after this one were not tried either.
+        for (const rest of entries.slice(i + 1)) failed.push({ date: rest.date, message: 'Not tried.' });
+        break;
+      }
+    }
+    return { saved, failed, unpaid };
   }
 
   async function save() {
@@ -1157,10 +1270,17 @@ export function NewVisitPage() {
     if (visitDept === 'ward' && !activeAdmission) {
       return setError('Inpatient visits require an active admission. Admit this patient first or switch to OP / Home.');
     }
+    const extraEntries = repeatBlockedReason ? [] : repeatEntries.filter((e) => e.included);
+    const thisMonth = today.slice(0, 7);
+    // Only the visits dated this month count toward this month's cap (the form's own visit counts as one regardless).
+    const newThisMonth =
+      extraEntries.length === 0
+        ? 1
+        : [visitDate, ...extraEntries.map((e) => e.date)].filter((d) => d.slice(0, 7) === thisMonth).length;
     if (
       entitlements.enforcementEnabled &&
       entitlements.visitCapPerMonth != null &&
-      entitlements.visitsThisMonth >= entitlements.visitCapPerMonth
+      entitlements.visitsThisMonth + newThisMonth > entitlements.visitCapPerMonth
     ) {
       return setError(
         `This clinic's plan allows ${entitlements.visitCapPerMonth} visits per month and ${entitlements.visitsThisMonth} are logged. Nothing you entered is lost. Visits can be saved again next month, or after an upgrade.`
@@ -1195,45 +1315,8 @@ export function NewVisitPage() {
       // Skipped entirely without billing access — the visit saves as
       // genuinely unbilled, for whoever does handle billing to collect
       // from later (same Workspace pending-list path).
-      let paymentError: string | undefined;
-      let paidFromAdvancePaise = 0;
-      if (billPaise > 0 && canCollectPayment && paymentChoice === 'paid') {
-        try {
-          if (paymentMethod === 'advance') {
-            const open = await advanceService.openAdvancesWithBalance(clinic.id, patient.id, visitDept);
-            if (open.length === 0) throw new Error('No advance balance on file.');
-            const ordered = [...open].sort((a, b) =>
-              a.advance.receivedDate.localeCompare(b.advance.receivedDate)
-            );
-            const advanceOnFile = open.reduce((sum, a) => sum + a.remainingPaise, 0);
-            let toApply = Math.min(billPaise, advanceOnFile);
-            const received = receivedDateAtVisit(visitDate, today);
-            for (const { advance, remainingPaise } of ordered) {
-              if (toApply <= 0) break;
-              const slice = Math.min(remainingPaise, toApply);
-              await advanceService.applyAdvance(clinic.id, advance, [visit], slice, received);
-              paidFromAdvancePaise += slice;
-              toApply -= slice;
-            }
-            if (paidFromAdvancePaise <= 0) throw new Error('Could not apply advance.');
-          } else {
-            await directPaymentService.logPayment(
-              clinic.id,
-              visit.id,
-              billPaise,
-              paymentMethod,
-              // Cash taken at the visit; a future-dated visit can't have been paid yet.
-              receivedDateAtVisit(visitDate, today),
-              paymentReferenceField(paymentMethod) ? paymentRef.trim() || null : null
-            );
-            rememberPaymentMethod(clinic.id, paymentMethod);
-          }
-        } catch (paymentFailure) {
-          // The visit is already saved. Falling into the outer catch would keep
-          // the form open and a second Save would log the same visit again.
-          paymentError = toFriendlyMessage(paymentFailure);
-        }
-      }
+      const { paymentError, paidFromAdvancePaise } = await collectPayment(visit, visitDate);
+      const repeatOutcome = await saveRepeats(extraEntries, built.lines);
 
       // Slice 5: this visit is arrival for the appointment it was started
       // from ("Create visit" on Requests → Bookings / Workspace's
@@ -1308,6 +1391,7 @@ export function NewVisitPage() {
           clinic
         ),
       });
+      setRepeatResult(extraEntries.length > 0 ? repeatOutcome : null);
       setFeedbackRequested(false);
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -1363,6 +1447,24 @@ export function NewVisitPage() {
     const therapistName = therapistsById.get(justSaved.therapistId)?.name;
     return (
       <div className="mx-auto max-w-2xl space-y-4">
+        {repeatResult && (
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${repeatResult.failed.length > 0 ? 'border-[var(--rust)] text-[var(--rust)]' : 'border-[var(--border)] text-[var(--ink)]'}`}
+            role="status"
+            data-testid="repeat-result"
+          >
+            <p className="font-medium">
+              {repeatResult.saved + 1} visits saved: this one and {repeatResult.saved} more.
+            </p>
+            {repeatResult.failed.length > 0 && (
+              <p className="mt-1">
+                {repeatResult.failed.length} {repeatResult.failed.length === 1 ? 'date was' : 'dates were'} not saved (
+                {repeatResult.failed.map((f) => formatDateDMY(f.date)).join(', ')}): {repeatResult.failed[0].message} Log
+                them again from New visit; the ones above are already saved.
+              </p>
+            )}
+          </div>
+        )}
         <VisitLoggedCard
           justSaved={justSaved}
           therapistName={therapistName}
@@ -2175,6 +2277,7 @@ export function NewVisitPage() {
             visitDate={visitDate}
             billPaise={billPaise}
             place={visitDept}
+            allowQuantity
           />
 
           {showAssistant && (
@@ -2307,6 +2410,22 @@ export function NewVisitPage() {
               <p className="text-xs text-[var(--muted)]">
                 Select a service above to calculate bill and record payment.
               </p>
+            )}
+
+            {patient && servicesChosen > 0 && (
+              <RepeatOnDates
+                visitDate={visitDate}
+                today={today}
+                entries={repeatEntries}
+                onChange={setRepeatEntries}
+                existingByDate={existingVisitsByDate}
+                treatments={orderedTreatments}
+                therapists={therapists ?? []}
+                primaryId={therapistId}
+                billPaise={billPaise}
+                blockedReason={repeatBlockedReason}
+                disabled={busy}
+              />
             )}
 
             {/* Total & Save: Flush recessed footer inside Payment card */}

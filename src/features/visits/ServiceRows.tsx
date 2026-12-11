@@ -50,6 +50,22 @@ export interface DraftLine {
   sessionShare?: { therapistId: UUID; pct: number } | null;
   /** The share was copied from the package's last session, not typed: the row says so until it is edited. */
   sharePrefilled?: boolean;
+  /**
+   * How many times the service was done in this visit (the same service twice in a day). Absent = once. It is a
+   * shorthand for repeating the row: the saved visit gets that many identical service lines, so the bill, the
+   * revenue shares and the invoice treat them like any other lines. Never on a package row (`changeRows` clears it).
+   */
+  quantity?: number;
+}
+
+/** The most times one row can be repeated. */
+export const MAX_ROW_QUANTITY = 10;
+
+/** A row's quantity as a whole number from 1 to `MAX_ROW_QUANTITY`. */
+export function rowQuantity(row: DraftLine): number {
+  const q = row.quantity;
+  if (q === undefined || !Number.isFinite(q)) return 1;
+  return Math.min(MAX_ROW_QUANTITY, Math.max(1, Math.floor(q)));
 }
 
 let keyCounter = 0;
@@ -96,7 +112,7 @@ export function rowPricePaise(row: DraftLine, catalog: CatalogItem[], place: Pri
 
 /** Sum of the rows' catalog prices at the visit's place — the visit-level adjustment applies to this. */
 export function draftSubtotalPaise(rows: DraftLine[], catalog: CatalogItem[], place: PricePlace = 'clinic'): number {
-  return rows.reduce((sum, r) => sum + rowPricePaise(r, catalog, place), 0);
+  return rows.reduce((sum, r) => sum + rowPricePaise(r, catalog, place) * rowQuantity(r), 0);
 }
 
 /** The package-ness rule the visit service applies: a continuation, or a service with several sessions. */
@@ -127,27 +143,30 @@ export function rowProblems(rows: DraftLine[], catalog: CatalogItem[]): Map<numb
 /** The rows as visit lines, so the credit math (`autoCredits`) can run before anything is saved. */
 export function draftLinesToItems(rows: DraftLine[], catalog: CatalogItem[], place: PricePlace = 'clinic'): VisitItem[] {
   const items: VisitItem[] = [];
-  rows.forEach((r, position) => {
+  rows.forEach((r) => {
     const cat = catalogOf(r, catalog);
     if (!cat) return;
-    items.push({
-      id: r.key,
-      clinicId: cat.clinicId,
-      visitId: 'draft',
-      position,
-      serviceCatalogId: cat.id,
-      serviceName: cat.name,
-      catalogPricePaise: priceAt(cat, place),
-      pricePaise: rowPricePaise(r, catalog, place),
-      assistingTherapistId: r.assistingTherapistId,
-      ...(r.sessionShare
-        ? { sessionShareTherapistId: r.sessionShare.therapistId, sessionSharePct: r.sessionShare.pct }
-        : {}),
-      durationMinutes: cat.durationMinutes ?? null,
-      isPackageLine: isPackageRow(r, catalog),
-      deleted: false,
-      updatedAt: '',
-    });
+    // A row done several times is that many lines; the copies share the row's key up to a "#".
+    for (let copy = 0; copy < rowQuantity(r); copy += 1) {
+      items.push({
+        id: copy === 0 ? r.key : `${r.key}#${copy + 1}`,
+        clinicId: cat.clinicId,
+        visitId: 'draft',
+        position: items.length,
+        serviceCatalogId: cat.id,
+        serviceName: cat.name,
+        catalogPricePaise: priceAt(cat, place),
+        pricePaise: rowPricePaise(r, catalog, place),
+        assistingTherapistId: r.assistingTherapistId,
+        ...(r.sessionShare
+          ? { sessionShareTherapistId: r.sessionShare.therapistId, sessionSharePct: r.sessionShare.pct }
+          : {}),
+        durationMinutes: cat.durationMinutes ?? null,
+        isPackageLine: isPackageRow(r, catalog),
+        deleted: false,
+        updatedAt: '',
+      });
+    }
   });
   return items;
 }
@@ -212,6 +231,8 @@ export interface ServiceRowsProps {
   billPaise?: number;
   /** Where the visit is (OP 'clinic', 'home' or 'ward'): prices are that place's (`priceAt`). Default OP. */
   place?: PricePlace;
+  /** Show the "× n" stepper on a one-session service row (New Visit only; the editor shows saved lines one by one). */
+  allowQuantity?: boolean;
 }
 
 /**
@@ -235,13 +256,20 @@ export function ServiceRows({
   visitDate,
   billPaise,
   place = 'clinic',
+  allowQuantity = false,
 }: ServiceRowsProps) {
   // Which row's service picker is open for a change, which row's assistant picker, and which to focus.
   // Each row's net of the bill (discount spread pro rata): what a Helped % is really a share of.
-  const netByKey = useMemo(
-    () => (billPaise === undefined ? null : lineNets(draftLinesToItems(rows, catalog, place), billPaise)),
-    [rows, catalog, billPaise, place]
-  );
+  const netByKey = useMemo(() => {
+    if (billPaise === undefined) return null;
+    // A row done several times owns several lines: its net is their sum.
+    const byKey = new Map<string, number>();
+    for (const [id, net] of lineNets(draftLinesToItems(rows, catalog, place), billPaise)) {
+      const key = id.split('#')[0];
+      byKey.set(key, (byKey.get(key) ?? 0) + net);
+    }
+    return byKey;
+  }, [rows, catalog, billPaise, place]);
   const [changing, setChanging] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   // Rows where staff confirmed "yes, a new package" while the same one still has a session open.
@@ -457,8 +485,15 @@ export function ServiceRows({
                       </span>
                     </span>
                   </button>
+                  {allowQuantity && !isPackageRow(row, catalog) && (
+                    <QuantityStepper
+                      name={name}
+                      value={rowQuantity(row)}
+                      onChange={(q) => update(row.key, { quantity: q === 1 ? undefined : q })}
+                    />
+                  )}
                   <span className="shrink-0 text-right font-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-                    {formatAmount(rowPricePaise(row, catalog, place))}
+                    {formatAmount(rowPricePaise(row, catalog, place) * rowQuantity(row))}
                   </span>
                   {rows.length > 1 ? (
                     <RemoveButton name={name} onClick={() => onChange(rows.filter((r) => r.key !== row.key))} />
@@ -909,6 +944,35 @@ function RowShareControl({
 /** The one chip on this page — same size and type as the treatment chips (32px, 12px). */
 const chip =
   'inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]';
+
+/** "− 2 +": how many times this service was done in the visit. */
+function QuantityStepper({ name, value, onChange }: { name: string; value: number; onChange: (q: number) => void }) {
+  const btn =
+    'flex h-8 w-8 items-center justify-center rounded-full text-sm text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--teal)] disabled:opacity-40 disabled:hover:bg-transparent transition-colors';
+  return (
+    <span
+      className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--surface)]"
+      role="group"
+      aria-label={`${name}: times done`}
+    >
+      <button type="button" className={btn} aria-label={`Fewer ${name}`} disabled={value <= 1} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <span className="min-w-[1.5rem] text-center font-num text-xs font-semibold tabular-nums text-[var(--ink)]" data-testid="row-quantity">
+        ×{value}
+      </span>
+      <button
+        type="button"
+        className={btn}
+        aria-label={`More ${name}`}
+        disabled={value >= MAX_ROW_QUANTITY}
+        onClick={() => onChange(value + 1)}
+      >
+        +
+      </button>
+    </span>
+  );
+}
 
 function RemoveButton({ name, onClick }: { name: string; onClick: () => void }) {
   return (

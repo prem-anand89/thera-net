@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adjustmentSurvives, canChangePatient, draftLinesToVisitLines, initialRowsForPatient, lastPackageShare, PACKAGE_NOT_OPEN, rowsForNewPatient, therapistReason, visibleTreatmentOptions, lastFinishedPackage, repeatWouldOverwrite } from './draftVisit';
-import { continuationLine, type DraftLine, type OpenPackage } from './ServiceRows';
+import { continuationLine, draftLinesToItems, draftSubtotalPaise, rowQuantity, type DraftLine, type OpenPackage } from './ServiceRows';
 import type { Visit, VisitItem } from '@/domain/types';
 
 const pkg = (logged: number): OpenPackage => ({
@@ -216,5 +216,24 @@ describe('repeatWouldOverwrite', () => {
   it("ignores the patient's own condition that the page filled in, but not one the person typed", () => {
     expect(repeatWouldOverwrite({ ...empty, condition: 'Neck Pain', defaultCondition: 'neck pain' })).toBe(false);
     expect(repeatWouldOverwrite({ ...empty, condition: 'Shoulder', defaultCondition: 'Neck Pain' })).toBe(true);
+  });
+});
+
+describe('a row done several times (quantity)', () => {
+  const cat = { id: 's1', clinicId: 'c1', name: 'Exercise Therapy', sessionCount: 1, basePricePaise: 100000, active: true } as unknown as import('@/domain/types').CatalogItem;
+
+  it('becomes that many identical lines', () => {
+    const built = draftLinesToVisitLines([{ key: 'r1', serviceCatalogId: 's1', assistingTherapistId: null, quantity: 3 }], []);
+    expect('lines' in built && built.lines.map((l) => l.serviceCatalogId)).toEqual(['s1', 's1', 's1']);
+  });
+  it('is once when absent, and never more than the cap or less than one', () => {
+    expect(rowQuantity({ key: 'r', assistingTherapistId: null })).toBe(1);
+    expect(rowQuantity({ key: 'r', assistingTherapistId: null, quantity: 0 })).toBe(1);
+    expect(rowQuantity({ key: 'r', assistingTherapistId: null, quantity: 99 })).toBe(10);
+  });
+  it('multiplies the subtotal and gives each copy its own item id', () => {
+    const row = { key: 'r1', serviceCatalogId: 's1', assistingTherapistId: null, quantity: 2 };
+    expect(draftSubtotalPaise([row], [cat])).toBe(200000);
+    expect(draftLinesToItems([row], [cat]).map((i) => i.id)).toEqual(['r1', 'r1#2']);
   });
 });
