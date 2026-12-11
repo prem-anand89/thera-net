@@ -193,6 +193,8 @@ export interface NewVisitSignatureInput {
   treatmentIds: string[];
   adjustmentMode: BillAdjustmentMode;
   location?: 'clinic' | 'home';
+  /** The extra days chosen under "Log on other dates": adding them is work worth warning about. */
+  repeatDates?: string[];
 }
 
 /** Everything the person can change on the form, as one string, so "changed" means "different from where it started". */
@@ -202,6 +204,7 @@ export function newVisitSignature(input: NewVisitSignatureInput): string {
       r.continuation?.packageGroupId ?? r.serviceCatalogId ?? '',
       r.assistingTherapistId ?? '',
       r.sessionShare ? `${r.sessionShare.therapistId}:${r.sessionShare.pct}` : '',
+      r.quantity ?? 1,
     ]),
     patientId: input.patientId ?? '',
     condition: input.condition.trim(),
@@ -210,6 +213,7 @@ export function newVisitSignature(input: NewVisitSignatureInput): string {
     treatmentIds: [...input.treatmentIds].sort(),
     adjustmentMode: input.adjustmentMode,
     location: input.location ?? 'clinic',
+    repeatDates: [...(input.repeatDates ?? [])].sort(),
   });
 }
 
@@ -397,7 +401,7 @@ export function NewVisitPage() {
   const [justSaved, setJustSaved] = useState<SavedVisitInfo | null>(null);
   // "Also log on other dates…": the extra days this visit is copied onto, and how saving them went.
   const [repeatEntries, setRepeatEntries] = useState<RepeatEntry[]>([]);
-  const [repeatResult, setRepeatResult] = useState<{ saved: number; failed: Array<{ date: string; message: string }> } | null>(null);
+  const [repeatResult, setRepeatResult] = useState<{ saved: number; failed: Array<{ date: string; message: string }>; unpaid: string[] } | null>(null);
   // Synchronous double-tap guard: `busy` is React state and lags one render.
   const savingRef = useRef(false);
 
@@ -411,6 +415,7 @@ export function NewVisitPage() {
     treatmentIds,
     adjustmentMode,
     location,
+    repeatDates: repeatEntries.filter((e) => e.included).map((e) => e.date),
   });
   const touchedRef = useRef(false);
   const baselineRef = useRef(signature);
@@ -989,6 +994,11 @@ export function NewVisitPage() {
     });
   }, [rows, catalogItems]);
 
+  // The days belong to one patient: choosing another (or clearing) empties them, as it does the service rows.
+  useEffect(() => {
+    setRepeatEntries([]);
+  }, [patient?.id]);
+
   // Repeating copies a one-session visit onto earlier days; a package (bought or continued) is one thing across
   // sessions, and an inpatient stay has its own admission dates, so neither is offered.
   const repeatBlockedReason = useMemo(() => {
@@ -1000,6 +1010,17 @@ export function NewVisitPage() {
     }
     return null;
   }, [rows, hasPackageInCart, visitDept, activeAdmission]);
+  const repeatTherapists = useMemo(() => {
+    const shared = new Set<string>();
+    for (const r of rows) {
+      if (r.assistingTherapistId) shared.add(r.assistingTherapistId);
+      if (r.sessionShare) shared.add(r.sessionShare.therapistId);
+    }
+    return (therapists ?? []).filter((t) => t.id === therapistId || !shared.has(t.id));
+  }, [rows, therapists, therapistId]);
+  // How many visits Save will make: the form's own plus each ticked extra day.
+  const visitsToSave =
+    1 + (repeatBlockedReason ? 0 : repeatEntries.filter((e) => e.included && e.date !== visitDate).length);
   const existingVisitsByDate = useMemo(() => {
     const m = new Map<string, number>();
     for (const v of patientVisits ?? []) if (!v.deleted) m.set(v.visitDate, (m.get(v.visitDate) ?? 0) + 1);
@@ -1021,7 +1042,7 @@ export function NewVisitPage() {
       if (hasMultiple && hasContinuation && cat) {
         return `${cleanName} ${formatAmount(priceAt(cat, visitDept))}`;
       }
-      return cleanName;
+      return rowQuantity(r) > 1 ? `${cleanName} ×${rowQuantity(r)}` : cleanName;
     });
     const servicesTitle = serviceNames.join(' + ') || 'Service';
 
@@ -1166,7 +1187,11 @@ export function NewVisitPage() {
    * genuinely unbilled. The visit is already saved, so a failure is returned, never thrown (a second Save would
    * log the same visit again).
    */
-  async function collectPayment(visit: Visit, onDate: string): Promise<{ paymentError?: string; paidFromAdvancePaise: number }> {
+  async function collectPayment(
+    visit: Visit,
+    onDate: string,
+    withReference = true
+  ): Promise<{ paymentError?: string; paidFromAdvancePaise: number }> {
     let paymentError: string | undefined;
     let paidFromAdvancePaise = 0;
     if (billPaise > 0 && canCollectPayment && paymentChoice === 'paid') {
@@ -1194,7 +1219,7 @@ export function NewVisitPage() {
             paymentMethod,
             // Cash taken at the visit; a future-dated visit can't have been paid yet.
             receivedDateAtVisit(onDate, today),
-            paymentReferenceField(paymentMethod) ? paymentRef.trim() || null : null
+            withReference && paymentReferenceField(paymentMethod) ? paymentRef.trim() || null : null
           );
           rememberPaymentMethod(clinic.id, paymentMethod);
         }
@@ -1212,7 +1237,7 @@ export function NewVisitPage() {
   async function saveRepeats(entries: RepeatEntry[], lines: VisitLineInput[]) {
     const failed: Array<{ date: string; message: string }> = [];
     let saved = 0;
-    let unpaid = 0;
+    const unpaid: string[] = [];
     for (const [i, e] of entries.entries()) {
       try {
         const copy = await visitService.create({
@@ -1232,8 +1257,8 @@ export function NewVisitPage() {
             : {}),
         });
         saved += 1;
-        const { paymentError } = await collectPayment(copy, e.date);
-        if (paymentError) unpaid += 1;
+        const { paymentError } = await collectPayment(copy, e.date, false);
+        if (paymentError) unpaid.push(e.date);
       } catch (failure) {
         failed.push({ date: e.date, message: toFriendlyMessage(failure) });
         // The dates after this one were not tried either.
@@ -1270,7 +1295,7 @@ export function NewVisitPage() {
     if (visitDept === 'ward' && !activeAdmission) {
       return setError('Inpatient visits require an active admission. Admit this patient first or switch to OP / Home.');
     }
-    const extraEntries = repeatBlockedReason ? [] : repeatEntries.filter((e) => e.included);
+    const extraEntries = repeatBlockedReason ? [] : repeatEntries.filter((e) => e.included && e.date !== visitDate);
     const thisMonth = today.slice(0, 7);
     // Only the visits dated this month count toward this month's cap (the form's own visit counts as one regardless).
     const newThisMonth =
@@ -1448,20 +1473,32 @@ export function NewVisitPage() {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
         {repeatResult && (
-          <div
-            className={`rounded-xl border px-4 py-3 text-sm ${repeatResult.failed.length > 0 ? 'border-[var(--rust)] text-[var(--rust)]' : 'border-[var(--border)] text-[var(--ink)]'}`}
-            role="status"
-            data-testid="repeat-result"
-          >
-            <p className="font-medium">
-              {repeatResult.saved + 1} visits saved: this one and {repeatResult.saved} more.
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm" role="status" data-testid="repeat-result">
+            <p className="font-semibold text-[var(--ink)]">
+              {repeatResult.failed.length > 0
+                ? `${repeatResult.saved + 1} of ${repeatResult.saved + 1 + repeatResult.failed.length} visits saved`
+                : `${repeatResult.saved + 1} visits saved`}
             </p>
+            <p className="text-xs text-[var(--muted)]">This visit and {repeatResult.saved} earlier {repeatResult.saved === 1 ? 'day' : 'days'}.</p>
+            {repeatResult.unpaid.length > 0 && (
+              <div className="rounded-lg bg-[var(--amber-light)] p-2.5 text-[var(--amber-strong)]">
+                <p className="font-semibold">
+                  {repeatResult.unpaid.length} {repeatResult.unpaid.length === 1 ? 'visit is' : 'visits are'} still unpaid
+                </p>
+                <p className="text-xs">
+                  The payment did not go through for {repeatResult.unpaid.map((d) => formatDateDMY(d)).join(', ')}. They are on the dues list.
+                </p>
+              </div>
+            )}
             {repeatResult.failed.length > 0 && (
-              <p className="mt-1">
-                {repeatResult.failed.length} {repeatResult.failed.length === 1 ? 'date was' : 'dates were'} not saved (
-                {repeatResult.failed.map((f) => formatDateDMY(f.date)).join(', ')}): {repeatResult.failed[0].message} Log
-                them again from New visit; the ones above are already saved.
-              </p>
+              <div className="rounded-lg bg-[var(--rust-light)] p-2.5 text-[var(--rust-text)]">
+                <p className="font-semibold">
+                  {repeatResult.failed.length === 1 ? `${formatDateDMY(repeatResult.failed[0].date)} was not saved` : `${repeatResult.failed.length} days were not saved`}
+                </p>
+                <p className="text-xs">
+                  {repeatResult.failed[0].message} The visits above are saved. Log {repeatResult.failed.map((f) => formatDateDMY(f.date)).join(', ')} again from New visit.
+                </p>
+              </div>
             )}
           </div>
         )}
@@ -2420,12 +2457,21 @@ export function NewVisitPage() {
                 onChange={setRepeatEntries}
                 existingByDate={existingVisitsByDate}
                 treatments={orderedTreatments}
-                therapists={therapists ?? []}
+                therapists={repeatTherapists}
                 primaryId={therapistId}
+                formTreatmentIds={treatmentIds}
+                formNotes={notes}
                 billPaise={billPaise}
                 blockedReason={repeatBlockedReason}
                 disabled={busy}
               />
+            )}
+            {visitsToSave > 1 && billPaise > 0 && canCollectPayment && (
+              <p className="text-xs text-[var(--muted)]" data-testid="repeat-payment-note">
+                {paymentChoice === 'paid'
+                  ? `Collected now applies to all ${visitsToSave} visits: one payment each, dated on its own day.`
+                  : `Each of the ${visitsToSave} visits will be left to collect later.`}
+              </p>
             )}
 
             {/* Total & Save: Flush recessed footer inside Payment card */}
@@ -2467,10 +2513,10 @@ export function NewVisitPage() {
                     className={`font-num text-2xl font-extrabold tracking-tight tabular-nums ${servicesChosen === 0 ? 'text-[var(--muted)]' : 'text-[var(--ink)]'
                       }`}
                   >
-                    {servicesChosen === 0 ? `${currencySymbol()}0` : formatAmount(billPaise)}
+                    {servicesChosen === 0 ? `${currencySymbol()}0` : formatAmount(billPaise * visitsToSave)}
                   </span>
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                    Total
+                    {visitsToSave > 1 ? `Total · ${visitsToSave} visits` : 'Total'}
                   </span>
                 </div>
 
@@ -2486,13 +2532,13 @@ export function NewVisitPage() {
                   </button>
                   <button
                     type="button"
-                    aria-label={busy ? 'Saving…' : 'Save visit'}
+                    aria-label={busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}
                     title="Save visit (⌘ + Enter)"
                     className={`${btnPrimary} flex-1 sm:flex-initial flex h-10 shrink-0 items-center justify-center rounded-xl whitespace-nowrap px-5 text-xs font-semibold shadow-xs hover:shadow-md transition-all`}
                     disabled={busy || servicesChosen === 0}
                     onClick={() => void save()}
                   >
-                    <span>{busy ? 'Saving…' : 'Save visit'}</span>
+                    <span>{busy ? 'Saving…' : visitsToSave > 1 ? `Save ${visitsToSave} visits` : 'Save visit'}</span>
                   </button>
                 </div>
               </div>

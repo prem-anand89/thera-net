@@ -65,3 +65,32 @@ export function datesForCount(from: string, count: number, rule: RepeatRule, tod
   }
   return out;
 }
+
+/** `iso` moved by `n` days (negative = earlier). */
+export function addDaysIso(iso: string, n: number): string {
+  return fromDay(toDay(iso) + n);
+}
+
+/** The first day of `iso`'s month, moved by `n` months. */
+export function monthStartOf(iso: string, n = 0): string {
+  const [y, m] = iso.split('-').map(Number);
+  const idx = y * 12 + (m - 1) + n;
+  const year = Math.floor(idx / 12);
+  const month = (idx % 12) + 1;
+  return `${year}-${String(month).padStart(2, '0')}-01`;
+}
+
+/** The last day of `iso`'s month. */
+export function monthEndOf(iso: string): string {
+  return addDaysIso(monthStartOf(iso, 1), -1);
+}
+
+/** Days in `iso`'s month. */
+export function daysInMonthOf(iso: string): number {
+  return Number(monthEndOf(iso).slice(8, 10));
+}
+
+/** Monday = 0 … Sunday = 6, for laying a month out from Monday. */
+export function mondayIndexOf(iso: string): number {
+  return (weekdayOf(iso) + 6) % 7;
+}

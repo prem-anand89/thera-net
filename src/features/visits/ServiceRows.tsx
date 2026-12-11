@@ -553,19 +553,18 @@ export function ServiceRows({
                 </p>
               )}
 
-              {allowQuantity && named && !isPackageRow(row, catalog) && (
-                <div className="mt-1.5 flex items-center gap-2 text-xs text-[var(--muted)]">
-                  <span>Times done</span>
-                  <QuantityStepper
-                    name={name}
-                    value={rowQuantity(row)}
-                    onChange={(q) => update(row.key, { quantity: q === 1 ? undefined : q })}
-                  />
-                </div>
-              )}
-
-              {named && showAssistant && (
+              {named && (showAssistant || (allowQuantity && !isPackageRow(row, catalog))) && (
+                <div className="mt-2 flex flex-wrap items-start gap-2">
+                  {allowQuantity && !isPackageRow(row, catalog) && (
+                    <QuantityChip
+                      name={name}
+                      value={rowQuantity(row)}
+                      onChange={(q) => update(row.key, { quantity: q === 1 ? undefined : q })}
+                    />
+                  )}
+              {showAssistant && (
                 <RowShareControl
+                  inline
                   row={row}
                   primaryId={primaryId}
                   therapists={therapists}
@@ -584,6 +583,8 @@ export function ServiceRows({
                   }
                   onPctBlur={() => setShareBlurred((prev) => new Set(prev).add(row.key))}
                 />
+              )}
+                </div>
               )}
 
               {error && <p className="mt-1.5 text-xs text-[var(--rust)]">{error}</p>}
@@ -681,6 +682,7 @@ export function ServiceRows({
  * Writes the exact same stored fields via `src/domain/shareChoice.ts`.
  */
 function RowShareControl({
+  inline = false,
   row,
   primaryId,
   therapists,
@@ -698,6 +700,8 @@ function RowShareControl({
   onApply: (next: ShareFields) => void;
   onPctChange: (pct: number) => void;
   onPctBlur: () => void;
+  /** Sits on a line with the "times done" chip: no top margin of its own, and the open panel takes the full width. */
+  inline?: boolean;
 }) {
   const chips = shareChips(row);
   const candidates = useMemo(
@@ -716,7 +720,7 @@ function RowShareControl({
   if (chips.length === 0) {
     if (!open) {
       return (
-        <div className="mt-2">
+        <div className={inline ? '' : 'mt-2'}>
           <button
             type="button"
             className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]"
@@ -732,7 +736,7 @@ function RowShareControl({
     }
     return (
       <div
-        className="mt-2 space-y-2 rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-2.5"
+        className={`${inline ? 'w-full' : 'mt-2'} space-y-2 rounded-[10px] border border-[var(--border)] bg-[var(--paper)] p-2.5`}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.stopPropagation();
@@ -949,29 +953,38 @@ function RowShareControl({
 const chip =
   'inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]';
 
-/** "− 2 +": how many times this service was done in the visit. */
-function QuantityStepper({ name, value, onChange }: { name: string; value: number; onChange: (q: number) => void }) {
+/**
+ * "×1": how many times this service was done in the visit. A quiet dashed chip while it is once (most visits);
+ * tapping opens "− ×2 +", which stays (teal) while it is more than once.
+ */
+function QuantityChip({ name, value, onChange }: { name: string; value: number; onChange: (q: number) => void }) {
+  const [open, setOpen] = useState(false);
+  if (value === 1 && !open) {
+    return (
+      <button
+        type="button"
+        className="inline-flex h-8 items-center rounded-full border border-dashed border-[var(--border)] bg-[var(--surface)] px-3 font-num text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:text-[var(--teal)]"
+        aria-label={`${name}: done once. Change how many times`}
+        title="Times done"
+        data-testid="row-quantity"
+        onClick={() => setOpen(true)}
+      >
+        ×1
+      </button>
+    );
+  }
   const btn =
-    'flex h-11 w-11 items-center justify-center rounded-full text-sm tab:h-8 tab:w-8 text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--teal)] disabled:opacity-40 disabled:hover:bg-transparent transition-colors';
+    'flex h-11 w-11 items-center justify-center rounded-full text-sm hover:bg-[var(--teal-light)] disabled:opacity-40 disabled:hover:bg-transparent transition-colors tab:h-8 tab:w-8';
+  const tone = value > 1 ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]';
   return (
-    <span
-      className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--surface)]"
-      role="group"
-      aria-label={`${name}: times done`}
-    >
+    <span className={`inline-flex shrink-0 items-center rounded-full border ${tone}`} role="group" aria-label={`${name}: times done`}>
       <button type="button" className={btn} aria-label={`Fewer ${name}`} disabled={value <= 1} onClick={() => onChange(value - 1)}>
         −
       </button>
-      <span className="min-w-[1.5rem] text-center font-num text-xs font-semibold tabular-nums text-[var(--ink)]" data-testid="row-quantity">
+      <span className="min-w-[1.75rem] text-center font-num text-xs font-semibold tabular-nums" data-testid="row-quantity">
         ×{value}
       </span>
-      <button
-        type="button"
-        className={btn}
-        aria-label={`More ${name}`}
-        disabled={value >= MAX_ROW_QUANTITY}
-        onClick={() => onChange(value + 1)}
-      >
+      <button type="button" className={btn} aria-label={`More ${name}`} disabled={value >= MAX_ROW_QUANTITY} onClick={() => onChange(value + 1)}>
         +
       </button>
     </span>

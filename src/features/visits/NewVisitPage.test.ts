@@ -150,3 +150,15 @@ describe('paymentStillDue (the saved screen)', () => {
     expect(paymentStillDue({ ...base, canCollect: false })).toBe(0);
   });
 });
+
+describe('newVisitSignature — times done and extra days', () => {
+  it('changes when a row is done twice or extra days are added, so leaving asks first', () => {
+    const base = sig();
+    expect(sig({ rows: [{ key: 'r1', assistingTherapistId: null, quantity: 2 }] })).not.toBe(base);
+    expect(sig({ repeatDates: ['2026-12-01'] })).not.toBe(base);
+    expect(dirty(base, sig({ repeatDates: ['2026-12-01'] }))).toBe(true);
+  });
+  it('does not depend on the order the days were added in', () => {
+    expect(sig({ repeatDates: ['2026-12-02', '2026-12-01'] })).toBe(sig({ repeatDates: ['2026-12-01', '2026-12-02'] }));
+  });
+});

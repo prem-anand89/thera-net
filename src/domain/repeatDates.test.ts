@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { datesForCount, datesInRange, MAX_REPEAT_VISITS, weekdayOf } from './repeatDates';
+import { addDaysIso, datesForCount, datesInRange, daysInMonthOf, MAX_REPEAT_VISITS, mondayIndexOf, monthEndOf, monthStartOf, weekdayOf } from './repeatDates';
 
 const daily = { pattern: 'daily', weekdays: [] } as const;
 
@@ -48,5 +48,20 @@ describe('datesForCount', () => {
   });
   it('returns fewer when today comes first', () => {
     expect(datesForCount('2026-12-09', 10, daily, '2026-12-11')).toHaveLength(3);
+  });
+});
+
+describe('month helpers', () => {
+  it('moves by days and months across a year boundary', () => {
+    expect(addDaysIso('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDaysIso('2026-12-11', -7)).toBe('2026-12-04');
+    expect(monthStartOf('2026-12-11', 1)).toBe('2027-01-01');
+    expect(monthStartOf('2026-01-15', -1)).toBe('2025-12-01');
+  });
+  it('knows month ends and where a month starts in a Monday-first week', () => {
+    expect(monthEndOf('2026-02-10')).toBe('2026-02-28');
+    expect(daysInMonthOf('2026-11-05')).toBe(30);
+    expect(mondayIndexOf('2026-11-01')).toBe(6); // Sunday
+    expect(mondayIndexOf('2026-12-01')).toBe(1); // Tuesday
   });
 });

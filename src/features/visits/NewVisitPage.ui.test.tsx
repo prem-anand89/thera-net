@@ -352,6 +352,8 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     await selectPatient();
     await pickExerciseTherapy();
 
+    expect(screen.getByTestId('row-quantity')).toHaveTextContent('×1');
+    fireEvent.click(screen.getByTestId('row-quantity'));
     fireEvent.click(screen.getByRole('button', { name: 'More Exercise Therapy' }));
     expect(screen.getByTestId('row-quantity')).toHaveTextContent('×2');
 
@@ -366,31 +368,52 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     await selectPatient();
     await pickExerciseTherapy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Also log on other dates/ }));
-    const today = new Date();
-    const iso = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 5);
-    const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-    const dateInputs = document.querySelectorAll('input[type="date"]');
-    // The first date input on the page is the visit's own date; the repeat panel's From and To follow it.
-    const from = dateInputs[dateInputs.length - 2]!;
-    const to = dateInputs[dateInputs.length - 1]!;
-    fireEvent.change(from, { target: { value: iso(start) } });
-    fireEvent.change(to, { target: { value: iso(end) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add these dates' }));
+    // The form is one line until days are chosen; they are picked in a sheet.
+    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
+    const total = () => screen.getByTestId('repeat-total').textContent;
+    expect(total()).toMatch(/^8 visits/);
 
-    expect(screen.getByTestId('repeat-list').querySelectorAll('li')).toHaveLength(5);
-    // Untick one day that did not happen.
-    fireEvent.click(screen.getByTestId('repeat-list').querySelectorAll('input[type="checkbox"]')[2]!);
-    expect(screen.getByTestId('repeat-summary')).toHaveTextContent('5 visits in all');
+    // Skip one day from its panel: tap it on the calendar, then Skip this day.
+    const calendar = screen.getByTestId('repeat-calendar');
+    const logged = [...calendar.querySelectorAll('button')].filter((b) => /: logged$/.test(b.getAttribute('aria-label') ?? ''));
+    expect(logged.length).toBeGreaterThanOrEqual(7);
+    fireEvent.click(logged[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip this day' }));
+    expect(total()).toMatch(/^7 visits/);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save visit' }));
-    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByTestId('repeat-summary')).toHaveTextContent('Also on 6 other days');
+    expect(screen.getByRole('button', { name: 'Save 7 visits' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save 7 visits' }));
+    await waitFor(() => expect(createVisitMock).toHaveBeenCalledTimes(7));
     const dates = createVisitMock.mock.calls.map((c) => (c[0] as { visitDate: string }).visitDate);
-    expect(new Set(dates).size).toBe(5);
+    expect(new Set(dates).size).toBe(7);
     for (const call of createVisitMock.mock.calls) {
       expect((call[0] as { lines: unknown[] }).lines).toHaveLength(1);
     }
+  });
+
+  it('a day opens with the visit\'s own treatments, so one tap edits instead of replacing', async () => {
+    render(<NewVisitPage />);
+    await selectPatient();
+    await pickExerciseTherapy();
+    fireEvent.click(screen.getByRole('button', { name: 'Treatment A' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Treatment B' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Log on other dates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
+    const calendar = screen.getByTestId('repeat-calendar');
+    const first = [...calendar.querySelectorAll('button')].find((b) => /: logged$/.test(b.getAttribute('aria-label') ?? ''))!;
+    fireEvent.click(first);
+
+    const panel = screen.getByTestId('repeat-day-panel');
+    const chip = (name: string) => [...panel.querySelectorAll('button')].find((b) => b.textContent === name)!;
+    expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
+    expect(chip('Treatment B')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chip('Treatment C'));
+    expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
+    expect(chip('Treatment C')).toHaveAttribute('aria-pressed', 'true');
   });
 });
