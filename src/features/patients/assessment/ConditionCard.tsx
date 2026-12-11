@@ -168,7 +168,7 @@ export function ConditionCard({
       </ol>
 
       {line && <p data-testid="condition-summary" className="mt-2 text-sm text-[var(--ink)]">{line.text}</p>}
-      {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong,#b45309)]">Proceeding past a paused hurdle (reason saved).</p>}
+      {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong)]">Proceeding past a paused hurdle (reason saved).</p>}
 
       {!readOnly && gates && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -220,14 +220,14 @@ export function ConditionCard({
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-          {error && <p role="alert" className="mt-1 text-sm text-[var(--red,#b91c1c)]">{error}</p>}
+          {error && <p role="alert" className="mt-1 text-sm text-[var(--rust)]">{error}</p>}
           <div className="mt-2 flex gap-2">
             <Button type="button" data-testid="override-confirm" className={actionBtn} onClick={submitAsk}>Confirm</Button>
             <Button type="button" className={chipOff} onClick={() => { setAsking(null); setError(''); }}>Cancel</Button>
           </div>
         </div>
       )}
-      {!asking && error && <p role="alert" className="mt-1 text-sm text-[var(--red,#b91c1c)]">{error}</p>}
+      {!asking && error && <p role="alert" className="mt-1 text-sm text-[var(--rust)]">{error}</p>}
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2">
         <label className="flex items-center gap-2 text-sm text-[var(--muted)]">

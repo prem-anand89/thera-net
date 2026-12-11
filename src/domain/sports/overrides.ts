@@ -127,7 +127,8 @@ export function applyConfirmation(pathway: PathwayRecord, i: ConfirmInput): Conf
     event = { type: 'step_back', date: i.onDate, phase: to, note: `Stepped back from phase ${phase}` };
   } else {
     const to = i.toPhase ?? ((phase + 1) as PhaseNumber);
-    if (!(to > phase && to <= 5)) return { ok: false, error: 'Move to a later phase' };
+    // Phase 5 (Prevention) is reached only through the clearance record (Step 3), never a plain move.
+    if (!(to > phase && to <= 4)) return { ok: false, error: to === 5 ? 'Phase 5 needs a clearance record' : 'Move to a later phase' };
     nextPhase = to;
     note = i.note?.trim() || undefined;
     event = { type: 'phase_confirmed', date: i.onDate, phase: to };

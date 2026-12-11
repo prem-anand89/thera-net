@@ -101,6 +101,12 @@ describe('applyConfirmation', () => {
     expect(applyConfirmation(res.pathway, { ...base, kind: 'phase_change', results: [], toPhase: 3 })).toMatchObject({ ok: false });
   });
 
+  it('a plain phase change cannot reach phase 5 (clearance only)', () => {
+    const p = record({ phase: 4 });
+    expect(applyConfirmation(p, { ...base, kind: 'phase_change', results: [] })).toMatchObject({ ok: false });
+    expect(applyConfirmation(record({ phase: 3 }), { ...base, kind: 'phase_change', results: [], toPhase: 5 })).toMatchObject({ ok: false });
+  });
+
   it('every override kind offers an "other" chip', () => {
     for (const k of Object.keys(OVERRIDE_REASONS) as (keyof typeof OVERRIDE_REASONS)[]) {
       expect(OVERRIDE_REASONS[k].some((c) => c.code === 'other')).toBe(true);
