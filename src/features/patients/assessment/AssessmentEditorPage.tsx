@@ -30,6 +30,7 @@ import { safetyAlerts } from '@/domain/assessment/safetyAlerts';
 import { AthleteBlock } from './AthleteBlock';
 import { useShankLengthSave } from './useShankLengthSave';
 import { ChiefComplaintSection } from './ChiefComplaintSection';
+import { ConditionCard } from './ConditionCard';
 import { ContextCard } from './ContextCard';
 import { AttachPathwaySheet } from './AttachPathwaySheet';
 import { clinicToday } from '@/domain/clinicRegion';
@@ -2014,6 +2015,15 @@ function AssessmentEditorInner() {
             onChange={editor.updatePayload}
             readOnly={editor.readOnly}
             onAttachPathway={() => setPathwaySheetOpen(true)}
+          />
+          <ConditionCard
+            payload={editor.payload}
+            onChange={editor.updatePayload}
+            readOnly={editor.readOnly}
+            onAttachPathway={() => setPathwaySheetOpen(true)}
+            episode={editor.episodeBatteryNotes}
+            today={clinicToday({ timezone: editor.clinicTimezone })}
+            by={editor.therapists?.find((t) => t.id === editor.therapistId)?.name ?? 'Therapist'}
           />
           <AttachPathwaySheet
             open={pathwaySheetOpen}

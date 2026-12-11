@@ -1,0 +1,251 @@
+import { useState } from 'react';
+import { Button } from '@/components/Button';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
+import { BASE_PHASES, CONFIGS } from '@/domain/sports/aclTemplate';
+import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import type { EpisodeNote } from '@/domain/sports/episode';
+import {
+  applyConfirmation, OVERRIDE_REASONS, proceededAnyway, type ConfirmInput, type OverrideKind,
+} from '@/domain/sports/overrides';
+import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
+import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
+import { weeksSinceSurgery } from '@/domain/sports/time';
+import type { DischargeReason, Graft, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
+import { assessmentInputCls } from './AssessmentControls';
+import { usePathwayStatus } from './usePathwayStatus';
+
+const GRAFT: Record<Graft, string> = {
+  bptb: 'patellar tendon graft', hamstring: 'hamstring graft', quad_tendon: 'quadriceps tendon graft', allograft: 'donor graft',
+};
+
+const chip = 'inline-flex min-h-11 items-center rounded-full border px-3 text-label font-medium';
+const chipOff = `${chip} border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]`;
+const chipOn = `${chip} border-[var(--teal-mid)] bg-[var(--teal-mist)] text-[var(--teal-strong)]`;
+const actionBtn = 'inline-flex min-h-11 items-center rounded-lg border border-[var(--teal)] px-3 text-label font-semibold text-[var(--teal-strong)] disabled:opacity-50';
+
+type Asking =
+  | { kind: 'step_back' }
+  | { kind: 'proceed_anyway' }
+  | { kind: 'manual_tick'; gateId: string; label: string };
+
+/** The condition card (sports spec section 3): what the pathway is, where the athlete is in it, and the physio's confirmations. */
+export function ConditionCard({
+  payload, onChange, readOnly, onAttachPathway, episode = [], today, by,
+}: {
+  payload: AssessmentPayloadV14;
+  onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
+  readOnly: boolean;
+  onAttachPathway?: () => void;
+  episode?: readonly EpisodeNote[];
+  /** The note's clinic date (YYYY-MM-DD). */
+  today: string;
+  /** Who is confirming (the attending therapist's name). */
+  by: string;
+}) {
+  const status = usePathwayStatus(payload, episode, today);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [code, setCode] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [leaving, setLeaving] = useState<DischargeReason | ''>('');
+  const pathway = payload.pathway;
+  if (!isAclPathwayEnabled() || !pathway) return null;
+
+  const config = CONFIGS[pathway.kind];
+  const gates = status.gates;
+  const line = gates ? phaseSummaryLine(gates) : null;
+  const since = weeksSinceSurgery(pathway.surgeryDate, today);
+  const phases = BASE_PHASES.filter((p) => !(p.phase === 0 && pathway.kind === 'nonop'));
+  const side = pathway.side === 'R' ? 'Right' : 'Left';
+  const proceeded = proceededAnyway(pathway);
+  const paused = Boolean(gates?.results.some((r) => r.pauses)) && !proceeded;
+  const canAdvance = Boolean(gates) && pathway.phase < 5 && (gates!.summary.suggestAdvance || (pathway.phase === 0 && pathway.status !== 'planned_surgery'));
+  const handTickable = gates?.results.filter((r) => r.manualTickAllowed && r.status !== 'met') ?? [];
+
+  function save(next: typeof pathway) {
+    onChange((prev) => ({ ...prev, pathway: next }));
+  }
+
+  function confirm(input: Omit<ConfirmInput, 'results' | 'by' | 'at' | 'onDate'>): boolean {
+    if (!pathway || !gates) return false;
+    const r = applyConfirmation(pathway, { ...input, results: gates.results, by, at: new Date().toISOString(), onDate: today });
+    if (!r.ok) { setError(r.error); return false; }
+    save(r.pathway);
+    setError('');
+    return true;
+  }
+
+  function submitAsk() {
+    if (!asking) return;
+    const base = { kind: asking.kind, reasonCode: code, note };
+    const ok = confirm(asking.kind === 'manual_tick' ? { ...base, kind: 'manual_tick', gateId: asking.gateId } : base);
+    if (ok) { setAsking(null); setCode(''); setNote(''); }
+  }
+
+  function ask(a: Asking) { setAsking(a); setCode(''); setNote(''); setError(''); }
+
+  function changeStatus(s: PathwayStatus) {
+    if (!pathway) return;
+    if (s === 'discharged') { setLeaving(pathway.dischargeReason ?? ''); save({ ...pathway, status: 'discharged' }); return; }
+    const r = setPathwayStatus(pathway, s, today);
+    if (r.ok) { setLeaving(''); save(r.pathway); }
+  }
+
+  function pickLeaving(reason: DischargeReason) {
+    if (!pathway) return;
+    setLeaving(reason);
+    const r = setPathwayStatus({ ...pathway, status: 'active' }, 'discharged', today, reason);
+    if (r.ok) save(r.pathway);
+  }
+
+  const confirmedOn = (phase: PhaseNumber) => pathway.events?.filter((e) => e.type === 'phase_confirmed' && e.phase === phase).at(-1)?.date;
+  const nextPhase = (pathway.phase + 1) as PhaseNumber;
+
+  return (
+    <section data-testid="condition-card" className="mb-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold text-[var(--ink)]">{config.label} · {side} knee</h2>
+          <p className="text-sm text-[var(--muted)]">
+            {[
+              pathway.surgeryDate ? `surgery ${pathway.surgeryDate.length === 10 ? formatDateDMY(pathway.surgeryDate) : pathway.surgeryDate}` : null,
+              pathway.graft ? GRAFT[pathway.graft] : null,
+              pathway.surgeon || null,
+            ].filter(Boolean).join(' · ') || 'No surgery details yet'}
+            {!readOnly && onAttachPathway && (
+              <>
+                {' · '}
+                <Button type="button" onClick={onAttachPathway} className="min-h-6 font-semibold text-[var(--teal-strong)] underline">Edit</Button>
+              </>
+            )}
+          </p>
+        </div>
+        {since && (
+          <div className="text-right" data-testid="condition-weeks">
+            <div className="text-2xl font-bold leading-none text-[var(--ink)]">{since.weeks < 0 ? `${-since.weeks} wk to go` : `${since.approximate ? '~' : ''}${since.weeks} wk`}</div>
+            <div className="text-caption text-[var(--muted)]">{since.weeks < 0 ? 'until surgery' : 'since surgery'}</div>
+          </div>
+        )}
+      </div>
+
+      <ol aria-label="Pathway phases" className="mt-3 flex items-start gap-1 overflow-x-auto">
+        {phases.map((p) => {
+          const done = p.phase < pathway.phase;
+          const current = p.phase === pathway.phase;
+          const when = confirmedOn(p.phase);
+          const sub = current
+            ? line && line.kind === 'gates' ? `${line.metCount} of ${line.blockingCount} gates` : p.typical
+            : done ? (p.phase === 0 ? 'baseline saved' : when ? `done · ${formatDateDM(when)}` : 'done') : p.typical;
+          return (
+            <li key={p.phase} data-testid={`phase-step-${p.phase}`} aria-current={current ? 'step' : undefined} className="flex min-w-[88px] flex-1 flex-col items-center gap-1 text-center">
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-label font-bold ${
+                  done ? 'border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white'
+                  : current ? 'border-[var(--teal-mid)] bg-[var(--surface)] text-[var(--teal-strong)] ring-2 ring-[var(--teal-mist)]'
+                  : 'border-[var(--border)] text-[var(--muted)]'}`}
+              >
+                {done ? '✓' : p.phase === 0 ? '·' : p.phase}
+              </span>
+              <span className={`text-caption font-semibold ${current ? 'text-[var(--teal-strong)]' : 'text-[var(--ink)]'}`}>{p.name}</span>
+              <span className="text-caption text-[var(--muted)]">{sub}</span>
+            </li>
+          );
+        })}
+      </ol>
+
+      {line && <p data-testid="condition-summary" className="mt-2 text-sm text-[var(--ink)]">{line.text}</p>}
+      {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong,#b45309)]">Proceeding past a paused hurdle (reason saved).</p>}
+
+      {!readOnly && gates && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {canAdvance && (
+            <Button type="button" data-testid="advance-phase" className={actionBtn} onClick={() => confirm({ kind: 'phase_change' })}>
+              All gates met: move to phase {nextPhase}
+            </Button>
+          )}
+          {paused && (
+            <Button type="button" data-testid="proceed-anyway" className={actionBtn} onClick={() => ask({ kind: 'proceed_anyway' })}>Proceed anyway…</Button>
+          )}
+          {pathway.phase > 0 && (
+            <Button type="button" data-testid="step-back" className={actionBtn} onClick={() => ask({ kind: 'step_back' })}>Step back a phase…</Button>
+          )}
+          {handTickable.length > 0 && (
+            <select
+              aria-label="Count a gate by hand"
+              data-testid="tick-gate"
+              className={`${assessmentInputCls} min-h-11 w-auto`}
+              value=""
+              onChange={(e) => {
+                const g = handTickable.find((r) => r.gateId === e.target.value);
+                if (g) ask({ kind: 'manual_tick', gateId: g.gateId, label: g.label });
+              }}
+            >
+              <option value="">Count a gate by hand…</option>
+              {handTickable.map((g) => <option key={g.gateId} value={g.gateId}>{g.label}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
+      {asking && !readOnly && (
+        <div data-testid="override-panel" className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-3">
+          <p className="mb-2 text-sm font-semibold text-[var(--ink)]">
+            {asking.kind === 'step_back' ? `Why step back to phase ${pathway.phase - 1}?`
+              : asking.kind === 'proceed_anyway' ? 'Why proceed past the paused hurdle?'
+              : `Why count "${asking.label}" as met?`}
+          </p>
+          <div role="group" aria-label="Reason" className="flex flex-wrap gap-1.5">
+            {OVERRIDE_REASONS[asking.kind as OverrideKind].map((c) => (
+              <Button key={c.code} type="button" aria-pressed={code === c.code} className={code === c.code ? chipOn : chipOff} onClick={() => setCode(c.code)}>{c.label}</Button>
+            ))}
+          </div>
+          <input
+            aria-label="Note"
+            placeholder={code === 'other' ? 'Say why (needed)' : 'Note (optional)'}
+            className={`${assessmentInputCls} mt-2 min-h-11`}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          {error && <p role="alert" className="mt-1 text-sm text-[var(--red,#b91c1c)]">{error}</p>}
+          <div className="mt-2 flex gap-2">
+            <Button type="button" data-testid="override-confirm" className={actionBtn} onClick={submitAsk}>Confirm</Button>
+            <Button type="button" className={chipOff} onClick={() => { setAsking(null); setError(''); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {!asking && error && <p role="alert" className="mt-1 text-sm text-[var(--red,#b91c1c)]">{error}</p>}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2">
+        <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+          Status
+          <select
+            aria-label="Pathway status"
+            data-testid="pathway-status"
+            disabled={readOnly || pathway.status === 'cleared'}
+            className={`${assessmentInputCls} min-h-11 w-auto`}
+            value={pathway.status}
+            onChange={(e) => changeStatus(e.target.value as PathwayStatus)}
+          >
+            {pathway.status === 'planned_surgery' && <option value="planned_surgery">Planned surgery</option>}
+            {pathway.status === 'cleared' && <option value="cleared">Cleared</option>}
+            {MANUAL_STATUSES.map((s) => <option key={s.status} value={s.status}>{s.label}</option>)}
+          </select>
+        </label>
+        {pathway.status === 'discharged' && (
+          <select
+            aria-label="Why they left"
+            data-testid="discharge-reason"
+            disabled={readOnly}
+            className={`${assessmentInputCls} min-h-11 w-auto`}
+            value={leaving || pathway.dischargeReason || ''}
+            onChange={(e) => pickLeaving(e.target.value as DischargeReason)}
+          >
+            <option value="">Why they left…</option>
+            {DISCHARGE_REASONS.map((d) => <option key={d.reason} value={d.reason}>{d.label}</option>)}
+          </select>
+        )}
+      </div>
+    </section>
+  );
+}

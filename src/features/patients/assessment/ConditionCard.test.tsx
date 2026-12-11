@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
+import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
+import { setAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import type { PathwayRecord } from '@/domain/sports/pathway';
+import { ConditionCard } from './ConditionCard';
+
+beforeEach(() => setAclPathwayEnabled(true));
+afterEach(() => { cleanup(); window.localStorage.clear(); });
+
+function record(over: Partial<PathwayRecord> = {}): PathwayRecord {
+  return {
+    kind: 'aclr', status: 'active', side: 'R', phase: 3, templateVersion: 'aclTemplate@1', graft: 'hamstring', surgeon: 'Dr Iyer',
+    surgeryDate: '2026-05-12', attachedAt: '2026-12-01T00:00:00Z', milestones: [], events: [], ...over,
+  };
+}
+function payloadWith(p?: PathwayRecord): AssessmentPayloadV14 {
+  const x = emptyPayloadV14();
+  if (p) x.pathway = p;
+  return x;
+}
+
+function Harness({ initial, readOnly = false }: { initial: AssessmentPayloadV14; readOnly?: boolean }) {
+  const [payload, setPayload] = useState(initial);
+  return (
+    <>
+      <ConditionCard payload={payload} onChange={(u) => setPayload(u)} readOnly={readOnly} today="2026-12-10" by="AK" />
+      <pre data-testid="pathway-json">{JSON.stringify(payload.pathway ?? null)}</pre>
+    </>
+  );
+}
+const saved = () => JSON.parse(screen.getByTestId('pathway-json').textContent!) as PathwayRecord;
+
+describe('ConditionCard', () => {
+  it('renders nothing without a pathway or with the beta switch off', () => {
+    render(<Harness initial={payloadWith()} />);
+    expect(screen.queryByTestId('condition-card')).toBeNull();
+    cleanup();
+    setAclPathwayEnabled(false);
+    render(<Harness initial={payloadWith(record())} />);
+    expect(screen.queryByTestId('condition-card')).toBeNull();
+  });
+
+  it('shows the condition, weeks since surgery, the stepper and the phase summary', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    const card = screen.getByTestId('condition-card');
+    expect(card.textContent).toContain('Primary ACL reconstruction · Right knee');
+    expect(card.textContent).toContain('hamstring graft');
+    expect(card.textContent).toContain('30 wk');
+    expect(screen.getAllByRole('listitem').length).toBe(6);
+    expect(screen.getByTestId('phase-step-3').getAttribute('aria-current')).toBe('step');
+    expect(screen.getByTestId('phase-step-2').textContent).toContain('✓');
+    expect(screen.getByTestId('condition-summary').textContent).toContain('Phase 3: 0 of 3 gates met');
+  });
+
+  it('a non-operative pathway has no pre-op step', () => {
+    render(<Harness initial={payloadWith(record({ kind: 'nonop', surgeryDate: undefined, phase: 1 }))} />);
+    expect(screen.queryByTestId('phase-step-0')).toBeNull();
+  });
+
+  it('step back asks why, then moves a phase back and saves the snapshot', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    fireEvent.click(screen.getByTestId('step-back'));
+    fireEvent.click(screen.getByTestId('override-confirm'));
+    expect(screen.getByRole('alert').textContent).toBe('Pick a reason');
+    expect(saved().phase).toBe(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Effusion flare' }));
+    fireEvent.click(screen.getByTestId('override-confirm'));
+    const p = saved();
+    expect(p.phase).toBe(2);
+    expect(p.confirmations![0]).toMatchObject({ kind: 'step_back', reasonCode: 'effusion_flare', by: 'AK' });
+    expect(p.events!.at(-1)).toMatchObject({ type: 'step_back' });
+    expect(screen.queryByTestId('override-panel')).toBeNull();
+  });
+
+  it('"Other" needs a note', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    fireEvent.click(screen.getByTestId('step-back'));
+    fireEvent.click(screen.getByRole('button', { name: 'Other (say why)' }));
+    fireEvent.click(screen.getByTestId('override-confirm'));
+    expect(screen.getByRole('alert').textContent).toBe('Say why in a few words');
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'New pain on stairs' } });
+    fireEvent.click(screen.getByTestId('override-confirm'));
+    expect(saved().phase).toBe(2);
+  });
+
+  it('counts a gate by hand with a reason', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    fireEvent.change(screen.getByTestId('tick-gate'), { target: { value: 'landing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fair landing accepted' }));
+    fireEvent.click(screen.getByTestId('override-confirm'));
+    expect(saved().confirmations![0]).toMatchObject({ kind: 'manual_tick', gateId: 'landing' });
+    expect(screen.getByTestId('condition-summary').textContent).toContain('1 of 3 gates met');
+  });
+
+  it('proceed anyway is offered only while a hurdle is paused, and is remembered', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }))} />);
+    fireEvent.click(screen.getByTestId('proceed-anyway'));
+    fireEvent.click(screen.getByRole('button', { name: 'Surgeon agreed' }));
+    fireEvent.click(screen.getByTestId('override-confirm'));
+    expect(saved().confirmations![0]).toMatchObject({ kind: 'proceed_anyway' });
+    expect(screen.queryByTestId('proceed-anyway')).toBeNull();
+  });
+
+  it('the status can be changed; leaving before clearance asks why', () => {
+    render(<Harness initial={payloadWith(record())} />);
+    fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'paused' } });
+    expect(saved().status).toBe('paused');
+    expect(saved().events!.at(-1)).toMatchObject({ type: 'status_change' });
+    fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'discharged' } });
+    fireEvent.change(screen.getByTestId('discharge-reason'), { target: { value: 'cost' } });
+    expect(saved()).toMatchObject({ status: 'discharged', dischargeReason: 'cost' });
+    fireEvent.change(screen.getByTestId('pathway-status'), { target: { value: 'active' } });
+    expect(saved().dischargeReason).toBeUndefined();
+  });
+
+  it('a read-only note has no actions', () => {
+    render(<Harness initial={payloadWith(record())} readOnly />);
+    expect(screen.queryByTestId('step-back')).toBeNull();
+    expect((screen.getByTestId('pathway-status') as HTMLSelectElement).disabled).toBe(true);
+  });
+});

@@ -4,7 +4,7 @@
  * Dates are clinic dates (YYYY-MM-DD); callers pass "today" from the clinic's time zone.
  */
 import { parseSurgeryDate, weeksSinceSurgery } from './time';
-import type { Pathway, PathwayKind, PathwayStatus, PhaseNumber } from './types';
+import type { DischargeReason, Pathway, PathwayKind, PathwayStatus, PhaseNumber } from './types';
 
 /** What the attach sheet writes. `milestones` and `events` are filled in by later steps. */
 export type PathwayRecord = Omit<Pathway, 'milestones' | 'events'> & {
@@ -74,4 +74,43 @@ export function defaultStatus(
   const ahead = surgeryIsAhead(surgeryDate, today);
   if (ahead === null) return postOpEvidence ? 'active' : 'planned_surgery';
   return ahead ? 'planned_surgery' : 'active';
+}
+
+/** Statuses the physio can set by hand. "Cleared" is reserved for the clearance record (Step 3). */
+export const MANUAL_STATUSES: readonly { status: PathwayStatus; label: string }[] = [
+  { status: 'active', label: 'Active' },
+  { status: 'paused', label: 'Paused' },
+  { status: 'reinjury', label: 'Re-injury' },
+  { status: 'referred_back', label: 'Referred back' },
+  { status: 'discharged', label: 'Left before clearance' },
+];
+
+export const DISCHARGE_REASONS: readonly { reason: DischargeReason; label: string }[] = [
+  { reason: 'moved', label: 'Moved away' },
+  { reason: 'cost', label: 'Cost' },
+  { reason: 'stopped_attending', label: 'Stopped attending' },
+  { reason: 'other', label: 'Other' },
+];
+
+/** Change the status and note it on the timeline. "Left before clearance" needs a reason; other statuses drop any old one. */
+export function setPathwayStatus(
+  pathway: PathwayRecord,
+  status: PathwayStatus,
+  onDate: string,
+  dischargeReason?: DischargeReason,
+): { ok: true; pathway: PathwayRecord } | { ok: false; error: string } {
+  if (status === pathway.status && status !== 'discharged') return { ok: true, pathway };
+  if (status === 'discharged' && !dischargeReason) return { ok: false, error: 'Pick why they left' };
+  const { dischargeReason: _old, ...rest } = pathway;
+  void _old;
+  const label = MANUAL_STATUSES.find((s) => s.status === status)?.label ?? status;
+  return {
+    ok: true,
+    pathway: {
+      ...rest,
+      status,
+      ...(status === 'discharged' && dischargeReason ? { dischargeReason } : {}),
+      events: [...(pathway.events ?? []), { type: 'status_change', date: onDate, phase: pathway.phase, note: label }],
+    },
+  };
 }
