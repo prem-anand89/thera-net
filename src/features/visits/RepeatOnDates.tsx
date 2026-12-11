@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/domain/repeatDates';
 import type { Therapist, TreatmentItem, UUID } from '@/domain/types';
 import { btnPrimary, inputCls, SheetDialog } from '@/components/ui';
+import { useMediaQuery } from '@/components/useMediaQuery';
 
 /** One extra date the visit will also be logged on. Fields left undefined follow the visit on the form. */
 export interface RepeatEntry {
@@ -202,6 +203,10 @@ function DatesSheet({
     busiestMonth(entries.filter((e) => e.included).map((e) => e.date)) ?? monthStartOf(today)
   );
   const [selected, setSelected] = useState<string | null>(null);
+  // Picking days and changing one day are separate, so a tap does one thing: add or take off a day, or open it.
+  const [mode, setMode] = useState<'pick' | 'change'>('pick');
+  // Two months side by side from the iPad breakpoint (`--breakpoint-tab`), one on a phone.
+  const wide = useMediaQuery('(min-width: 46.5rem)');
   const [note, setNote] = useState<string | null>(null);
 
   const byDate = useMemo(() => new Map(entries.map((e) => [e.date, e])), [entries]);
@@ -279,32 +284,54 @@ function DatesSheet({
   }
 
   /**
-   * A day not in the list is added (and opened); a ticked day is opened on the first tap and taken off on the
-   * next, so a double tap on a chosen day unselects it; a taken-off day comes back on a tap.
+   * Pick days: a tap adds a day, a tap on a chosen day takes it off (a day the patient already has a visit on goes
+   * back to unticked). Change a day: a tap on a chosen day opens it below; other days do nothing.
    */
+  // Opening a day in "Change a day" brings its panel into view (on a phone it is below the fold).
+  useEffect(() => {
+    if (mode !== 'change' || !selected) return;
+    const el = document.querySelector('[data-testid="repeat-day-panel"]');
+    if (el && typeof (el as HTMLElement).scrollIntoView === 'function') {
+      (el as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [mode, selected]);
+
   function tapDay(date: string) {
     const e = byDate.get(date);
-    if (!e) {
-      onChange([...entries, { date, included: true }].sort((a, b) => a.date.localeCompare(b.date)));
-      setSelected(date);
-    } else if (!e.included) {
+    if (mode === 'change') {
+      if (e?.included) setSelected(date);
+      return;
+    }
+    if (e?.included) {
+      if (selected === date) setSelected(null);
+      if (existingByDate.has(date) && !hasChanges(e)) patch(date, { included: false });
+      else onChange(entries.filter((x) => x.date !== date));
+    } else if (e) {
       patch(date, { included: true });
-      setSelected(date);
-    } else if (selected !== date) {
-      setSelected(date);
     } else {
-      patch(date, { included: false });
+      onChange([...entries, { date, included: true }].sort((x, y) => x.date.localeCompare(y.date)));
     }
   }
 
-  const canNext = viewMonth < monthStartOf(today);
-  const viewTitle = `${MONTH_NAMES[Number(viewMonth.slice(5, 7)) - 1]} ${viewMonth.slice(0, 4)}`;
-  const inView = included.filter((e) => e.date.startsWith(viewMonth.slice(0, 7))).length;
+  // The months on show: one, or two side by side with this month never left of a future one.
+  const thisMonth = monthStartOf(today);
+  const leftMonth = wide && viewMonth >= thisMonth ? monthStartOf(today, -1) : viewMonth;
+  const shownMonths = wide ? [leftMonth, monthStartOf(leftMonth, 1)] : [leftMonth];
+  const lastShown = shownMonths[shownMonths.length - 1];
+  const canNext = lastShown < thisMonth;
+  const monthName = (m: string) => `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+  const viewTitle =
+    shownMonths.length === 1
+      ? monthName(leftMonth)
+      : leftMonth.slice(0, 4) === lastShown.slice(0, 4)
+        ? `${MONTH_NAMES[Number(leftMonth.slice(5, 7)) - 1]} – ${monthName(lastShown)}`
+        : `${monthName(leftMonth)} – ${monthName(lastShown)}`;
+  const inView = included.filter((e) => shownMonths.some((m) => e.date.startsWith(m.slice(0, 7)))).length;
 
   function calendar(month: string) {
     const lead = mondayIndexOf(month);
     const days = daysInMonthOf(month);
-    const title = viewTitle;
+    const title = monthName(month);
     const cells: JSX.Element[] = [];
     for (let i = 0; i < lead; i += 1) cells.push(<span key={`pad-${i}`} />);
     for (let d = 1; d <= days; d += 1) {
@@ -330,7 +357,7 @@ function DatesSheet({
       } else if (existing) {
         state = 'already has a visit';
       }
-      const isSel = selected === date;
+      const isSel = mode === 'change' && selected === date;
       cells.push(
         <button
           key={date}
@@ -352,7 +379,8 @@ function DatesSheet({
       );
     }
     return (
-      <div key={month} className="min-w-0">
+      <div key={month} className="min-w-0 space-y-1.5">
+        {wide && <p className="text-center text-sm font-semibold text-[var(--ink)]">{title}</p>}
         <div className="grid grid-cols-7 gap-1">
           {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((h, i) => (
             <span key={i} className="text-center text-[11px] font-semibold text-[var(--muted)]">
@@ -392,8 +420,7 @@ function DatesSheet({
     >
       <div className="space-y-4">
         <p className="text-xs text-[var(--muted)]">
-          Each day becomes its own visit with the same services, price, shares and payment. Tap a day to add it or open
-          it; tap it again to take it off.
+          Each day becomes its own visit with the same services, price, shares and payment.
         </p>
 
         <div className="space-y-2">
@@ -502,12 +529,41 @@ function DatesSheet({
         </div>
 
         <div className="space-y-2">
-          <div className="mx-auto flex max-w-md items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div role="group" aria-label="What a tap does" className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs">
+              {(
+                [
+                  ['pick', 'Pick days'],
+                  ['change', 'Change a day'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={mode === value}
+                  disabled={value === 'change' && included.length === 0}
+                  className={`min-h-11 rounded-full px-3.5 font-medium disabled:opacity-40 tab:min-h-8 ${mode === value ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}
+                  onClick={() => {
+                    setMode(value);
+                    if (value === 'pick') setSelected(null);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--muted)]">
+              {mode === 'pick'
+                ? 'Tap a day to add it; tap it again to take it off.'
+                : 'Tap a chosen day to change its treatments, notes or therapist.'}
+            </p>
+          </div>
+          <div className={`mx-auto flex items-center justify-between gap-2 ${wide ? 'max-w-3xl' : 'max-w-md'}`}>
             <button
               type="button"
               aria-label="Previous month"
               className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-lg text-[var(--ink)] hover:bg-[var(--paper)] tab:min-h-9 tab:min-w-9"
-              onClick={() => setViewMonth(monthStartOf(viewMonth, -1))}
+              onClick={() => setViewMonth(monthStartOf(leftMonth, -1))}
             >
               ‹
             </button>
@@ -523,13 +579,13 @@ function DatesSheet({
               aria-label="Next month"
               disabled={!canNext}
               className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-lg text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-30 tab:min-h-9 tab:min-w-9"
-              onClick={() => setViewMonth(monthStartOf(viewMonth, 1))}
+              onClick={() => setViewMonth(monthStartOf(leftMonth, 1))}
             >
               ›
             </button>
           </div>
-          <div className="mx-auto max-w-md" data-testid="repeat-calendar">
-            {calendar(viewMonth)}
+          <div className={`mx-auto grid gap-6 ${wide ? 'max-w-3xl grid-cols-2' : 'max-w-md'}`} data-testid="repeat-calendar">
+            {shownMonths.map((m) => calendar(m))}
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--muted)]">
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)]" />Logged</span>
@@ -537,11 +593,13 @@ function DatesSheet({
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-[var(--muted)]" />Skipped</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-[var(--amber)]" />Already has a visit</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border-2 border-[var(--ink)]" />This visit</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)] outline outline-2 outline-offset-1 outline-[var(--teal-mid)]" />Open below</span>
+            {mode === 'change' && (
+              <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[var(--teal)] outline outline-2 outline-offset-1 outline-[var(--teal-mid)]" />Open below</span>
+            )}
           </div>
         </div>
 
-        {selected && sel && (
+        {mode === 'change' && selected && sel && (
           <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3" data-testid="repeat-day-panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-[var(--ink)]">
