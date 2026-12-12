@@ -58,7 +58,7 @@ const monthly = vi.fn(async (_c: string, _m: unknown, d?: Department) =>
 );
 const collection = { settlementVisits: [], partnerCollectedPaise: 0, partnerCollectedVisitCount: 0 };
 let payments: { id: string; amountReceivedPaise: number; receivedDate: string | null; notes: string | null }[] = [];
-const deletePayment = vi.fn(async () => undefined);
+const deletePayment = vi.fn(async (_id: string) => undefined);
 let earlierRows: { year: number; month: number; duePaise: number; clinicPays: boolean; receivedPaise: number; openPaise: number }[] = [];
 const confirmAnswer = { value: true };
 vi.mock('@/lib/notify', () => ({ askConfirm: async () => confirmAnswer.value }));
