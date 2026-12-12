@@ -18,7 +18,9 @@ import type {
   FatigueProtocol, HeadTurnResult, LandingEntry, LandingFault, LandingQuality, LsiTargetPct, PathwayKind, PhaseNumber,
   SebtDirections, Side, StanceConditions, TestSideEntry, TrialSlot, VestibularLeg,
 } from '@/domain/sports/types';
+import { buildTrend } from '@/domain/sports/trend';
 import { assessmentInputCls, noSpinnerCls } from './AssessmentControls';
+import { TrendSheet } from './TrendSheet';
 
 const QUALITIES: { key: LandingQuality; label: string }[] = [
   { key: 'good', label: 'Good' }, { key: 'fair', label: 'Fair' }, { key: 'poor', label: 'Poor' },
@@ -234,9 +236,21 @@ export function TestRow(props: TestRowProps) {
     return { date: r.date, lsi: l, value: r.value };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [episode, entry.measureId, involved, row.fatigued, condKey]);
+  const [showTrend, setShowTrend] = useState(false);
   const target = pathway ? lsiTargetFor(pathway.kind, pathway.phase, entry.measureId, !!row.fatigued, pathway.lsiTarget) : null;
 
   const tested = rowHasData(row);
+  const trend = useMemo(
+    () => (showTrend
+      ? buildTrend({
+        episode, measureId: entry.measureId, involved, surgeryDate, injuryDate, fatigued: !!row.fatigued,
+        live: tested ? reading : null,
+        targetLsi: target && measureDef(entry.measureId)?.scoring === 'lsi' ? target.threshold : null,
+      })
+      : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [showTrend, episode, entry.measureId, involved, surgeryDate, injuryDate, row, tested, target?.threshold],
+  );
   // Absolute floor (endurance): the value of each recorded leg, compared on its own, beside the LSI.
   const floorLegs = target?.floor && reading
     ? (['R', 'L'] as const).flatMap((sd) => { const e = sd === 'R' ? reading.right : reading.left; return e ? [compareValue(e, entry.measureId)] : []; })
@@ -428,7 +442,9 @@ export function TestRow(props: TestRowProps) {
           />
           <span className="text-xs text-[var(--muted)]">{unit}</span>
           {last && last.value !== undefined && (
-            <span className="text-xs tabular-nums text-[var(--muted)]">last {fmt(last.value)} {unit}</span>
+            <Button type="button" data-testid="open-trend" onClick={() => setShowTrend(true)} className="inline-flex min-h-11 items-center text-xs tabular-nums text-[var(--teal-mid)] underline">
+              last {fmt(last.value)} {unit}
+            </Button>
           )}
         </div>
       )}
@@ -462,7 +478,11 @@ export function TestRow(props: TestRowProps) {
               {target.met(lsi) ? 'Target met' : 'Target not met'}
             </span>
           )}
-          {last && last.lsi !== null && <span className="text-xs text-[var(--muted)]">last {fmt(last.lsi)}%</span>}
+          {last && last.lsi !== null && (
+            <Button type="button" data-testid="open-trend" onClick={() => setShowTrend(true)} className="inline-flex min-h-11 items-center text-xs text-[var(--teal-mid)] underline">
+              last {fmt(last.lsi)}%
+            </Button>
+          )}
           {tested && summary?.weight.source === 'missing' && ['n', 'kg', 'lb'].includes((row.unit ?? entry.unit).toLowerCase()) && (
             <span className="text-xs text-[var(--amber-strong)]">no body weight for per-kg</span>
           )}
@@ -589,6 +609,7 @@ export function TestRow(props: TestRowProps) {
           </label>
         )}
       </div>
+      {showTrend && trend && <TrendSheet title={name} series={trend} involved={involved} onClose={() => setShowTrend(false)} />}
     </div>
   );
 }
