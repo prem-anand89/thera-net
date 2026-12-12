@@ -240,7 +240,7 @@ export function AccountMenu({
                   </span>
                 </button>
               )}
-              {myTherapist && <MyPayMenuItem clinicId={clinicId} className={rowCls} iconClassName={rowIcon} onNavigate={closeMenu} />}
+              {myTherapist && <MyPayMenuItem clinicId={clinicId} isAdmin={role === 'admin'} className={rowCls} iconClassName={rowIcon} onNavigate={closeMenu} />}
               <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setNotificationsOpen)}>
                 <IconBell className={rowIcon} />
                 Notifications

@@ -12,6 +12,7 @@ import { PayPlanSheet } from './PayPlanSheet';
 import { useInFlight } from './useInFlight';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
 import { PayPaymentForm } from './PayPaymentForm';
+import { MyPaySwitch } from './MyPaySwitch';
 import { payRegisterCsv } from '@/domain/payRegister';
 import { downloadFile } from '@/lib/pdfShare';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
@@ -149,6 +150,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           </button>
         </div>
       )}
+      {rows && <MyPaySwitch />}
       {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {

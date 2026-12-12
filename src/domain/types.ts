@@ -51,6 +51,8 @@ export interface Clinic {
   billingMode?: 'simple' | 'hospital_split';
   /** Whether the internal therapist revenue-split feature is available. */
   enableTherapistSplit?: boolean;
+  /** "My pay": therapists can open their own locked pay months. Off hides it from everyone but admins (default on; clinics.therapists_see_own_pay). */
+  therapistsSeeOwnPay?: boolean;
   /** When a field feeding clinicBillingConfig()/computeVisitSplit() (hasPartner,
    *  clinicSplitPct, taxPct, tdsBasis) was last changed — lets
    *  Workspace tell a therapist "your split changed on X" instead of their

@@ -5,7 +5,12 @@
 -- roster rows linked to that login in this clinic (therapists.user_id). There is no therapist argument, so nobody can
 -- ask for another person's pay, and an open (unlocked) month is never returned because its figures are not final.
 -- Payments are read live (they are not part of the snapshot) so a slip moves to "Paid in full" without unlocking.
--- Payment notes are admin-private and are not returned.
+-- Payment notes are admin-private and are not returned. The clinic can switch it off (clinics.therapists_see_own_pay).
+
+-- clinics.therapists_see_own_pay: the clinic's switch for "My pay" (Payouts › Therapist pay). Default on: a locked month is
+-- the release gate. When off, list_my_pay returns nothing to anyone except a clinic admin (who can see their own slips).
+alter table public.clinics
+  add column if not exists therapists_see_own_pay boolean not null default true;
 
 create or replace function public.list_my_pay(p_clinic uuid)
 returns jsonb
@@ -17,6 +22,10 @@ as $$
 begin
   if auth.uid() is null or not is_clinic_member(p_clinic) then
     raise exception 'Not available.' using errcode = '42501';
+  end if;
+  if not is_clinic_admin(p_clinic)
+     and not coalesce((select therapists_see_own_pay from clinics where id = p_clinic), true) then
+    return '[]'::jsonb;
   end if;
   return coalesce((
     select jsonb_agg(m.item order by m.year desc, m.month desc)
