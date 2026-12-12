@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { formatDateDM, formatDateDMY } from '@/domain/fiscalYear';
@@ -12,6 +12,7 @@ import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/d
 import { canCancelPhaseCheck, canStartPhaseCheck, cancelPhaseCheck, checkCanMoveForward, startPhaseCheck } from '@/domain/sports/phaseCheck';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
+import { daysUntil, pathwayReminders, suggestedFollowUp, type PathwayReminder } from '@/domain/sports/reminders';
 import { weeksSinceSurgery } from '@/domain/sports/time';
 import type { DischargeReason, Graft, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
@@ -34,7 +35,7 @@ type Asking =
 
 /** The condition card (sports spec section 3): what the pathway is, where the athlete is in it, and the physio's confirmations. */
 export function ConditionCard({
-  payload, onChange, readOnly, onAttachPathway, onPhaseCheckStarted, episode = [], today, by,
+  payload, onChange, readOnly, onAttachPathway, onPhaseCheckStarted, episode = [], today, by, followUpOn, onSuggestFollowUp,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -47,6 +48,10 @@ export function ConditionCard({
   today: string;
   /** Who is confirming (the attending therapist's name). */
   by: string;
+  /** The patient's current follow-up date, if one is set (YYYY-MM-DD). */
+  followUpOn?: string | null;
+  /** Opens the follow-up dialog with a suggested date and note; the physio still taps Save. */
+  onSuggestFollowUp?: (s: { on: string; note: string }) => void;
 }) {
   const status = usePathwayStatus(payload, episode, today);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -57,6 +62,10 @@ export function ConditionCard({
   const [leavingPending, setLeavingPending] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
   const pathway = payload.pathway;
+  const due = useMemo(
+    () => (pathway ? pathwayReminders({ pathway, episode, today }) : []),
+    [pathway, episode, today]
+  );
   if (!isAclPathwayEnabled() || !pathway) return null;
 
   const config = CONFIGS[pathway.kind];
@@ -231,6 +240,9 @@ export function ConditionCard({
           )}
         </p>
       )}
+      {due.length > 0 && (
+        <DueLines due={due} today={today} readOnly={readOnly} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
+      )}
       <div className="mt-2">
         <Button type="button" data-testid="open-timeline" onClick={() => setShowTimeline(true)} className="inline-flex min-h-11 items-center text-label font-semibold text-[var(--teal-strong)] underline">
           Timeline and milestones
@@ -348,5 +360,33 @@ export function ConditionCard({
         )}
       </div>
     </section>
+  );
+}
+
+/** What is due on the pathway, as amber lines, with a one-tap way to set the patient's follow-up for the soonest one. */
+function DueLines({ due, today, readOnly, followUpOn, onSuggestFollowUp }: {
+  due: PathwayReminder[];
+  today: string;
+  readOnly: boolean;
+  followUpOn?: string | null;
+  onSuggestFollowUp?: (s: { on: string; note: string }) => void;
+}) {
+  const suggestion = suggestedFollowUp(due, today);
+  // A follow-up already set on or before the suggested date covers it; never offer to push it later.
+  const covered = Boolean(suggestion && followUpOn && followUpOn >= today && followUpOn <= suggestion.on);
+  return (
+    <div data-testid="condition-due" className="mt-2 space-y-1 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]">
+      {due.map((r) => {
+        const n = daysUntil(r, today);
+        const when = n < 0 ? `${-n} day${n === -1 ? '' : 's'} overdue` : n === 0 ? 'today' : `in ${n} day${n === 1 ? '' : 's'}`;
+        return <p key={`${r.kind}-${r.label}`}>{r.label} · {when} ({formatDateDMY(r.dueOn)})</p>;
+      })}
+      {suggestion && covered && <p className="text-[var(--muted)]">Follow-up already set for {formatDateDMY(followUpOn!)}.</p>}
+      {suggestion && !covered && !readOnly && onSuggestFollowUp && (
+        <Button type="button" data-testid="suggest-follow-up" onClick={() => onSuggestFollowUp(suggestion)} className="min-h-11 font-semibold text-[var(--teal-strong)] underline">
+          Set follow-up for {formatDateDMY(suggestion.on)}
+        </Button>
+      )}
+    </div>
   );
 }

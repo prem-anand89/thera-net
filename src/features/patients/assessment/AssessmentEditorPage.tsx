@@ -13,6 +13,7 @@ import { planSentence } from '@/domain/assessment/sentences/plan';
 import { safetySentence } from '@/domain/assessment/sentences/safety';
 import { secondarySentence } from '@/domain/assessment/sentences/secondary';
 import { formatDateDM } from '@/domain/fiscalYear';
+import { FollowUpDialog } from '@/features/followUp/FollowUpDialog';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { syncStatus } from '@/sync/status';
 import { assessmentSelectCls, SectionShell } from './AssessmentControls';
@@ -269,6 +270,7 @@ function AssessmentEditorInner() {
   const [justCompleted, setJustCompleted] = useState(false);
   const [baselineDismissed, setBaselineDismissed] = useState(false);
   const [pathwaySheetOpen, setPathwaySheetOpen] = useState(false);
+  const [followUpSuggestion, setFollowUpSuggestion] = useState<{ on: string; note: string } | null>(null);
   const bannerWrapRef = useRef<HTMLDivElement | null>(null);
 
   const handleSaved = useCallback(
@@ -2025,7 +2027,18 @@ function AssessmentEditorInner() {
             episode={editor.episodeBatteryNotes}
             today={clinicToday({ timezone: editor.clinicTimezone })}
             by={editor.therapists?.find((t) => t.id === editor.therapistId)?.name ?? 'Therapist'}
+            followUpOn={editor.patient?.followUpOn ?? null}
+            onSuggestFollowUp={(s) => setFollowUpSuggestion(s)}
           />
+          {patientId && (
+            <FollowUpDialog
+              open={followUpSuggestion !== null}
+              patientId={patientId}
+              defaultTherapistId={editor.therapistId}
+              initial={followUpSuggestion}
+              onClose={() => setFollowUpSuggestion(null)}
+            />
+          )}
           <AttachPathwaySheet
             open={pathwaySheetOpen}
             payload={editor.payload}

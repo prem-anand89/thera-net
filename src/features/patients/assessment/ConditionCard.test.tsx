@@ -289,3 +289,32 @@ describe('Timeline and milestones', () => {
     expect(screen.queryByRole('button', { name: 'Remove First match' })).toBeNull();
   });
 });
+
+describe('ConditionCard due lines', () => {
+  function Due({ followUpOn = null, readOnly = false, onSuggest }: { followUpOn?: string | null; readOnly?: boolean; onSuggest?: (s: { on: string; note: string }) => void }) {
+    return (
+      <ConditionCard payload={payloadWith(record(), false)} onChange={() => {}} readOnly={readOnly} today="2026-12-10" by="AK" followUpOn={followUpOn} onSuggestFollowUp={onSuggest} />
+    );
+  }
+
+  it('lists what is due and offers the soonest date as a follow-up, to be saved by the physio', () => {
+    const got: { on: string; note: string }[] = [];
+    render(<Due onSuggest={(s) => got.push(s)} />);
+    const box = screen.getByTestId('condition-due');
+    expect(within(box).getByText(/Phase check due/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId('suggest-follow-up'));
+    expect(got).toHaveLength(1);
+    expect(got[0]!.on >= '2026-12-10').toBe(true);
+    expect(got[0]!.note.startsWith('ACL rehab:')).toBe(true);
+  });
+
+  it('does not offer a later follow-up over one already set sooner, and not when read-only', () => {
+    const { unmount } = render(<Due followUpOn="2026-12-10" onSuggest={() => {}} />);
+    expect(screen.queryByTestId('suggest-follow-up')).toBeNull();
+    expect(screen.getByText(/Follow-up already set/)).toBeTruthy();
+    unmount();
+    render(<Due readOnly onSuggest={() => {}} />);
+    expect(screen.queryByTestId('suggest-follow-up')).toBeNull();
+    expect(screen.getByTestId('condition-due')).toBeTruthy();
+  });
+});
