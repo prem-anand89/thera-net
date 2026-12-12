@@ -1,5 +1,4 @@
-import { formatDateDMY } from '@/domain/fiscalYear';
-import type { InvoiceLedger } from '@/domain/invoicePaymentLedger';
+import { condensePaymentRows, type InvoiceLedger } from '@/domain/invoicePaymentLedger';
 import { useState } from 'react';
 import { formatAmount } from '@/domain/money';
 import type { Clinic } from '@/domain/types';
@@ -164,9 +163,9 @@ export function BillTotals({
                     </tr>
                   </thead>
                   <tbody>
-                    {ledger.rows.map((row, i) => (
+                    {condensePaymentRows(ledger.rows).map((row, i) => (
                       <tr key={i} className="align-top text-[var(--ink)]">
-                        <td className="py-px">{formatDateDMY(row.date)}</td>
+                        <td className="py-px">{row.dateLabel}</td>
                         <td className="py-px pr-2">
                           {row.mode}
                           {row.reference && (

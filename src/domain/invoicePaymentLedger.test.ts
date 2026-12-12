@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInvoicePaymentLedger } from './invoicePaymentLedger';
+import { buildInvoicePaymentLedger, condensePaymentRows } from './invoicePaymentLedger';
 import type { Invoice, InvoicePayment, Payment } from './types';
 
 const invoice = { totalPaise: 250000, issuedAt: '2026-11-06T10:00:00Z', paymentMode: 'UPI' } as unknown as Invoice;
@@ -54,5 +54,24 @@ describe('buildInvoicePaymentLedger', () => {
   it('an unpaid invoice has no rows and owes the total', () => {
     const l = buildInvoicePaymentLedger(invoice, [], [], { status: 'outstanding' } as InvoicePayment);
     expect([l.rows.length, l.paidPaise, l.balancePaise]).toEqual([0, 0, 250000]);
+  });
+});
+
+describe('condensePaymentRows', () => {
+  const row = (date: string, mode = 'UPI', reference: string | null = null, amountPaise = 100000) => ({ date, mode, reference, amountPaise });
+  it('lists every payment while there are few', () => {
+    const rows = [row('2026-11-17'), row('2026-11-19'), row('2026-11-20')];
+    expect(condensePaymentRows(rows)).toHaveLength(3);
+  });
+  it('folds many payments of one mode into one line with the range and the sum', () => {
+    const rows = Array.from({ length: 15 }, (_, i) => row(`2026-11-${String(i + 1).padStart(2, '0')}`));
+    const out = condensePaymentRows(rows);
+    expect(out).toEqual([{ dateLabel: '01/11/26 – 15/11/26', mode: 'UPI · 15 payments', reference: null, amountPaise: 1500000, count: 15 }]);
+  });
+  it('keeps a payment with a reference on its own line and folds the rest per mode', () => {
+    const rows = [row('2026-11-01', 'Cash'), row('2026-11-02', 'UPI', 'UTR1'), row('2026-11-03', 'Cash'), row('2026-11-04', 'UPI'), row('2026-11-05', 'UPI'), row('2026-11-06', 'Cash')];
+    const out = condensePaymentRows(rows);
+    expect(out.map((r) => [r.mode, r.count])).toEqual([['Cash · 3 payments', 3], ['UPI', 1], ['UPI · 2 payments', 2]]);
+    expect(out.reduce((n, r) => n + r.amountPaise, 0)).toBe(600000);
   });
 });

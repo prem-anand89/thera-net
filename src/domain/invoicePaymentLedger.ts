@@ -1,5 +1,6 @@
 import { Invoice, Payment, InvoicePayment, Visit, PaymentMethod, PatientAdvance } from './types';
 import { advanceReceiptLabel } from './advanceReceipt';
+import { formatDateDMY } from './fiscalYear';
 
 export interface LedgerRow {
   date: string;
@@ -7,6 +8,47 @@ export interface LedgerRow {
   /** What lets someone trace the payment: a UTR, a cheque number, a receipt number, an advance's receipt label. */
   reference: string | null;
   amountPaise: number;
+}
+
+/** A line of the printed payment table: one payment, or several of the same mode folded into one. */
+export interface PaymentDisplayRow {
+  /** Already formatted: one date, or "first – last" for a folded line. */
+  dateLabel: string;
+  mode: string;
+  reference: string | null;
+  amountPaise: number;
+  /** How many payments the line stands for (1 = a single payment). */
+  count: number;
+}
+
+/** A bill with up to this many payments lists every one; more than that folds. */
+export const PAYMENT_ROWS_BEFORE_FOLDING = 5;
+
+/**
+ * Payments as printed. A bill that gathers a month of visits can carry a payment per visit, which made the table as long
+ * as the bill. Past {@link PAYMENT_ROWS_BEFORE_FOLDING} payments, the ones with no reference are folded per mode into one
+ * line ("UPI · 15 payments", first – last date, the sum). A payment with a reference (a UTR, a cheque number, an
+ * advance's receipt) always keeps its own line so it can still be traced. The folded line sits where the mode's first
+ * payment was, and the totals beside the table are unchanged.
+ */
+export function condensePaymentRows(rows: LedgerRow[]): PaymentDisplayRow[] {
+  const single = (r: LedgerRow): PaymentDisplayRow => ({ dateLabel: formatDateDMY(r.date), mode: r.mode, reference: r.reference, amountPaise: r.amountPaise, count: 1 });
+  if (rows.length <= PAYMENT_ROWS_BEFORE_FOLDING) return rows.map(single);
+  const groups = new Map<string, LedgerRow[]>();
+  for (const r of rows) if (!r.reference) groups.set(r.mode, [...(groups.get(r.mode) ?? []), r]);
+  const out: PaymentDisplayRow[] = [];
+  const done = new Set<string>();
+  for (const r of rows) {
+    const g = !r.reference ? groups.get(r.mode) : undefined;
+    if (!g || g.length < 2) { out.push(single(r)); continue; }
+    if (done.has(r.mode)) continue;
+    done.add(r.mode);
+    const dates = g.map((x) => x.date).sort();
+    const first = formatDateDMY(dates[0]);
+    const last = formatDateDMY(dates[dates.length - 1]);
+    out.push({ dateLabel: first === last ? first : `${first} – ${last}`, mode: `${r.mode} · ${g.length} payments`, reference: null, amountPaise: g.reduce((n, x) => n + x.amountPaise, 0), count: g.length });
+  }
+  return out;
 }
 
 export interface InvoiceLedger {
