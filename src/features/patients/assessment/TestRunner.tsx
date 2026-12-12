@@ -32,6 +32,8 @@ export interface TestRunnerProps {
   onChangeRow: (t: RunnerTest, next: TestRow) => void;
   /** "Target ≥ 90%" for a test, when the phase sets one. */
   targetText?: (t: RunnerTest) => string | null;
+  /** True when a test kept elsewhere (a card, its own row) already has a result. */
+  doneElsewhere?: (t: RunnerTest) => boolean;
   /** Leaves the runner and goes to the card (linked tests) or to the test's own row (star excursion etc.). */
   onOpenElsewhere: (t: RunnerTest) => void;
   onClose: () => void;
@@ -47,8 +49,8 @@ function legNumber(row: TestRow, side: Side, measureId: string): number | null {
 
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
-function testDone(t: RunnerTest, row: TestRow): boolean {
-  return t.kind === 'trials' || t.kind === 'single' ? rowHasData(row) : false;
+function testDone(t: RunnerTest, row: TestRow, elsewhere?: (t: RunnerTest) => boolean): boolean {
+  return t.kind === 'trials' || t.kind === 'single' ? rowHasData(row) : (elsewhere?.(t) ?? false);
 }
 
 export function TestRunner(props: TestRunnerProps) {
@@ -56,8 +58,17 @@ export function TestRunner(props: TestRunnerProps) {
   const [idx, setIdx] = useState(0);
   const safeIdx = Math.min(idx, Math.max(0, queue.length - 1));
   const test = queue[safeIdx];
-  const doneCount = queue.filter((t) => testDone(t, rowFor(t))).length;
+  const doneCount = queue.filter((t) => testDone(t, rowFor(t), props.doneElsewhere)).length;
   const isLast = safeIdx >= queue.length - 1;
+
+  // The page behind stays still while the runner is open; Escape goes back to the form.
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
+  }, [onClose]);
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Test runner" data-testid="test-runner" className="fixed inset-0 z-50 flex bg-[var(--bg)]">
@@ -67,7 +78,7 @@ export function TestRunner(props: TestRunnerProps) {
         </Button>
         <p className="px-2 pb-1 text-sm font-semibold">{props.title ?? 'Phase tests'} · {doneCount} of {queue.length} done</p>
         {queue.map((t, i) => {
-          const done = testDone(t, rowFor(t));
+          const done = testDone(t, rowFor(t), props.doneElsewhere);
           return (
             <Button
               key={`${t.measureId}|${t.fatigued}`}
@@ -202,12 +213,38 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
   const advance = () => setAt((a) => Math.min(a + 1, steps.length));
   const back = () => setAt((a) => Math.max(0, a - 1));
 
-  function commitNumber() {
+  /** Writes a typed number into the current trial or value step. Returns true when something was written. */
+  function flush(): boolean {
+    if (step?.type !== 'trial' && step?.type !== 'value') return false;
     const n = Number(buffer);
-    if (buffer.trim() === '' || !Number.isFinite(n)) return;
+    if (buffer.trim() === '' || !Number.isFinite(n)) return false;
     apply(n);
-    advance();
+    return true;
   }
+  function commitNumber() {
+    if (flush()) advance();
+  }
+  /** Save & next test: a number typed but not yet entered is kept, never dropped. */
+  function saveAndNext() {
+    flush();
+    onNext();
+  }
+
+  // A physical keyboard (iPad keyboard, desktop) types into the keypad: digits, point, Backspace, Enter.
+  useEffect(() => {
+    if (step?.type !== 'trial' && step?.type !== 'value') return;
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (/^[0-9]$/.test(e.key)) setBuffer((b) => b + e.key);
+      else if (e.key === '.') setBuffer((b) => (b.includes('.') ? b : b === '' ? '0.' : b + '.'));
+      else if (e.key === 'Backspace') setBuffer((b) => b.slice(0, -1));
+      else if (e.key === 'Enter') { e.preventDefault(); commitNumber(); }
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const ord = involved === 'R' ? (['L', 'R'] as const) : involved === 'L' ? (['R', 'L'] as const) : (['R', 'L'] as const);
   const trialSteps = steps.filter((s): s is Extract<RunnerStep, { type: 'trial' }> => s.type === 'trial');
@@ -216,6 +253,8 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
   const uninv = involved ? legs.find((l) => l.side !== involved)?.mean ?? null : null;
   const lsi = inv != null && uninv != null && uninv > 0 ? Math.round((inv / uninv) * 100) : null;
   const timer = timerFor(entry);
+  /** A faulted attempt only makes sense on a distance hop. */
+  const noJump = entry.hop === true && entry.unit === 'cm';
   const done = at >= steps.length;
   const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3'];
 
@@ -325,14 +364,14 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
             {keys.slice(0, 3).map((k) => <Button key={k} type="button" className={keyCls} onClick={() => setBuffer((b) => b + k)}>{k}</Button>)}
             <Button type="button" aria-label="Delete" className={smallKeyCls} onClick={() => setBuffer((b) => b.slice(0, -1))}>⌫</Button>
             {keys.slice(3, 6).map((k) => <Button key={k} type="button" className={keyCls} onClick={() => setBuffer((b) => b + k)}>{k}</Button>)}
-            {step.type === 'trial'
+            {step.type === 'trial' && noJump
               ? <Button type="button" data-testid="runner-nojump" className={smallKeyCls} onClick={() => { apply('nojump'); advance(); }}>No jump</Button>
               : <span aria-hidden="true" />}
             {keys.slice(6, 9).map((k) => <Button key={k} type="button" className={keyCls} onClick={() => setBuffer((b) => b + k)}>{k}</Button>)}
             <Button type="button" data-testid="runner-next" className={`${smallKeyCls} !bg-[var(--teal-bg,#E1F2F0)] text-[var(--teal-mid)]`} onClick={commitNumber}>Next ↵</Button>
             <Button type="button" className={`${keyCls} col-span-2`} onClick={() => setBuffer((b) => b + '0')}>0</Button>
             <Button type="button" className={keyCls} onClick={() => setBuffer((b) => (b.includes('.') ? b : (b === '' ? '0.' : b + '.')))}>.</Button>
-            <Button type="button" className={smallKeyCls} onClick={() => { setAt(steps.findIndex((s) => s.type === 'pain')); }}>Pain…</Button>
+            <Button type="button" className={smallKeyCls} onClick={() => { flush(); setAt(steps.findIndex((s) => s.type === 'pain')); }}>Pain…</Button>
           </div>
           {timer && <Timer key={at} mode={timer} onUse={(sec) => setBuffer(String(sec))} />}
         </div>
@@ -340,7 +379,7 @@ function TestScreen({ test, entry, involved, row, index, total, target, onApply,
 
       <div className="flex flex-wrap gap-3 border-t border-[var(--border)] pt-3">
         <Button type="button" data-testid="runner-back" onClick={back} disabled={at === 0} className={`${chipCls} border-[var(--border)] disabled:opacity-40`}>← Back</Button>
-        <Button type="button" data-testid="runner-save-next" onClick={onNext} className={`${chipCls} border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white`}>
+        <Button type="button" data-testid="runner-save-next" onClick={saveAndNext} className={`${chipCls} border-[var(--teal-mid)] bg-[var(--teal-mid)] text-white`}>
           {isLast ? 'Finish' : 'Save & next test'}
         </Button>
         {!done && (

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import { clinicToday } from '@/domain/clinicRegion';
@@ -124,6 +124,7 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
   const [query, setQuery] = useState('');
   /** The full-screen Test runner: null when closed, else which run (normal or fatigued re-tests). */
   const [runner, setRunner] = useState<{ fatigued: boolean } | null>(null);
+  const closeRunner = useCallback(() => setRunner(null), []);
 
   const weights = useMemo(() => weightsOf([...episode]), [episode]);
   const weightKg = noteWeight(payload);
@@ -259,6 +260,13 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
     const k = rowKey(t.measureId, t.fatigued);
     const e = libraryEntry(t.measureId)!;
     return stored.find((r) => keyOf(r) === k) ?? drafts[k] ?? { ...blank(e), ...(t.fatigued ? { fatigued: true } : {}) };
+  }
+
+  /** A linked test is done when its card holds a reading; an own-row test when its row has a result. */
+  function runnerDoneElsewhere(t: RunnerTest): boolean {
+    if (t.kind === 'row') return rowHasData(runnerRow(t));
+    const note = { id: 'live', updatedAt: date, assessmentPayload: payload as unknown as Record<string, unknown> };
+    return !!readMeasure(note, t.measureId, { date });
   }
 
   function runnerOpenElsewhere(t: RunnerTest) {
@@ -479,8 +487,9 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
           rowFor={runnerRow}
           onChangeRow={(t, next) => changeRow(rowKey(t.measureId, t.fatigued), next)}
           targetText={(t) => lsiTargetFor(pathway.kind, pathway.phase, t.measureId, t.fatigued, pathway.lsiTarget)?.text ?? null}
+          doneElsewhere={runnerDoneElsewhere}
           onOpenElsewhere={runnerOpenElsewhere}
-          onClose={() => setRunner(null)}
+          onClose={closeRunner}
           title={runner.fatigued ? 'Fatigued re-tests' : `Phase ${pathway.phase} battery`}
         />,
         document.body,

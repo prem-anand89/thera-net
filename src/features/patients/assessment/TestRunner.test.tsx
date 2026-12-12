@@ -161,4 +161,34 @@ describe('Runner extras', () => {
     expect(out().objective.tests).toBeUndefined();
     expect(runner().getByTestId('runner-leg-L')).toHaveTextContent('trial 1');
   });
+
+  it('Save & next test keeps a number typed but not yet entered', () => {
+    render(<Harness initial={aclPayload(3)} />);
+    openHop();
+    fireEvent.click(screen.getByTestId('runner-start'));
+    press('152');
+    fireEvent.click(screen.getByTestId('runner-save-next'));
+    const row = out().objective.tests!.find((r) => r.measureId === 'acl.hop.single')!;
+    expect(row.left).toEqual({ trials: [152] });
+  });
+
+  it('No jump is offered on distance hops only', () => {
+    render(<Harness initial={aclPayload(2)} />);
+    fireEvent.click(screen.getByTestId('battery-run-tests'));
+    fireEvent.click(screen.getByTestId('runner-rail-endurance.calfraise'));
+    expect(screen.getByTestId('runner-keypad')).toBeInTheDocument();
+    expect(screen.queryByTestId('runner-nojump')).toBeNull();
+  });
+
+  it('a physical keyboard types into the keypad, and Escape goes back to the form', () => {
+    render(<Harness initial={aclPayload(3)} />);
+    openHop();
+    fireEvent.click(screen.getByTestId('runner-start'));
+    for (const k of ['1', '4', '5', 'Enter']) fireEvent.keyDown(window, { key: k });
+    expect(out().objective.tests!.find((r) => r.measureId === 'acl.hop.single')!.left).toEqual({ trials: [145] });
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('test-runner')).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+  });
 });
