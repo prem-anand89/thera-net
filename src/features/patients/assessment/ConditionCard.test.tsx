@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from '@/domain/assessment/catalogs';
 import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
@@ -253,5 +254,38 @@ describe('ConditionCard', () => {
     fireEvent.change(screen.getByTestId('discharge-reason'), { target: { value: 'moved' } });
     expect(saved()).toMatchObject({ status: 'discharged', dischargeReason: 'moved' });
     expect(saved().events!.length).toBe(events);
+  });
+});
+
+describe('Timeline and milestones', () => {
+  it('opens from the card, lists what happened and records a milestone with its date', () => {
+    const calls: AssessmentPayloadV14[] = [];
+    function Wrap() {
+      const [p, setP] = useState(payloadWith(record({
+        phase: 2, surgeryDate: '2026-05-12',
+        events: [{ type: 'phase_confirmed', date: '2026-06-16', phase: 2 }],
+      })));
+      calls.push(p);
+      return <ConditionCard payload={p} onChange={(u) => setP(u)} readOnly={false} today="2026-12-10" by="AK" />;
+    }
+    render(<Wrap />);
+    fireEvent.click(screen.getByTestId('open-timeline'));
+    const sheet = within(screen.getByTestId('timeline-sheet'));
+    expect(sheet.getByTestId('timeline-list')).toHaveTextContent('Moved to phase 2');
+    fireEvent.click(sheet.getByTestId('milestone-return_to_running'));
+    fireEvent.change(sheet.getByLabelText('Milestone date'), { target: { value: '2026-07-14' } });
+    expect(sheet.getByTestId('milestone-early')).toHaveTextContent('12 weeks');
+    fireEvent.click(sheet.getByTestId('milestone-save'));
+    expect(sheet.getByTestId('timeline-milestones')).toHaveTextContent('Return to running · 14/07/26');
+    expect(calls.at(-1)!.pathway!.milestones).toEqual([{ kind: 'return_to_running', date: '2026-07-14' }]);
+    expect(sheet.getByTestId('timeline-list')).toHaveTextContent('Return to running');
+  });
+
+  it('a read-only note shows the timeline but cannot record or remove a milestone', () => {
+    render(<ConditionCard payload={payloadWith(record({ milestones: [{ kind: 'first_match', date: '2026-11-01' }] }))} onChange={() => {}} readOnly today="2026-12-10" by="AK" />);
+    fireEvent.click(screen.getByTestId('open-timeline'));
+    expect(screen.getByTestId('timeline-milestones')).toHaveTextContent('First match · 01/11/26');
+    expect(screen.queryByTestId('milestone-first_match')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove First match' })).toBeNull();
   });
 });

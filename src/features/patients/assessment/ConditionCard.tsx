@@ -15,6 +15,7 @@ import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
 import { weeksSinceSurgery } from '@/domain/sports/time';
 import type { DischargeReason, Graft, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
+import { TimelineSheet } from './TimelineSheet';
 import { usePathwayStatus } from './usePathwayStatus';
 
 const GRAFT: Record<Graft, string> = {
@@ -54,6 +55,7 @@ export function ConditionCard({
   const [error, setError] = useState('');
   // "Left before clearance" is held here until a reason is picked; nothing is saved without one.
   const [leavingPending, setLeavingPending] = useState(false);
+  const [showTimeline, setShowTimeline] = useState(false);
   const pathway = payload.pathway;
   if (!isAclPathwayEnabled() || !pathway) return null;
 
@@ -228,6 +230,21 @@ export function ConditionCard({
             </>
           )}
         </p>
+      )}
+      <div className="mt-2">
+        <Button type="button" data-testid="open-timeline" onClick={() => setShowTimeline(true)} className="inline-flex min-h-11 items-center text-label font-semibold text-[var(--teal-strong)] underline">
+          Timeline and milestones
+        </Button>
+      </div>
+      {showTimeline && (
+        <TimelineSheet
+          pathway={pathway}
+          episode={episode}
+          today={today}
+          readOnly={readOnly}
+          onChangePathway={(next) => onChange((prev) => (prev.pathway ? { ...prev, pathway: { ...prev.pathway, milestones: next.milestones ?? [] } } : prev))}
+          onClose={() => setShowTimeline(false)}
+        />
       )}
       {proceeded && <p className="mt-1 text-sm text-[var(--amber-strong)]">Proceeding past a paused hurdle (reason saved).</p>}
 
