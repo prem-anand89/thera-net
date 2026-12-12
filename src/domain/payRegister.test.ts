@@ -31,3 +31,15 @@ describe('hasPayslipContent', () => {
     expect(hasPayslipContent({ netPayPaise: 0, visits: null, adjustmentCount: 1, earningsLineCount: 0 })).toBe(true);
   });
 });
+
+describe('payRegisterCsv cells', () => {
+  it('keeps a name that looks like a formula as text, leaves negative amounts as numbers and rounds shared visits', () => {
+    const csv = payRegisterCsv({ year: 2026, month: 6, currency: 'INR', locked: true, rows: [
+      { name: '=HYPERLINK("x")', planText: null, visits: 3.3333, netRevenuePaise: null, earningsPaise: 0, deductionsPaise: 0, netPayPaise: 0, paidPaise: 1000, duePaise: -1000 },
+    ] });
+    const line = csv.split('\r\n')[1];
+    expect(line).toContain(`"'=HYPERLINK(""x"")"`);
+    expect(line).toContain(',3.33,');
+    expect(line).toContain(',-10.00,');
+  });
+});

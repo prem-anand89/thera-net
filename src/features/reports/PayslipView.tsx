@@ -3,12 +3,12 @@ import { formatDateDMY, monthName } from '@/domain/fiscalYear';
 import { isGstIndia } from '@/domain/clinicRegion';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS, type AdjustmentLine } from '@/domain/payAdjustments';
 import type { Clinic, TherapistPayPayment } from '@/domain/types';
-
-/** The parts of a payment a payslip shows (a therapist's own copy has no notes). */
-export type PayslipPayment = Pick<TherapistPayPayment, 'id' | 'amountPaise' | 'paidDate' | 'method' | 'reference'>;
 import type { TherapistPayRow } from '@/services/therapistPayService';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { earningsLineText } from './TherapistEarningsCard';
+
+/** The parts of a payment a payslip shows (a therapist's own copy has no notes). */
+export type PayslipPayment = Pick<TherapistPayPayment, 'id' | 'amountPaise' | 'paidDate' | 'method' | 'reference'>;
 
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
 
@@ -38,6 +38,7 @@ export function Payslip({
   const lineTotal = row.lines.reduce((n, l) => n + l.amountPaise, 0);
   const earnings = lineTotal + earnedAdjustments.reduce((n, a) => n + a.amountPaise, 0);
   const paid = payments.reduce((n, p) => n + p.amountPaise, 0);
+  const balance = row.totalPaise - paid;
   const adjustmentRow = (a: AdjustmentLine, minus: boolean, i: number) => (
     <tr key={`${a.kind}${i}`} className="border-b border-[var(--border)]">
       <td className="py-1.5 pr-2">
@@ -124,12 +125,13 @@ export function Payslip({
           </table>
         )}
         <p className="mt-2 flex justify-between text-sm font-semibold text-[var(--ink)]">
-          <span>{row.totalPaise - paid <= 0 ? 'Paid in full' : 'Balance to pay'}</span>
-          <span className="font-num">{signed(row.totalPaise - paid)}</span>
+          <span>{balance > 0 ? 'Balance to pay' : balance < 0 ? 'Paid more than net pay by' : 'Paid in full'}</span>
+          <span className="font-num">{formatAmount(Math.abs(balance) as Paise)}</span>
         </p>
       </div>
       <p className="mt-6 text-[11px] text-[var(--muted)]">
-        This is a record of pay worked out from the pay plan above. It is not a statutory payslip: it does not cover PF, ESI or Form 16.
+        This is a record of pay worked out from the pay plan above. It is not a statutory payslip
+        {india ? ': it does not cover PF, ESI or Form 16.' : '.'}
       </p>
     </section>
   );

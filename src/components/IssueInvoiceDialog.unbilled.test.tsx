@@ -28,6 +28,8 @@ const visit = (id: string, visitDate: string, extra: Record<string, unknown> = {
   location: 'clinic', admissionId: null, packageGroupId: null, sessionIndex: null, packageTotal: null, ...extra,
 });
 let visits = [visit('v1', '2026-12-12'), visit('v2', '2026-12-01'), visit('v3', '2026-11-25'), visit('old', '2026-08-01')];
+let paymentsByVisit: Record<string, { method: string; amountPaise: number }[]> = {};
+const collectInvoiceNow = vi.fn(async () => undefined);
 const clinic = { id: 'c1', address: '12 MG Road', timezone: 'Asia/Kolkata' };
 
 const issueForVisit = vi.fn(async () => ({ id: 'inv-1', invoiceNo: 'BM/1' }));
@@ -36,7 +38,7 @@ const previewLineItems = vi.fn(async () => ({ lineItems: [], totalPaise: 0 }));
 vi.mock('@/services', () => ({
   repos: {
     visits: { get: async (id: string) => visits.find((v) => v.id === id), list: async () => visits },
-    payments: { listByVisit: async () => [] },
+    payments: { listByVisit: async (id: string) => paymentsByVisit[id] ?? [] },
     visitItems: { listByVisitIds: async () => [] },
     clinics: { get: async () => clinic },
     consultationNotes: { listByPatient: async () => [] },
@@ -49,7 +51,7 @@ vi.mock('@/services', () => ({
     issueForVisit: (...a: unknown[]) => (issueForVisit as (...x: unknown[]) => unknown)(...a),
     issueForVisits: (...a: unknown[]) => (issueForVisits as (...x: unknown[]) => unknown)(...a),
   },
-  paymentService: { setStatus: async () => undefined, collectInvoiceNow: async () => undefined },
+  paymentService: { setStatus: async () => undefined, collectInvoiceNow: (...a: unknown[]) => (collectInvoiceNow as (...x: unknown[]) => unknown)(...a) },
 }));
 
 import { IssueInvoiceDialog } from './IssueInvoiceDialog';
@@ -63,6 +65,8 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     issueForVisit.mockClear();
     issueForVisits.mockClear();
     previewLineItems.mockClear();
+    collectInvoiceNow.mockClear();
+    paymentsByVisit = {};
   });
   afterEach(() => {
     cleanup();
@@ -102,6 +106,23 @@ describe('Give bill after New Visit: other unbilled visits', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
     expect(issueForVisit).toHaveBeenCalled();
     expect(issueForVisits).not.toHaveBeenCalled();
+  });
+
+  it('does not default to "Collected now" when other visits on the bill are unpaid, even if today\'s was paid', async () => {
+    paymentsByVisit = { v1: [{ method: 'upi', amountPaise: 100000 }] };
+    render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} offerUnbilled onClose={() => {}} returnTo="/workspace" />);
+    await screen.findByTestId('bill-scope');
+    expect(screen.getByRole('radio', { name: /Not collected/ })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    expect(collectInvoiceNow).not.toHaveBeenCalled();
+  });
+
+  it('keeps "Collected now" for this visit alone when it was paid', async () => {
+    paymentsByVisit = { v1: [{ method: 'upi', amountPaise: 100000 }] };
+    render(<IssueInvoiceDialog clinicId="c1" target={{ ...target, alreadyCollected: true }} offerUnbilled onClose={() => {}} returnTo="/workspace" />);
+    await userEvent.click(within(await screen.findByTestId('bill-scope')).getByRole('radio', { name: /This visit only/ }));
+    expect(screen.getByRole('radio', { name: /Collected now/ })).toBeChecked();
   });
 
   it('shows no choice when there is nothing else to bill', async () => {

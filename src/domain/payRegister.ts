@@ -16,7 +16,9 @@ export interface PayRegisterRow {
 export const csvAmount = (paise: Paise | number): string => (paise / 100).toFixed(2);
 
 const cell = (v: string | number | null | undefined): string => {
-  const s = v === null || v === undefined ? '' : String(v);
+  let s = v === null || v === undefined ? '' : String(v);
+  // A typed name starting with = + - @ would run as a formula in a spreadsheet; a leading ' keeps it text.
+  if (typeof v === 'string' && /^[=+\-@]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
@@ -31,7 +33,7 @@ export function payRegisterCsv(input: { year: number; month: number; currency: s
   const header = ['Month', 'Status', 'Therapist', 'Pay plan', 'Visits', 'Net revenue', 'Earnings', 'Deductions', 'Net pay', 'Paid', 'Balance', 'Currency'];
   const lines = input.rows.map((r) =>
     [
-      period, status, r.name, r.planText ?? '', r.visits ?? '', r.netRevenuePaise === null ? '' : csvAmount(r.netRevenuePaise),
+      period, status, r.name, r.planText ?? '', r.visits === null ? '' : Math.round(r.visits * 100) / 100, r.netRevenuePaise === null ? '' : csvAmount(r.netRevenuePaise),
       csvAmount(r.earningsPaise), csvAmount(r.deductionsPaise), csvAmount(r.netPayPaise), csvAmount(r.paidPaise), csvAmount(r.duePaise), input.currency,
     ].map(cell).join(',')
   );

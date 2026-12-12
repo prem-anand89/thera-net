@@ -90,7 +90,8 @@ export function IssueInvoiceDialog({
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const notSynced = !sync.online || (sync.pending ?? 0) > 0;
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('UPI');
-  const [collectedNow, setCollectedNow] = useState(target.alreadyCollected ?? true);
+  // null until the biller picks: the default depends on what is being billed (see `collectedNow` below).
+  const [collectChoice, setCollectedNow] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [issued, setIssued] = useState<{ invoiceId: string; invoiceNo: string } | null>(null);
@@ -171,7 +172,14 @@ export function IssueInvoiceDialog({
     else next.add(id);
     return next;
   };
-  const visitIds = combining ? picked.map((r) => r.id) : (target.visitIds ?? [target.visitId]);
+  // What the picked visits still owe after what was paid on them. Combining a month of visits where only today's was
+  // paid must not default to "Collected now": that would record the whole rest as received today.
+  const pickedOutstandingPaise = picked ? picked.reduce((n, r) => n + Math.max(0, r.billPaise - r.paidPaise), 0) : 0;
+  const collectedNow = collectChoice ?? (combining ? pickedOutstandingPaise === 0 : (target.alreadyCollected ?? true));
+  const liveVisitIds = combining ? picked.map((r) => r.id) : (target.visitIds ?? [target.visitId]);
+  // The list is live (a sync can add or bill a visit meanwhile): once reviewed, the bill is exactly what was reviewed.
+  const [reviewedIds, setReviewedIds] = useState<string[] | null>(null);
+  const visitIds = reviewedIds ?? liveVisitIds;
   const visitIdsKey = visitIds.join(',');
   const visits = useLiveQuery(
     // A visit taken by another bill meanwhile: nothing to pre-fill from, and the review step reports it.
@@ -290,8 +298,9 @@ export function IssueInvoiceDialog({
     setBusy(true);
     setError(null);
     try {
-      const { lineItems, totalPaise } = await invoiceService.previewLineItems(visitIds);
+      const { lineItems, totalPaise } = await invoiceService.previewLineItems(liveVisitIds);
       setPreview({ lineItems, totalPaise });
+      setReviewedIds(liveVisitIds);
       setStep('review');
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -489,7 +498,7 @@ export function IssueInvoiceDialog({
                 type="button"
                 className={btnSecondary}
                 disabled={busy}
-                onClick={() => setStep('form')}
+                onClick={() => { setReviewedIds(null); setStep('form'); }}
               >
                 ← Back to edit
               </button>
