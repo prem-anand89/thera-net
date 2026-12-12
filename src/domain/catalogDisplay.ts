@@ -1,4 +1,5 @@
 import { formatAmount, type Paise } from './money';
+import { DEPARTMENT_LABELS, type Department } from './departments';
 import type { CatalogItem } from './types';
 
 /**
@@ -8,14 +9,31 @@ import type { CatalogItem } from './types';
 
 /** A package's price per session, rounded to whole rupees for display (₹5,000 for 3 → ₹1,667). The exact
  *  `effectivePricePerSession` stays for anything that does maths. */
-export function perSessionRupeesPaise(item: Pick<CatalogItem, 'basePricePaise' | 'sessionCount'>): Paise {
-  const sessions = Math.max(1, item.sessionCount);
-  return Math.round(item.basePricePaise / sessions / 100) * 100;
+export function perSessionRupeesPaise(pricePaise: Paise, sessionCount: number): Paise {
+  const sessions = Math.max(1, sessionCount);
+  return (Math.round(pricePaise / sessions / 100) * 100) as Paise;
 }
 
 /** "₹1,667 each". */
-export function perSessionLabel(item: Pick<CatalogItem, 'basePricePaise' | 'sessionCount'>): string {
-  return `${formatAmount(perSessionRupeesPaise(item))} each`;
+export function perSessionLabel(pricePaise: Paise, sessionCount: number): string {
+  return `${formatAmount(perSessionRupeesPaise(pricePaise, sessionCount))} each`;
+}
+
+/**
+ * Where a service is offered when that is fewer places than the clinic runs: "OP only", "Not at IP", or the places
+ * listed. Null when it is offered everywhere (no restriction) or the clinic has one place, so a solo OP clinic sees no tag.
+ */
+export function departmentTag(
+  departments: readonly Department[] | null | undefined,
+  clinicDepts: readonly Department[]
+): string | null {
+  if (clinicDepts.length < 2 || !departments || departments.length === 0) return null;
+  const offered = clinicDepts.filter((d) => departments.includes(d));
+  const missing = clinicDepts.filter((d) => !offered.includes(d));
+  if (missing.length === 0 || offered.length === 0) return null;
+  if (offered.length === 1) return `${DEPARTMENT_LABELS[offered[0]]} only`;
+  if (missing.length === 1) return `Not at ${DEPARTMENT_LABELS[missing[0]]}`;
+  return offered.map((d) => DEPARTMENT_LABELS[d]).join(', ');
 }
 
 /** "412 visits" / "1 visit" / "Not used yet". */
@@ -32,7 +50,7 @@ export function serviceSubline(
   item: Pick<CatalogItem, 'basePricePaise' | 'sessionCount' | 'durationMinutes'>
 ): string {
   const parts: string[] = [];
-  if (item.sessionCount > 1) parts.push(`${item.sessionCount} sessions`, perSessionLabel(item));
+  if (item.sessionCount > 1) parts.push(`${item.sessionCount} sessions`, perSessionLabel(item.basePricePaise, item.sessionCount));
   if (item.durationMinutes != null) parts.push(`${item.durationMinutes} min`);
   return parts.join(' · ');
 }

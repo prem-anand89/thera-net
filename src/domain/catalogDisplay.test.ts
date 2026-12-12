@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupServices, orderedServices, perSessionLabel, serviceSubline, usageLabel } from './catalogDisplay';
+import type { Paise } from './money';
+import { departmentTag, groupServices, orderedServices, perSessionLabel, serviceSubline, usageLabel } from './catalogDisplay';
 
 const s = (name: string, category = '', sessionCount = 1, basePricePaise = 100000, durationMinutes: number | null = null) => ({
   name, category, sessionCount, basePricePaise, durationMinutes,
@@ -7,8 +8,20 @@ const s = (name: string, category = '', sessionCount = 1, basePricePaise = 10000
 
 describe('per-session price and the line under a service', () => {
   it('rounds the per-session price to whole rupees, with no qualifier', () => {
-    expect(perSessionLabel({ basePricePaise: 500000, sessionCount: 3 })).toBe('₹1,667 each');
-    expect(perSessionLabel({ basePricePaise: 1000000, sessionCount: 10 })).toBe('₹1,000 each');
+    expect(perSessionLabel(500000 as Paise, 3)).toBe('₹1,667 each');
+    expect(perSessionLabel(1000000 as Paise, 10)).toBe('₹1,000 each');
+  });
+
+  it("divides a place's own price by the sessions", () => {
+    expect(perSessionLabel(700000 as Paise, 5)).toBe('₹1,400 each');
+  });
+
+  it('tags where a service is offered only when that is fewer places than the clinic runs', () => {
+    expect(departmentTag(['clinic'], ['clinic', 'home', 'ward'])).toBe('OP only');
+    expect(departmentTag(['clinic', 'home'], ['clinic', 'home', 'ward'])).toBe('Not at IP');
+    expect(departmentTag(['clinic', 'home', 'ward'], ['clinic', 'home', 'ward'])).toBeNull();
+    expect(departmentTag([], ['clinic', 'home'])).toBeNull();
+    expect(departmentTag(['clinic'], ['clinic'])).toBeNull();
   });
 
   it('leaves out parts that do not apply', () => {

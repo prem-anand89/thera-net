@@ -5,7 +5,7 @@ import { repos, catalogService } from '@/services';
 import type { CatalogItem } from '@/domain/types';
 import { formatAmount } from '@/domain/money';
 import { placePricesLine } from '@/domain/servicePrice';
-import { OTHER_GROUP, orderedServices, perSessionLabel, serviceSubline, usageLabel } from '@/domain/catalogDisplay';
+import { OTHER_GROUP, departmentTag, orderedServices, perSessionLabel, serviceSubline, usageLabel } from '@/domain/catalogDisplay';
 import { groupNameCheck } from '@/domain/nameCheck';
 import { btnPrimary, btnSecondary, Field, inputCls, LoadingRows, SectionCard, SheetDialog } from '@/components/ui';
 import { useIsDesktop } from '@/components/useMediaQuery';
@@ -204,11 +204,7 @@ function ServiceRow({
   onOpen: () => void;
 }) {
   const clinic = useClinic();
-  const multiDept = clinicDepartments(clinic).length > 1;
-  const deptLabel =
-    multiDept && item.departments && item.departments.length > 0
-      ? item.departments.map((d) => DEPARTMENT_LABELS[d]).join(', ')
-      : null;
+  const deptLabel = departmentTag(item.departments, clinicDepartments(clinic));
   const sub = serviceSubline(item);
   const placeLine = placePricesLine(item, DEPARTMENT_LABELS);
   // How much it is used is a different kind of fact from what the service is: its own chip on its own line.
@@ -258,7 +254,6 @@ function ServicesTable({
   onGroup: (name: string) => void;
 }) {
   const clinic = useClinic();
-  const multiDept = clinicDepartments(clinic).length > 1;
   const cols = showUsage ? 7 : 6;
   const dash = <span className="text-[var(--muted)]">—</span>;
   const activate = (fn: () => void) => (e: React.KeyboardEvent) => {
@@ -322,10 +317,8 @@ function ServicesTable({
               >
                 <td className="break-words px-3.5 py-2.5 text-[var(--ink)]">
                   <div>{item.name}</div>
-                  {multiDept && item.departments && item.departments.length > 0 && (
-                    <div className="text-xs text-[var(--muted)]">
-                      {item.departments.map((d) => DEPARTMENT_LABELS[d]).join(', ')}
-                    </div>
+                  {departmentTag(item.departments, clinicDepartments(clinic)) && (
+                    <div className="text-xs text-[var(--muted)]">{departmentTag(item.departments, clinicDepartments(clinic))}</div>
                   )}
                 </td>
                 <td className="px-3.5 py-2.5 text-right">{isPackage ? item.sessionCount : dash}</td>
@@ -335,7 +328,7 @@ function ServicesTable({
                     <div className="whitespace-nowrap text-xs text-[var(--muted)]">{placePricesLine(item, DEPARTMENT_LABELS)}</div>
                   )}
                 </td>
-                <td className="px-3.5 py-2.5 text-right">{isPackage ? perSessionLabel(item).replace(' each', '') : dash}</td>
+                <td className="px-3.5 py-2.5 text-right">{isPackage ? perSessionLabel(item.basePricePaise, item.sessionCount).replace(' each', '') : dash}</td>
                 <td className="px-3.5 py-2.5 text-right">{item.durationMinutes != null ? `${item.durationMinutes} min` : dash}</td>
                 {showUsage && (
                   <td className={`whitespace-nowrap px-3.5 py-2.5 text-right ${used ? '' : 'text-[var(--muted)]'}`}>{used ? used : 'Not used yet'}</td>

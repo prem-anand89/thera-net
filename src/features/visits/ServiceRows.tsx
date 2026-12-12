@@ -289,7 +289,7 @@ export function ServiceRows({
     // ungrouped ones under "Other" — or one flat list with no headings when the clinic uses no groups.
     const services = orderedServices(catalog).map(({ item: i, heading }) => ({
       value: `svc:${i.id}`,
-      label: `${i.name} — ${formatAmount(priceAt(i, place))}${i.sessionCount > 1 ? ` (${i.sessionCount} sessions, ${perSessionLabel(i)})` : ''}`,
+      label: `${i.name} — ${formatAmount(priceAt(i, place))}${i.sessionCount > 1 ? ` (${i.sessionCount} sessions, ${perSessionLabel(priceAt(i, place), i.sessionCount)})` : ''}`,
       title: i.name,
       subtitle: serviceSubline(i) || undefined,
       price: formatAmount(priceAt(i, place)),
@@ -530,7 +530,7 @@ export function ServiceRows({
                   <span>{cat.sessionCount}-session package</span>
                   <span>·</span>
                   <span className="font-num font-medium text-[var(--ink)]">
-                    {perSessionLabel(cat)}
+                    {perSessionLabel(priceAt(cat, place), cat.sessionCount)}
                   </span>
                   <span>·</span>
                   <span className="inline-flex items-center rounded-full bg-[var(--teal-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--teal-strong)]">

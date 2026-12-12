@@ -472,6 +472,20 @@ describe('ServicesView - ServiceFormSheet departments', () => {
     expect(put.mock.calls[0][0]).toMatchObject({ homePricePaise: 120000, wardPricePaise: null });
   });
 
+  it('a package can have its own home price for the whole package', async () => {
+    clinicObj = { id: 'c1', careLocations: ['clinic', 'home'] };
+    catalogItems = [];
+    render(<ServicesView />);
+    fireEvent.click(screen.getByRole('button', { name: /\+ Add/i }));
+    fireEvent.click(within(dialog()).getByRole('radio', { name: 'Package' }));
+    fireEvent.change(within(dialog()).getByRole('textbox', { name: 'Name' }), { target: { value: 'Home package' } });
+    fireEvent.change(within(dialog()).getByRole('spinbutton', { name: 'Price for the whole package' }), { target: { value: '5000' } });
+    fireEvent.change(screen.getByLabelText(/Price at home for the whole package/i), { target: { value: '7000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0]).toMatchObject({ basePricePaise: 500000, homePricePaise: 700000 });
+  });
+
   it('hides the place prices for a place the service is not offered at, and for OP-only clinics', () => {
     clinicObj = { id: 'c1', careLocations: ['clinic', 'home'] };
     catalogItems = [];

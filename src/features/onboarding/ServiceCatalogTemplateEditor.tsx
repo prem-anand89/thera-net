@@ -131,7 +131,7 @@ function TemplateRow({
   const isPackage = row.sessionCount > 1;
   const perSession =
     isPackage && row.basePricePaise != null && row.basePricePaise > 0
-      ? perSessionLabel({ basePricePaise: row.basePricePaise, sessionCount: row.sessionCount })
+      ? perSessionLabel(row.basePricePaise, row.sessionCount)
       : null;
 
   const willBeSaved = isPricedDraft(row);

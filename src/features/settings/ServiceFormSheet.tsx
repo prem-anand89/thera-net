@@ -118,12 +118,12 @@ function ServiceForm({
   );
   const canDelete = Boolean(editing && !editing.active && historyCount === 0);
   const sessionCount = isPackage ? sessions : 1;
-  // A package keeps one price everywhere, so place prices are only kept for a one-visit service.
-  const savedHomePrice = isPackage ? null : homePricePaise;
-  const savedWardPrice = isPackage ? null : wardPricePaise;
+  // A package may have its own Home / Inpatient price for the whole package (it stays in the place it was bought).
+  const savedHomePrice = homePricePaise;
+  const savedWardPrice = wardPricePaise;
   // Boxes for the places the clinic runs and the service is offered at (no ticks = every place).
   const offeredAt = (d: Department) => clinicDepts.includes(d) && (departments.length === 0 || departments.includes(d));
-  const placePriceBoxes = isPackage ? [] : (['home', 'ward'] as const).filter(offeredAt);
+  const placePriceBoxes = (['home', 'ward'] as const).filter(offeredAt);
   const deptsKey = (depts: readonly Department[] | null | undefined) =>
     (normalizeServiceDepartments(depts ?? [], clinicDepts) ?? []).slice().sort().join(',');
   // Editing: Save stays off until something differs from what is stored (adding is never "unchanged").
@@ -328,7 +328,7 @@ function ServiceForm({
           hint={
             <>
               {isPackage && pricePaise != null && (
-                <span className="text-[var(--moss)]">{perSessionLabel({ basePricePaise: pricePaise, sessionCount: sessions })}</span>
+                <span className="text-[var(--moss)]">{perSessionLabel(pricePaise, sessions)}</span>
               )}
               {isPackage && pricePaise != null && priceChanged && ' · '}
               {priceChanged && editing && <span>Was {formatAmount(editing.basePricePaise)}</span>}
@@ -349,7 +349,7 @@ function ServiceForm({
               return (
                 <Field
                   key={d}
-                  label={d === 'home' ? 'Price at home (optional)' : 'Price on the ward (optional)'}
+                  label={`${d === 'home' ? 'Price at home' : 'Price on the ward'}${isPackage ? ' for the whole package' : ''} (optional)`}
                   htmlFor={id}
                   hint={value === 0 ? `Free ${d === 'home' ? 'at home' : 'on the ward'}` : `Blank: same as the ${DEPARTMENT_LABELS.clinic} price`}
                 >
