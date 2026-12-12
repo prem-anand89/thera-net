@@ -1617,6 +1617,7 @@ export function NewVisitPage() {
           <IssueInvoiceDialog
             clinicId={clinic.id}
             target={invoiceTarget}
+            offerUnbilled
             onClose={() => setInvoicing(false)}
             returnTo={search.from ?? '/workspace'}
           />

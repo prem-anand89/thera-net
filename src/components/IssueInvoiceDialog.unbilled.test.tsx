@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { useEffect, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+// useLiveQuery stand-in: runs the query once per deps change and resolves promises.
+vi.mock('dexie-react-hooks', () => ({
+  useLiveQuery: <T,>(fn: () => Promise<T> | T, deps: unknown[] = []) => {
+    const [value, setValue] = useState<T | undefined>(undefined);
+    useEffect(() => {
+      let live = true;
+      void Promise.resolve(fn()).then((v) => live && setValue(v));
+      return () => {
+        live = false;
+      };
+    }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+    return value;
+  },
+}));
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canViewClinicalNotes: true, isAdmin: true }) }));
+vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+
+const day = (d: string) => d;
+const visit = (id: string, visitDate: string, extra: Record<string, unknown> = {}) => ({
+  id, clinicId: 'c1', patientId: 'p1', visitDate: day(visitDate), actualBillPaise: 100000, invoiceId: null, deleted: false,
+  location: 'clinic', admissionId: null, packageGroupId: null, sessionIndex: null, packageTotal: null, ...extra,
+});
+let visits = [visit('v1', '2026-12-12'), visit('v2', '2026-12-01'), visit('v3', '2026-11-25'), visit('old', '2026-08-01')];
+const clinic = { id: 'c1', address: '12 MG Road', timezone: 'Asia/Kolkata' };
+
+const issueForVisit = vi.fn(async () => ({ id: 'inv-1', invoiceNo: 'BM/1' }));
+const issueForVisits = vi.fn(async () => ({ id: 'inv-2', invoiceNo: 'BM/2' }));
+const previewLineItems = vi.fn(async () => ({ lineItems: [], totalPaise: 0 }));
+vi.mock('@/services', () => ({
+  repos: {
+    visits: { get: async (id: string) => visits.find((v) => v.id === id), list: async () => visits },
+    payments: { listByVisit: async () => [] },
+    visitItems: { listByVisitIds: async () => [] },
+    clinics: { get: async () => clinic },
+    consultationNotes: { listByPatient: async () => [] },
+    treatmentCatalog: { list: async () => [] },
+    admissions: { get: async () => undefined },
+  },
+  invoiceService: {
+    visitsOnInvoice: async () => [],
+    previewLineItems: (...a: unknown[]) => (previewLineItems as (...x: unknown[]) => unknown)(...a),
+    issueForVisit: (...a: unknown[]) => (issueForVisit as (...x: unknown[]) => unknown)(...a),
+    issueForVisits: (...a: unknown[]) => (issueForVisits as (...x: unknown[]) => unknown)(...a),
+  },
+  paymentService: { setStatus: async () => undefined, collectInvoiceNow: async () => undefined },
+}));
+
+import { IssueInvoiceDialog } from './IssueInvoiceDialog';
+
+const target = { visitId: 'v1', patientId: 'p1', patientLabel: 'Ananya', serviceLabel: 'Physio', isPackage: false };
+
+describe('Give bill after New Visit: other unbilled visits', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-12T10:00:00+05:30'));
+    issueForVisit.mockClear();
+    issueForVisits.mockClear();
+    previewLineItems.mockClear();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    visits = [visit('v1', '2026-12-12'), visit('v2', '2026-12-01'), visit('v3', '2026-11-25'), visit('old', '2026-08-01')];
+  });
+
+  const open = () => render(<IssueInvoiceDialog clinicId="c1" target={target} offerUnbilled onClose={() => {}} returnTo="/workspace" />);
+
+  it('defaults to every recent unbilled visit, oldest first, with older ones left out until chosen', async () => {
+    open();
+    const scope = await screen.findByTestId('bill-scope');
+    expect(within(scope).getByRole('radio', { name: /All unbilled visits/ })).toBeChecked();
+    expect(scope).toHaveTextContent('3 visits');
+    expect(scope).toHaveTextContent(/1 older unbilled visit/);
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    expect(previewLineItems).toHaveBeenCalledWith(['v3', 'v2', 'v1']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    expect(issueForVisits).toHaveBeenCalledWith(['v3', 'v2', 'v1'], 'UPI', null);
+  });
+
+  it('can untick a visit and add an older one', async () => {
+    open();
+    const list = await screen.findByTestId('bill-scope-list');
+    await userEvent.click(within(list).getByRole('checkbox', { name: /^01\/12\// }));
+    await userEvent.click(within(list).getByRole('button', { name: /older unbilled/ }));
+    await userEvent.click(within(list).getByRole('checkbox', { name: /^01\/08\// }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    expect(previewLineItems).toHaveBeenCalledWith(['old', 'v3', 'v1']);
+  });
+
+  it('"This visit only" bills just the visit that was saved', async () => {
+    open();
+    await userEvent.click(within(await screen.findByTestId('bill-scope')).getByRole('radio', { name: /This visit only/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review invoice' }));
+    expect(previewLineItems).toHaveBeenCalledWith(['v1']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm & issue' }));
+    expect(issueForVisit).toHaveBeenCalled();
+    expect(issueForVisits).not.toHaveBeenCalled();
+  });
+
+  it('shows no choice when there is nothing else to bill', async () => {
+    visits = [visit('v1', '2026-12-12'), visit('home', '2026-12-05', { location: 'home' })];
+    open();
+    expect(await screen.findByRole('button', { name: 'Review invoice' })).toBeEnabled();
+    expect(screen.queryByTestId('bill-scope')).toBeNull();
+  });
+});
