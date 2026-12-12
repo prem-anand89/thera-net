@@ -2030,9 +2030,9 @@ function AssessmentEditorInner() {
             followUpOn={editor.patient?.followUpOn ?? null}
             onSuggestFollowUp={(s) => setFollowUpSuggestion(s)}
           />
-          {patientId && (
+          {patientId && followUpSuggestion && (
             <FollowUpDialog
-              open={followUpSuggestion !== null}
+              open
               patientId={patientId}
               defaultTherapistId={editor.therapistId}
               initial={followUpSuggestion}
