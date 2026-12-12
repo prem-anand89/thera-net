@@ -52,6 +52,7 @@ const InsurerPacketPage = lazy(() =>
     default: m.InsurerPacketPage,
   }))
 );
+const MyPayPage = lazy(() => import('@/features/me/MyPayPage').then((m) => ({ default: m.MyPayPage })));
 const PayslipPrintPage = lazy(() =>
   import('@/features/reports/PayslipPrintPage').then((m) => ({ default: m.PayslipPrintPage }))
 );
@@ -129,6 +130,13 @@ const indexRoute = createRoute({
   beforeLoad: () => {
     throw redirect({ to: '/workspace' });
   },
+});
+
+// A therapist's own locked pay months (`list_my_pay`).
+const myPayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/my-pay',
+  component: MyPayPage,
 });
 
 const workspaceRoute = createRoute({
@@ -669,6 +677,7 @@ const publicHepRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   workspaceRoute,
+  myPayRoute,
   ledgerRoute,
   archiveRedirectRoute,
   newVisitRoute,

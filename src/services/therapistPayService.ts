@@ -1,7 +1,7 @@
 import { monthDateRange } from '@/domain/fiscalYear';
 import type { Paise } from '@/domain/money';
 import { deliveredVisitCounts, payBaseByTherapistAndPlace } from '@/domain/payBase';
-import { payTotals, type AdjustmentLine, type LockLineInput, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
+import { payTotals, type AdjustmentLine, type LockLineInput, type MyPayMonth, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
 import {
   isMonthStart,
   ruleText,
@@ -187,6 +187,35 @@ export function createTherapistPayService(repos: Repos) {
     },
 
     /** Locks the month with the figures worked out now; the server adds the adjustments and the totals. */
+    /** The signed-in therapist's own locked months, newest first, shaped like the admin's rows so one payslip draws both. */
+    async myPay(clinicId: UUID): Promise<{ year: number; month: number; planText: string | null; row: TherapistPayRow; payments: MyPayMonth['payments'] }[]> {
+      const months = await repos.payMonths.myPay(clinicId);
+      return months.map((m) => {
+        const l = m.line;
+        const paidPaise = m.payments.reduce((n, p) => n + p.amountPaise, 0) as Paise;
+        return {
+          year: m.year,
+          month: m.month,
+          payments: m.payments,
+          planText: l.planText,
+          row: {
+            therapistId: l.therapistId,
+            name: l.therapistName,
+            hasRule: true,
+            lines: l.earnings,
+            adjustments: l.adjustments,
+            deductionsPaise: l.totalDeductionsPaise,
+            visits: typeof l.visitCounts?.visits === 'number' ? l.visitCounts.visits : null,
+            netRevenuePaise: typeof l.visitCounts?.netRevenuePaise === 'number' ? l.visitCounts.netRevenuePaise : null,
+            totalPaise: l.netPayPaise,
+            paidPaise,
+            duePaise: (l.netPayPaise - paidPaise) as Paise,
+            locked: true,
+          },
+        };
+      });
+    },
+
     async lockMonth(clinicId: UUID, year: number, month: number): Promise<void> {
       const { rows, extras } = await computeLive(clinicId, year, month);
       const lines: LockLineInput[] = rows

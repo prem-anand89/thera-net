@@ -17,6 +17,7 @@ vi.mock('./clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'City Cl
 vi.mock('./registerServiceWorker', () => ({ checkForUpdateAndReload: vi.fn() }));
 import { checkForUpdateAndReload } from './registerServiceWorker';
 vi.mock('@/features/me/useMyTherapist', () => ({ useMyTherapist: () => myTherapist }));
+vi.mock('@/features/me/MyPayMenuItem', () => ({ MyPayMenuItem: () => <a href="/my-pay" role="menuitem">My pay</a> }));
 vi.mock('@/features/me/useMySchedule', () => ({ useMySchedule: () => mySchedule }));
 vi.mock('@/features/setup/SetupProgressBar', () => ({ SetupProgressBar: () => null }));
 vi.mock('@/features/setup/useSetupProgress', () => ({

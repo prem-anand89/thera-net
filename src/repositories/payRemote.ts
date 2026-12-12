@@ -1,5 +1,6 @@
 import type { TherapistPayRule } from '@/domain/therapistPay';
-import type { TherapistPayPayment } from '@/domain/types';
+import type { PayMethod, TherapistPayPayment } from '@/domain/types';
+import type { Paise } from '@/domain/money';
 import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from './rowMapping';
 import type { PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
@@ -91,6 +92,27 @@ export const remotePayMonths: PayMonthRepo = {
     const { data, error } = await client().from('pay_month_lines').select('*').eq('clinic_id', clinicId).eq('year', year).eq('month', month);
     if (error) fail(error);
     return (data ?? []).map((r) => rowToDomain<PayMonthLine>(r));
+  },
+  async myPay(clinicId) {
+    const { data, error } = await client().rpc('list_my_pay', { p_clinic: clinicId });
+    if (error) fail(error);
+    type Raw = { year: number; month: number; therapist_id: string; therapist_name: string; plan_text: string | null; visit_counts: Record<string, unknown>; earnings: PayMonthLine['earnings']; adjustments: PayMonthLine['adjustments']; total_earnings_paise: number; total_deductions_paise: number; net_pay_paise: number; payments: { id: string; amount_paise: number; paid_date: string | null; method: PayMethod | null; reference: string | null }[] };
+    return ((data ?? []) as Raw[]).map((r) => ({
+      year: r.year,
+      month: r.month,
+      line: {
+        therapistId: r.therapist_id,
+        therapistName: r.therapist_name,
+        planText: r.plan_text,
+        visitCounts: r.visit_counts ?? {},
+        earnings: r.earnings ?? [],
+        adjustments: r.adjustments ?? [],
+        totalEarningsPaise: r.total_earnings_paise as Paise,
+        totalDeductionsPaise: r.total_deductions_paise as Paise,
+        netPayPaise: r.net_pay_paise as Paise,
+      },
+      payments: (r.payments ?? []).map((p) => ({ id: p.id, amountPaise: p.amount_paise as Paise, paidDate: p.paid_date, method: p.method, reference: p.reference })),
+    }));
   },
   async lock(clinicId, year, month, lines) {
     const { error } = await client().rpc('lock_pay_month', { p_clinic: clinicId, p_year: year, p_month: month, p_lines: lines });

@@ -20,6 +20,8 @@ export function isChromelessPrintRoute(pathname: string): boolean {
     pathname.endsWith('/print') ||
     pathname.endsWith('/slip') ||
     pathname === '/insights/trends-print' ||
+    pathname === '/insights/payslip-print' ||
+    pathname === '/my-pay' ||
     pathname.includes('/session-log/') ||
     pathname.includes('/insurer-packet/')
   );

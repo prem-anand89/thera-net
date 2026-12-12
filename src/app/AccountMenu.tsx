@@ -10,6 +10,7 @@ import { useInstallState } from '@/features/notifications/useInstallState';
 import { MyAccountSheet } from '@/features/me/MyAccountSheet';
 import { MyNotificationsSheet } from '@/features/me/MyNotificationsSheet';
 import { useMyTherapist } from '@/features/me/useMyTherapist';
+import { MyPayMenuItem } from '@/features/me/MyPayMenuItem';
 import { useMySchedule } from '@/features/me/useMySchedule';
 import { useClinic } from './clinicContext';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
@@ -239,6 +240,7 @@ export function AccountMenu({
                   </span>
                 </button>
               )}
+              {myTherapist && <MyPayMenuItem clinicId={clinicId} className={rowCls} iconClassName={rowIcon} onNavigate={closeMenu} />}
               <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setNotificationsOpen)}>
                 <IconBell className={rowIcon} />
                 Notifications

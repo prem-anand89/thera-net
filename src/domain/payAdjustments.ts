@@ -92,6 +92,14 @@ export interface PayMonthLine {
   netPayPaise: Paise;
 }
 
+/** One locked month of the signed-in therapist's own pay, as `list_my_pay` returns it. Payments are live; notes are not sent. */
+export interface MyPayMonth {
+  year: number;
+  month: number;
+  line: PayMonthLine;
+  payments: { id: string; amountPaise: Paise; paidDate: string | null; method: PayMethod | null; reference: string | null }[];
+}
+
 /** What the app sends to `lock_pay_month` for one therapist: the earnings only; the server adds the rest. */
 export interface LockLineInput {
   therapistId: UUID;

@@ -189,7 +189,7 @@ export interface TherapistPayRuleRepo {
   put(rule: TherapistPayRule): Promise<void>;
 }
 
-import type { LockLineInput, PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
+import type { LockLineInput, MyPayMonth, PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
 
 /** Month lock, adjustments and snapshots: server-only like the other pay data. */
 export interface PayMonthRepo {
@@ -199,6 +199,8 @@ export interface PayMonthRepo {
   lines(clinicId: UUID, year: number, month: number): Promise<PayMonthLine[]>;
   lock(clinicId: UUID, year: number, month: number, lines: LockLineInput[]): Promise<void>;
   unlock(clinicId: UUID, year: number, month: number, reason: string): Promise<void>;
+  /** The signed-in user's own locked months with their payments (`list_my_pay`; keyed to the login, never to an id). */
+  myPay(clinicId: UUID): Promise<MyPayMonth[]>;
 }
 
 export interface TherapistPayPaymentRepo {
