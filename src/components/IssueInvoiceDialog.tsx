@@ -513,7 +513,7 @@ export function IssueInvoiceDialog({
               {!combining && target.isPackage && ', all sessions of this package'}
             </p>
             {offering && (
-              <fieldset className="space-y-2 rounded-lg border border-[var(--border)] p-3" data-testid="bill-scope">
+              <fieldset className="min-w-0 space-y-2 rounded-lg border border-[var(--border)] p-3" data-testid="bill-scope">
                 <legend className="px-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">What to bill</legend>
                 <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
                   <input type="radio" name="bill-scope" className="mt-1" checked={scope === 'all'} onChange={() => setScope('all')} />
@@ -539,7 +539,7 @@ export function IssueInvoiceDialog({
                               disabled={r.id === target.visitId}
                               onChange={() => setUnticked((u) => toggle(u, r.id))}
                             />
-                            <span className="min-w-0 flex-1 truncate">
+                            <span className="min-w-0 flex-1 break-words">
                               {formatDateDMY(r.date)}
                               {r.label && <span className="text-[var(--muted)]"> · {r.label}</span>}
                               {r.id === target.visitId && <span className="text-[var(--muted)]"> · just saved</span>}
@@ -553,7 +553,7 @@ export function IssueInvoiceDialog({
                           <li key={r.id}>
                             <label className="flex min-h-9 items-center gap-2 text-sm">
                               <input type="checkbox" checked={olderPicked.has(r.id)} onChange={() => setOlderPicked((o) => toggle(o, r.id))} />
-                              <span className="min-w-0 flex-1 truncate">
+                              <span className="min-w-0 flex-1 break-words">
                                 {formatDateDMY(r.date)}
                                 {r.label && <span className="text-[var(--muted)]"> · {r.label}</span>}
                               </span>
