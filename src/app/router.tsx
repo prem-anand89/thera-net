@@ -52,6 +52,9 @@ const InsurerPacketPage = lazy(() =>
     default: m.InsurerPacketPage,
   }))
 );
+const PayslipPrintPage = lazy(() =>
+  import('@/features/reports/PayslipPrintPage').then((m) => ({ default: m.PayslipPrintPage }))
+);
 const MonthlyLedgerPrintPage = lazy(() =>
   import('@/features/reports/MonthlyLedgerPrintPage').then((m) => ({
     default: m.MonthlyLedgerPrintPage,
@@ -425,6 +428,17 @@ const trendsPrintRoute = createRoute({
   component: TrendsReviewPrintPage,
 });
 
+// Payslips for a locked month (one therapist, or every therapist with `therapistId` left out).
+const payslipPrintRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/insights/payslip-print',
+  validateSearch: (search: Record<string, unknown>): { year: number; month: number; therapistId?: string } => ({
+    ...monthlyPrintSearch(search),
+    ...(typeof search.therapistId === 'string' && search.therapistId ? { therapistId: search.therapistId } : {}),
+  }),
+  component: PayslipPrintPage,
+});
+
 const performancePrintRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/insights/performance-print',
@@ -670,6 +684,7 @@ const routeTree = rootRoute.addChildren([
   insurerPacketRoute,
   advanceReceiptPrintRoute,
   insightsPrintRoute,
+  payslipPrintRoute,
   trendsPrintRoute,
   performancePrintRoute,
   reportsRedirectRoute,

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, therapistPayService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
@@ -11,8 +12,10 @@ import { PayPlanSheet } from './PayPlanSheet';
 import { useInFlight } from './useInFlight';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
 import { PayPaymentForm } from './PayPaymentForm';
+import { payRegisterCsv } from '@/domain/payRegister';
+import { downloadFile } from '@/lib/pdfShare';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
-import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
+import { clinicCurrencyCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { askConfirm } from '@/lib/notify';
 import { ErrorNote, inputCls, SectionCard } from '@/components/ui';
 
@@ -103,6 +106,27 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
     }
   }
 
+  function downloadRegister() {
+    const csv = payRegisterCsv({
+      year: month.year,
+      month: month.month,
+      currency: clinicCurrencyCode(clinic),
+      locked,
+      rows: (rows ?? []).map((r) => ({
+        name: r.name,
+        planText: null,
+        visits: r.visits,
+        netRevenuePaise: r.netRevenuePaise ?? null,
+        earningsPaise: r.totalPaise + r.deductionsPaise,
+        deductionsPaise: r.deductionsPaise,
+        netPayPaise: r.totalPaise,
+        paidPaise: r.paidPaise,
+        duePaise: r.duePaise,
+      })),
+    });
+    downloadFile(new File([csv], `pay-register-${month.year}-${String(month.month).padStart(2, '0')}.csv`, { type: 'text/csv' }));
+  }
+
   return (
     <SectionCard title={`Therapist pay — ${monthName(month.month)} ${month.year}`}>
       <p className="text-sm text-[var(--muted)]">
@@ -111,6 +135,20 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       {loaded?.error && <ErrorNote message={loaded.error} />}
       <ErrorNote message={actionError} />
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}
+      {rows && rows.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-4">
+          {locked ? (
+            <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month }} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline">
+              Payslips (PDF)
+            </Link>
+          ) : (
+            <span className="text-xs text-[var(--muted)]">Lock the month to make payslips</span>
+          )}
+          <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={downloadRegister}>
+            Pay register (CSV){locked ? '' : ' — provisional'}
+          </button>
+        </div>
+      )}
       {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {
@@ -199,6 +237,11 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                       <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setAdding(adding === r.therapistId ? null : r.therapistId)}>
                         + Bonus or deduction
                       </button>
+                    )}
+                    {locked && (
+                      <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month, therapistId: r.therapistId }} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline">
+                        Payslip
+                      </Link>
                     )}
                     <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(r.therapistId)}>
                       Pay plan

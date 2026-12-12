@@ -185,7 +185,7 @@ Sports session commits to the same `main`, so those commits are left out of push
    - one price column plus tags;
    - the per-place tick and price on the form;
    - **per-place package prices**: a package may now have a Home price, since a package stays in its place.
-6. **Payslips and My pay:** the payslip print page; the "all payslips" print, which skips empty therapists;
+6. **Payslips and My pay** (6a built 2026-12-12: payslip page, all-payslips print, pay register CSV; 6b My pay + `list_my_pay` still to do): the payslip print page; the "all payslips" print, which skips empty therapists;
    `list_my_pay`; and My pay. Payments are read live (Gemini points 1 and 5).
 
 ## What is left for the HR module after this plan
