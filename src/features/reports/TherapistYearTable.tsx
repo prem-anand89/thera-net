@@ -5,6 +5,7 @@ import { formatAmount, type Paise } from '@/domain/money';
 import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { toFriendlyMessage } from '@/lib/errors';
 import { ErrorNote } from '@/components/ui';
+import { LockMark } from './LockMark';
 
 const money = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
 
@@ -14,9 +15,9 @@ export function TherapistYearTable({ months, onOpen }: { months: FyMonth[]; onOp
   const key = months.map((m) => `${m.year}-${m.month}`).join();
   const data = useLiveQuery(
     () =>
-      payoutsYearService.therapistYear(clinic.id, months).then(
-        (people) => ({ people, error: null as string | null }),
-        (e: unknown) => ({ people: [], error: toFriendlyMessage(e) })
+      Promise.all([payoutsYearService.therapistYear(clinic.id, months), payoutsYearService.lockedMonths(clinic.id, months)]).then(
+        ([people, locked]) => ({ people, locked, error: null as string | null }),
+        (e: unknown) => ({ people: [], locked: [] as boolean[], error: toFriendlyMessage(e) })
       ),
     [clinic.id, key]
   );
@@ -25,7 +26,31 @@ export function TherapistYearTable({ months, onOpen }: { months: FyMonth[]; onOp
   return (
     <div className="space-y-2">
       <ErrorNote message={data.error} />
-      <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+      <ul className="space-y-2 sm:hidden" aria-label="Therapists">
+        {data.people.map((p) => (
+          <li key={p.therapistId} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+            <p className="flex items-baseline justify-between gap-2 font-semibold text-[var(--ink)]">
+              <span>{p.name}</span>
+              <span className="font-num text-sm">{money(p.earnedPaise)} <span className="font-normal text-[var(--muted)]">year to date</span></span>
+            </p>
+            <ul className="mt-1">
+              {months.map((m, i) => {
+                const c = p.cells[i];
+                if (!c) return null;
+                return (
+                  <li key={`${m.year}-${m.month}`}>
+                    <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 border-t border-[var(--border)] text-left text-sm" onClick={() => onOpen(m)}>
+                      <span className="text-[var(--teal)]">{monthName(m.month).slice(0, 3)} {m.year}{data.locked[i] && <LockMark />}</span>
+                      <span className={`font-num ${c.openPaise > 0 ? 'font-semibold text-[var(--rust)]' : ''}`}>{money(c.earnedPaise)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] sm:block">
         <table className="w-full min-w-[40rem] text-sm">
           <thead>
             <tr className="bg-[var(--paper)] text-xs text-[var(--muted)]">
@@ -33,6 +58,7 @@ export function TherapistYearTable({ months, onOpen }: { months: FyMonth[]; onOp
               {months.map((m) => (
                 <th key={`${m.year}-${m.month}`} scope="col" className="px-2 py-2 text-right">
                   <button type="button" className="text-[var(--teal)] hover:underline" onClick={() => onOpen(m)}>{monthName(m.month).slice(0, 3)}</button>
+                  {data.locked[months.indexOf(m)] && <span className="ml-1 text-[10px] font-semibold uppercase text-[var(--muted)]" title="Pay locked" aria-label="locked">🔒</span>}
                 </th>
               ))}
               <th scope="col" className="px-3 py-2 text-right">Year to date</th>

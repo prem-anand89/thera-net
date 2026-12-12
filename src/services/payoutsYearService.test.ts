@@ -7,6 +7,10 @@ const deps = {
   dashboardService: { monthlyCollection: async () => ({ settlementVisits: [] }) },
   settlementService: { totalReceived: async (_c: string, _y: number, m: number) => (m === 11 ? 60000 : 40000) },
   therapistPayService: {
+    monthStatus: async (_c: string, _y: number, m: number) => {
+      if (m === 12) throw new Error('offline');
+      return m === 10 ? { status: 'locked' } : { status: 'open' };
+    },
     earnings: async (_c: string, _y: number, m: number) =>
       m === 11
         ? [
@@ -33,5 +37,10 @@ describe('payoutsYearService', () => {
     expect(people[0].cells[0]).toEqual({ earnedPaise: 3000000, paidPaise: 3000000, openPaise: 0 });
     expect(people[0].cells[1]).toEqual({ earnedPaise: 3476000, paidPaise: 0, openPaise: 3476000 });
     expect(people[0].earnedPaise).toBe(6476000);
+  });
+
+  it('marks the months whose pay is locked, and counts an unreadable month as open', async () => {
+    const locked = await svc.lockedMonths('c1', [...months, { year: 2026, month: 12 }]);
+    expect(locked).toEqual([true, false, false]);
   });
 });

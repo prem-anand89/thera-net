@@ -64,6 +64,19 @@ export function createPayoutsYearService(deps: Deps) {
       );
     },
 
+    /** Which of the months have their therapist pay locked (a month that cannot be read counts as open). */
+    async lockedMonths(clinicId: UUID, months: FyMonth[]): Promise<boolean[]> {
+      return Promise.all(
+        months.map(async (m) => {
+          try {
+            return (await deps.therapistPayService.monthStatus(clinicId, m.year, m.month))?.status === 'locked';
+          } catch {
+            return false;
+          }
+        })
+      );
+    },
+
     async therapistYear(clinicId: UUID, months: FyMonth[]): Promise<TherapistYearPerson[]> {
       const perMonth = await Promise.all(months.map((m) => deps.therapistPayService.earnings(clinicId, m.year, m.month)));
       const people = new Map<UUID, TherapistYearPerson>();

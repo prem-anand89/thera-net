@@ -7,6 +7,7 @@ let perms = { canViewTeamPay: true, canViewPayouts: true };
 let clinic: Record<string, unknown> = { id: 'c1', fyStartMonth: 4, hasPartner: true, partnerHospitalName: 'Holistic', clinicSplitPct: 80, taxPct: 0, tdsBasis: 'gross_bill', careLocations: ['clinic'] };
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => undefined }));
 vi.mock('./PartnerSettlement', () => ({ PartnerSettlementPanel: () => <div>partner panel</div> }));
 vi.mock('./PayoutsOverview', () => ({
   PayoutsOverview: ({ onOpen }: { onOpen: (m: { year: number; month: number }, s: 'partner' | 'therapists') => void }) => (

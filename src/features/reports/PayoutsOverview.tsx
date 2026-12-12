@@ -7,6 +7,7 @@ import { clinicShareLabels } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { ErrorNote, SectionCard } from '@/components/ui';
 import { clinicToday } from '@/domain/clinicRegion';
+import { LockMark } from './LockMark';
 import type { PartnerYearMonth, TherapistYearPerson } from '@/services/payoutsYearService';
 
 const money = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
@@ -39,10 +40,11 @@ export function PayoutsOverview({
   const labels = clinicShareLabels(clinic);
   const key = months.map((m) => `${m.year}-${m.month}`).join();
   const data = useLiveQuery(async () => {
-    const out: { partner: PartnerYearMonth[] | null; people: TherapistYearPerson[] | null; error: string | null } = { partner: null, people: null, error: null };
+    const out: { partner: PartnerYearMonth[] | null; people: TherapistYearPerson[] | null; locked: boolean[]; error: string | null } = { partner: null, people: null, locked: [], error: null };
     try {
       if (showPartner) out.partner = await payoutsYearService.partnerYear(clinic.id, months, Boolean(clinic.partnerCollects));
       out.people = await payoutsYearService.therapistYear(clinic.id, months);
+      out.locked = await payoutsYearService.lockedMonths(clinic.id, months);
     } catch (e) {
       out.error = toFriendlyMessage(e);
     }
@@ -123,7 +125,33 @@ export function PayoutsOverview({
           )}
         </SectionCard>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+      <ul className="space-y-2 sm:hidden" aria-label="Months">
+        {[...months].reverse().map((m) => {
+          const i = months.indexOf(m);
+          const running = same(m, current);
+          const pm = partner?.[i];
+          const t = therapistMonth(i);
+          return (
+            <li key={`${m.year}-${m.month}`} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+              <button type="button" className="flex min-h-11 w-full items-center text-left font-semibold text-[var(--teal)]" onClick={() => onOpen(m, showPartner ? 'partner' : 'therapists')}>
+                {short(m)}
+                {data.locked[i] && <LockMark />}
+              </button>
+              {showPartner && (
+                <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
+                  <span className="text-[var(--muted)]">{labels.partner}: {pm ? `${money(pm.duePaise)} · paid ${money(pm.receivedPaise)}` : '—'}</span>
+                  {pm && <Status open={pm.openPaise} running={running} owe={pm.clinicPays ? 'to pay' : 'to receive'} />}
+                </div>
+              )}
+              <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
+                <span className="text-[var(--muted)]">Therapists: {t.earned || t.paid ? `${money(t.earned)} · paid ${money(t.paid)}` : '—'}</span>
+                {(t.earned || t.paid) && <Status open={t.open} running={running} />}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="hidden overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] sm:block">
         <table className="w-full min-w-[40rem] text-sm">
           <thead>
             <tr className="bg-[var(--paper)] text-xs text-[var(--muted)]">
@@ -148,6 +176,7 @@ export function PayoutsOverview({
                 <tr key={`${m.year}-${m.month}`} className="border-t border-[var(--border)]">
                   <th scope="row" className="px-3 py-2 text-left font-semibold">
                     <button type="button" className="text-[var(--teal)] hover:underline" onClick={() => onOpen(m, showPartner ? 'partner' : 'therapists')}>{short(m)}</button>
+                    {data.locked[i] && <LockMark />}
                   </th>
                   {showPartner && (
                     <>

@@ -1,4 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '@/lib/db';
+import { syncStatus } from '@/sync/status';
+import { syncFreshnessCaption } from '@/domain/syncCopy';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
@@ -22,6 +26,10 @@ export function PayoutsPage() {
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   const showPartner = partnerSplit && canViewPayouts;
+  // Partner and pay figures are worked out from this device's visits, so say how fresh they are.
+  const syncSnapshot = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
+  const unsyncedVisits = useLiveQuery(() => db.outbox.filter((e) => e.table === 'visits').count(), []) ?? 0;
+  const syncCaption = syncFreshnessCaption(unsyncedVisits, 'visits', syncSnapshot.lastSyncAt);
   const [section, setSection] = useState<PayoutsSection>('overview');
   const [therapistView, setTherapistView] = useState<'month' | 'year'>('month');
   // "Now" is the clinic's date (its time zone), not the device clock.
@@ -77,6 +85,7 @@ export function PayoutsPage() {
           <p className="text-xs text-[var(--muted)]">
             {monthName(selected.month)} {selected.year}
           </p>
+          {syncCaption && <p className="text-xs text-[var(--muted)]" data-testid="payouts-sync-caption">{syncCaption}</p>}
         </div>
         <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <select className={chipSelect} style={chevron} aria-label="Fiscal year" value={fyStartYear} onChange={(e) => changeFy(Number(e.target.value))}>
