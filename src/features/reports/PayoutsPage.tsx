@@ -109,11 +109,13 @@ export function PayoutsPage() {
         ))}
       </nav>
       {active === 'overview' && <PayoutsOverview months={elapsed} showPartner={showPartner} onOpen={open} />}
-      {active === 'partner' && <PartnerSettlementPanel
+      {active === 'partner' && (
+        <PartnerSettlementPanel
           month={selected}
           earlierMonths={elapsed.filter((m) => m.year < selected.year || (m.year === selected.year && m.month < selected.month))}
           onOpenMonth={(m) => open(m, 'partner')}
-        />}
+        />
+      )}
       {active === 'therapists' && (
         <div className="space-y-3">
           <div className="flex w-fit gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">

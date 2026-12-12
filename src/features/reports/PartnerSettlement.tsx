@@ -62,51 +62,51 @@ export function PartnerSettlementPanel({
   if (!partnerSplit) return null;
   return (
     <div className="space-y-4">
-    <SettlementCard
-      clinicId={clinic.id}
-      month={month}
-      balance={
-        report && collection
-          ? settlementBalance({
-              partnerCollects: Boolean(clinic.partnerCollects),
-              totalPartnerSharePaise: report.total.partnerSharePaise,
-              totalPostTaxPaise: report.total.postTaxPaise,
-              visits: collection.settlementVisits,
-            })
-          : null
-      }
-      partnerCollects={Boolean(clinic.partnerCollects)}
-      partnerCollectedPaise={collection?.partnerCollectedPaise ?? 0}
-      partnerCollectedVisits={collection?.partnerCollectedVisitCount ?? 0}
-      byPlace={
-        partnerByPlace?.map((p) => ({
-          label: DEPARTMENT_LABELS[p.place],
-          partnerSharePaise: p.partnerSharePaise,
-          cut: partnerCutLabel(clinic, p.place),
-        })) ?? null
-      }
-      labels={labels}
-      showPostTax={showPostTax}
-    />
-    {earlier && earlier.length > 0 && onOpenMonth && (
-      <SectionCard title="Earlier months with a balance">
-        <ul data-testid="settlement-earlier" className="divide-y divide-[var(--border)] text-sm">
-          {earlier.map((m) => (
-            <li key={`${m.year}-${m.month}`} className="flex items-center justify-between gap-3 py-2">
-              <span className="text-[var(--ink)]">
-                {monthName(m.month)} {m.year}
-                <span className="ml-2 text-[var(--muted)]">
-                  {m.clinicPays ? 'still to pay' : 'still to receive'} <span className="font-num text-[var(--rust)]">{formatAmount(m.openPaise as Paise)}</span>
+      <SettlementCard
+        clinicId={clinic.id}
+        month={month}
+        balance={
+          report && collection
+            ? settlementBalance({
+                partnerCollects: Boolean(clinic.partnerCollects),
+                totalPartnerSharePaise: report.total.partnerSharePaise,
+                totalPostTaxPaise: report.total.postTaxPaise,
+                visits: collection.settlementVisits,
+              })
+            : null
+        }
+        partnerCollects={Boolean(clinic.partnerCollects)}
+        partnerCollectedPaise={collection?.partnerCollectedPaise ?? 0}
+        partnerCollectedVisits={collection?.partnerCollectedVisitCount ?? 0}
+        byPlace={
+          partnerByPlace?.map((p) => ({
+            label: DEPARTMENT_LABELS[p.place],
+            partnerSharePaise: p.partnerSharePaise,
+            cut: partnerCutLabel(clinic, p.place),
+          })) ?? null
+        }
+        labels={labels}
+        showPostTax={showPostTax}
+      />
+      {earlier && earlier.length > 0 && onOpenMonth && (
+        <SectionCard title="Earlier months with a balance">
+          <ul data-testid="settlement-earlier" className="divide-y divide-[var(--border)] text-sm">
+            {earlier.map((m) => (
+              <li key={`${m.year}-${m.month}`} className="flex items-center justify-between gap-3 py-2">
+                <span className="text-[var(--ink)]">
+                  {monthName(m.month)} {m.year}
+                  <span className="ml-2 text-[var(--muted)]">
+                    {m.clinicPays ? 'still to pay' : 'still to receive'} <span className="font-num text-[var(--rust)]">{formatAmount(m.openPaise as Paise)}</span>
+                  </span>
                 </span>
-              </span>
-              <button type="button" className="min-h-11 px-2 text-sm font-medium text-[var(--teal)] hover:underline" onClick={() => onOpenMonth(m)}>
-                Open
-              </button>
-            </li>
-          ))}
-        </ul>
-      </SectionCard>
-    )}
+                <button type="button" className="min-h-11 px-2 text-sm font-medium text-[var(--teal)] hover:underline" onClick={() => onOpenMonth(m)}>
+                  Open
+                </button>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
     </div>
   );
 }
@@ -178,12 +178,13 @@ function SettlementCard({
     if (!ok) return;
     try {
       await settlementService.deletePayment(p.id);
+      if (editing?.id === p.id) setEditing(null);
     } catch (e) {
       setError(toFriendlyMessage(e));
     }
   }
   // What is still open in either direction (positive = still to pay out, or still to receive).
-  const openPaise = balance ? balance.duePaise - totalReceivedPaise : null;
+  const openPaise = payments && balance ? balance.duePaise - totalReceivedPaise : null;
   const [prefill, setPrefill] = useState<{ amountPaise: Paise; date: string } | null>(null);
   const today = clinicToday(useClinic());
 
