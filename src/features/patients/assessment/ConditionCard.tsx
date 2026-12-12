@@ -62,9 +62,16 @@ export function ConditionCard({
   const [leavingPending, setLeavingPending] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
   const pathway = payload.pathway;
+  // The open note joins the episode (as for the gates), so a phase check started, a questionnaire filled or a hop test
+  // typed today clears its reminder and shows on the timeline.
+  const withLive = useMemo<EpisodeNote[]>(
+    () => [...episode, { note: { id: 'live', updatedAt: today, assessmentPayload: payload as unknown as Record<string, unknown> }, date: today }],
+    [episode, payload, today]
+  );
+  // Not on a signed note: it cannot see what later notes did, so its "due" lines would be stale.
   const due = useMemo(
-    () => (pathway ? pathwayReminders({ pathway, episode, today }) : []),
-    [pathway, episode, today]
+    () => (pathway && !readOnly ? pathwayReminders({ pathway, episode: withLive, today }) : []),
+    [pathway, readOnly, withLive, today]
   );
   if (!isAclPathwayEnabled() || !pathway) return null;
 
@@ -241,7 +248,7 @@ export function ConditionCard({
         </p>
       )}
       {due.length > 0 && (
-        <DueLines due={due} today={today} readOnly={readOnly} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
+        <DueLines due={due} today={today} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
       )}
       <div className="mt-2">
         <Button type="button" data-testid="open-timeline" onClick={() => setShowTimeline(true)} className="inline-flex min-h-11 items-center text-label font-semibold text-[var(--teal-strong)] underline">
@@ -251,7 +258,7 @@ export function ConditionCard({
       {showTimeline && (
         <TimelineSheet
           pathway={pathway}
-          episode={episode}
+          episode={withLive}
           today={today}
           readOnly={readOnly}
           onChangePathway={(next) => onChange((prev) => (prev.pathway ? { ...prev, pathway: { ...prev.pathway, milestones: next.milestones ?? [] } } : prev))}
@@ -363,26 +370,34 @@ export function ConditionCard({
   );
 }
 
+const SOON_DAYS = 7;
+
 /** What is due on the pathway, as amber lines, with a one-tap way to set the patient's follow-up for the soonest one. */
-function DueLines({ due, today, readOnly, followUpOn, onSuggestFollowUp }: {
+function DueLines({ due, today, followUpOn, onSuggestFollowUp }: {
   due: PathwayReminder[];
   today: string;
-  readOnly: boolean;
   followUpOn?: string | null;
   onSuggestFollowUp?: (s: { on: string; note: string }) => void;
 }) {
   const suggestion = suggestedFollowUp(due, today);
   // A follow-up already set on or before the suggested date covers it; never offer to push it later.
   const covered = Boolean(suggestion && followUpOn && followUpOn >= today && followUpOn <= suggestion.on);
+  // Amber only for what is overdue or due within a week; later items are listed quietly as what comes next.
+  const soon = (r: PathwayReminder) => daysUntil(r, today) <= SOON_DAYS;
+  const anySoon = due.some(soon);
   return (
-    <div data-testid="condition-due" className="mt-2 space-y-1 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]">
+    <div data-testid="condition-due" className={`mt-2 space-y-1 rounded-lg px-3 py-2 text-sm ${anySoon ? 'bg-[var(--amber-light)]' : 'bg-[var(--teal-mist)]'}`}>
       {due.map((r) => {
         const n = daysUntil(r, today);
         const when = n < 0 ? `${-n} day${n === -1 ? '' : 's'} overdue` : n === 0 ? 'today' : `in ${n} day${n === 1 ? '' : 's'}`;
-        return <p key={`${r.kind}-${r.label}`}>{r.label} · {when} ({formatDateDMY(r.dueOn)})</p>;
+        return (
+          <p key={`${r.kind}-${r.label}`} data-soon={soon(r) ? 'true' : undefined} className={soon(r) ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}>
+            {soon(r) ? r.label : `Next: ${r.label.replace(/ due\b/, '')}`} · {when} ({formatDateDMY(r.dueOn)})
+          </p>
+        );
       })}
       {suggestion && covered && <p className="text-[var(--muted)]">Follow-up already set for {formatDateDMY(followUpOn!)}.</p>}
-      {suggestion && !covered && !readOnly && onSuggestFollowUp && (
+      {suggestion && !covered && onSuggestFollowUp && (
         <Button type="button" data-testid="suggest-follow-up" onClick={() => onSuggestFollowUp(suggestion)} className="min-h-11 font-semibold text-[var(--teal-strong)] underline">
           Set follow-up for {formatDateDMY(suggestion.on)}
         </Button>

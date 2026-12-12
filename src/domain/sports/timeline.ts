@@ -113,14 +113,16 @@ export function timeInPhases(pathway: PathwayRecord, today: string): { spans: Ph
     .map((x) => x.e);
   const firstFrom = (pathway.confirmations ?? []).find((c) => c.toPhase !== undefined && c.toPhase !== c.phase)?.phase;
   const joined = events.find((e) => e.type === 'joined');
-  const start = [parseSurgeryDate(pathway.surgeryDate)?.date, joined?.date, pathway.attachedAt?.slice(0, 10)]
-    .filter((d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d))
-    .sort()[0] ?? today;
+  // A patient who joined mid-rehab is counted from the join date only (the time before it was at another clinic).
+  const start = (joined?.date && /^\d{4}-\d{2}-\d{2}$/.test(joined.date) ? joined.date : undefined)
+    ?? [parseSurgeryDate(pathway.surgeryDate)?.date, pathway.attachedAt?.slice(0, 10)]
+      .filter((d): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()[0] ?? today;
   const lastDated = events.map((e) => e.date).sort().at(-1);
   const end = ENDED.has(pathway.status) && lastDated && lastDated >= start ? lastDated : today;
 
   const spans: PhaseSpan[] = [];
-  let phase: PhaseNumber = moves.length ? (firstFrom ?? ((moves[0]!.phase ?? pathway.phase) as PhaseNumber)) : pathway.phase;
+  let phase: PhaseNumber = joined?.phase ?? (moves.length ? (firstFrom ?? ((moves[0]!.phase ?? pathway.phase) as PhaseNumber)) : pathway.phase);
   let from = start;
   const close = (to: string, next?: PhaseNumber) => {
     const days = Math.max(0, daysBetween(from, to) ?? 0);

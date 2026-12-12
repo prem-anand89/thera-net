@@ -94,7 +94,9 @@ describe('timeInPhases', () => {
   it('a patient who joined mid-rehab starts at the join date, not before', () => {
     const p = base({ surgeryDate: '2026-01-05', events: [{ type: 'joined', date: '2026-06-01', phase: 3 }] });
     const r = timeInPhases(p, '2026-06-29');
-    expect(r.spans[0]).toMatchObject({ phase: 3, from: '2026-01-05' });
+    expect(r.spans).toEqual([{ phase: 3, from: '2026-06-01', to: '2026-06-29', days: 28, current: true }]);
+    const moved = timeInPhases({ ...p, events: [...p.events!, { type: 'phase_confirmed', date: '2026-06-15', phase: 4 }] }, '2026-06-29');
+    expect(moved.daysByPhase).toEqual({ 3: 14, 4: 14 });
   });
 });
 

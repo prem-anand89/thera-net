@@ -301,20 +301,27 @@ describe('ConditionCard due lines', () => {
     const got: { on: string; note: string }[] = [];
     render(<Due onSuggest={(s) => got.push(s)} />);
     const box = screen.getByTestId('condition-due');
-    expect(within(box).getByText(/Phase check due/)).toBeTruthy();
+    expect(within(box).getByText(/KOOS due \(6 months\) · 30 days overdue/)).toBeTruthy();
+    expect(within(box).getByText(/Next: Phase check · in 19 days/)).toBeTruthy();
     fireEvent.click(screen.getByTestId('suggest-follow-up'));
     expect(got).toHaveLength(1);
     expect(got[0]!.on >= '2026-12-10').toBe(true);
     expect(got[0]!.note.startsWith('ACL rehab:')).toBe(true);
   });
 
-  it('does not offer a later follow-up over one already set sooner, and not when read-only', () => {
+  it('does not offer a later follow-up over one already set sooner; a signed note shows no due lines', () => {
     const { unmount } = render(<Due followUpOn="2026-12-10" onSuggest={() => {}} />);
     expect(screen.queryByTestId('suggest-follow-up')).toBeNull();
     expect(screen.getByText(/Follow-up already set/)).toBeTruthy();
     unmount();
     render(<Due readOnly onSuggest={() => {}} />);
-    expect(screen.queryByTestId('suggest-follow-up')).toBeNull();
-    expect(screen.getByTestId('condition-due')).toBeTruthy();
+    expect(screen.queryByTestId('condition-due')).toBeNull();
+  });
+
+  it('a phase check started on the open note clears "Phase check due"', () => {
+    const p = payloadWith(record(), true);
+    render(<ConditionCard payload={p} onChange={() => {}} readOnly={false} today="2026-12-10" by="AK" />);
+    expect(screen.queryByText(/Phase check due/)).toBeNull();
+    expect(screen.getByText(/Next: Phase check · in 28 days/)).toBeTruthy();
   });
 });

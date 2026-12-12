@@ -38,6 +38,7 @@ const WEEK_LABEL: Record<number, string> = { 0: 'before surgery', 13: '3 months'
 /** A result this many days before its slot still counts for it (filled at the visit just before). */
 const EARLY_DAYS = 14;
 const PRE_OP_EARLY_DAYS = 90;
+const STALE_DAYS = 91;
 
 const addDays = (iso: string, n: number): string => {
   const d = new Date(`${iso}T00:00:00Z`);
@@ -82,7 +83,8 @@ function questionnaireReminders(p: PathwayRecord, episode: readonly EpisodeNote[
   for (const s of QUESTIONNAIRE_SCHEDULE) {
     const passed = s.weeks.map((w) => ({ w, on: addDays(surgery, w * 7) })).filter((x) => x.on <= today);
     const slot = passed.at(-1);
-    if (!slot) continue;
+    // A slot missed by more than a quarter is dropped (the next slot, or the end of the schedule, has taken over).
+    if (!slot || addDays(slot.on, STALE_DAYS) < today) continue;
     const from = addDays(slot.on, -(slot.w === 0 ? PRE_OP_EARLY_DAYS : EARLY_DAYS));
     const done = readingsOf(episode, s.id).some((r) => typeof r.value === 'number' && r.date >= from);
     if (!done) out.push({ kind: 'questionnaire', dueOn: slot.on, label: `${s.name} due (${WEEK_LABEL[slot.w]})` });

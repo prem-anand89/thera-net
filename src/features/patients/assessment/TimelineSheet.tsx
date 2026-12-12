@@ -120,7 +120,7 @@ export function TimelineSheet({ pathway, episode, today, readOnly, onChangePathw
               </label>
               <label className="block text-xs text-[var(--muted)]">
                 Note (optional)
-                <input aria-label="Milestone note" value={note} onChange={(e) => setNote(e.target.value)} className={`${assessmentInputCls} !min-h-11`} />
+                <input aria-label="Milestone note" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} className={`${assessmentInputCls} !min-h-11`} />
               </label>
               {early && <p data-testid="milestone-early" className="text-sm text-[var(--amber-strong)]">{early} This is only a note; criteria decide.</p>}
               {error && <p role="alert" className="text-xs text-[var(--rust-text)]">{error}</p>}

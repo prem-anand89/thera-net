@@ -78,6 +78,12 @@ describe('questionnaires due', () => {
     expect(kinds(at(base(), '2026-09-05', e)).filter((k) => k.includes('KOOS'))).toEqual(['questionnaire:KOOS due (6 months)']);
   });
 
+  it('a slot missed by more than 13 weeks is dropped', () => {
+    // 12 months = 1 Mar 2027; still shown 12 weeks later, gone after 13
+    expect(at(base(), '2027-05-20').some((x) => x.label === 'KOOS due (12 months)')).toBe(true);
+    expect(at(base(), '2027-06-05').some((x) => x.kind === 'questionnaire')).toBe(false);
+  });
+
   it('needs a surgery date; none before the first slot', () => {
     expect(at(base({ surgeryDate: undefined }), '2026-09-05').some((x) => x.kind === 'questionnaire')).toBe(false);
     expect(at(base({ phase: 1 }), '2026-02-20').some((x) => x.label.includes('ACL-RSI'))).toBe(false);
