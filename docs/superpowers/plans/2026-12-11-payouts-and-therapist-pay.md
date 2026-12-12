@@ -181,7 +181,7 @@ Sports session commits to the same `main`, so those commits are left out of push
    - The year view reads snapshots.
 4. **Partner settlement redesign** (built 2026-12-12) from the Partner board: the net revenue column, "Pay the balance", earlier months,
    and editing or removing a payment.
-5. **Services list and form:**
+5. **Services list and form** (built 2026-12-12; the year tables' lock marks, "as of last sync" and phone cards are built too):
    - one price column plus tags;
    - the per-place tick and price on the form;
    - **per-place package prices**: a package may now have a Home price, since a package stays in its place.
