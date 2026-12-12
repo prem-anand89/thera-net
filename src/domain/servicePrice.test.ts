@@ -31,7 +31,7 @@ describe('priceAt', () => {
 describe('placePricesLine', () => {
   it('lists only the places with a price of their own', () => {
     const labels = { home: 'Home', ward: 'IP' };
-    expect(placePricesLine({ sessionCount: 1 }, labels)).toBe('');
+    expect(placePricesLine({}, labels)).toBe('');
     expect(placePricesLine({ homePricePaise: 120000, wardPricePaise: 0 }, labels)).toMatch(/^Home .*1,200 · IP free$/);
   });
 });
