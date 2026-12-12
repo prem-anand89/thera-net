@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/Button';
 import { clinicToday } from '@/domain/clinicRegion';
 import type { AssessmentPayloadV14, TestRowV14 } from '@/domain/assessment/payload';
 import { phaseDef } from '@/domain/sports/aclTemplate';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
-import { phaseBattery } from '@/domain/sports/batteryPlan';
+import { lsiTargetFor, phaseBattery } from '@/domain/sports/batteryPlan';
 import { summariseReading } from '@/domain/sports/derive';
 import { weightsOf, type EpisodeNote } from '@/domain/sports/episode';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
@@ -15,10 +16,12 @@ import {
   BATTERY_GROUPS, libraryEntry, searchLibrary, testName, TEST_LIBRARY, type TestLibraryEntry,
 } from '@/domain/sports/testLibrary';
 import { isExternalRow } from '@/domain/sports/join';
+import { runnerQueue, type RunnerTest } from '@/domain/sports/runner';
 import type { Side } from '@/domain/sports/types';
 import { assessmentInputCls, Block, revealChipCls } from './AssessmentControls';
 import { useUndoRemove } from './AssessmentRefinements';
 import { rowHasData, TestRow } from './TestRow';
+import { TestRunner } from './TestRunner';
 import { usePathwayStatus } from './usePathwayStatus';
 
 const MEASURED_BY_KEY = 'theranet:battery-measured-by';
@@ -119,6 +122,8 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
   const [drafts, setDrafts] = useState<Record<string, TestRowV14>>({});
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
+  /** The full-screen Test runner: null when closed, else which run (normal or fatigued re-tests). */
+  const [runner, setRunner] = useState<{ fatigued: boolean } | null>(null);
 
   const weights = useMemo(() => weightsOf([...episode]), [episode]);
   const weightKg = noteWeight(payload);
@@ -243,6 +248,27 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
     setOpened((o) => [...o, ...ids.map((id) => rowKey(id)).filter((k) => !o.includes(k))]);
   }
 
+  const runQueue = useMemo(
+    () => (pathway ? runnerQueue(pathway.kind, pathway.phase, { fatigued: runner?.fatigued === true }) : []),
+    [pathway, runner?.fatigued],
+  );
+  const hasPhaseRun = useMemo(() => (pathway ? runnerQueue(pathway.kind, pathway.phase).length > 0 : false), [pathway]);
+  const hasFatiguedRun = useMemo(() => (pathway ? runnerQueue(pathway.kind, pathway.phase, { fatigued: true }).length > 0 : false), [pathway]);
+
+  function runnerRow(t: RunnerTest): TestRowV14 {
+    const k = rowKey(t.measureId, t.fatigued);
+    const e = libraryEntry(t.measureId)!;
+    return stored.find((r) => keyOf(r) === k) ?? drafts[k] ?? { ...blank(e), ...(t.fatigued ? { fatigued: true } : {}) };
+  }
+
+  function runnerOpenElsewhere(t: RunnerTest) {
+    setRunner(null);
+    const e = libraryEntry(t.measureId);
+    if (!e) return;
+    if (e.linkedCard) jumpTo(e.linkedCard);
+    openRow(t.measureId, t.fatigued);
+  }
+
   const results = searching ? searchLibrary(query) : [];
 
   function linkedLine(measureId: string) {
@@ -347,6 +373,31 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
         </div>
       )}
 
+      {pathway && !readOnly && (hasPhaseRun || hasFatiguedRun) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPhaseRun && (
+            <Button
+              type="button"
+              data-testid="battery-run-tests"
+              onClick={() => setRunner({ fatigued: false })}
+              className="inline-flex min-h-11 items-center rounded-lg bg-[var(--teal-mid)] px-4 text-label font-semibold text-white"
+            >
+              Run phase tests
+            </Button>
+          )}
+          {hasFatiguedRun && (
+            <Button
+              type="button"
+              data-testid="battery-run-fatigued"
+              onClick={() => setRunner({ fatigued: true })}
+              className="inline-flex min-h-11 items-center rounded-lg border border-[var(--teal-mid)] px-4 text-label font-medium text-[var(--teal-mid)]"
+            >
+              Run fatigued re-tests
+            </Button>
+          )}
+        </div>
+      )}
+
       {linkedIds.length > 0 && <ul className="space-y-1">{linkedIds.map(linkedLine)}</ul>}
 
       {usedGroups.map((g) => (
@@ -419,6 +470,20 @@ function BatteryBlockInner({ payload, onChange, readOnly, episode = [], today, o
             </div>
           )}
         </div>
+      )}
+      {runner && pathway && createPortal(
+        <TestRunner
+          queue={runQueue}
+          involved={involved}
+          onChooseSide={chooseSide}
+          rowFor={runnerRow}
+          onChangeRow={(t, next) => changeRow(rowKey(t.measureId, t.fatigued), next)}
+          targetText={(t) => lsiTargetFor(pathway.kind, pathway.phase, t.measureId, t.fatigued, pathway.lsiTarget)?.text ?? null}
+          onOpenElsewhere={runnerOpenElsewhere}
+          onClose={() => setRunner(null)}
+          title={runner.fatigued ? 'Fatigued re-tests' : `Phase ${pathway.phase} battery`}
+        />,
+        document.body,
       )}
     </Block>
   );
