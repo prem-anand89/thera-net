@@ -2,7 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { clinicToday } from '@/domain/clinicRegion';
 import type { Department } from '@/domain/departments';
 
 // useLiveQuery stand-in: run the query once per deps change.
@@ -56,15 +57,27 @@ const monthly = vi.fn(async (_c: string, _m: unknown, d?: Department) =>
   d === 'clinic' ? total(100000, 20000) : d === 'home' ? total(50000, 0) : total(150000, 20000)
 );
 const collection = { settlementVisits: [], partnerCollectedPaise: 0, partnerCollectedVisitCount: 0 };
+let payments: { id: string; amountReceivedPaise: number; receivedDate: string | null; notes: string | null }[] = [];
+const deletePayment = vi.fn(async () => undefined);
+let earlierRows: { year: number; month: number; duePaise: number; clinicPays: boolean; receivedPaise: number; openPaise: number }[] = [];
+const confirmAnswer = { value: true };
+vi.mock('@/lib/notify', () => ({ askConfirm: async () => confirmAnswer.value }));
 vi.mock('@/services', () => ({
+  payoutsYearService: { partnerYear: async () => earlierRows },
   reportService: { monthly: (c: string, m: unknown, d?: Department) => monthly(c, m, d), toCsv: () => '' },
   dashboardService: { monthlyCollection: async () => collection },
-  settlementService: { listPayments: async () => [] },
+  settlementService: { listPayments: async () => payments, deletePayment: (id: string) => deletePayment(id) },
 }));
 
 import { PartnerSettlementPanel } from './PartnerSettlement';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  payments = [];
+  earlierRows = [];
+  confirmAnswer.value = true;
+  deletePayment.mockClear();
+});
 
 describe('Payouts: partner settlement across places', () => {
   it('settles the whole month and lists each place with its cut', async () => {
@@ -76,5 +89,49 @@ describe('Payouts: partner settlement across places', () => {
     expect(line.textContent).toContain('Clinic keeps 100%');
     // The settlement reads every place (no department), not only the OP view's report.
     await waitFor(() => expect(monthly).toHaveBeenCalledWith('c1', expect.anything(), undefined));
+  });
+
+  it('"Pay the balance" opens the form with the open amount and today\'s date', async () => {
+    render(<PartnerSettlementPanel month={{ year: 2026, month: 11 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Pay the balance/ }));
+    const date = document.querySelector('input[type="date"]') as HTMLInputElement;
+    expect(date.value).toBe(clinicToday(clinic as never));
+    expect((screen.getByLabelText('Amount paid') as HTMLInputElement).value).toContain('200');
+  });
+
+  it('shows no balance button once the month is fully paid', async () => {
+    payments = [{ id: 'p1', amountReceivedPaise: 20000, receivedDate: null, notes: null }];
+    render(<PartnerSettlementPanel month={{ year: 2026, month: 11 }} />);
+    await screen.findByText(/Total paid to/);
+    expect(screen.queryByRole('button', { name: /Pay the balance/ })).toBeNull();
+  });
+
+  it('asks before removing a payment, and removes nothing when the answer is no', async () => {
+    payments = [{ id: 'p1', amountReceivedPaise: 5000, receivedDate: null, notes: null }];
+    confirmAnswer.value = false;
+    render(<PartnerSettlementPanel month={{ year: 2026, month: 11 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(deletePayment).not.toHaveBeenCalled();
+    confirmAnswer.value = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deletePayment).toHaveBeenCalledWith('p1'));
+  });
+
+  it('lists earlier months that still have a balance, and opens one', async () => {
+    earlierRows = [{ year: 2026, month: 10, duePaise: 30000, clinicPays: true, receivedPaise: 10000, openPaise: 20000 }];
+    const onOpen = vi.fn();
+    render(
+      <PartnerSettlementPanel
+        month={{ year: 2026, month: 11 }}
+        earlierMonths={[{ year: 2026, month: 10 }]}
+        onOpenMonth={onOpen}
+      />
+    );
+    const list = await screen.findByTestId('settlement-earlier');
+    expect(list.textContent).toContain('October 2026');
+    expect(list.textContent).toContain('still to pay');
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ year: 2026, month: 10 }));
   });
 });

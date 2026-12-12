@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { dashboardService, reportService, settlementService } from '@/services';
+import { dashboardService, payoutsYearService, reportService, settlementService } from '@/services';
 import { partnerName } from '@/domain/paymentMethods';
 import { useClinic } from '@/app/clinicContext';
 import { formatAmount } from '@/domain/money';
@@ -12,9 +12,21 @@ import { partnerCutLabel } from '@/domain/split';
 import { settlementBalance, type SettlementBalance } from '@/domain/partnerSettlement';
 import { btnPrimary, btnSecondary, inputCls, Field, RupeeInput, SectionCard, ErrorNote } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
+import { askConfirm } from '@/lib/notify';
+import { clinicToday } from '@/domain/clinicRegion';
+import { useInFlight } from './useInFlight';
 
 /** The partner settlement for one month, across every place (payments are recorded per month, not per place). */
-export function PartnerSettlementPanel({ month }: { month: FyMonth }) {
+export function PartnerSettlementPanel({
+  month,
+  earlierMonths = [],
+  onOpenMonth,
+}: {
+  month: FyMonth;
+  /** The months of this financial year before `month`, oldest first: any with a balance still open are listed. */
+  earlierMonths?: FyMonth[];
+  onOpenMonth?: (m: FyMonth) => void;
+}) {
   const clinic = useClinic();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
@@ -37,10 +49,19 @@ export function PartnerSettlementPanel({ month }: { month: FyMonth }) {
         : null,
     [clinic.id, month.year, month.month, partnerSplit, multiPlace, clinicDepts.join()]
   );
+  const earlierKey = earlierMonths.map((m) => `${m.year}-${m.month}`).join();
+  const earlier = useLiveQuery(
+    async () =>
+      partnerSplit && earlierMonths.length > 0
+        ? (await payoutsYearService.partnerYear(clinic.id, earlierMonths, Boolean(clinic.partnerCollects))).filter((m) => m.openPaise > 0)
+        : [],
+    [clinic.id, earlierKey, partnerSplit, clinic.partnerCollects]
+  );
   // A 0% TDS rate leaves the split in place, but with nothing withheld "Post-Tax" no longer describes the figure.
   const showPostTax = partnerSplit && (report?.total.tdsPaise ?? 0) > 0;
   if (!partnerSplit) return null;
   return (
+    <div className="space-y-4">
     <SettlementCard
       clinicId={clinic.id}
       month={month}
@@ -67,6 +88,26 @@ export function PartnerSettlementPanel({ month }: { month: FyMonth }) {
       labels={labels}
       showPostTax={showPostTax}
     />
+    {earlier && earlier.length > 0 && onOpenMonth && (
+      <SectionCard title="Earlier months with a balance">
+        <ul data-testid="settlement-earlier" className="divide-y divide-[var(--border)] text-sm">
+          {earlier.map((m) => (
+            <li key={`${m.year}-${m.month}`} className="flex items-center justify-between gap-3 py-2">
+              <span className="text-[var(--ink)]">
+                {monthName(m.month)} {m.year}
+                <span className="ml-2 text-[var(--muted)]">
+                  {m.clinicPays ? 'still to pay' : 'still to receive'} <span className="font-num text-[var(--rust)]">{formatAmount(m.openPaise as Paise)}</span>
+                </span>
+              </span>
+              <button type="button" className="min-h-11 px-2 text-sm font-medium text-[var(--teal)] hover:underline" onClick={() => onOpenMonth(m)}>
+                Open
+              </button>
+            </li>
+          ))}
+        </ul>
+      </SectionCard>
+    )}
+    </div>
   );
 }
 
@@ -124,14 +165,27 @@ function SettlementCard({
     payments && balance ? (clinicPays ? balance.duePaise - totalReceivedPaise : totalReceivedPaise - balance.duePaise) : null;
   const partner = partnerName(useClinic());
 
-  async function remove(id: string) {
+  const removing = useInFlight();
+  const remove = (p: SettlementPayment) => removing.run(() => removeNow(p));
+  async function removeNow(p: SettlementPayment) {
     setError(null);
+    const ok = await askConfirm({
+      title: 'Remove this payment?',
+      message: `${formatAmount(p.amountReceivedPaise)} will no longer count as ${clinicPays ? 'paid' : 'received'}.`,
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
     try {
-      await settlementService.deletePayment(id);
+      await settlementService.deletePayment(p.id);
     } catch (e) {
       setError(toFriendlyMessage(e));
     }
   }
+  // What is still open in either direction (positive = still to pay out, or still to receive).
+  const openPaise = balance ? balance.duePaise - totalReceivedPaise : null;
+  const [prefill, setPrefill] = useState<{ amountPaise: Paise; date: string } | null>(null);
+  const today = clinicToday(useClinic());
 
   return (
     <SectionCard title={`${labels.partner} settlement — ${monthName(month.month)} ${month.year}`}>
@@ -205,7 +259,8 @@ function SettlementCard({
                 <button
                   type="button"
                   className="text-xs font-medium text-[var(--rust)] hover:underline"
-                  onClick={() => void remove(p.id)}
+                  disabled={removing.busy}
+                  onClick={() => void remove(p)}
                 >
                   Delete
                 </button>
@@ -231,6 +286,8 @@ function SettlementCard({
       <div className="mt-3">
         {adding || editing ? (
           <SettlementPaymentForm
+            key={editing?.id ?? (prefill ? 'balance' : 'new')}
+            prefill={editing ? null : prefill}
             clinicId={clinicId}
             month={month}
             existing={editing}
@@ -238,12 +295,34 @@ function SettlementCard({
             onDone={() => {
               setAdding(false);
               setEditing(null);
+              setPrefill(null);
             }}
           />
         ) : (
-          <button type="button" className={btnSecondary} onClick={() => setAdding(true)}>
-            + Record a payment
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {openPaise != null && openPaise > 0 && (
+              <button
+                type="button"
+                className={btnPrimary}
+                onClick={() => {
+                  setPrefill({ amountPaise: openPaise as Paise, date: today });
+                  setAdding(true);
+                }}
+              >
+                {clinicPays ? 'Pay the balance' : 'Record the balance received'} · {formatAmount(openPaise as Paise)}
+              </button>
+            )}
+            <button
+              type="button"
+              className={btnSecondary}
+              onClick={() => {
+                setPrefill(null);
+                setAdding(true);
+              }}
+            >
+              + Record a payment
+            </button>
+          </div>
         )}
       </div>
       <ErrorNote message={error} />
@@ -259,8 +338,11 @@ function SettlementPaymentForm({
   month,
   existing,
   paying,
+  prefill,
   onDone,
 }: {
+  /** The "Pay the balance" shortcut: the open amount and today's date. */
+  prefill?: { amountPaise: Paise; date: string } | null;
   clinicId: string;
   month: FyMonth;
   existing: SettlementPayment | null;
@@ -268,15 +350,15 @@ function SettlementPaymentForm({
   paying: boolean;
   onDone: () => void;
 }) {
-  const [amountPaise, setAmountPaise] = useState<Paise | null>(existing?.amountReceivedPaise ?? null);
-  const [receivedDate, setReceivedDate] = useState(existing?.receivedDate ?? '');
+  const [amountPaise, setAmountPaise] = useState<Paise | null>(existing?.amountReceivedPaise ?? prefill?.amountPaise ?? null);
+  const [receivedDate, setReceivedDate] = useState(existing?.receivedDate ?? prefill?.date ?? '');
   const [notes, setNotes] = useState(existing?.notes ?? '');
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useInFlight();
   const [error, setError] = useState<string | null>(null);
+  const submit = () => run(submitNow);
 
-  async function submit() {
+  async function submitNow() {
     setError(null);
-    setBusy(true);
     try {
       const input = {
         amountReceivedPaise: amountPaise ?? 0,
@@ -291,8 +373,6 @@ function SettlementPaymentForm({
       onDone();
     } catch (e) {
       setError(toFriendlyMessage(e));
-    } finally {
-      setBusy(false);
     }
   }
 
