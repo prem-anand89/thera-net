@@ -671,7 +671,7 @@ describe('visitService: split rates by place', () => {
 describe('visitService: price by place', () => {
   const base = { clinicId: 'clinic-1', patientId: 'p1', therapistId: 'th-prem', visitDate: '2026-05-10' };
 
-  it('a new line takes the place price (null = OP price, 0 = free); a package keeps one price', async () => {
+  it('a new line takes the place price (null = OP price, 0 = free); a package too, at the place it is bought', async () => {
     const fake = makeFakeRepos();
     const svc = createVisitService(fake.repos);
     const consult = fake.catalog.find((c) => c.id === 'svc-consult')!;
@@ -684,7 +684,9 @@ describe('visitService: price by place', () => {
     const op = await svc.create({ ...base, visitDate: '2026-05-11', lines: [{ serviceCatalogId: 'svc-consult' }] });
     expect(op.catalogPricePaise).toBe(rs(800));
     const pkg = await svc.create({ ...base, visitDate: '2026-05-12', location: 'home', serviceCatalogId: 'svc-physio3' });
-    expect(pkg.catalogPricePaise).toBe(rs(2200));
+    expect(pkg.catalogPricePaise).toBe(rs(9999));
+    const opPkg = await svc.create({ ...base, visitDate: '2026-05-14', serviceCatalogId: 'svc-physio3' });
+    expect(opPkg.catalogPricePaise).toBe(rs(2200));
 
     consult.homePricePaise = null;
     const sameAsOp = await svc.create({ ...base, visitDate: '2026-05-13', location: 'home', lines: [{ serviceCatalogId: 'svc-consult' }] });
