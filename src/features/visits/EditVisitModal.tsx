@@ -1,3 +1,4 @@
+import { MoveVisitSection } from './MoveVisitSection';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -750,6 +751,10 @@ export function EditVisitModal({
               {paidPaise > 0 ? `· Paid ${formatAmount(paidPaise)}` : billPaise > 0 ? '· Unpaid' : ''}
             </span>
           </div>
+
+          {!frozen && !visit.packageGroupId && !visit.admissionId && (
+            <MoveVisitSection clinicId={clinic.id} visitId={visit.id} patientId={visit.patientId} onMoved={onClose} />
+          )}
 
           <div className="flex gap-2">
             <button

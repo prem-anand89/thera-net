@@ -185,6 +185,20 @@ const patients: PatientRepo = {
   removeLocal: async (id) => {
     await db.patients.delete(id);
   },
+  async moveVisitLocal(visitId, patientId) {
+    const v = await db.visits.get(visitId);
+    if (v) await db.visits.put({ ...v, patientId });
+  },
+  async removeLocalWithVisits(patientId) {
+    await db.transaction('rw', [db.patients, db.visits, db.visit_items, db.visit_credits, db.payments], async () => {
+      const ids = (await db.visits.where('patientId').equals(patientId).primaryKeys()) as string[];
+      await db.payments.where('visitId').anyOf(ids).delete();
+      await db.visit_items.where('visitId').anyOf(ids).delete();
+      await db.visit_credits.where('visitId').anyOf(ids).delete();
+      await db.visits.bulkDelete(ids);
+      await db.patients.delete(patientId);
+    });
+  },
 };
 
 const visits: VisitRepo = {

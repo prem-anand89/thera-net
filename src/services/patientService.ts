@@ -302,5 +302,35 @@ export function createPatientService(repos: Repos) {
       if (error) throw new Error(error.message);
       await repos.patients.removeLocal(id);
     },
+
+    /**
+     * Moves a visit logged on the wrong person to the right one. The server (`move_visit_to_patient`) refuses a visit that
+     * is on an invoice (void it first), part of a package or an inpatient stay, paid from an advance, or with a note
+     * attached. Online-only.
+     */
+    async moveVisit(visitId: UUID, toPatientId: UUID): Promise<void> {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error('Supabase is not configured');
+      if (!navigator.onLine) throw new Error('Moving a visit needs a connection — try again when online.');
+      const { error } = await supabase.rpc('move_visit_to_patient', { p_visit_id: visitId, p_patient_id: toPatientId });
+      if (error) throw new Error(error.message);
+      await repos.patients.moveVisitLocal(visitId, toPatientId);
+    },
+
+    /**
+     * Deletes a patient made by mistake together with their visits (admin only, server-enforced by
+     * `delete_patient_with_visits`: refused while a visit is on an invoice, or while notes or appointments still refer to
+     * the patient). Returns how many visits and payments went with them. Online-only.
+     */
+    async deleteWithVisits(id: UUID): Promise<{ visits: number; payments: number }> {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error('Supabase is not configured');
+      if (!navigator.onLine) throw new Error('Deleting a patient needs a connection — try again when online.');
+      const { data, error } = await supabase.rpc('delete_patient_with_visits', { p_patient_id: id });
+      if (error) throw new Error(error.message);
+      await repos.patients.removeLocalWithVisits(id);
+      const r = (data ?? {}) as { visits?: number; payments?: number };
+      return { visits: r.visits ?? 0, payments: r.payments ?? 0 };
+    },
   };
 }

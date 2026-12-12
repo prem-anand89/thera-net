@@ -376,3 +376,47 @@ describe('date of birth and athlete profile (sports Step 0)', () => {
     expect('athleteProfile' in p).toBe(false);
   });
 });
+
+describe('patientService wrong-patient fixes', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.mocked(getSupabase).mockReturnValue(null as never);
+  });
+  const withRpc = (result: { data: unknown; error: unknown }) => {
+    const rpc = vi.fn(async () => result);
+    vi.mocked(getSupabase).mockReturnValue({ rpc } as never);
+    const moveVisitLocal = vi.fn(async () => undefined);
+    const removeLocalWithVisits = vi.fn(async () => undefined);
+    const repos = { patients: { moveVisitLocal, removeLocalWithVisits } } as unknown as Repos;
+    return { rpc, moveVisitLocal, removeLocalWithVisits, svc: createPatientService(repos) };
+  };
+
+  it('moves a visit on the server first, then mirrors it locally', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const { rpc, moveVisitLocal, svc } = withRpc({ data: null, error: null });
+    await svc.moveVisit('v1', 'p2');
+    expect(rpc).toHaveBeenCalledWith('move_visit_to_patient', { p_visit_id: 'v1', p_patient_id: 'p2' });
+    expect(moveVisitLocal).toHaveBeenCalledWith('v1', 'p2');
+  });
+
+  it('leaves the local copy alone when the server refuses to move', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const { moveVisitLocal, svc } = withRpc({ data: null, error: { message: 'this visit is on an invoice; void the invoice first' } });
+    await expect(svc.moveVisit('v1', 'p2')).rejects.toThrow(/void the invoice/);
+    expect(moveVisitLocal).not.toHaveBeenCalled();
+  });
+
+  it('deletes a patient with their visits and reports what went', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    const { removeLocalWithVisits, svc } = withRpc({ data: { visits: 3, payments: 2 }, error: null });
+    expect(await svc.deleteWithVisits('p1')).toEqual({ visits: 3, payments: 2 });
+    expect(removeLocalWithVisits).toHaveBeenCalledWith('p1');
+  });
+
+  it('needs a connection for either', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    const { svc } = withRpc({ data: null, error: null });
+    await expect(svc.moveVisit('v1', 'p2')).rejects.toThrow(/connection/);
+    await expect(svc.deleteWithVisits('p1')).rejects.toThrow(/connection/);
+  });
+});

@@ -31,6 +31,7 @@ import { btnPrimary, btnSecondary } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { AmendInvoiceDialog } from '@/components/AmendInvoiceDialog';
 import { VoidInvoiceDialog } from '@/components/VoidInvoiceDialog';
+import { CorrectInvoiceDialog } from '@/components/CorrectInvoiceDialog';
 import { EditInvoiceDetailsDialog } from '@/components/EditInvoiceDetailsDialog';
 import { openWhatsAppWithText } from '@/lib/pdfShare';
 import { BillTotals, DocFieldList, DocSpacer, PrintLetterhead, PrintSignatureFooter } from './printChrome';
@@ -278,6 +279,7 @@ export function InvoicePrintPage() {
   const [paper, setPaper] = useState<'A4' | 'A5'>('A4');
   const [amending, setAmending] = useState(false);
   const [voiding, setVoiding] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -456,6 +458,11 @@ export function InvoicePrintPage() {
             </button>
           )}
           {!supersededBy && !isVoid && canVoid && (
+            <button type="button" className={btnSecondary} onClick={() => setCorrecting(true)}>
+              Correct this invoice
+            </button>
+          )}
+          {!supersededBy && !isVoid && canVoid && (
             <button type="button" className={`${btnSecondary} !text-[var(--rust)]`} onClick={() => setVoiding(true)}>
               Void invoice
             </button>
@@ -537,6 +544,15 @@ export function InvoicePrintPage() {
           onClose={() => setAmending(false)}
           returnTo={backTo ?? '/ledger'}
           returnTab={backTab}
+        />
+      )}
+
+      {correcting && (
+        <CorrectInvoiceDialog
+          invoice={invoice}
+          receivedPaise={balance?.paidPaise ?? 0}
+          onClose={() => setCorrecting(false)}
+          returnTo={backTo ?? '/ledger'}
         />
       )}
 

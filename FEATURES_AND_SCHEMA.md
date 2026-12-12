@@ -1261,6 +1261,8 @@ Front desk's `visits_update` reach is the same as an admin's or the visit's own 
 - **Hide (soft delete)** — default remediation for duplicates/mistakes, propagates to all devices via outbox
 - **Restore** — unhide a hidden patient
 - **Hard delete** — zero-visit patients only, enforced server-side by RPC, online-only
+- **Delete a patient with their visits (2026-12-13)** — from the hidden-patients list, "Delete permanently" on a patient who has visits is offered to an **admin** only: a typed-name confirmation that says how many visits and how much recorded payment go with them. RPC `delete_patient_with_visits` (migration `20261213100000_fix_wrong_patient.sql`): clinic admin only; refused while any visit is on an invoice (void it first; a void invoice keeps its number and its own copy of the patient's name); refused, naming the table, while notes, appointments or similar still refer to the patient (hide them instead). Visits' payments, service lines and shares cascade; deletions reach other devices through `sync_tombstones`. The local copy is cleared by `repos.patients.removeLocalWithVisits`.
+- **Move a visit to the right patient (2026-12-13)** — Edit visit has "Logged on the wrong patient? Move this visit" (`MoveVisitSection.tsx`, shown only for a visit that is not invoiced, not a package, not an inpatient stay). RPC `move_visit_to_patient`: the caller must be an admin or the visit's own therapist (as the visits update policy); refused for a visit on an invoice (void first), a package or inpatient visit, a visit paid from the patient's advance, or one with a consultation note attached. Payments and service lines move with the visit. Online-only (`patientService.moveVisit`).
 
 ---
 
@@ -4254,6 +4256,8 @@ should honor.
   only the latest state.
 
 ### 3c. Voiding an invoice, and the invoice policy
+
+**Correct this invoice (2026-12-13).** The invoice page's "Correct this invoice" (`CorrectInvoiceDialog.tsx`, same permission as Void: admin or front desk) strings the existing pieces together for a wrong date, therapist, note or a missed day: it voids the invoice with a reason, lists the visits it carried each with Edit (`EditVisitModal`), then "Bill these visits again" opens `IssueInvoiceDialog` with all of them on one new invoice ("Collected now" starts off unless every visit is already paid). A missed day is logged in New Visit, whose Give bill then offers all unbilled visits. Nothing skips the server's rules; the old invoice stays in the numbered series marked VOID.
 An amendment can add visits or re-point them but never change a billed amount,
 so a wrong price, patient or date on an issued invoice had no fix. **Void**
 keeps the invoice and its number in the series, marked VOID, and releases its

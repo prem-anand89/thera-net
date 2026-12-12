@@ -125,6 +125,8 @@ function makeFakeRepos(clinicOverrides: Partial<Clinic> = {}) {
       list: async () => [...patients.values()],
       put: async (p) => void patients.set(p.id, p),
       removeLocal: async (id) => void patients.delete(id),
+      moveVisitLocal: async () => {},
+      removeLocalWithVisits: async () => {},
     },
     visits: {
       get: async (id) => visits.get(id),

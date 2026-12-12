@@ -96,6 +96,10 @@ export interface PatientRepo {
   put(patient: Patient): Promise<void>;
   /** Local cache removal after a server-side hard delete (not outboxed) */
   removeLocal(id: UUID): Promise<void>;
+  /** Mirrors move_visit_to_patient() locally (not outboxed). */
+  moveVisitLocal(visitId: UUID, patientId: UUID): Promise<void>;
+  /** Mirrors delete_patient_with_visits() locally: the patient, their visits and those visits' payments, service lines and shares. */
+  removeLocalWithVisits(patientId: UUID): Promise<void>;
 }
 
 export interface VisitFilter {

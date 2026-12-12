@@ -300,9 +300,37 @@ export function PatientsList() {
     try {
       const visits = await repos.visits.list({ clinicId: clinic.id, patientId: p.id });
       if (visits.length > 0) {
-        notify.error(
-          `${p.name} has ${visits.length} visit(s) on record, so they can't be permanently deleted - keep them hidden instead.`
-        );
+        if (!isAdmin) {
+          notify.error(
+            `${p.name} has ${visits.length} visit(s) on record, so only an admin can delete them permanently - keep them hidden instead.`
+          );
+          return;
+        }
+        const live = visits.filter((v) => v.invoiceId);
+        if (live.length > 0) {
+          notify.error(
+            `${p.name} has ${live.length} visit(s) on an invoice. Void the invoice first (Ledger or the invoice page), then delete the patient - or keep them hidden.`
+          );
+          return;
+        }
+        const pays = await Promise.all(visits.map((v) => repos.payments.listByVisit(v.id)));
+        const received = pays.flat().reduce((n, x) => n + x.amountPaise, 0);
+        const sure = await askConfirm({
+          title: `Delete ${p.name} (${p.mrno}) and ${visits.length} visit${visits.length === 1 ? '' : 's'}?`,
+          message:
+            `This permanently removes the patient and ${visits.length === 1 ? 'the visit' : `all ${visits.length} visits`}` +
+            (received > 0 ? `, including ${formatAmount(received)} of recorded payments` : '') +
+            `. It cannot be undone. If the visits belong to another patient, move them first (Edit visit → Move). Type the patient's name to confirm.`,
+          confirmLabel: 'Delete patient and visits',
+          destructive: true,
+          typeToConfirm: {
+            placeholder: p.name,
+            isMatch: (typed) => typed.trim().toLowerCase() === p.name.trim().toLowerCase(),
+          },
+        });
+        if (!sure) return;
+        const gone = await patientService.deleteWithVisits(p.id);
+        notify.info(`Deleted ${p.name} and ${gone.visits} visit${gone.visits === 1 ? '' : 's'}.`);
         return;
       }
       const confirmed = await askConfirm({
