@@ -957,7 +957,7 @@ Additive optional fields on `AssessmentPayloadV14` (no version bump, no migratio
   method constraint, it's already a multi-row ledger — the toggle just
   does the same sequential `recordInvoicePayment`/`logPayment` calls in
   one sitting instead of three round trips.
-- **Payouts** (Numbers › Payouts tab, `PayoutsPage.tsx`) shows the HV settlement card for variance tracking
+- **Payouts** (Numbers › Payouts tab, `PayoutsPage.tsx`) shows the HV settlement card for variance tracking. The settlement card (`PartnerSettlement.tsx`) offers **Pay the balance** (or **Record the balance received** when the partner owes the clinic): it opens the payment form with the open amount (`settlementBalance.duePaise` minus payments, shown only once payments have loaded) and today's date in the clinic zone. Removing a payment asks first and is guarded against a double tap. The Partner tab also lists **earlier months of the same financial year that still have a balance** (from `payoutsYearService.partnerYear`) with an Open button.
 
 #### Advance Payments
 - **Department-scoped advances** (`patient_advances.department`): Each advance belongs to a specific department (`'clinic'`, `'home'`, or `'ward'`). Record advance dialog defaults to the active department. Draw-downs (`advanceService.applyAdvance`) enforce single-department matching: an advance can only pay for visits in the same department; cross-department draw-downs are rejected with a friendly error. `TakePaymentDialog` displays and applies advance balances scoped strictly to the visit's department. `AdvanceReceiptPrintPage` displays the department and scopes balance computations accordingly.

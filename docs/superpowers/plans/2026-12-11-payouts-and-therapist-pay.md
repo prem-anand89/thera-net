@@ -179,7 +179,7 @@ Sports session commits to the same `main`, so those commits are left out of push
    - Lock is refused while this device is unsynced or stale. Re-locking shows a diff, and a locked sheet shows the
      "changed since the lock" note.
    - The year view reads snapshots.
-4. **Partner settlement redesign** from the Partner board: the net revenue column, "Pay the balance", earlier months,
+4. **Partner settlement redesign** (built 2026-12-12) from the Partner board: the net revenue column, "Pay the balance", earlier months,
    and editing or removing a payment.
 5. **Services list and form:**
    - one price column plus tags;
