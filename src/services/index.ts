@@ -19,6 +19,8 @@ import { createFeedbackService } from './feedbackService';
 import { bookingService } from './bookingService';
 import { createTherapistPayService } from './therapistPayService';
 import { createPayoutsYearService } from './payoutsYearService';
+import { createExpenseService } from './expenseService';
+import { remoteExpenses } from '@/repositories/expenseRemote';
 import { whatsappBusinessService } from './whatsappBusinessService';
 
 export const patientService = createPatientService(repos);
@@ -33,6 +35,7 @@ export const settlementService = createSettlementService(repos);
 export const therapistPayService = createTherapistPayService(repos);
 export const dashboardService = createDashboardService(repos);
 export const payoutsYearService = createPayoutsYearService({ reportService, dashboardService, settlementService, therapistPayService });
+export const expenseService = createExpenseService(remoteExpenses);
 export const patientActivityService = createPatientActivityService(repos);
 export const backupService = createBackupService(repos);
 export const consultationNoteService = createConsultationNoteService(repos);

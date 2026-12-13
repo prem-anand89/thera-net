@@ -6,7 +6,8 @@ import type { FyMonth } from '@/domain/fiscalYear';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
 import { MonthlyStatementPage } from './MonthlyStatementPage';
-type InsightsView = 'overview' | 'monthly' | 'payouts';
+import { ExpensesPage } from './ExpensesPage';
+type InsightsView = 'overview' | 'monthly' | 'payouts' | 'expenses';
 
 /**
  * Numbers nav tab: what you read periodically, as opposed to Ledger (what
@@ -17,11 +18,18 @@ type InsightsView = 'overview' | 'monthly' | 'payouts';
  * preserved in URL search across Monthly statement and Payouts.
  */
 export function ReportsPage() {
-  const { canViewMonthlyStatement, canViewTeamPay, role, entitlementsLoading } = usePermissions();
+  const { canViewMonthlyStatement, canViewTeamPay, canManageHr, role, entitlementsLoading } = usePermissions();
   const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
-  const view: InsightsView = search.tab === 'monthly' ? 'monthly' : search.tab === 'payouts' ? 'payouts' : 'overview';
+  const view: InsightsView =
+    search.tab === 'monthly'
+      ? 'monthly'
+      : search.tab === 'payouts'
+        ? 'payouts'
+        : search.tab === 'expenses'
+          ? 'expenses'
+          : 'overview';
 
   const urlMonth: FyMonth | undefined = useMemo(
     () => (search.year && search.month ? { year: search.year, month: search.month } : undefined),
@@ -54,12 +62,13 @@ export function ReportsPage() {
     [navigate, view]
   );
 
-  // canViewMonthlyStatement flipping mid-session shouldn't leave someone stranded on a tab that just disappeared.
+  // Flipping entitlements mid-session shouldn't leave someone stranded on a tab that just disappeared.
   useEffect(() => {
     if (entitlementsLoading) return;
     if (view === 'monthly' && role !== 'unknown' && !canViewMonthlyStatement) setView('overview');
-    if (view === 'payouts' && role !== 'unknown' && !entitlementsLoading && !canViewTeamPay) setView('overview');
-  }, [view, canViewMonthlyStatement, canViewTeamPay, role, entitlementsLoading, setView]);
+    if (view === 'payouts' && role !== 'unknown' && !canViewTeamPay) setView('overview');
+    if (view === 'expenses' && role !== 'unknown' && !canManageHr) setView('overview');
+  }, [view, canViewMonthlyStatement, canViewTeamPay, canManageHr, role, entitlementsLoading, setView]);
 
   // Nav already hides the Reports link for a plain therapist (Shell.tsx);
   // this guard covers a direct URL hit (old bookmark, typed link) instead
@@ -82,18 +91,23 @@ export function ReportsPage() {
       {/* Phones reach Reports through More, so it keeps a compact title
           there; from sm: the top nav names the page. */}
       <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:sr-only">Numbers</h1>
-      <div className="flex w-fit gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
+      <div className="flex w-fit flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
         {(
           [
             { key: 'overview', label: 'Trends' },
             { key: 'monthly', label: 'Monthly statement' },
             { key: 'payouts', label: 'Payouts' },
+            { key: 'expenses', label: 'Expenses & P&L' },
           ] as const
         )
           .filter(
             (v) =>
               v.key === 'overview' ||
-              (v.key === 'payouts' ? canViewTeamPay : entitlementsLoading || canViewMonthlyStatement)
+              (v.key === 'payouts'
+                ? canViewTeamPay
+                : v.key === 'expenses'
+                  ? canManageHr
+                  : entitlementsLoading || canViewMonthlyStatement)
           )
           .map((v) => (
             <button
@@ -117,6 +131,9 @@ export function ReportsPage() {
       )}
       {view === 'payouts' && canViewTeamPay && (
         <PayoutsPage selectedMonth={urlMonth} onSelectMonth={setUrlMonth} />
+      )}
+      {view === 'expenses' && canManageHr && (
+        <ExpensesPage selectedMonth={urlMonth} onSelectMonth={setUrlMonth} />
       )}
     </div>
   );
