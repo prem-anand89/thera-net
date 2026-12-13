@@ -38,16 +38,22 @@ export function CorrectInvoiceDialog({
   const [billing, setBilling] = useState(false);
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose, () => !busy && !editing && !billing);
 
-  const rows = useLiveQuery(async () => {
+  const state = useLiveQuery(async () => {
     if (!visitIds) return undefined;
     const visits = (await Promise.all(visitIds.map((id) => repos.visits.get(id)))).filter((v) => v && !v.deleted);
     const items = await repos.visitItems.listByVisitIds(visitIds);
     const pays = await Promise.all(visits.map((v) => repos.payments.listByVisit(v!.id)));
-    return visits.map((v, i) => ({
+    const rows = visits.map((v, i) => ({
       visit: v!,
       label: [...new Set(items.filter((it) => it.visitId === v!.id && !it.deleted).map((it) => it.serviceName))].join(', '),
       paidPaise: pays[i].reduce((n, p) => n + p.amountPaise, 0),
     }));
+    const billablePatientIds = [...new Set(rows.filter((r) => !r.visit.invoiceId).map((r) => r.visit.patientId))];
+    const patientName =
+      billablePatientIds.length === 1
+        ? (await repos.patients.get(billablePatientIds[0]))?.name ?? invoice.patientSnapshot.name
+        : null;
+    return { rows, billablePatientIds, patientName };
   }, [visitIds?.join(',')]);
 
   async function voidAndCorrect() {
@@ -65,8 +71,11 @@ export function CorrectInvoiceDialog({
     }
   }
 
-  // Billable again: still live and not on another invoice.
+  // Billable again: still live, not on another invoice, and still belonging to one patient.
+  const rows = state?.rows;
   const billable = (rows ?? []).filter((r) => !r.visit.invoiceId);
+  const splitAcrossPatients = (state?.billablePatientIds.length ?? 0) > 1;
+  const canBillTogether = billable.length > 0 && !splitAcrossPatients;
   const allPaid = billable.every((r) => r.paidPaise >= r.visit.actualBillPaise);
 
   return (
@@ -124,7 +133,14 @@ export function CorrectInvoiceDialog({
                       {r.label && <span className="text-[var(--muted)]"> · {r.label}</span>}
                     </span>
                     <span className="font-num shrink-0">{formatAmount(r.visit.actualBillPaise)}</span>
-                    <button type="button" className="min-h-11 shrink-0 px-2 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(r.visit.id)}>
+                    <button
+                      type="button"
+                      className="min-h-11 shrink-0 px-2 text-xs font-medium text-[var(--teal)] hover:underline"
+                      onClick={() => {
+                        setError(null);
+                        setEditing(r.visit.id);
+                      }}
+                    >
                       Edit
                     </button>
                   </li>
@@ -132,12 +148,18 @@ export function CorrectInvoiceDialog({
                 {rows.length === 0 && <li className="px-3 py-2 text-sm text-[var(--muted)]">No visits left to bill.</li>}
               </ul>
             )}
+            {splitAcrossPatients && (
+              <p className="text-xs text-[var(--rust)]" role="status">
+                These visits now belong to different patients, so they cannot be billed together on one invoice. Bill each patient separately from their visit list.
+              </p>
+            )}
             <p className="text-xs text-[var(--muted)]">
               To add a missed day: close this, log the day in New Visit (same patient and place). Its Give bill then offers all of the patient's unbilled visits, these ones included.
             </p>
+            <ErrorNote message={error} />
             <div className="flex justify-end gap-2">
               <button type="button" className={btnSecondary} onClick={onClose}>Close</button>
-              <button type="button" className={btnPrimary} disabled={billable.length === 0} onClick={() => setBilling(true)}>
+              <button type="button" className={btnPrimary} disabled={!canBillTogether} onClick={() => setBilling(true)}>
                 Bill these visits again
               </button>
             </div>
@@ -146,14 +168,14 @@ export function CorrectInvoiceDialog({
       </div>
 
       {editing && <EditVisitModal visitId={editing} onClose={() => setEditing(null)} setError={setError} />}
-      {billing && billable.length > 0 && (
+      {billing && canBillTogether && (
         <IssueInvoiceDialog
           clinicId={invoice.clinicId}
           target={{
             visitId: billable[0].visit.id,
             visitIds: billable.map((r) => r.visit.id),
             patientId: billable[0].visit.patientId,
-            patientLabel: invoice.patientSnapshot.name,
+            patientLabel: state?.patientName ?? invoice.patientSnapshot.name,
             serviceLabel: `${billable.length} visit${billable.length === 1 ? '' : 's'}`,
             isPackage: false,
             alreadyCollected: allPaid,
