@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ClinicExpense } from '@/domain/expenses';
 import type { Paise } from '@/domain/money';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
+}));
 
 vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: <T,>(fn: () => Promise<T> | T, deps: unknown[] = []) => {
@@ -102,6 +106,8 @@ describe('ExpensesPage', () => {
     render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
     expect(await screen.findByTestId('monthly-pnl-card')).toBeInTheDocument();
     expect(screen.getByText('Revenue')).toBeInTheDocument();
+    expect(screen.getByText('Statement ›')).toBeInTheDocument();
+    expect(screen.getByText('Lock in Payouts ›')).toBeInTheDocument();
     // Provisional: 2,00,000 - 90,000 - 35,000 = 75,000
     expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹75,000');
     expect(screen.getByTestId('pnl-equipment-row')).toHaveTextContent('₹12,500');

@@ -106,6 +106,8 @@ export function parseFocusMonth(search: Record<string, unknown>, asOf = new Date
 
 export type InsightsTrendSearch = {
   tab?: 'monthly' | 'payouts' | 'expenses' | 'audit' | 'performance';
+  /** Optional inner Payouts tab when deep-linking from Monthly statement or P&L. */
+  section?: 'overview' | 'partner' | 'therapists';
   period?: InsightsTrendPeriodMode;
   year?: number;
   month?: number;
@@ -123,6 +125,9 @@ export function validateInsightsSearch(search: Record<string, unknown>): Insight
     search.tab === 'performance'
   ) {
     out.tab = search.tab;
+  }
+  if (search.section === 'overview' || search.section === 'partner' || search.section === 'therapists') {
+    out.section = search.section;
   }
   if (search.period != null && search.period !== '') {
     out.period = parseInsightsTrendPeriodMode(search.period);

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
@@ -50,9 +51,11 @@ const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : forma
 export function ExpensesPage({
   selectedMonth,
   onSelectMonth,
+  hidePeriodControls = false,
 }: {
   selectedMonth?: FyMonth;
   onSelectMonth?: (m: FyMonth) => void;
+  hidePeriodControls?: boolean;
 } = {}) {
   const clinic = useClinic();
   const { canManageHr, canViewPnl } = usePermissions();
@@ -68,6 +71,12 @@ export function ExpensesPage({
     fiscalYearOf(new Date(initial.year, initial.month - 1, 1), clinic.fyStartMonth).startYear
   );
   const [month, setMonth] = useState(`${initial.year}-${initial.month}`);
+
+  useEffect(() => {
+    if (!selectedMonth) return;
+    setFyStartYear(fiscalYearOf(new Date(selectedMonth.year, selectedMonth.month - 1, 1), clinic.fyStartMonth).startYear);
+    setMonth(`${selectedMonth.year}-${selectedMonth.month}`);
+  }, [selectedMonth?.year, selectedMonth?.month, clinic.fyStartMonth]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openPayMode, setOpenPayMode] = useState<OpenPnlPayMode>('provisional');
   const [includeWithheldTax, setIncludeWithheldTax] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
@@ -244,46 +253,48 @@ export function ExpensesPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div>
-          <h2 className="sr-only">Expenses &amp; P&amp;L</h2>
-          <p className="text-sm font-medium text-[var(--ink)]">
-            {monthName(selected.month)} {selected.year}
-          </p>
-          <p className="text-xs text-[var(--muted)]">Online-only · Never stored offline</p>
+      {!hidePeriodControls && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 className="sr-only">Expenses &amp; P&amp;L</h2>
+            <p className="text-sm font-medium text-[var(--ink)]">
+              {monthName(selected.month)} {selected.year}
+            </p>
+            <p className="text-xs text-[var(--muted)]">Online-only · Never stored offline</p>
+          </div>
+          <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <select
+              className={chipSelect}
+              style={chevron}
+              aria-label="Fiscal year"
+              value={fyStartYear}
+              onChange={(e) => changeFy(Number(e.target.value))}
+            >
+              {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
+                <option key={y} value={y}>
+                  FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
+                </option>
+              ))}
+            </select>
+            <select
+              className={chipSelect}
+              style={chevron}
+              aria-label="Month"
+              value={month}
+              onChange={(e) => {
+                const [y, m] = e.target.value.split('-').map(Number);
+                selectMonth({ year: y, month: m });
+              }}
+            >
+              {months.map((m) => (
+                <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                  {monthName(m.month)} {m.year}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <select
-            className={chipSelect}
-            style={chevron}
-            aria-label="Fiscal year"
-            value={fyStartYear}
-            onChange={(e) => changeFy(Number(e.target.value))}
-          >
-            {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
-              <option key={y} value={y}>
-                FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
-              </option>
-            ))}
-          </select>
-          <select
-            className={chipSelect}
-            style={chevron}
-            aria-label="Month"
-            value={month}
-            onChange={(e) => {
-              const [y, m] = e.target.value.split('-').map(Number);
-              selectMonth({ year: y, month: m });
-            }}
-          >
-            {months.map((m) => (
-              <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                {monthName(m.month)} {m.year}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      )}
 
       {loaded?.error && <ErrorNote message={loaded.error} />}
 
@@ -341,8 +352,15 @@ export function ExpensesPage({
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-                <div className="text-xs text-[var(--muted)]">{pnl.revenueLabel}</div>
+              <Link
+                to="/insights"
+                search={{ tab: 'monthly', year: selected.year, month: selected.month }}
+                className="block rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3 transition-colors hover:border-[var(--teal)]"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                  <span>{pnl.revenueLabel}</span>
+                  <span className="font-medium text-[var(--teal)]">Statement ›</span>
+                </div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
                   {formatAmount(pnl.revenuePaise)}
                 </div>
@@ -351,10 +369,17 @@ export function ExpensesPage({
                     ? `After partner share · Gross ${formatAmount(pnl.grossBilledPaise)}${pnl.tdsPaise > 0 ? ` · TDS ${formatAmount(pnl.tdsPaise)}` : ''}`
                     : 'Total billed after discounts'}
                 </div>
-              </div>
+              </Link>
 
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-                <div className="text-xs text-[var(--muted)]">− Therapist pay</div>
+              <Link
+                to="/insights"
+                search={{ tab: 'payouts', section: 'therapists', year: selected.year, month: selected.month }}
+                className="block rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3 transition-colors hover:border-[var(--teal)]"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                  <span>− Therapist pay</span>
+                  <span className="font-medium text-[var(--teal)]">{loaded?.locked ? 'Payouts ›' : 'Lock in Payouts ›'}</span>
+                </div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
                   {formatAmount(pnl.therapistPayPaise)}
                 </div>
@@ -362,7 +387,7 @@ export function ExpensesPage({
                   {pnl.statusLabel}
                   {pnl.withheldTaxIncluded ? ` · incl. ${formatAmount(pnl.withheldTaxAppliedPaise)} TDS/PT` : ''}
                 </div>
-              </div>
+              </Link>
 
               <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
                 <div className="text-xs text-[var(--muted)]">− Operating expenses</div>

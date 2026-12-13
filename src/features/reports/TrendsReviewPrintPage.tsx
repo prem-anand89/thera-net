@@ -166,6 +166,7 @@ export function TrendsReviewPrintPage() {
   const comparisonRows = useMemo((): TherapistComparisonRow[] => {
     return (report?.rows ?? []).map((r) => {
       const live = engagementById.get(r.therapistId);
+      const util = utilisationById?.get(r.therapistId);
       return {
         therapistName: r.therapistName,
         billPaise: r.billPaise,
@@ -174,10 +175,13 @@ export function TrendsReviewPrintPage() {
         visitCount: r.visitCount,
         patientsTreated: r.patientsTreated,
         assistedVisitCount: r.assistedVisitCount,
+        activeDays: util?.activeDays,
         retentionPct: live?.retentionPct ?? null,
         newPackages: live?.newPackages ?? 0,
-        utilisation: utilisationById?.get(r.therapistId)?.ratio,
-        utilisationClinicHours: utilisationById?.get(r.therapistId)?.usesClinicHours,
+        utilisation: util?.ratio,
+        utilisationClinicHours: util?.usesClinicHours,
+        workedMinutes: util?.workedMinutes,
+        availableMinutes: util?.availableMinutes,
       };
     });
   }, [report?.rows, engagementById, utilisationById]);

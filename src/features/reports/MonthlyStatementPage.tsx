@@ -1,9 +1,11 @@
 import { partnerCutLabel } from '@/domain/split';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, reportService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
+import { clinicToday } from '@/domain/clinicRegion';
 import { formatAmount } from '@/domain/money';
 import { fiscalYearOf, monthsOfFiscalYear, monthName, type FyMonth } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
@@ -19,24 +21,34 @@ import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 export function MonthlyStatementPage({
   selectedMonth,
   onSelectMonth,
+  hidePeriodControls = false,
 }: {
   selectedMonth?: FyMonth;
   onSelectMonth?: (m: FyMonth) => void;
+  hidePeriodControls?: boolean;
 } = {}) {
   const clinic = useClinic();
+  const { canViewTeamPay } = usePermissions();
   const { department } = useDepartment();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
-  const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
-  const { currentYear, currentMonth } = useMemo(() => {
-    const d = new Date();
-    return { currentYear: d.getFullYear(), currentMonth: d.getMonth() + 1 };
-  }, []);
+  const today = clinicToday(clinic);
+  const { currentYear, currentMonth } = useMemo(
+    () => ({ currentYear: Number(today.slice(0, 4)), currentMonth: Number(today.slice(5, 7)) }),
+    [today]
+  );
+  const currentFy = fiscalYearOf(new Date(currentYear, currentMonth - 1, 1), clinic.fyStartMonth);
   const initial = selectedMonth ?? { year: currentYear, month: currentMonth };
   const [fyStartYear, setFyStartYear] = useState(
     fiscalYearOf(new Date(initial.year, initial.month - 1, 1), clinic.fyStartMonth).startYear
   );
   const [month, setMonth] = useState(`${initial.year}-${initial.month}`);
+
+  useEffect(() => {
+    if (!selectedMonth) return;
+    setFyStartYear(fiscalYearOf(new Date(selectedMonth.year, selectedMonth.month - 1, 1), clinic.fyStartMonth).startYear);
+    setMonth(`${selectedMonth.year}-${selectedMonth.month}`);
+  }, [selectedMonth?.year, selectedMonth?.month, clinic.fyStartMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const months = useMemo(
     () => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth),
@@ -132,37 +144,41 @@ export function MonthlyStatementPage({
             beside the title once there's room. Wraps instead of scrolling
             sideways so the Export buttons are never cut off the edge. */}
         <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <select
-            className={chipSelect}
-            style={chevron}
-            aria-label="Fiscal year"
-            value={fyStartYear}
-            onChange={(e) => changeFy(Number(e.target.value))}
-          >
-            {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
-              <option key={y} value={y}>
-                FY{' '}
-                {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
-              </option>
-            ))}
-          </select>
-          <select
-            className={chipSelect}
-            style={chevron}
-            aria-label="Month"
-            value={month}
-            onChange={(e) => {
-              const [y, m] = e.target.value.split('-').map(Number);
-              selectMonth({ year: y, month: m });
-            }}
-          >
-            {months.map((m) => (
-              <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                {monthName(m.month)} {m.year}
-              </option>
-            ))}
-          </select>
-          <span className="hidden h-5 w-px shrink-0 bg-[var(--border)] sm:block" aria-hidden />
+          {!hidePeriodControls && (
+            <>
+              <select
+                className={chipSelect}
+                style={chevron}
+                aria-label="Fiscal year"
+                value={fyStartYear}
+                onChange={(e) => changeFy(Number(e.target.value))}
+              >
+                {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
+                  <option key={y} value={y}>
+                    FY{' '}
+                    {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={chipSelect}
+                style={chevron}
+                aria-label="Month"
+                value={month}
+                onChange={(e) => {
+                  const [y, m] = e.target.value.split('-').map(Number);
+                  selectMonth({ year: y, month: m });
+                }}
+              >
+                {months.map((m) => (
+                  <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                    {monthName(m.month)} {m.year}
+                  </option>
+                ))}
+              </select>
+              <span className="hidden h-5 w-px shrink-0 bg-[var(--border)] sm:block" aria-hidden />
+            </>
+          )}
           <button
             type="button"
             className={`${btnSecondary} shrink-0 whitespace-nowrap`}
@@ -191,13 +207,25 @@ export function MonthlyStatementPage({
               {monthName(selected.month)} {selected.year} Summary
             </span>
           </div>
-          <Link
-            to="/insights"
-            className="text-xs font-medium text-[var(--teal)] hover:underline inline-flex items-center gap-1"
-          >
-            <span>View historical trends in Trends</span>
-            <span aria-hidden="true">→</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/insights"
+              className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)] hover:underline inline-flex items-center gap-1"
+            >
+              <span aria-hidden="true">←</span>
+              <span>Trends</span>
+            </Link>
+            {canViewTeamPay && (
+              <Link
+                to="/insights"
+                search={{ tab: 'payouts', section: 'therapists', year: selected.year, month: selected.month }}
+                className="text-xs font-medium text-[var(--teal)] hover:underline inline-flex items-center gap-1"
+              >
+                <span>Settle {monthName(selected.month)} in Payouts</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            )}
+          </div>
         </div>
 
         <div className={`grid grid-cols-2 gap-2.5 sm:gap-3 ${partnerSplit ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>

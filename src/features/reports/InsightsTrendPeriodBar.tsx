@@ -52,7 +52,7 @@ className={segOption(active)}
       </div>
 
       <p className="text-xs text-[var(--muted)]">
-        Applies to revenue trend &amp; therapist comparison
+        Applies to Revenue trend &amp; Team performance
       </p>
     </div>
   );

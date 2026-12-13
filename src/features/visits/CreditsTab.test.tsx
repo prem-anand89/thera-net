@@ -6,7 +6,7 @@ import type { AttributionEntry } from '@/services/attributionAuditService';
 
 const monthly = vi.fn();
 let mockSearch: Record<string, unknown> = {};
-let mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: true };
+let mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: true, fyStartMonth: 4, careLocations: ['clinic'] };
 let mockCanViewPayouts = true;
 let mockTherapistColor = '#2563eb';
 
@@ -35,16 +35,20 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
 }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => mockClinic }));
+vi.mock('@/app/DepartmentContext', () => ({ useDepartment: () => ({ department: 'clinic' }) }));
 vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({
     canViewPayouts: mockCanViewPayouts,
     canViewMonthlyStatement: true,
+    canViewTeamPay: true,
+    canManageHr: false,
+    canViewPnl: true,
     role: 'admin',
     entitlementsLoading: false,
   }),
 }));
 vi.mock('@/app/useWorkspaceScope', () => ({
-  useWorkspaceScope: () => ({ isClinicWideView: true }),
+  useWorkspaceScope: () => ({ isClinicWideView: true, isFrontDesk: false, isManager: false }),
 }));
 vi.mock('@/features/reports/ReportsOverviewPage', () => ({
   ReportsOverviewPage: () => <div>Overview</div>,
@@ -70,7 +74,7 @@ import { ReportsPage } from '@/features/reports/ReportsPage';
 
 beforeEach(() => {
   mockSearch = {};
-  mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: true };
+  mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: true, fyStartMonth: 4, careLocations: ['clinic'] };
   mockCanViewPayouts = true;
   mockTherapistColor = '#2563eb';
 });
@@ -124,7 +128,7 @@ describe('CreditsTab (Brief C — merged Credits + Audit)', () => {
   });
 
   it('hides the Show bill amounts switch for an admin without revenue split', async () => {
-    mockClinic = { id: 'c1', name: 'Clinic', invoicePrefix: 'BM', enableTherapistSplit: false };
+    mockClinic = { ...mockClinic, enableTherapistSplit: false };
     monthly.mockResolvedValue([entry]);
     render(<CreditsTab myTherapistId="me" isAdmin />);
     expect(await screen.findByText('Net this month')).toBeInTheDocument();

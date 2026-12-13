@@ -45,12 +45,12 @@ type KpiComparisonMode = 'standard' | 'pacing' | 'projected';
  *  when TherapistComparisonCard itself would render something), so it's
  *  filtered per-render rather than being a fixed list. */
 const DASHBOARD_SECTIONS: { key: string; label: string }[] = [
-  { key: 'singleVisit', label: 'Single-visit patients' },
   { key: 'revenue', label: 'Revenue trend' },
-  { key: 'therapistComparison', label: 'Therapist comparison' },
-  { key: 'utilisation', label: 'Clinic utilisation' },
-  { key: 'modalityUsage', label: 'Treatment modalities' },
+  { key: 'therapistComparison', label: 'Team performance' },
+  { key: 'utilisation', label: 'Clinic capacity' },
+  { key: 'singleVisit', label: 'Single-visit patients' },
   { key: 'referralSources', label: 'Referral sources' },
+  { key: 'modalityUsage', label: 'Treatment modalities' },
 ];
 
 /** Small helper for the KPI strip's up/down badge — null (not 0%) when the
@@ -555,9 +555,9 @@ export function ReportsOverviewPage() {
         <span className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Compare</span>
         <div className={segTrack} role="group" aria-label="Compare">
           {([
-            { key: 'standard', label: 'Standard' },
-            { key: 'pacing', label: 'Pacing' },
-            { key: 'projected', label: 'Projected' },
+            { key: 'standard', label: 'vs last month' },
+            { key: 'pacing', label: 'Same day last month' },
+            { key: 'projected', label: 'Month-end projection' },
           ] as { key: KpiComparisonMode; label: string }[]).map((opt) => (
             <button
               key={opt.key}
@@ -677,32 +677,6 @@ export function ReportsOverviewPage() {
       </div>
 
       <div className="space-y-6">
-        <SingleVisitPatientsCard
-          patients={singleVisitPatients}
-          noReturnReasons={noReturnReasons}
-          onSetPatientReason={setPatientReason}
-          onToggleReasonActive={toggleReasonActive}
-          onAddReason={async (name, isClosed) => {
-            await repos.noReturnReasonCatalog.put({
-              id: crypto.randomUUID(),
-              clinicId: clinic.id,
-              name,
-              isClosed,
-              active: true,
-              updatedAt: new Date().toISOString(),
-            });
-          }}
-          clinicId={clinic.id}
-          clinicName={clinic.name}
-          expanded={singleVisitExpanded}
-          onExpandedChange={setSingleVisitExpanded}
-          defaultExpanded={false}
-          sectionRefCallback={(el) => {
-            if (el) sectionRefs.current.set('singleVisit', el);
-            else sectionRefs.current.delete('singleVisit');
-          }}
-        />
-
         {showRevenue && (
           <div
             ref={(el) => {
@@ -785,6 +759,32 @@ export function ReportsOverviewPage() {
             <ClinicUtilisationCard />
           </div>
         )}
+
+        <SingleVisitPatientsCard
+          patients={singleVisitPatients}
+          noReturnReasons={noReturnReasons}
+          onSetPatientReason={setPatientReason}
+          onToggleReasonActive={toggleReasonActive}
+          onAddReason={async (name, isClosed) => {
+            await repos.noReturnReasonCatalog.put({
+              id: crypto.randomUUID(),
+              clinicId: clinic.id,
+              name,
+              isClosed,
+              active: true,
+              updatedAt: new Date().toISOString(),
+            });
+          }}
+          clinicId={clinic.id}
+          clinicName={clinic.name}
+          expanded={singleVisitExpanded}
+          onExpandedChange={setSingleVisitExpanded}
+          defaultExpanded={false}
+          sectionRefCallback={(el) => {
+            if (el) sectionRefs.current.set('singleVisit', el);
+            else sectionRefs.current.delete('singleVisit');
+          }}
+        />
 
         {showModalities && (
           <div

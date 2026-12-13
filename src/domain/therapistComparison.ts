@@ -1,17 +1,21 @@
 /**
- * Who sees the therapist comparison (Reports section, its jump-nav pill, the printable trends review): an admin, on a
- * plan that includes the revenue split, in a clinic with two or more active therapists. There is no setting: one
- * therapist has nobody to compare against, and therapists never see colleagues' revenue. The old
- * `clinics.show_therapist_comparison` column is no longer read.
+ * Who sees Team performance (Trends section, its jump-nav pill, the printable trends review):
+ * an admin, or an Operations Manager while HR is enabled, on a plan that includes the revenue split,
+ * in a clinic with two or more active therapists. One therapist has nobody to compare against, and
+ * therapists / front desk never see colleagues' revenue.
  */
 export function showsTherapistComparison({
   isAdmin,
+  isManager = false,
+  canManageHr = false,
   hasRevenueSplit,
   activeTherapistCount,
 }: {
   isAdmin: boolean;
+  isManager?: boolean;
+  canManageHr?: boolean;
   hasRevenueSplit: boolean;
   activeTherapistCount: number;
 }): boolean {
-  return isAdmin && hasRevenueSplit && activeTherapistCount >= 2;
+  return (isAdmin || (isManager && canManageHr)) && hasRevenueSplit && activeTherapistCount >= 2;
 }

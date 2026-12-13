@@ -30,10 +30,12 @@ function Status({ open, running, owe = 'to pay' }: { open: number; running: bool
 export function PayoutsOverview({
   months,
   showPartner,
+  selectedMonth,
   onOpen,
 }: {
   months: FyMonth[];
   showPartner: boolean;
+  selectedMonth?: FyMonth;
   onOpen: (m: FyMonth, section: Exclude<PayoutsSection, 'overview'>) => void;
 }) {
   const clinic = useClinic();
@@ -107,9 +109,22 @@ export function PayoutsOverview({
           {showPartner && tile(labels.partner, partnerDue, partnerPaid, openPartner)}
           {tile('Therapists', therapistEarned, therapistPaid, openTherapists)}
         </div>
-        <SectionCard title="To pay now">
+        <SectionCard
+          title="To pay now"
+          action={
+            <button
+              type="button"
+              onClick={() => onOpen(current, 'therapists')}
+              className="min-h-9 text-xs font-medium text-[var(--teal)] hover:underline"
+            >
+              Open {monthName(current.month)} pay →
+            </button>
+          }
+        >
           {todo.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">Nothing is waiting. The month that is still running is not listed.</p>
+            <p className="text-sm text-[var(--muted)]">
+              Nothing from past months is waiting. Use &ldquo;Open {monthName(current.month)} pay&rdquo; above to log mid-month bonuses or advances.
+            </p>
           ) : (
             <ul>
               {todo.slice(0, 6).map((t) => (
@@ -172,8 +187,9 @@ export function PayoutsOverview({
               const running = same(m, current);
               const pm = partner?.[i];
               const t = therapistMonth(i);
+              const highlighted = selectedMonth ? same(m, selectedMonth) : false;
               return (
-                <tr key={`${m.year}-${m.month}`} className="border-t border-[var(--border)]">
+                <tr key={`${m.year}-${m.month}`} className={`border-t border-[var(--border)] ${highlighted ? 'bg-[var(--teal-light)]/20' : ''}`}>
                   <th scope="row" className="px-3 py-2 text-left font-semibold">
                     <button type="button" className="text-[var(--teal)] hover:underline" onClick={() => onOpen(m, showPartner ? 'partner' : 'therapists')}>{short(m)}</button>
                     {data.locked[i] && <LockMark />}
