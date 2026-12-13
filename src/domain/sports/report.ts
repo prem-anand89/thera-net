@@ -1,6 +1,6 @@
 /**
- * The phase report (sports spec 6.10): what a completed ACL note says, as a page for the athlete (plain words) or a
- * clinical one (the surgeon, the referrer and the file). Built from completed notes only. Pure: nothing is stored, so
+ * The phase report (sports spec 6.10): what a completed ACL note says, as one clinical page (the athlete, the surgeon, the
+ * referrer and the file all read the same report; the physiotherapist walks the athlete through it). Built from completed notes only. Pure: nothing is stored, so
  * the report always agrees with the notes; the page prints it.
  * Not in this version: the small trend charts and the domain board (the trend sheet has the charts on screen).
  */
@@ -25,8 +25,6 @@ export function reportDate(iso: string): string {
   return `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
 }
 
-export type ReportAudience = 'athlete' | 'clinical';
-
 export interface ReportGate { label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string }
 
 export interface ReportTestRow {
@@ -46,8 +44,6 @@ export interface ReportTestRow {
   method?: string;
   /** The tool that tired the athlete, for a fatigued row. */
   protocol?: string;
-  /** The athlete's own words for the test. */
-  plainName?: string;
   /** Involved as a percent of the other leg. */
   lsi: number | null;
   /** The symmetry at the reading before this one (same fatigue state). */
@@ -58,10 +54,9 @@ export interface ReportTestRow {
   date: string;
 }
 
-export interface ReportQuestionnaire { name: string; plainName: string; score: number; max: number; band?: string; last?: number; change?: number }
+export interface ReportQuestionnaire { name: string; score: number; max: number; band?: string; last?: number; change?: number }
 
 export interface PhaseReport {
-  audience: ReportAudience;
   title: string;
   /** The phase the report is about (the one just completed when a move was confirmed on this note). */
   phase: PhaseNumber;
@@ -69,7 +64,9 @@ export interface PhaseReport {
   /** Set when the note moved the athlete on. */
   movedTo?: PhaseNumber;
   header: {
-    side: 'Right' | 'Left'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; graft?: string; kindLabel: string;
+    side: 'Right' | 'Left';
+    /** R or L: the operated side, for the column headings. */
+    sideCode: 'R' | 'L'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; graft?: string; kindLabel: string;
     noteDate: string; surgeon?: string; lsiTarget: number;
     /** The rehab phases 1 to 5 with where the athlete is. */
     steps: { phase: PhaseNumber; name: string; state: 'done' | 'current' | 'upcoming' }[];
@@ -86,15 +83,6 @@ export interface PhaseReport {
 
 const GRAFT_LABEL: Record<string, string> = { bptb: 'Patellar tendon', hamstring: 'Hamstring', quad_tendon: 'Quad tendon', allograft: 'Allograft' };
 const KIND_LABEL: Record<PathwayRecord['kind'], string> = { aclr: 'ACL reconstruction', revision: 'Revision ACL reconstruction', nonop: 'Non-operative ACL' };
-const PLAIN_NAME: Record<string, string> = {
-  'strength.quad': 'Thigh (quad) strength', 'strength.hamstring': 'Back-of-thigh (hamstring) strength',
-  'endurance.bridge': 'Single-leg bridge endurance', 'endurance.calfraise': 'Single-leg calf raise endurance',
-  'endurance.sidebridge': 'Side bridge endurance', 'endurance.slrise': 'Single-leg sit-to-stand endurance',
-  'acl.hop.single': 'Single hop', 'acl.hop.triple': 'Triple hop', 'acl.hop.crossover': 'Triple crossover hop', 'acl.hop.side': 'Side hop',
-};
-const PLAIN_SCORE: Record<string, string> = {
-  'acl.rsi': 'Confidence returning to sport (ACL-RSI)', tsk11: 'Fear of re-injury when moving (TSK-11)', koos: 'Knee symptoms and function (KOOS)', ikdc: 'Knee function (IKDC)',
-};
 const SCORES: { id: string; name: string }[] = [
   { id: 'acl.rsi', name: 'ACL-RSI' }, { id: 'tsk11', name: 'TSK-11' }, { id: 'koos', name: 'KOOS' }, { id: 'ikdc', name: 'IKDC' },
 ];
@@ -116,7 +104,7 @@ function questionnaireRows(episode: readonly EpisodeNote[], monthsSince: number 
     let band = line?.tail || undefined;
     if (q.id === 'acl.rsi' && monthsSince !== null && aclRsiBand(r.value, monthsSince).behindOnConfidence) band = `${band ?? ''}${band ? ' · ' : ''}behind on confidence for this stage`;
     out.push({
-      name: q.name, plainName: PLAIN_SCORE[q.id] ?? q.name, score: r.value, max: getOutcomeScale(q.id === 'acl.rsi' ? 'aclrsi' : q.id)?.max ?? 100, ...(band ? { band } : {}),
+      name: q.name, score: r.value, max: getOutcomeScale(q.id === 'acl.rsi' ? 'aclrsi' : q.id)?.max ?? 100, ...(band ? { band } : {}),
       ...(typeof prev === 'number' ? { last: prev, change: Math.round((r.value - prev) * 10) / 10 } : {}),
     });
   }
@@ -137,7 +125,6 @@ function testRows(episode: readonly EpisodeNote[], involved: 'R' | 'L', p: Pathw
       const oth = involved === 'R' ? r.left : r.right;
       const base = baselineFrom(readingsOf(episode, def.id), involved, p.surgeryDate, p.injuryDate ?? null);
       const method = [r.tool, r.position].filter(Boolean).join(', ');
-      const plain = PLAIN_NAME[def.id];
       const row: ReportTestRow = {
         measureId: def.id, name: def.name, unit: def.unit, sides: def.sides === 'bilateral' && (inv || oth) ? 'bilateral' : 'single',
         lsi: inv && oth ? lsiOf(r, involved).lsi : null,
@@ -146,7 +133,6 @@ function testRows(episode: readonly EpisodeNote[], involved: 'R' | 'L', p: Pathw
         fatigued, date: r.date,
         ...(method ? { method } : {}),
         ...(fatigued && r.fatigueProtocol ? { protocol: r.fatigueProtocol } : {}),
-        ...(plain ? { plainName: plain } : {}),
       };
       if (row.sides === 'bilateral') {
         row.basis = lsiBasisOf(def.id);
@@ -173,7 +159,6 @@ export function buildPhaseReport(i: {
   episode: readonly EpisodeNote[];
   noteId: string;
   noteDate: string;
-  audience: ReportAudience;
 }): PhaseReport | null {
   const p = i.payload.pathway;
   if (!p) return null;
@@ -206,13 +191,13 @@ export function buildPhaseReport(i: {
   }
 
   return {
-    audience: i.audience,
     title: `Phase ${phase} report${p.clearance && p.status === 'cleared' ? ' and return-to-sport decision' : ''}`,
     phase,
     phaseName: def.name,
     ...(moved ? { movedTo: p.phase } : {}),
     header: {
       side: involved === 'R' ? 'Right' : 'Left',
+      sideCode: involved,
       ...(p.surgeryDate ? { surgeryDate: p.surgeryDate } : {}),
       surgeryApproximate: Boolean(weeks?.approximate),
       weeks: weeks ? weeks.weeks : null,
@@ -231,27 +216,6 @@ export function buildPhaseReport(i: {
     milestones: [...(p.milestones ?? [])].sort((a, b) => a.date.localeCompare(b.date)).map((m) => ({ ...m, week: weeksSinceSurgery(p.surgeryDate, m.date)?.weeks ?? null })),
     next,
   };
-}
-
-/** The test's name in the athlete's words, with "(when tired)" on a fatigued row. */
-export function plainTestName(r: ReportTestRow): string {
-  const base = r.plainName ?? r.name;
-  return r.fatigued ? `${base} (when tired)` : base;
-}
-
-/** One test as a plain sentence for the athlete (used where there is no bar: a grade, a time, one leg). */
-export function plainTestLine(r: ReportTestRow): string {
-  const label = plainTestName(r);
-  if (r.lsi !== null) return `${label}: your operated leg is at ${Math.round(r.lsi)}% of the other leg`;
-  if (r.sides === 'bilateral' && r.involved !== undefined) return `${label}: ${r.involved} ${r.unit} on the operated leg`;
-  if (r.grade) return `${label}: ${r.grade}`;
-  if (r.value !== undefined) return `${label}: ${r.value} ${r.unit}`;
-  return label;
-}
-
-/** "On target" at or above the target, else "Building"; null without a symmetry. */
-export function symmetryTag(lsi: number | null, target: number): 'On target' | 'Building' | null {
-  return lsi === null ? null : lsi >= target ? 'On target' : 'Building';
 }
 
 export { clearanceLevelLabel, clearanceOutcomeLabel, MILESTONE_LABELS };

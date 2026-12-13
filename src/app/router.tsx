@@ -382,14 +382,11 @@ const patientSummaryRoute = createRoute({
   component: PatientSummaryPrintPage,
 });
 
-// The ACL phase report for one completed assessment (athlete or clinical; print / save as PDF).
+// The ACL phase report for one completed assessment (one clinical page; print / save as PDF).
 const sportsReportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/patients/$patientId/notes/$noteId/acl-report',
-  validateSearch: (search: Record<string, unknown>): { from?: PatientProfileBackTarget; audience?: 'athlete' | 'clinical' } => ({
-    ...validateFromSearch(search),
-    ...(search.audience === 'athlete' || search.audience === 'clinical' ? { audience: search.audience } : {}),
-  }),
+  validateSearch: (search: Record<string, unknown>): { from?: PatientProfileBackTarget } => validateFromSearch(search),
   component: SportsReportPrintPage,
 });
 
