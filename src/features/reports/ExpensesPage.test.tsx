@@ -113,8 +113,8 @@ describe('ExpensesPage', () => {
     render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
     expect(await screen.findByTestId('monthly-pnl-card')).toBeInTheDocument();
     expect(screen.getByText('Revenue')).toBeInTheDocument();
-    expect(screen.getByText('Statement ›')).toBeInTheDocument();
-    expect(screen.getByText('Lock in Payouts ›')).toBeInTheDocument();
+    expect(screen.getByText('Statement')).toBeInTheDocument();
+    expect(screen.getByText('Lock pay')).toBeInTheDocument();
     expect(screen.getByTestId('pnl-collection-cue')).toHaveTextContent('Collected ₹1,75,000 · ₹25,000 uncollected');
     // Provisional: 2,00,000 - 90,000 - 35,000 = 75,000
     expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹75,000');

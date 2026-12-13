@@ -21,7 +21,17 @@ import { downloadFile } from '@/lib/pdfShare';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
 import { clinicCurrencyCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { askConfirm } from '@/lib/notify';
-import { ErrorNote, inputCls, SectionCard } from '@/components/ui';
+import {
+  ErrorNote,
+  inputCls,
+  pillAccent,
+  pillNeutral,
+  pillPrimary,
+  pillSmAccent,
+  pillSmDanger,
+  pillSmNeutral,
+  SectionCard,
+} from '@/components/ui';
 
 const BASIS_LABEL = { clinic_share: 'net revenue', post_tax: 'net revenue after tax' } as const;
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
@@ -153,19 +163,19 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       <ErrorNote message={actionError} />
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}
       {rows && rows.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {locked ? (
-            <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month }} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline">
+            <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month }} className={pillAccent}>
               Payslips (PDF)
             </Link>
           ) : (
             <span className="text-xs text-[var(--muted)]">Lock the month to make payslips</span>
           )}
-          <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={downloadRegister}>
+          <button type="button" className={pillNeutral} onClick={downloadRegister}>
             Pay register (CSV){locked ? '' : ' — provisional'}
           </button>
           {locked && unpaidRows.length >= 2 && (
-            <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setMarkingAllPaid(true)}>
+            <button type="button" className={pillPrimary} onClick={() => setMarkingAllPaid(true)}>
               Mark all paid
             </button>
           )}
@@ -235,7 +245,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                           <span>
                             {adjustmentLabel(a.kind, isGstIndia(clinic))}{a.note ? ` — ${a.note}` : ''}
                             {!locked && a.id && !isOwnManagerRow && (
-                              <button type="button" className="ml-2 text-xs text-[var(--rust)] hover:underline" onClick={() => void removeAdjustment(a.id!)} disabled={removing.busy}>Remove</button>
+                              <button type="button" className={`ml-2 ${pillSmDanger}`} onClick={() => void removeAdjustment(a.id!)} disabled={removing.busy}>Remove</button>
                             )}
                           </span>
                           <span className="font-num shrink-0 text-[var(--ink)]">{isEarningKind(a.kind) ? '' : '−'}{formatAmount(a.amountPaise)}</span>
@@ -259,8 +269,8 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                                 <span className="font-num text-[var(--ink)]">{formatAmount(p.amountPaise)}</span>
                                 {!isOwnManagerRow && (
                                   <>
-                                    <button type="button" className="min-h-9 text-[var(--teal)] hover:underline" onClick={() => setEditingPayment(p.id)}>Edit</button>
-                                    <button type="button" className="min-h-9 text-[var(--rust)] hover:underline" onClick={() => void removePayment(p.id)}>Remove</button>
+                                    <button type="button" className={pillSmNeutral} onClick={() => setEditingPayment(p.id)}>Edit</button>
+                                    <button type="button" className={pillSmDanger} onClick={() => void removePayment(p.id)}>Remove</button>
                                   </>
                                 )}
                               </span>
@@ -273,24 +283,24 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                   <p className="mt-1 text-xs text-[var(--muted)]">
                     Net pay {signed(r.totalPaise)} · Paid {formatAmount(r.paidPaise)} · {r.duePaise >= 0 ? 'Still to pay' : 'Overpaid by'} {formatAmount(Math.abs(r.duePaise) as Paise)}
                   </p>
-                  <div className="mt-2 flex flex-wrap gap-3">
+                  <div className="mt-2.5 flex flex-wrap gap-2">
                     {!isOwnManagerRow && (
-                      <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setPaying(paying === r.therapistId ? null : r.therapistId)}>
+                      <button type="button" className={pillSmAccent} onClick={() => setPaying(paying === r.therapistId ? null : r.therapistId)}>
                         + Record a payment
                       </button>
                     )}
                     {!locked && !isOwnManagerRow && (
-                      <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setAdding(adding === r.therapistId ? null : r.therapistId)}>
+                      <button type="button" className={pillSmNeutral} onClick={() => setAdding(adding === r.therapistId ? null : r.therapistId)}>
                         + Bonus or deduction
                       </button>
                     )}
                     {locked && (
-                      <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month, therapistId: r.therapistId }} className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline">
+                      <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month, therapistId: r.therapistId }} className={pillSmAccent}>
                         Payslip
                       </Link>
                     )}
                     {canEditPayPlans && (
-                      <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(r.therapistId)}>
+                      <button type="button" className={pillSmNeutral} onClick={() => setEditing(r.therapistId)}>
                         Pay plan
                       </button>
                     )}

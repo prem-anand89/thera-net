@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, repos } from '@/services';
 import type { MonthlyReport } from '@/services/reportService';
 import { useClinic } from '@/app/clinicContext';
-import { usePermissions } from '@/app/usePermissions';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { formatAmount, type Paise } from '@/domain/money';
 import { monthName } from '@/domain/fiscalYear';
@@ -39,7 +37,6 @@ export function TherapistComparisonCard({
   onChartMonthIndexChange,
 }: TherapistComparisonCardProps = {}) {
   const clinic = useClinic();
-  const { canViewMonthlyStatement } = usePermissions();
   const showComparison = useShowTherapistComparison();
   const { partnerSplit } = clinicBillingConfig(clinic);
   const labels = clinicShareLabels(clinic);
@@ -207,20 +204,7 @@ export function TherapistComparisonCard({
   if (!showComparison) return null;
 
   return (
-    <SectionCard
-      title="Team performance"
-      action={
-        canViewMonthlyStatement && chartMonth ? (
-          <Link
-            to="/insights"
-            search={{ tab: 'monthly', year: chartMonth.month.year, month: chartMonth.month.month }}
-            className="text-xs font-medium text-[var(--teal)] hover:underline"
-          >
-            Billing breakdown in Statement →
-          </Link>
-        ) : undefined
-      }
-    >
+    <SectionCard title="Team performance">
       <p className="mb-3 text-xs text-[var(--muted)]">
         Productivity, clinical retention and yield per therapist. Click any column to sort, or pick a therapist to inspect their multi-month trend below.
       </p>
@@ -266,9 +250,24 @@ export function TherapistComparisonCard({
               data-testid="therapist-trend-drilldown"
               className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)]/70 p-3.5 sm:p-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-xs font-medium text-[var(--muted)]">Therapist trend:</span>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+                    Therapist trend
+                  </span>
+                  <span className="text-xs text-[var(--muted)]">
+                    Period total:{' '}
+                    <strong className="font-num text-[var(--ink)]">
+                      {formatAmount(individualTotalRevenue as Paise)}
+                    </strong>{' '}
+                    · <strong className="font-num text-[var(--ink)]">{individualTotalVisits} visits</strong>
+                  </span>
+                </div>
+                <div
+                  className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap"
+                  role="group"
+                  aria-label="Select therapist trend"
+                >
                   {therapistNames.map((name) => (
                     <button
                       key={name}
@@ -284,13 +283,6 @@ export function TherapistComparisonCard({
                     </button>
                   ))}
                 </div>
-                <span className="text-xs text-[var(--muted)]">
-                  Period total:{' '}
-                  <strong className="font-num text-[var(--ink)]">
-                    {formatAmount(individualTotalRevenue as Paise)}
-                  </strong>{' '}
-                  · <strong className="font-num text-[var(--ink)]">{individualTotalVisits} visits</strong>
-                </span>
               </div>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <MonthlyRevenueChart

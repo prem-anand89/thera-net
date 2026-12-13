@@ -5,7 +5,7 @@ import { formatAmount, type Paise } from '@/domain/money';
 import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { clinicShareLabels } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
-import { ErrorNote, SectionCard } from '@/components/ui';
+import { ErrorNote, pillSmAccent, SectionCard } from '@/components/ui';
 import { clinicToday } from '@/domain/clinicRegion';
 import { LockMark } from './LockMark';
 import type { PartnerYearMonth, TherapistYearPerson } from '@/services/payoutsYearService';
@@ -115,9 +115,9 @@ export function PayoutsOverview({
             <button
               type="button"
               onClick={() => onOpen(current, 'therapists')}
-              className="min-h-9 text-xs font-medium text-[var(--teal)] hover:underline"
+              className={pillSmAccent}
             >
-              Open {monthName(current.month)} pay →
+              Open {monthName(current.month)} pay
             </button>
           }
         >

@@ -4,7 +4,6 @@ import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, reportService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { usePermissions } from '@/app/usePermissions';
 import { clinicToday } from '@/domain/clinicRegion';
 import { formatAmount } from '@/domain/money';
 import { fiscalYearOf, monthsOfFiscalYear, monthName, type FyMonth } from '@/domain/fiscalYear';
@@ -13,6 +12,7 @@ import {
   btnSecondary,
   chipSelect,
   chipSelectChevron as chevron,
+  pillSmAccent,
 } from '@/components/ui';
 import { MonthlyReportTable } from '@/components/MonthlyReportTable';
 import { useDepartment } from '@/app/DepartmentContext';
@@ -28,7 +28,6 @@ export function MonthlyStatementPage({
   hidePeriodControls?: boolean;
 } = {}) {
   const clinic = useClinic();
-  const { canViewTeamPay } = usePermissions();
   const { department } = useDepartment();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
@@ -195,16 +194,6 @@ export function MonthlyStatementPage({
             >
               Export as PDF
             </Link>
-            {canViewTeamPay && (
-              <Link
-                to="/insights"
-                search={{ tab: 'payouts', section: 'therapists', year: selected.year, month: selected.month }}
-                className="inline-flex min-h-9 items-center gap-1 px-2 text-xs font-semibold text-[var(--teal)] hover:underline"
-              >
-                <span>Settle in Payouts</span>
-                <span aria-hidden="true">→</span>
-              </Link>
-            )}
           </div>
         </div>
 
@@ -227,7 +216,7 @@ export function MonthlyStatementPage({
                       <Link
                         to="/ledger"
                         search={{ filter: 'not_collected' }}
-                        className="font-medium text-[var(--rust)] hover:underline"
+                        className="inline-flex items-center rounded-full bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--rust)] transition-colors hover:bg-[var(--rust)] hover:text-white"
                       >
                         {formatAmount(collection.billedPaise - collection.collectedPaise)} due
                       </Link>
@@ -255,7 +244,7 @@ export function MonthlyStatementPage({
                     <Link
                       to="/ledger"
                       search={{ filter: 'not_collected' }}
-                      className="font-medium text-[var(--rust)] hover:underline"
+                      className="inline-flex items-center rounded-full bg-[var(--rust-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--rust)] transition-colors hover:bg-[var(--rust)] hover:text-white"
                     >
                       {formatAmount(collection.billedPaise - collection.collectedPaise)} still due
                     </Link>
@@ -335,17 +324,16 @@ export function MonthlyStatementPage({
         </div>
       </div>
       {therapistSplit && (
-        <p className="text-xs text-[var(--muted)]">
-          Wondering where a Shared or Net figure came from?{' '}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+          <span>Wondering where a Shared or Net figure came from?</span>
           <Link
             to="/ledger"
             search={{ tab: 'credits', year: selected.year, month: selected.month, bill: 1 }}
-            className="font-medium text-[var(--teal)] hover:underline"
+            className={pillSmAccent}
           >
             See Credits
-          </Link>{' '}
-          for this month's per-visit detail.
-        </p>
+          </Link>
+        </div>
       )}
 
       <p className="text-xs text-[var(--muted)]">

@@ -33,6 +33,8 @@ import {
   ErrorNote,
   Field,
   inputCls,
+  pillSmDanger,
+  pillSmNeutral,
   RupeeInput,
   SectionCard,
   segOption,
@@ -411,7 +413,7 @@ export function ExpensesPage({
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span>{pnl.revenueLabel}</span>
-                  <span className="font-medium text-[var(--teal)]">Statement ›</span>
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal)]">Statement</span>
                 </div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
                   {formatAmount(pnl.revenuePaise)}
@@ -438,7 +440,7 @@ export function ExpensesPage({
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span>− Therapist pay</span>
-                  <span className="font-medium text-[var(--teal)]">{loaded?.locked ? 'Payouts ›' : 'Lock in Payouts ›'}</span>
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal)]">{loaded?.locked ? 'Payouts' : 'Lock pay'}</span>
                 </div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
                   {formatAmount(pnl.therapistPayPaise)}
@@ -638,18 +640,18 @@ export function ExpensesPage({
                         {e.note ? ` · ${e.note}` : ''}
                       </div>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                       <span className="font-num font-semibold text-[var(--ink)]">{formatAmount(e.amountPaise)}</span>
                       <button
                         type="button"
-                        className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline"
+                        className={pillSmNeutral}
                         onClick={() => startEdit(e)}
                       >
                         Edit
                       </button>
                       <button
                         type="button"
-                        className="min-h-11 text-xs font-medium text-[var(--rust)] hover:underline"
+                        className={pillSmDanger}
                         onClick={() => void removeExpense(e)}
                       >
                         Remove

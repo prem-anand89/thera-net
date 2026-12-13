@@ -621,7 +621,7 @@ export function ReportsOverviewPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3 sm:space-y-5">
       {/* "At a glance" KPI strip — the top-of-page hierarchy this page
           otherwise lacked entirely; a long scroll of section cards gave no
           sense of "how's this month going" without reading the revenue
@@ -644,7 +644,7 @@ export function ReportsOverviewPage() {
           </button>
           <span
             data-testid="kpi-month-label"
-            className="min-w-[7.5rem] px-2 text-center text-xs font-semibold text-[var(--ink)]"
+            className="min-w-[6.75rem] px-1.5 text-center text-xs font-semibold text-[var(--ink)]"
           >
             {monthName(focusMonth.month)} {focusMonth.year}
           </span>
@@ -667,7 +667,7 @@ export function ReportsOverviewPage() {
                   month: currentMonth.month,
                 })
               }
-              className="ml-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--teal)] hover:bg-[var(--surface)]"
+              className="ml-1 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
             >
               This month
             </button>
@@ -675,22 +675,26 @@ export function ReportsOverviewPage() {
         </div>
 
         {isCurrentMonth ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Compare</span>
+          <div className="flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <span className="hidden text-xs font-medium uppercase tracking-wide text-[var(--muted)] sm:inline">
+              Compare
+            </span>
             <div className={segTrack} role="group" aria-label="Compare">
               {([
-                { key: 'standard', label: 'vs last month' },
-                { key: 'pacing', label: 'Same day last month' },
-                { key: 'projected', label: 'Month-end projection' },
-              ] as { key: KpiComparisonMode; label: string }[]).map((opt) => (
+                { key: 'standard', label: 'vs last month', shortLabel: 'vs last mo.' },
+                { key: 'pacing', label: 'Same day last month', shortLabel: 'Same day' },
+                { key: 'projected', label: 'Month-end projection', shortLabel: 'Projected' },
+              ] as { key: KpiComparisonMode; label: string; shortLabel: string }[]).map((opt) => (
                 <button
                   key={opt.key}
                   type="button"
+                  aria-label={opt.label}
                   aria-pressed={kpiMode === opt.key}
                   onClick={() => setKpiMode(opt.key)}
-                  className={segOption(kpiMode === opt.key)}
+                  className={`${segOption(kpiMode === opt.key)} whitespace-nowrap px-2.5 sm:px-3`}
                 >
-                  {opt.label}
+                  <span className="sm:hidden" aria-hidden="true">{opt.shortLabel}</span>
+                  <span className="hidden sm:inline" aria-hidden="true">{opt.label}</span>
                 </button>
               ))}
             </div>

@@ -10,7 +10,18 @@ import { clinicBillingConfig, clinicShareLabels, type SettlementPayment } from '
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 import { partnerCutLabel } from '@/domain/split';
 import { settlementBalance, type SettlementBalance } from '@/domain/partnerSettlement';
-import { btnPrimary, btnSecondary, inputCls, Field, RupeeInput, SectionCard, ErrorNote } from '@/components/ui';
+import {
+  btnPrimary,
+  btnSecondary,
+  ErrorNote,
+  Field,
+  inputCls,
+  pillSmAccent,
+  pillSmDanger,
+  pillSmNeutral,
+  RupeeInput,
+  SectionCard,
+} from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { clinicToday } from '@/domain/clinicRegion';
@@ -99,7 +110,7 @@ export function PartnerSettlementPanel({
                     {m.clinicPays ? 'still to pay' : 'still to receive'} <span className="font-num text-[var(--rust)]">{formatAmount(m.openPaise as Paise)}</span>
                   </span>
                 </span>
-                <button type="button" className="min-h-11 px-2 text-sm font-medium text-[var(--teal)] hover:underline" onClick={() => onOpenMonth(m)}>
+                <button type="button" className={pillSmAccent} onClick={() => onOpenMonth(m)}>
                   Open
                 </button>
               </li>
@@ -249,17 +260,17 @@ function SettlementCard({
                 )}
                 {p.notes && <span className="ml-2 truncate text-[var(--muted)]">— {p.notes}</span>}
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 gap-1.5">
                 <button
                   type="button"
-                  className="text-xs font-medium text-[var(--teal)] hover:underline"
+                  className={pillSmNeutral}
                   onClick={() => setEditing(p)}
                 >
                   Edit
                 </button>
                 <button
                   type="button"
-                  className="text-xs font-medium text-[var(--rust)] hover:underline"
+                  className={pillSmDanger}
                   disabled={removing.busy}
                   onClick={() => void remove(p)}
                 >

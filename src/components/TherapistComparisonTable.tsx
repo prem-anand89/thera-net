@@ -247,9 +247,9 @@ export function TherapistComparisonTable({
 
                   <td className={tdN}>
                     {lead('visitsPerDay', row.therapistName)}
-                    <span>{vpd ? `${vpd} / day` : row.patientsTreated}</span>
+                    <span className="whitespace-nowrap">{vpd ? `${vpd} / day` : row.patientsTreated}</span>
                     {vpd && (
-                      <span className="block text-[11px] font-normal text-[var(--muted)]">
+                      <span className="block whitespace-nowrap text-[11px] font-normal text-[var(--muted)]">
                         {row.patientsTreated} session{row.patientsTreated === 1 ? '' : 's'}
                       </span>
                     )}
@@ -259,11 +259,11 @@ export function TherapistComparisonTable({
                     <td className={tdN}>
                       {row.utilisationClinicHours ? (
                         <div className="flex flex-col items-end gap-0.5">
-                          <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                          <span className="whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
                             Set shift hours
                           </span>
                           {row.workedMinutes != null && row.workedMinutes > 0 && (
-                            <span className="text-[11px] font-normal text-[var(--muted)]">
+                            <span className="whitespace-nowrap text-[11px] font-normal text-[var(--muted)]">
                               {formatHrs(row.workedMinutes)} worked
                             </span>
                           )}

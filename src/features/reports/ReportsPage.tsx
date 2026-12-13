@@ -38,7 +38,7 @@ function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
  */
 export function ReportsPage() {
   const clinic = useClinic();
-  const { canViewMonthlyStatement, canViewTeamPay, canManageHr, role, entitlementsLoading } = usePermissions();
+  const { canViewMonthlyStatement, canViewTeamPay, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
   const { isClinicWideView, isFrontDesk, isManager } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
@@ -191,18 +191,18 @@ export function ReportsPage() {
     (activeMonth.year === maxMonth.year && activeMonth.month < maxMonth.month);
 
   return (
-    <div className="space-y-4">
-      <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:sr-only">Numbers</h1>
+    <div className="space-y-3 sm:space-y-4">
+      <h1 className="sr-only">Numbers</h1>
 
-      {/* Single slim toolbar row: tabs on the left, active period window on the right */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex w-fit flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
+      {/* Single slim toolbar row: non-wrapping horizontal tab strip on the left, active period control on the right */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex max-w-full flex-nowrap gap-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(
             [
               { key: 'overview', label: 'Trends' },
               { key: 'monthly', label: 'Monthly statement' },
               { key: 'payouts', label: 'Payouts' },
-              { key: 'expenses', label: 'Expenses & P&L' },
+              { key: 'expenses', label: canViewPnl ? 'Expenses & P&L' : 'Expenses' },
             ] as const
           )
             .filter(
@@ -218,7 +218,7 @@ export function ReportsPage() {
               <button
                 key={v.key}
                 type="button"
-                className={`rounded-md px-3 py-1 text-xs font-medium ${
+                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium sm:px-3 ${
                   view === v.key
                     ? 'bg-[var(--teal)] text-white'
                     : 'text-[var(--muted)] hover:bg-[var(--surface)]'
@@ -233,7 +233,7 @@ export function ReportsPage() {
         {view === 'overview' ? (
           !treatAsFrontDesk && (
             <div className="flex items-center gap-2" data-testid="trends-window-bar">
-              <span className="text-xs text-[var(--muted)]">Window</span>
+              <span className="hidden text-xs text-[var(--muted)] sm:inline">Window</span>
               <div className={segTrack} role="group" aria-label="Trend period">
                 {TREND_WINDOWS.map((opt) => {
                   const active = (trendPeriodMode === 'mom' ? '6m' : trendPeriodMode) === opt.key;
@@ -253,70 +253,72 @@ export function ReportsPage() {
             </div>
           )
         ) : (
-          <div className="flex flex-wrap items-center gap-2" data-testid="numbers-shared-period-bar">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2" data-testid="numbers-shared-period-bar">
+            <div className="flex flex-nowrap items-center gap-1.5">
+              <select
+                className={`${chipSelect} min-h-8 sm:min-h-9`}
+                style={chevron}
+                aria-label="Fiscal year"
+                value={activeFyStart}
+                onChange={(e) => changeFy(Number(e.target.value))}
+              >
+                {fyChoices.map((y) => (
+                  <option key={y} value={y}>
+                    FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
+                  </option>
+                ))}
+              </select>
+
+              {showMonthStepper ? (
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Previous month"
+                    disabled={!canStepBack}
+                    onClick={() => setUrlMonth(stepFyMonth(activeMonth, -1))}
+                    className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35 sm:min-h-9 sm:min-w-9"
+                  >
+                    ‹
+                  </button>
+                  <select
+                    className={`${chipSelect} min-h-8 sm:min-h-9`}
+                    style={chevron}
+                    aria-label="Month"
+                    value={`${activeMonth.year}-${activeMonth.month}`}
+                    onChange={(e) => {
+                      const [y, m] = e.target.value.split('-').map(Number);
+                      setUrlMonth({ year: y, month: m });
+                    }}
+                  >
+                    {fyMonths.map((m) => (
+                      <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                        {monthName(m.month)} {m.year}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    aria-label="Next month"
+                    disabled={!canStepForward}
+                    onClick={() => setUrlMonth(stepFyMonth(activeMonth, 1))}
+                    className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35 sm:min-h-9 sm:min-w-9"
+                  >
+                    ›
+                  </button>
+                </div>
+              ) : (
+                <span className="text-xs text-[var(--muted)]" data-testid="numbers-whole-year-note">
+                  Whole fiscal year
+                </span>
+              )}
+            </div>
             {showAllDeptsBadge && (
               <span
                 data-testid="numbers-scope-badge"
-                className="rounded-full bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]"
+                className="whitespace-nowrap rounded-full bg-[var(--amber-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--amber-strong)]"
                 title="Salaries, settlements and overheads apply across the whole clinic"
               >
                 All departments
-              </span>
-            )}
-            <select
-              className={chipSelect}
-              style={chevron}
-              aria-label="Fiscal year"
-              value={activeFyStart}
-              onChange={(e) => changeFy(Number(e.target.value))}
-            >
-              {fyChoices.map((y) => (
-                <option key={y} value={y}>
-                  FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
-                </option>
-              ))}
-            </select>
-
-            {showMonthStepper ? (
-              <div className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  aria-label="Previous month"
-                  disabled={!canStepBack}
-                  onClick={() => setUrlMonth(stepFyMonth(activeMonth, -1))}
-                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-                >
-                  ‹
-                </button>
-                <select
-                  className={chipSelect}
-                  style={chevron}
-                  aria-label="Month"
-                  value={`${activeMonth.year}-${activeMonth.month}`}
-                  onChange={(e) => {
-                    const [y, m] = e.target.value.split('-').map(Number);
-                    setUrlMonth({ year: y, month: m });
-                  }}
-                >
-                  {fyMonths.map((m) => (
-                    <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                      {monthName(m.month)} {m.year}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  aria-label="Next month"
-                  disabled={!canStepForward}
-                  onClick={() => setUrlMonth(stepFyMonth(activeMonth, 1))}
-                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-                >
-                  ›
-                </button>
-              </div>
-            ) : (
-              <span className="text-xs text-[var(--muted)]" data-testid="numbers-whole-year-note">
-                Whole fiscal year
               </span>
             )}
           </div>

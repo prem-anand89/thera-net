@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
 import { syncStatus } from '@/sync/status';
@@ -35,7 +34,7 @@ export function PayoutsPage({
   onPeriodScopeChange?: (scope: 'month' | 'year') => void;
 } = {}) {
   const clinic = useClinic();
-  const { canViewTeamPay, canViewPayouts, canManageHr } = usePermissions();
+  const { canViewTeamPay, canViewPayouts } = usePermissions();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   const showPartner = partnerSplit && canViewPayouts;
@@ -158,29 +157,23 @@ export function PayoutsPage({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]">
-        <nav aria-label="Payouts sections" className="flex gap-1">
+      <div className="border-b border-[var(--border)]">
+        <nav
+          aria-label="Payouts sections"
+          className="flex flex-nowrap gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {tabs.map((t) => (
             <button
               key={t.key}
               type="button"
               aria-current={active === t.key ? 'page' : undefined}
               onClick={() => setSection(t.key)}
-              className={`min-h-11 px-4 text-sm ${active === t.key ? '-mb-px border-b-2 border-[var(--teal)] font-semibold text-[var(--ink)]' : 'text-[var(--muted)]'}`}
+              className={`min-h-10 shrink-0 whitespace-nowrap px-3 text-xs sm:min-h-11 sm:px-4 sm:text-sm ${active === t.key ? '-mb-px border-b-2 border-[var(--teal)] font-semibold text-[var(--ink)]' : 'text-[var(--muted)]'}`}
             >
               {t.label}
             </button>
           ))}
         </nav>
-        {canManageHr && (
-          <Link
-            to="/insights"
-            search={{ tab: 'expenses', year: selected.year, month: selected.month }}
-            className="inline-flex min-h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline"
-          >
-            Expenses &amp; P&amp;L ({monthName(selected.month)}) →
-          </Link>
-        )}
       </div>
       {active === 'overview' && (
         <div className="space-y-4">
