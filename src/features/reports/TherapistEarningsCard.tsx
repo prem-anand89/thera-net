@@ -12,6 +12,7 @@ import { PayPlanSheet } from './PayPlanSheet';
 import { useInFlight } from './useInFlight';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
 import { PayPaymentForm } from './PayPaymentForm';
+import { MarkAllPaidDialog } from './MarkAllPaidDialog';
 import { MyPaySwitch } from './MyPaySwitch';
 import { payRegisterCsv } from '@/domain/payRegister';
 import { downloadFile } from '@/lib/pdfShare';
@@ -80,8 +81,10 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
+  const [markingAllPaid, setMarkingAllPaid] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const toPay = (rows ?? []).filter((r) => r.duePaise > 0).length;
+  const unpaidRows = (rows ?? []).filter((r) => r.duePaise > 0);
+  const toPay = unpaidRows.length;
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
@@ -148,6 +151,11 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={downloadRegister}>
             Pay register (CSV){locked ? '' : ' — provisional'}
           </button>
+          {locked && unpaidRows.length >= 2 && (
+            <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setMarkingAllPaid(true)}>
+              Mark all paid
+            </button>
+          )}
         </div>
       )}
       {rows && <MyPaySwitch />}
@@ -281,6 +289,15 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           />
         )}
       </div>
+      {markingAllPaid && locked && unpaidRows.length > 0 && (
+        <MarkAllPaidDialog
+          clinicId={clinic.id}
+          month={month}
+          unpaid={unpaidRows.map((r) => ({ therapistId: r.therapistId, name: r.name, duePaise: r.duePaise }))}
+          onClose={() => setMarkingAllPaid(false)}
+          onSaved={refresh}
+        />
+      )}
     </SectionCard>
   );
 }

@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, className }: { children: ReactNode; className?: string }) => <a className={className}>{children}</a>,
+}));
+vi.mock('@/repositories/payRemote', () => ({
+  memberNames: async () => new Map([['u1', 'Prem']]),
+}));
 
 vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: <T,>(fn: () => Promise<T> | T, deps: unknown[] = []) => {
@@ -22,7 +29,9 @@ vi.mock('@/lib/notify', () => ({ askConfirm: (o: unknown) => askConfirm(o) }));
 
 const payments = [{ id: 'p1', therapistId: 't1', amountPaise: 1000000, paidDate: '2026-06-03', method: 'bank', reference: 'UTR123' }];
 const saveRule = vi.fn(async (r: unknown) => r);
-const earnings = vi.fn(async () => [
+const addPayment = vi.fn(async (..._a: unknown[]) => undefined);
+let mockStatus: { status: 'open' | 'locked'; lockedAt?: string; lockedBy?: string } | null = null;
+const defaultEarnings = () => [
   {
     therapistId: 't1', name: 'Asha', hasRule: true, adjustments: [{ id: 'a1', kind: 'advance_recovery', amountPaise: 5000, note: 'Advance' }], deductionsPaise: 5000, locked: false, visits: 18, netRevenuePaise: 4200000, totalPaise: 3004000, paidPaise: 1000000, duePaise: 2004000,
     lines: [
@@ -31,15 +40,38 @@ const earnings = vi.fn(async () => [
       { kind: 'package_adjustment', place: 'home', basis: 'post_tax', pct: 40, basePaise: -10000, amountPaise: -4000 },
     ],
   },
-]);
+];
+const earnings = vi.fn(async () => defaultEarnings());
 vi.mock('@/services', () => ({
   repos: { therapists: { list: async () => [{ id: 't1', name: 'Asha', active: true }] } },
-  therapistPayService: { earnings: () => earnings(), listPayments: async () => payments, editPayment: vi.fn(), removePayment: vi.fn(), monthStatus: async () => null, diffAgainstSnapshot: async () => [], listAdjustments: async () => [], addAdjustment: vi.fn(), removeAdjustment: vi.fn(), lockMonth: vi.fn(), unlockMonth: vi.fn(), listRules: async () => [], saveRule: (r: unknown) => saveRule(r), addPayment: vi.fn(), removeRule: vi.fn() },
+  therapistPayService: {
+    earnings: () => earnings(),
+    listPayments: async () => payments,
+    editPayment: vi.fn(),
+    removePayment: vi.fn(),
+    monthStatus: async () => mockStatus,
+    diffAgainstSnapshot: async () => [],
+    listAdjustments: async () => [],
+    addAdjustment: vi.fn(),
+    removeAdjustment: vi.fn(),
+    lockMonth: vi.fn(),
+    unlockMonth: vi.fn(),
+    listRules: async () => [],
+    saveRule: (r: unknown) => saveRule(r),
+    addPayment: (...a: unknown[]) => addPayment(...a),
+    removeRule: vi.fn(),
+  },
 }));
 
 import { TherapistEarningsCard, earningsLineText } from './TherapistEarningsCard';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mockStatus = null;
+  earnings.mockImplementation(async () => defaultEarnings());
+  addPayment.mockReset();
+  addPayment.mockImplementation(async () => undefined);
+});
 
 describe('TherapistEarningsCard', () => {
   it('shows each line and the negative package adjustment as its own minus line', async () => {
@@ -110,5 +142,74 @@ describe('earningsLineText', () => {
     expect(t).toContain('6 visits');
     expect(t).toContain('4 package sessions');
     expect(t).toContain('1 complimentary');
+  });
+});
+
+describe('Mark all paid', () => {
+  const threeRows = () => [
+    { ...defaultEarnings()[0], therapistId: 't1', name: 'Asha', locked: true, duePaise: 2004000 },
+    { ...defaultEarnings()[0], therapistId: 't2', name: 'Rohan', locked: true, totalPaise: 1500000, paidPaise: 0, duePaise: 1500000 },
+    { ...defaultEarnings()[0], therapistId: 't3', name: 'Meera', locked: true, totalPaise: 1000000, paidPaise: 1000000, duePaise: 0 },
+  ];
+
+  it('hides Mark all paid on an open month or when fewer than 2 therapists are unpaid', async () => {
+    earnings.mockImplementation(async () => threeRows());
+    mockStatus = null; // open month
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    await screen.findByTestId('month-status');
+    expect(screen.queryByRole('button', { name: 'Mark all paid' })).not.toBeInTheDocument();
+
+    cleanup();
+    mockStatus = { status: 'locked', lockedAt: '2026-06-01T10:00:00Z', lockedBy: 'u1' };
+    earnings.mockImplementation(async () => [threeRows()[0], threeRows()[2]]); // only 1 unpaid
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    await screen.findByTestId('month-status');
+    expect(screen.queryByRole('button', { name: 'Mark all paid' })).not.toBeInTheDocument();
+  });
+
+  it('records one payment per unpaid therapist on a locked month and guards against double submit', async () => {
+    mockStatus = { status: 'locked', lockedAt: '2026-06-01T10:00:00Z', lockedBy: 'u1' };
+    earnings.mockImplementation(async () => threeRows());
+    let releaseFirst!: () => void;
+    addPayment.mockImplementationOnce(() => new Promise<undefined>((r) => { releaseFirst = () => r(undefined); }));
+
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    const trigger = await screen.findByRole('button', { name: 'Mark all paid' });
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/2 therapists/)).toBeInTheDocument();
+    expect(within(dialog).getByText('₹35,040')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Meera')).not.toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText('Paid on'), { target: { value: '2026-06-05' } });
+    fireEvent.change(within(dialog).getByLabelText('Method (optional)'), { target: { value: 'bank' } });
+    fireEvent.change(within(dialog).getByLabelText('Reference (optional)'), { target: { value: 'BATCH-05' } });
+
+    const confirmBtn = within(dialog).getByRole('button', { name: 'Mark all paid' });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn); // second tap while in flight is ignored
+    releaseFirst();
+
+    await waitFor(() => expect(addPayment).toHaveBeenCalledTimes(2));
+    expect(addPayment).toHaveBeenNthCalledWith(1, 'c1', 't1', 2026, 5, {
+      amountPaise: 2004000, paidDate: '2026-06-05', notes: null, method: 'bank', reference: 'BATCH-05',
+    });
+    expect(addPayment).toHaveBeenNthCalledWith(2, 'c1', 't2', 2026, 5, {
+      amountPaise: 1500000, paidDate: '2026-06-05', notes: null, method: 'bank', reference: 'BATCH-05',
+    });
+  });
+
+  it('shows an error inside the dialog if recording a payment fails partway through', async () => {
+    mockStatus = { status: 'locked', lockedAt: '2026-06-01T10:00:00Z', lockedBy: 'u1' };
+    earnings.mockImplementation(async () => threeRows());
+    addPayment.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('boom'));
+
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark all paid' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark all paid' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Recorded 1 of 2 payments before an error/);
   });
 });
