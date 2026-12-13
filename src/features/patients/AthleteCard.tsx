@@ -197,6 +197,16 @@ export function AthleteCard({
             </p>
           )}
         </div>
+        {latestNoteId && pathway && (
+          <Link
+            to="/patients/$patientId/notes/$noteId/acl-report"
+            params={{ patientId: patient.id, noteId: latestNoteId }}
+            search={{ from: backTo }}
+            className={linkChip}
+          >
+            Report
+          </Link>
+        )}
         {latestNoteId && (
           <Link
             to="/patients/$patientId/notes/$noteId"

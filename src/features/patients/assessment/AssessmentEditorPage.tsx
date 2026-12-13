@@ -2027,6 +2027,11 @@ function AssessmentEditorInner() {
             episode={editor.episodeBatteryNotes}
             today={clinicToday({ timezone: editor.clinicTimezone })}
             by={editor.therapists?.find((t) => t.id === editor.therapistId)?.name ?? 'Therapist'}
+            onOpenReport={editor.persistedNoteId && editor.readOnly ? () => void navigate({
+              to: '/patients/$patientId/notes/$noteId/acl-report',
+              params: { patientId, noteId: editor.persistedNoteId! },
+              search: backTo ? { from: backTo } : {},
+            }) : undefined}
             followUpOn={editor.patient?.followUpOn ?? null}
             onSuggestFollowUp={(s) => setFollowUpSuggestion(s)}
           />

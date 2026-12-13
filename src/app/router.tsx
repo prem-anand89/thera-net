@@ -80,6 +80,9 @@ const AdvanceReceiptPrintPage = lazy(() =>
 const NotePrintPage = lazy(() =>
   import('@/features/patients/NotePrintPage').then((m) => ({ default: m.NotePrintPage }))
 );
+const SportsReportPrintPage = lazy(() =>
+  import('@/features/patients/SportsReportPrintPage').then((m) => ({ default: m.SportsReportPrintPage }))
+);
 const PatientSummaryPrintPage = lazy(() =>
   import('@/features/patients/PatientSummaryPrintPage').then((m) => ({ default: m.PatientSummaryPrintPage }))
 );
@@ -377,6 +380,17 @@ const patientSummaryRoute = createRoute({
   path: '/patients/$patientId/notes/$noteId/summary',
   validateSearch: validateNotePrintSearch,
   component: PatientSummaryPrintPage,
+});
+
+// The ACL phase report for one completed assessment (athlete or clinical; print / save as PDF).
+const sportsReportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/patients/$patientId/notes/$noteId/acl-report',
+  validateSearch: (search: Record<string, unknown>): { from?: PatientProfileBackTarget; audience?: 'athlete' | 'clinical' } => ({
+    ...validateFromSearch(search),
+    ...(search.audience === 'athlete' || search.audience === 'clinical' ? { audience: search.audience } : {}),
+  }),
+  component: SportsReportPrintPage,
 });
 
 // Multi-visit session log (C6) — one enrollment's completed session notes,
@@ -689,6 +703,7 @@ const routeTree = rootRoute.addChildren([
   noteEditorRoute,
   notePrintRoute,
   patientSummaryRoute,
+  sportsReportRoute,
   sessionLogPrintRoute,
   insurerPacketRoute,
   advanceReceiptPrintRoute,

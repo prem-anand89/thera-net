@@ -365,3 +365,15 @@ describe('ConditionCard clearance', () => {
     expect(screen.queryByTestId('open-clearance')).toBeNull();
   });
 });
+
+describe('ConditionCard report link', () => {
+  it('offers the phase report only when the page passes it (a completed note)', () => {
+    let opened = 0;
+    const { unmount } = render(<ConditionCard payload={payloadWith(record(), false)} onChange={() => {}} readOnly today="2026-12-10" by="AK" onOpenReport={() => { opened += 1; }} />);
+    fireEvent.click(screen.getByTestId('open-report'));
+    expect(opened).toBe(1);
+    unmount();
+    render(<ConditionCard payload={payloadWith(record(), false)} onChange={() => {}} readOnly={false} today="2026-12-10" by="AK" />);
+    expect(screen.queryByTestId('open-report')).toBeNull();
+  });
+});

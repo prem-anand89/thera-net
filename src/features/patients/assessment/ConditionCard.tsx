@@ -37,7 +37,7 @@ type Asking =
 
 /** The condition card (sports spec section 3): what the pathway is, where the athlete is in it, and the physio's confirmations. */
 export function ConditionCard({
-  payload, onChange, readOnly, onAttachPathway, onPhaseCheckStarted, episode = [], today, by, followUpOn, onSuggestFollowUp,
+  payload, onChange, readOnly, onAttachPathway, onPhaseCheckStarted, episode = [], today, by, followUpOn, onSuggestFollowUp, onOpenReport,
 }: {
   payload: AssessmentPayloadV14;
   onChange: (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => void;
@@ -54,6 +54,8 @@ export function ConditionCard({
   followUpOn?: string | null;
   /** Opens the follow-up dialog with a suggested date and note; the physio still taps Save. */
   onSuggestFollowUp?: (s: { on: string; note: string }) => void;
+  /** Opens the phase report; offered only on a completed note (reports are built from completed notes). */
+  onOpenReport?: () => void;
 }) {
   const status = usePathwayStatus(payload, episode, today);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -287,7 +289,12 @@ export function ConditionCard({
       {due.length > 0 && (
         <DueLines due={due} today={today} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
       )}
-      <div className="mt-2">
+      <div className="mt-2 flex flex-wrap gap-x-4">
+        {onOpenReport && (
+          <Button type="button" data-testid="open-report" onClick={onOpenReport} className="inline-flex min-h-11 items-center text-label font-semibold text-[var(--teal-strong)] underline">
+            Phase report (print or PDF)
+          </Button>
+        )}
         <Button type="button" data-testid="open-timeline" onClick={() => setShowTimeline(true)} className="inline-flex min-h-11 items-center text-label font-semibold text-[var(--teal-strong)] underline">
           Timeline and milestones
         </Button>
