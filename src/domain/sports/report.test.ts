@@ -38,7 +38,9 @@ describe('buildPhaseReport', () => {
     expect(quad).toMatchObject({ involved: 250, uninvolved: 300, lsi: 83.3 });
     expect(quad.vsBaseline).not.toBeNull();
     expect(r.tests.find((t) => t.measureId === 'acl.hop.single')!.lsi).toBe(85);
-    expect(r.questionnaires).toEqual([{ name: 'ACL-RSI', score: 68, unit: '', band: 'moderate confidence' }]);
+    expect(r.questionnaires).toMatchObject([{ name: 'ACL-RSI', plainName: 'Confidence returning to sport (ACL-RSI)', score: 68, max: 100, band: 'moderate confidence' }]);
+    expect(r.header.lsiTarget).toBe(90);
+    expect(r.header.steps.map((s) => s.state)).toEqual(expect.arrayContaining(['current']));
     expect(r.limits).toBe('No cutting until phase 4');
     expect(r.gates.length).toBeGreaterThan(0);
   });

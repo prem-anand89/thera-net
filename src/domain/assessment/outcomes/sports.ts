@@ -38,7 +38,7 @@ export const SPORTS_SCALES: readonly OutcomeScale[] = [
     unit: '/44',
     source: 'Woby SR, et al. Pain 2005;117:137–144 (total entered from the athlete\'s form)',
     verified: true,
-    band: (s) => (s > TSK11_WARN_ABOVE ? { label: 'high fear of movement', tone: 'concern' } : null),
+    band: (s) => (s > TSK11_WARN_ABOVE ? { label: 'high fear of movement', tone: 'concern' } : { label: 'low fear of movement', tone: 'clear' }),
   },
   {
     id: 'koos',

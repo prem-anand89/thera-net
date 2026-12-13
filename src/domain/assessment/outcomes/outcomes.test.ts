@@ -425,7 +425,7 @@ describe('sports scales (total entry)', () => {
     expect(outcomeLine({ id: 'aclrsi', score: 68, entered: 'total' })!.tail).toBe('moderate confidence');
     expect(outcomeLine({ id: 'aclrsi', score: 80, entered: 'total' })!.tail).toBe('good confidence');
     expect(outcomeLine({ id: 'tsk11', score: 19, entered: 'total' })!.tail).toBe('high fear of movement');
-    expect(outcomeLine({ id: 'tsk11', score: 18, entered: 'total' })!.tail).toBe('');
+    expect(outcomeLine({ id: 'tsk11', score: 18, entered: 'total' })!.tail).toBe('low fear of movement');
   });
   it('count ACL-RSI as a real change at 12 points, with the band beside it', () => {
     const l = outcomeLine({ id: 'aclrsi', score: 68, entered: 'total', last: { score: 54 } })!;
