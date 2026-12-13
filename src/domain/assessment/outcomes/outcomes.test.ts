@@ -316,6 +316,10 @@ describe('suggestions and carry-forward', () => {
       'rmdq',
       'prtee',
       'oks',
+      'aclrsi',
+      'tsk11',
+      'koos',
+      'ikdc',
     ]);
   });
   it('recorded scales are not suggested again', () => {
@@ -402,5 +406,30 @@ describe('wording', () => {
     ];
     expect(computeDerivedFieldsV14(p).psfsMean).toBe(5.5);
     expect(computeDerivedFieldsV14(emptyPayloadV14()).psfsMean).toBeNull();
+  });
+});
+
+describe('sports scales (total entry)', () => {
+  const pathwayPayload = () => {
+    const p = emptyPayloadV14();
+    p.pathway = { kind: 'aclr', status: 'active', side: 'R', phase: 3, templateVersion: 'aclTemplate@1', attachedAt: '2026-12-01', milestones: [], events: [] } as never;
+    return p;
+  };
+  it('are suggested on an ACL pathway, and not otherwise', () => {
+    expect(suggestedScales(pathwayPayload()).map((s) => s.id)).toEqual(expect.arrayContaining(['aclrsi', 'tsk11', 'koos', 'ikdc']));
+    expect(suggestedScales(emptyPayloadV14()).some((s) => s.lens === 'sports')).toBe(false);
+  });
+  it('read the athlete form total against the cut-offs, with no question wording stored', () => {
+    for (const id of ['aclrsi', 'tsk11', 'koos', 'ikdc']) expect(getOutcomeScale(id)!.items).toBeUndefined();
+    expect(outcomeLine({ id: 'aclrsi', score: 50, entered: 'total' })!.tail).toBe('low confidence');
+    expect(outcomeLine({ id: 'aclrsi', score: 68, entered: 'total' })!.tail).toBe('moderate confidence');
+    expect(outcomeLine({ id: 'aclrsi', score: 80, entered: 'total' })!.tail).toBe('good confidence');
+    expect(outcomeLine({ id: 'tsk11', score: 19, entered: 'total' })!.tail).toBe('high fear of movement');
+    expect(outcomeLine({ id: 'tsk11', score: 18, entered: 'total' })!.tail).toBe('');
+  });
+  it('count ACL-RSI as a real change at 12 points, with the band beside it', () => {
+    const l = outcomeLine({ id: 'aclrsi', score: 68, entered: 'total', last: { score: 54 } })!;
+    expect(l.tail).toBe('moderate confidence · last 54, +14 · meaningful improvement');
+    expect(outcomeLine({ id: 'aclrsi', score: 60, entered: 'total', last: { score: 54 } })!.tail).not.toContain('meaningful');
   });
 });
