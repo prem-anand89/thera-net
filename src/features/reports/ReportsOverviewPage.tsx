@@ -25,7 +25,6 @@ import { SingleVisitPatientsCard } from '@/components/SingleVisitPatientsCard';
 import { SERIES_COLORS } from '@/components/chartColors';
 import { clinicDepartments } from '@/domain/departments';
 import { useDepartment } from '@/app/DepartmentContext';
-import { InsightsTrendPeriodBar } from './InsightsTrendPeriodBar';
 import {
   buildTrendMonthsInRange,
   clampFocusMonth,
@@ -693,23 +692,8 @@ export function ReportsOverviewPage() {
                     : `Revenue trend (${revenueLabel})`
                   : `My revenue trend (${revenueLabel})`
               }
+              action={<span className="text-xs font-medium text-[var(--muted)]">{trendPeriodCaption}</span>}
             >
-              <InsightsTrendPeriodBar
-                clinic={clinic}
-                mode={trendPeriodMode}
-                onModeChange={(mode) => {
-                  const range = buildTrendMonthsInRange(mode, {
-                    fyStartMonth: clinic.fyStartMonth,
-                    momFocus: focusMonth,
-                  });
-                  const last = range[range.length - 1];
-                  updateTrendPeriod({ period: mode, year: last.year, month: last.month });
-                }}
-                momFocus={focusMonth}
-                onMomFocusChange={(m) => updateTrendPeriod({ period: 'mom', year: m.year, month: m.month })}
-                periodCaption={trendPeriodCaption}
-              />
-
               {trend && !hasEnoughTrendHistory && (
                 <p className="py-8 text-center text-sm text-[var(--muted)]">
                   Not enough data yet — a trend needs at least two months of visits to be meaningful.
@@ -718,10 +702,17 @@ export function ReportsOverviewPage() {
               {trend && hasEnoughTrendHistory && (
                 <RevenueTrendPanel
                   categories={categories}
+                  months={monthsInRange}
                   revenuePaise={trendRevenuePaise}
                   visitCounts={trendVisitCounts}
                   revenueColumnLabel={revenueLabel}
                   currentMonthIndices={trendInProgressIndices}
+                  selectedIndex={trendFocusIndex}
+                  onSelectIndex={(i) => {
+                    if (i == null) return;
+                    const m = monthsInRange[i];
+                    if (m) updateTrendPeriod({ year: m.year, month: m.month });
+                  }}
                 />
               )}
             </SectionCard>
@@ -756,7 +747,11 @@ export function ReportsOverviewPage() {
             }}
             className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
           >
-            <ClinicUtilisationCard />
+            <ClinicUtilisationCard
+              controlledGranularity={trendPeriodMode === 'mom' ? '6m' : trendPeriodMode}
+              focusMonth={focusMonth}
+              onSelectMonth={(m) => updateTrendPeriod({ year: m.year, month: m.month })}
+            />
           </div>
         )}
 

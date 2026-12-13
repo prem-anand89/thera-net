@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import type { FyMonth } from '@/domain/fiscalYear';
 import { formatAmount } from '@/domain/money';
 import { MonthlyRevenueChart } from '@/components/MonthlyRevenueChart';
 import { MonthlyVisitsChart } from '@/components/MonthlyVisitsChart';
@@ -16,20 +17,29 @@ function TrendSection({ title, children }: { title: string; children: ReactNode 
 
 export function RevenueTrendPanel({
   categories,
+  months,
   revenuePaise,
   visitCounts,
   revenueColumnLabel,
   currentMonthIndices,
+  selectedIndex: selectedIndexProp,
+  onSelectIndex: onSelectIndexProp,
 }: {
   categories: string[];
+  months?: FyMonth[];
   revenuePaise: number[];
   visitCounts: number[];
   revenueColumnLabel: string;
   currentMonthIndices: number[];
+  selectedIndex?: number | null;
+  onSelectIndex?: (index: number | null) => void;
 }) {
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [localSelected, setLocalSelected] = useState<number | null>(null);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const compact = useCompactChart();
+
+  const selectedIndex = selectedIndexProp !== undefined ? selectedIndexProp : localSelected;
+  const setSelectedIndex = onSelectIndexProp ?? setLocalSelected;
 
   const shortCategories = useMemo(
     () =>
@@ -40,49 +50,45 @@ export function RevenueTrendPanel({
     [categories]
   );
 
-  const chartCategories =
-    compact || categories.length > 8
-      ? shortCategories
-      : categories;
-
+  const chartCategories = compact || categories.length > 8 ? shortCategories : categories;
   const tableActiveIndex = hoveredIndex ?? selectedIndex;
 
   return (
     <div className="space-y-4">
-      <div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <MonthlyRevenueChart
-            categories={chartCategories}
-            fullCategories={categories}
-            revenuePaise={revenuePaise}
-            formatRevenue={formatAmount}
-            currentMonthIndices={currentMonthIndices}
-            selectedIndex={selectedIndex}
-            onSelectIndex={setSelectedIndex}
-            hoveredIndex={hoveredIndex}
-            onHoverIndex={setHoveredIndex}
-          />
-          <MonthlyVisitsChart
-            categories={chartCategories}
-            fullCategories={categories}
-            visitCounts={visitCounts}
-            currentMonthIndices={currentMonthIndices}
-            selectedIndex={selectedIndex}
-            onSelectIndex={setSelectedIndex}
-            hoveredIndex={hoveredIndex}
-            onHoverIndex={setHoveredIndex}
-          />
-        </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <MonthlyRevenueChart
+          categories={chartCategories}
+          fullCategories={categories}
+          revenuePaise={revenuePaise}
+          formatRevenue={formatAmount}
+          currentMonthIndices={currentMonthIndices}
+          selectedIndex={selectedIndex}
+          onSelectIndex={setSelectedIndex}
+          hoveredIndex={hoveredIndex}
+          onHoverIndex={setHoveredIndex}
+        />
+        <MonthlyVisitsChart
+          categories={chartCategories}
+          fullCategories={categories}
+          visitCounts={visitCounts}
+          currentMonthIndices={currentMonthIndices}
+          selectedIndex={selectedIndex}
+          onSelectIndex={setSelectedIndex}
+          hoveredIndex={hoveredIndex}
+          onHoverIndex={setHoveredIndex}
+        />
       </div>
 
       <TrendSection title="Month-by-month breakdown">
         <RevenueTrendMonthTable
           monthLabels={categories}
+          months={months}
           revenuePaise={revenuePaise}
           visitCounts={visitCounts}
           revenueColumnLabel={revenueColumnLabel}
           selectedIndex={tableActiveIndex}
-          onSelectIndex={setSelectedIndex}
+          onSelectIndex={(i) => setSelectedIndex(selectedIndex === i ? null : i)}
+          onHoverIndex={setHoveredIndex}
           inProgressIndices={currentMonthIndices}
         />
       </TrendSection>

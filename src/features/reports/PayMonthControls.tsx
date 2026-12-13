@@ -20,9 +20,17 @@ const signedAmount = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` :
 
 /** The month's state at the top of the sheet: how many are still to pay, and Lock / Unlock. */
 export function MonthBanner({
-  clinicId, month, status, toPay, started, ended, changed, onChanged,
+  clinicId, month, status, toPay, started, ended, changed, totals, onChanged,
 }: {
-  clinicId: string; month: FyMonth; status: PayMonthStatus | null; toPay: number; started: boolean; ended: boolean; changed: LockDiff[]; onChanged: () => void;
+  clinicId: string;
+  month: FyMonth;
+  status: PayMonthStatus | null;
+  toPay: number;
+  started: boolean;
+  ended: boolean;
+  changed: LockDiff[];
+  totals?: { netPaise: number; paidPaise: number; duePaise: number };
+  onChanged: () => void;
 }) {
   const clinic = useClinic();
   const { canLockPayMonth } = usePermissions();
@@ -81,9 +89,21 @@ export function MonthBanner({
   return (
     <div className="mt-2 rounded-md bg-[var(--paper)] p-3" data-testid="month-banner">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-[var(--ink)]" data-testid="month-status">
-          {locked ? `Locked${lockedOn ? ` ${lockedOn}` : ''}${lockedBy ? ` by ${lockedBy}` : ''}` : ended ? 'Open' : 'Month still running'} · {!ended && !locked ? 'pay is worked out as visits are logged' : toPay === 0 ? 'everyone is paid' : `${toPay} ${toPay === 1 ? 'person' : 'people'} still to pay`}
-        </p>
+        <div>
+          <p className="text-sm font-medium text-[var(--ink)]" data-testid="month-status">
+            {locked ? `Locked${lockedOn ? ` ${lockedOn}` : ''}${lockedBy ? ` by ${lockedBy}` : ''}` : ended ? 'Open' : 'Month still running'} · {!ended && !locked ? 'pay is worked out as visits are logged' : toPay === 0 ? 'everyone is paid' : `${toPay} ${toPay === 1 ? 'person' : 'people'} still to pay`}
+          </p>
+          {totals && (
+            <p className="mt-0.5 text-xs text-[var(--muted)]" data-testid="month-payroll-totals">
+              Total net pay <strong className="font-num text-[var(--ink)]">{formatAmount(totals.netPaise as Paise)}</strong>
+              {' · '}Paid <strong className="font-num text-[var(--ink)]">{formatAmount(totals.paidPaise as Paise)}</strong>
+              {' · '}Balance due{' '}
+              <strong className={`font-num ${totals.duePaise > 0 ? 'text-[var(--rust)]' : 'text-[var(--ink)]'}`}>
+                {formatAmount(Math.max(0, totals.duePaise) as Paise)}
+              </strong>
+            </p>
+          )}
+        </div>
         {canLockPayMonth &&
           (locked ? (
             <button type="button" className={btnSecondary} onClick={() => setUnlocking(true)} disabled={busy || unlocking}>Unlock…</button>

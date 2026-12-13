@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { SectionCard } from '@/components/ui';
+import type { FyMonth } from '@/domain/fiscalYear';
 import { minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import {
   utilisationBuckets,
@@ -26,10 +27,20 @@ import { CapacityHoursCard } from './CapacityHoursCard';
  * twin hero KPI cards (Utilisation Trend line + Revenue Volume bars),
  * and practitioner performance table with inline progress bars.
  */
-export function ClinicUtilisationCard() {
+export function ClinicUtilisationCard({
+  controlledGranularity,
+  focusMonth,
+  onSelectMonth,
+}: {
+  /** When hosted inside Numbers › Trends, follows the page's top-right 6m / YTD / FY window. */
+  controlledGranularity?: UtilisationGranularity;
+  focusMonth?: FyMonth;
+  onSelectMonth?: (m: FyMonth) => void;
+} = {}) {
   const clinic = useClinic();
   const { department } = useDepartment();
-  const [granularity, setGranularity] = useState<UtilisationGranularity>('ytd');
+  const [localGranularity, setLocalGranularity] = useState<UtilisationGranularity>('ytd');
+  const granularity = controlledGranularity ?? localGranularity;
 
   const report = useLiveQuery(async () => {
     const buckets = utilisationBuckets(granularity, clinic.fyStartMonth);
@@ -110,7 +121,10 @@ export function ClinicUtilisationCard() {
     <ClinicUtilisationView
       report={report}
       granularity={granularity}
-      onGranularityChange={setGranularity}
+      onGranularityChange={setLocalGranularity}
+      hideGranularity={controlledGranularity !== undefined}
+      focusMonth={focusMonth}
+      onSelectMonth={onSelectMonth}
     />
   );
 }
@@ -119,14 +133,27 @@ export function ClinicUtilisationView({
   report,
   granularity,
   onGranularityChange,
+  hideGranularity = false,
+  focusMonth,
+  onSelectMonth,
 }: {
   report: BucketReport[] | undefined;
   granularity: UtilisationGranularity;
   onGranularityChange: (g: UtilisationGranularity) => void;
+  hideGranularity?: boolean;
+  focusMonth?: FyMonth;
+  onSelectMonth?: (m: FyMonth) => void;
 }) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [compareMode, setCompareMode] = useState<boolean>(false);
   const [selectedPractitionerId, setSelectedPractitionerId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusMonth || !report?.length) return;
+    const prefix = `${focusMonth.year}-${String(focusMonth.month).padStart(2, '0')}`;
+    const match = report.find((b) => b.bucket.from.startsWith(prefix));
+    if (match) setSelectedKey(match.bucket.key);
+  }, [focusMonth?.year, focusMonth?.month, report]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeIndex = useMemo(() => {
     if (!report?.length) return -1;
@@ -191,9 +218,9 @@ export function ClinicUtilisationView({
     ) ?? false;
 
   return (
-    <SectionCard title="Clinic utilisation">
+    <SectionCard title="Clinic capacity & work hours">
       <p className="mb-4 text-xs text-[var(--muted)]">
-        Capacity utilisation and clinical work hours across time periods. Filter by practitioner or compare against previous intervals.
+        Worked clinical hours versus available shift capacity across the selected window. Filter by practitioner or compare against the prior period.
       </p>
 
       {!report && <p className="py-8 text-center text-sm text-[var(--muted)]">Loading…</p>}
@@ -212,6 +239,7 @@ export function ClinicUtilisationView({
               onGranularityChange(g);
               setSelectedKey(null);
             }}
+            hideGranularity={hideGranularity}
             practitioners={allPractitioners}
             selectedPractitionerId={selectedPractitionerId}
             onPractitionerChange={setSelectedPractitionerId}
@@ -223,25 +251,39 @@ export function ClinicUtilisationView({
             <UtilisationTrendCard
               reports={displayedReports}
               activeIndex={activeIndex}
-              onSelectBucket={(i) => setSelectedKey(report[i]?.bucket.key ?? null)}
+              onSelectBucket={(i) => {
+                const picked = report[i];
+                setSelectedKey(picked?.bucket.key ?? null);
+                if (picked && onSelectMonth) {
+                  const [y, m] = picked.bucket.from.split('-').map(Number);
+                  if (y && m) onSelectMonth({ year: y, month: m });
+                }
+              }}
               compareMode={compareMode}
               title={selectedPractitionerName ? `${selectedPractitionerName} Utilisation` : 'Utilisation'}
               subtitle={
                 selectedPractitionerName
-                  ? `${selectedPractitionerName} work hours vs capacity`
-                  : 'Percentage of available time utilised'
+                  ? `${selectedPractitionerName} worked hours vs shift capacity`
+                  : 'Worked clinical hours ÷ available shift hours'
               }
             />
             <CapacityHoursCard
               reports={displayedReports}
               activeIndex={activeIndex}
-              onSelectBucket={(i) => setSelectedKey(report[i]?.bucket.key ?? null)}
+              onSelectBucket={(i) => {
+                const picked = report[i];
+                setSelectedKey(picked?.bucket.key ?? null);
+                if (picked && onSelectMonth) {
+                  const [y, m] = picked.bucket.from.split('-').map(Number);
+                  if (y && m) onSelectMonth({ year: y, month: m });
+                }
+              }}
               compareMode={compareMode}
               title={selectedPractitionerName ? `${selectedPractitionerName} Work Hours` : 'Capacity & Work Hours'}
               subtitle={
                 selectedPractitionerName
-                  ? `${selectedPractitionerName} work hours vs available capacity`
-                  : 'Work hours vs available capacity'
+                  ? `${selectedPractitionerName} worked hours vs available shift capacity`
+                  : 'Worked hours vs available shift capacity'
               }
             />
           </div>

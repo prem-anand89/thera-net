@@ -24,7 +24,7 @@ import { clinicBillingConfig } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { downloadFile } from '@/lib/pdfShare';
-import { expenseService, reportService, therapistPayService } from '@/services';
+import { dashboardService, expenseService, reportService, therapistPayService } from '@/services';
 import {
   btnPrimary,
   btnSecondary,
@@ -103,6 +103,11 @@ export function ExpensesPage({
     return { year: y, month: m };
   }, [month]);
 
+  const prevMonth: FyMonth = useMemo(
+    () => (selected.month === 1 ? { year: selected.year - 1, month: 12 } : { year: selected.year, month: selected.month - 1 }),
+    [selected.year, selected.month]
+  );
+
   function selectMonth(next: FyMonth) {
     setFyStartYear(fiscalYearOf(new Date(next.year, next.month - 1, 1), clinic.fyStartMonth).startYear);
     setMonth(`${next.year}-${next.month}`);
@@ -123,27 +128,42 @@ export function ExpensesPage({
       if (!canManageHr) return Promise.resolve(null);
       return Promise.all([
         expenseService.listMonth(clinic.id, selected.year, selected.month),
+        expenseService.listMonth(clinic.id, prevMonth.year, prevMonth.month),
         canViewPnl ? reportService.monthly(clinic.id, selected) : Promise.resolve(null),
+        canViewPnl ? dashboardService.monthlyCollection(clinic.id, selected) : Promise.resolve(null),
         canViewPnl ? therapistPayService.earnings(clinic.id, selected.year, selected.month) : Promise.resolve(null),
         canViewPnl ? therapistPayService.monthStatus(clinic.id, selected.year, selected.month) : Promise.resolve(null),
       ]).then(
-        ([expenses, monthly, earnings, status]) => ({
-          expenses,
-          monthly,
-          earnings,
-          locked: status?.status === 'locked',
-          error: null as string | null,
-        }),
+        async ([expenses, prevExpenses, monthly, collection, earnings, status]) => {
+          const locked = status?.status === 'locked';
+          const drift =
+            canViewPnl && locked && therapistPayService.diffAgainstSnapshot
+              ? await therapistPayService.diffAgainstSnapshot(clinic.id, selected.year, selected.month)
+              : [];
+          return {
+            expenses,
+            prevRecurring: prevExpenses.filter((e) => !e.deleted && !isEquipmentExpense(e)),
+            monthly,
+            collection,
+            earnings,
+            locked,
+            drift,
+            error: null as string | null,
+          };
+        },
         (e: unknown) => ({
           expenses: [] as ClinicExpense[],
+          prevRecurring: [] as ClinicExpense[],
           monthly: null,
+          collection: null,
           earnings: null,
           locked: false,
+          drift: [],
           error: toFriendlyMessage(e),
         })
       );
     },
-    [clinic.id, selected.year, selected.month, canManageHr, canViewPnl, rev]
+    [clinic.id, selected.year, selected.month, prevMonth.year, prevMonth.month, canManageHr, canViewPnl, rev]
   );
 
   const pnl = useMemo(() => {
@@ -236,6 +256,38 @@ export function ExpensesPage({
       setFormError(toFriendlyMessage(err));
     }
   }
+
+  const copyFromPrevMonth = () =>
+    run(async () => {
+      const items = loaded?.prevRecurring ?? [];
+      if (items.length === 0) return;
+      const ok = await askConfirm({
+        title: `Copy ${items.length} operating expense${items.length === 1 ? '' : 's'} from ${monthName(prevMonth.month)}?`,
+        message: `Copies non-equipment expenses (such as rent, utilities and supplies) into ${monthName(selected.month)} ${selected.year}. You can edit or remove any item afterwards.`,
+        confirmLabel: 'Copy expenses',
+      });
+      if (!ok) return;
+      setFormError(null);
+      const daysInTarget = new Date(selected.year, selected.month, 0).getDate();
+      const ym = `${selected.year}-${String(selected.month).padStart(2, '0')}`;
+      try {
+        for (const item of items) {
+          const origDay = Number(item.expenseDate.slice(8, 10)) || 1;
+          const clampedDay = String(Math.min(origDay, daysInTarget)).padStart(2, '0');
+          await expenseService.save(clinic.id, {
+            expenseDate: `${ym}-${clampedDay}`,
+            category: item.category,
+            amountPaise: item.amountPaise,
+            vendor: item.vendor,
+            paymentMode: item.paymentMode,
+            note: item.note,
+          });
+        }
+        refresh();
+      } catch (e) {
+        setFormError(toFriendlyMessage(e));
+      }
+    });
 
   function exportPnlCsv() {
     if (!pnl) return;
@@ -369,6 +421,14 @@ export function ExpensesPage({
                     ? `After partner share · Gross ${formatAmount(pnl.grossBilledPaise)}${pnl.tdsPaise > 0 ? ` · TDS ${formatAmount(pnl.tdsPaise)}` : ''}`
                     : 'Total billed after discounts'}
                 </div>
+                {!clinic.partnerCollects && loaded?.collection && (
+                  <div className="mt-1 text-[11px] text-[var(--muted)]" data-testid="pnl-collection-cue">
+                    Collected {formatAmount(loaded.collection.collectedPaise)}
+                    {loaded.collection.billedPaise > loaded.collection.collectedPaise
+                      ? ` · ${formatAmount(loaded.collection.billedPaise - loaded.collection.collectedPaise)} uncollected`
+                      : ' · All collected'}
+                  </div>
+                )}
               </Link>
 
               <Link
@@ -426,6 +486,11 @@ export function ExpensesPage({
                   <strong className="font-num text-[var(--ink)]">{signed(pnl.netAfterEquipmentPaise)}</strong>
                 </span>
               </div>
+            )}
+            {loaded?.locked && loaded.drift.length > 0 && (
+              <p className="text-xs text-[var(--rust)]" data-testid="pnl-lock-drift">
+                Visits changed since pay was locked ({loaded.drift.map((d) => d.name).join(', ')}) — Revenue is live while Therapist pay uses the locked snapshot.
+              </p>
             )}
           </div>
         </SectionCard>
@@ -540,7 +605,19 @@ export function ExpensesPage({
             {loaded === undefined ? (
               <p className="py-4 text-sm text-[var(--muted)]">Loading…</p>
             ) : filtered.length === 0 ? (
-              <p className="py-4 text-sm text-[var(--muted)]">No expenses recorded for this month.</p>
+              <div className="space-y-2 py-4">
+                <p className="text-sm text-[var(--muted)]">No expenses recorded for this month.</p>
+                {expenses.length === 0 && (loaded?.prevRecurring.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void copyFromPrevMonth()}
+                    className={btnSecondary}
+                  >
+                    Copy {loaded!.prevRecurring.length} operating expense{loaded!.prevRecurring.length === 1 ? '' : 's'} from {monthName(prevMonth.month)}
+                  </button>
+                )}
+              </div>
             ) : (
               <ul className="divide-y divide-[var(--border)] text-sm" data-testid="expenses-list">
                 {filtered.map((e) => (

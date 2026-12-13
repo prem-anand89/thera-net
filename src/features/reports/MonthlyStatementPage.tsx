@@ -130,98 +130,78 @@ export function MonthlyStatementPage({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div>
-          <h2 className="sr-only">Monthly statement</h2>
-          <p className="text-sm font-medium text-[var(--ink)]">
-            {monthName(selected.month)} {selected.year}
-          </p>
-          <p className="text-xs text-[var(--muted)]">
-            Audited revenue breakdown
-          </p>
+      {!hidePeriodControls && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 className="sr-only">Monthly statement</h2>
+            <p className="text-sm font-medium text-[var(--ink)]">
+              {monthName(selected.month)} {selected.year}
+            </p>
+            <p className="text-xs text-[var(--muted)]">Audited revenue breakdown</p>
+          </div>
+          <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <select
+              className={chipSelect}
+              style={chevron}
+              aria-label="Fiscal year"
+              value={fyStartYear}
+              onChange={(e) => changeFy(Number(e.target.value))}
+            >
+              {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
+                <option key={y} value={y}>
+                  FY{' '}
+                  {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
+                </option>
+              ))}
+            </select>
+            <select
+              className={chipSelect}
+              style={chevron}
+              aria-label="Month"
+              value={month}
+              onChange={(e) => {
+                const [y, m] = e.target.value.split('-').map(Number);
+                selectMonth({ year: y, month: m });
+              }}
+            >
+              {months.map((m) => (
+                <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                  {monthName(m.month)} {m.year}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        {/* `w-full` on mobile (its own line below the title) vs `sm:w-auto` to sit
-            beside the title once there's room. Wraps instead of scrolling
-            sideways so the Export buttons are never cut off the edge. */}
-        <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {!hidePeriodControls && (
-            <>
-              <select
-                className={chipSelect}
-                style={chevron}
-                aria-label="Fiscal year"
-                value={fyStartYear}
-                onChange={(e) => changeFy(Number(e.target.value))}
-              >
-                {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
-                  <option key={y} value={y}>
-                    FY{' '}
-                    {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
-                  </option>
-                ))}
-              </select>
-              <select
-                className={chipSelect}
-                style={chevron}
-                aria-label="Month"
-                value={month}
-                onChange={(e) => {
-                  const [y, m] = e.target.value.split('-').map(Number);
-                  selectMonth({ year: y, month: m });
-                }}
-              >
-                {months.map((m) => (
-                  <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                    {monthName(m.month)} {m.year}
-                  </option>
-                ))}
-              </select>
-              <span className="hidden h-5 w-px shrink-0 bg-[var(--border)] sm:block" aria-hidden />
-            </>
-          )}
-          <button
-            type="button"
-            className={`${btnSecondary} shrink-0 whitespace-nowrap`}
-            onClick={() => void downloadCsv()}
-          >
-            Export CSV
-          </button>
-          <Link
-            to="/insights/print"
-            search={{ year: selected.year, month: selected.month }}
-            className={`${btnSecondary} shrink-0 whitespace-nowrap`}
-          >
-            Export as PDF
-          </Link>
-        </div>
-      </div>
+      )}
 
       {/* Executive Monthly KPI Summary Ribbon */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:p-4 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--teal-light)] text-xs font-semibold text-[var(--teal-strong)]">
-              📊
-            </span>
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-              {monthName(selected.month)} {selected.year} Summary
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              to="/insights"
-              className="text-xs font-medium text-[var(--muted)] hover:text-[var(--teal)] hover:underline inline-flex items-center gap-1"
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+            {monthName(selected.month)} {selected.year} Summary
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={`${btnSecondary} shrink-0 whitespace-nowrap`}
+              onClick={() => void downloadCsv()}
             >
-              <span aria-hidden="true">←</span>
-              <span>Trends</span>
+              Export CSV
+            </button>
+            <Link
+              to="/insights/print"
+              search={{ year: selected.year, month: selected.month }}
+              className={`${btnSecondary} shrink-0 whitespace-nowrap`}
+            >
+              Export as PDF
             </Link>
             {canViewTeamPay && (
               <Link
                 to="/insights"
                 search={{ tab: 'payouts', section: 'therapists', year: selected.year, month: selected.month }}
-                className="text-xs font-medium text-[var(--teal)] hover:underline inline-flex items-center gap-1"
+                className="inline-flex min-h-9 items-center gap-1 px-2 text-xs font-semibold text-[var(--teal)] hover:underline"
               >
-                <span>Settle {monthName(selected.month)} in Payouts</span>
+                <span>Settle in Payouts</span>
                 <span aria-hidden="true">→</span>
               </Link>
             )}
@@ -229,7 +209,7 @@ export function MonthlyStatementPage({
         </div>
 
         <div className={`grid grid-cols-2 gap-2.5 sm:gap-3 ${partnerSplit ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
-          {/* Card 1: Total Billed */}
+          {/* Card 1: Total Billed (also shows Collected / Still due on partner clinics when the clinic collects) */}
           <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--paper)]/50 p-3">
             <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--muted)] truncate">
               Total Billed
@@ -238,11 +218,29 @@ export function MonthlyStatementPage({
               {report ? formatAmount(report.total.billPaise) : '—'}
             </div>
             <div className="mt-0.5 text-[11px] text-[var(--muted)] truncate">
-              {report?.total.billedSessionCount ?? 0} billed sessions
+              {partnerSplit && !clinic.partnerCollects && collection ? (
+                <>
+                  Collected {formatAmount(collection.collectedPaise)}
+                  {collection.billedPaise > collection.collectedPaise && (
+                    <>
+                      {' · '}
+                      <Link
+                        to="/ledger"
+                        search={{ filter: 'not_collected' }}
+                        className="font-medium text-[var(--rust)] hover:underline"
+                      >
+                        {formatAmount(collection.billedPaise - collection.collectedPaise)} due
+                      </Link>
+                    </>
+                  )}
+                </>
+              ) : (
+                `${report?.total.billedSessionCount ?? 0} billed sessions`
+              )}
             </div>
           </div>
 
-          {/* Card 2, no partner: what was actually received. (With a partner the clinic's share is the figure that matters.) */}
+          {/* Card 2, no partner: what was actually received. */}
           {!partnerSplit && (
             <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--paper)]/50 p-3">
               <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--muted)] truncate">
@@ -252,11 +250,21 @@ export function MonthlyStatementPage({
                 {collection ? formatAmount(collection.collectedPaise) : '—'}
               </div>
               <div className="mt-0.5 text-[11px] text-[var(--muted)] truncate">
-                {collection
-                  ? collection.billedPaise > collection.collectedPaise
-                    ? `${formatAmount(collection.billedPaise - collection.collectedPaise)} still due`
-                    : 'Nothing due'
-                  : '—'}
+                {collection ? (
+                  collection.billedPaise > collection.collectedPaise ? (
+                    <Link
+                      to="/ledger"
+                      search={{ filter: 'not_collected' }}
+                      className="font-medium text-[var(--rust)] hover:underline"
+                    >
+                      {formatAmount(collection.billedPaise - collection.collectedPaise)} still due
+                    </Link>
+                  ) : (
+                    'Nothing due'
+                  )
+                ) : (
+                  '—'
+                )}
               </div>
             </div>
           )}

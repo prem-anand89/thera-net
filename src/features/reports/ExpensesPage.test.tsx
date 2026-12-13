@@ -62,14 +62,19 @@ const mockExpenses: ClinicExpense[] = [
     updatedAt: '2026-12-05T10:00:00Z',
   },
 ];
+let currentMonthExpenses: ClinicExpense[] = mockExpenses;
+let prevMonthExpenses: ClinicExpense[] = [];
 const saveExpense = vi.fn(async (_cid: string, input: unknown) => input);
 const removeExpense = vi.fn(async (_id: string) => undefined);
 
 vi.mock('@/services', () => ({
   expenseService: {
-    listMonth: async () => mockExpenses,
+    listMonth: async (_cid: string, _y: number, m: number) => (m === 12 ? currentMonthExpenses : prevMonthExpenses),
     save: (cid: string, input: unknown) => saveExpense(cid, input),
     remove: (id: string) => removeExpense(id),
+  },
+  dashboardService: {
+    monthlyCollection: async () => ({ billedPaise: 20000000, collectedPaise: 17500000 }),
   },
   reportService: {
     monthly: async () => ({
@@ -97,6 +102,8 @@ afterEach(() => {
   cleanup();
   mockClinic = { id: 'c1', fyStartMonth: 4, hasPartner: false, hrEnabled: true, careLocations: ['clinic'] };
   mockPerms = { canManageHr: true, canViewPnl: true };
+  currentMonthExpenses = mockExpenses;
+  prevMonthExpenses = [];
   saveExpense.mockClear();
   removeExpense.mockClear();
 });
@@ -108,6 +115,7 @@ describe('ExpensesPage', () => {
     expect(screen.getByText('Revenue')).toBeInTheDocument();
     expect(screen.getByText('Statement ›')).toBeInTheDocument();
     expect(screen.getByText('Lock in Payouts ›')).toBeInTheDocument();
+    expect(screen.getByTestId('pnl-collection-cue')).toHaveTextContent('Collected ₹1,75,000 · ₹25,000 uncollected');
     // Provisional: 2,00,000 - 90,000 - 35,000 = 75,000
     expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹75,000');
     expect(screen.getByTestId('pnl-equipment-row')).toHaveTextContent('₹12,500');
@@ -157,6 +165,21 @@ describe('ExpensesPage', () => {
       amountPaise: 450000,
       vendor: 'PhysioMart',
       category: 'supplies',
+    });
+  });
+
+  it('copies non-equipment operating expenses from the previous month into an empty month', async () => {
+    currentMonthExpenses = [];
+    prevMonthExpenses = mockExpenses; // 1 rent + 1 equipment
+    render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
+    const copyBtn = await screen.findByRole('button', { name: /Copy 1 operating expense from November/i });
+    fireEvent.click(copyBtn);
+    await waitFor(() => expect(saveExpense).toHaveBeenCalledTimes(1));
+    expect(saveExpense.mock.calls[0][1]).toMatchObject({
+      expenseDate: '2026-12-01',
+      category: 'rent',
+      amountPaise: 3500000,
+      vendor: 'Landlord',
     });
   });
 

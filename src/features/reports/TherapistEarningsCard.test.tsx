@@ -83,6 +83,7 @@ describe('TherapistEarningsCard', () => {
   it('shows each line and the negative package adjustment as its own minus line', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
     expect(await screen.findByTestId('month-status')).toHaveTextContent('1 person still to pay');
+    expect(screen.getByTestId('month-payroll-totals')).toHaveTextContent('Total net pay ₹30,040 · Paid ₹10,000 · Balance due ₹20,040');
     expect(screen.getByText(/18 visits · ₹42,000/)).toBeInTheDocument();
     expect(screen.queryByText('Fixed pay (monthly salary)')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Asha expand' }));

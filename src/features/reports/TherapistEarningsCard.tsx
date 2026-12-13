@@ -91,6 +91,13 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
     (r) => r.duePaise > 0 && !(isManager && myTherapistId && r.therapistId === myTherapistId)
   );
   const toPay = (rows ?? []).filter((r) => r.duePaise > 0).length;
+  const payrollTotals = rows
+    ? {
+        netPaise: rows.reduce((s, r) => s + r.totalPaise, 0),
+        paidPaise: rows.reduce((s, r) => s + r.paidPaise, 0),
+        duePaise: rows.reduce((s, r) => s + Math.max(0, r.duePaise), 0),
+      }
+    : undefined;
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
@@ -165,7 +172,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         </div>
       )}
       {rows && canEditPayPlans && <MyPaySwitch />}
-      {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} onChanged={refresh} />}
+      {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} totals={payrollTotals} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {
           const isOpen = open === r.therapistId;
@@ -189,8 +196,24 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                     </span>
                   )}
                 </span>
-                <span className="flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${chip === 'Paid' ? 'bg-[var(--teal-soft,#eaf3f2)] text-[var(--ink)]' : chip === 'No plan' || chip === '—' || chip === 'Running' ? 'bg-[var(--paper)] text-[var(--muted)]' : 'bg-orange-100 text-orange-800'}`}>{chip}</span>
+                <span className="flex items-center gap-2.5">
+                  {r.paidPaise > 0 && r.duePaise > 0 && (
+                    <span className="hidden text-xs text-[var(--muted)] sm:inline">
+                      Paid {formatAmount(r.paidPaise)} · Due{' '}
+                      <strong className="font-num text-[var(--rust)]">{formatAmount(r.duePaise)}</strong>
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      chip === 'Paid'
+                        ? 'bg-[var(--teal-soft,var(--teal-light))] text-[var(--teal-strong)] font-medium'
+                        : chip === 'No plan' || chip === '—' || chip === 'Running'
+                          ? 'bg-[var(--paper)] text-[var(--muted)]'
+                          : 'bg-[var(--amber-light)] text-[var(--amber-strong)] font-medium'
+                    }`}
+                  >
+                    {chip}
+                  </span>
                   <span className="font-num text-sm font-semibold text-[var(--ink)]">{signed(r.totalPaise)}</span>
                 </span>
               </button>

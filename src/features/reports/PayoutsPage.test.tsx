@@ -26,17 +26,16 @@ import { PayoutsPage } from './PayoutsPage';
 afterEach(cleanup);
 
 describe('PayoutsPage', () => {
-  it('starts on the summary tab, opens a month into the partner section, and can show the therapist year', () => {
+  it('starts on the summary tab (with the therapist year table inline), opens a month into partner, and switches to therapist pay', () => {
     const onSelectMonth = vi.fn();
     render(<PayoutsPage onSelectMonth={onSelectMonth} />);
     expect(screen.getByRole('button', { name: 'Summary' })).toBeInTheDocument();
+    expect(screen.getByText('year table')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'overview open August' }));
     expect(onSelectMonth).toHaveBeenCalledWith({ year: 2026, month: 8 });
     expect(screen.getByText('partner panel')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Therapist pay' }));
     expect(screen.getByText('therapist panel')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Whole year' }));
-    expect(screen.getByText('year table')).toBeInTheDocument();
   });
 
   it('hides the inert Month picker on Summary (whole FY) and honours selectedMonth on Therapist pay', () => {

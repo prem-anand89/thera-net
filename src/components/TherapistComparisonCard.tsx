@@ -164,8 +164,20 @@ export function TherapistComparisonCard({
     };
   }, [chartMonth, therapistLiveStats, utilisationById]);
 
+  // Always keep the multi-month therapist trend panel open, defaulting to the top active therapist
+  // in the focus month (falling back to the first therapist alphabetically).
+  const defaultTherapistName = useMemo(() => {
+    if (therapistNames.length === 0) return null;
+    if (!comparisonRows.length) return therapistNames[0];
+    const ranked = [...comparisonRows].sort(
+      (a, b) => b.patientsTreated - a.patientsTreated || b.netPostTaxPaise - a.netPostTaxPaise
+    );
+    return ranked[0]?.therapistName ?? therapistNames[0];
+  }, [therapistNames, comparisonRows]);
+
   const activeDrillName =
-    selectedTherapistName && therapistNames.includes(selectedTherapistName) ? selectedTherapistName : null;
+    (selectedTherapistName && therapistNames.includes(selectedTherapistName) ? selectedTherapistName : null) ??
+    defaultTherapistName;
 
   const individualRevenuePaise = useMemo(() => {
     if (!activeDrillName) return [];
@@ -210,7 +222,7 @@ export function TherapistComparisonCard({
       }
     >
       <p className="mb-3 text-xs text-[var(--muted)]">
-        Productivity, clinical retention and yield per therapist. Click any column to sort, or click a therapist to inspect their multi-month trend.
+        Productivity, clinical retention and yield per therapist. Click any column to sort, or pick a therapist to inspect their multi-month trend below.
       </p>
 
       {trend && therapistNames.length === 0 && (
@@ -244,33 +256,41 @@ export function TherapistComparisonCard({
             ownLabel={labels.own}
             selectedTherapistName={activeDrillName}
             onSelectTherapist={(name) => {
-              setSelectedTherapistName((prev) => (prev === name ? null : name));
+              setSelectedTherapistName(name);
               setIndividualIndex(null);
             }}
           />
 
-          {activeDrillName && (
+          {activeDrillName && categories.length > 1 && (
             <div
               data-testid="therapist-trend-drilldown"
-              className="space-y-3 rounded-2xl border border-[var(--teal)]/30 bg-[var(--paper)]/70 p-3.5 sm:p-4"
+              className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--paper)]/70 p-3.5 sm:p-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs font-semibold text-[var(--teal-strong)]">
-                    {activeDrillName} — Trend across period
-                  </span>
-                  <span className="ml-2 text-xs text-[var(--muted)]">
-                    Period total: <strong className="font-num text-[var(--ink)]">{formatAmount(individualTotalRevenue as Paise)}</strong> ·{' '}
-                    <strong className="font-num text-[var(--ink)]">{individualTotalVisits} visits</strong>
-                  </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-xs font-medium text-[var(--muted)]">Therapist trend:</span>
+                  {therapistNames.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={activeDrillName === name}
+                      onClick={() => {
+                        setSelectedTherapistName(name);
+                        setIndividualIndex(null);
+                      }}
+                      className={`shrink-0 ${filterChip(activeDrillName === name)}`}
+                    >
+                      {name}
+                    </button>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTherapistName(null)}
-                  className="min-h-9 text-xs font-medium text-[var(--teal)] hover:underline"
-                >
-                  Close trend
-                </button>
+                <span className="text-xs text-[var(--muted)]">
+                  Period total:{' '}
+                  <strong className="font-num text-[var(--ink)]">
+                    {formatAmount(individualTotalRevenue as Paise)}
+                  </strong>{' '}
+                  · <strong className="font-num text-[var(--ink)]">{individualTotalVisits} visits</strong>
+                </span>
               </div>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <MonthlyRevenueChart

@@ -1,20 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
-import { useDepartment } from '@/app/DepartmentContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicToday } from '@/domain/clinicRegion';
-import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
+import { clinicDepartments } from '@/domain/departments';
 import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
-import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
+import { chipSelect, chipSelectChevron as chevron, segOption, segTrack } from '@/components/ui';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
 import type { PayoutsSection } from './PayoutsOverview';
 import { MonthlyStatementPage } from './MonthlyStatementPage';
 import { ExpensesPage } from './ExpensesPage';
+import {
+  buildTrendMonthsInRange,
+  parseFocusMonth,
+  parseInsightsTrendPeriodMode,
+  type InsightsTrendPeriodMode,
+} from './insightsTrendPeriod';
 
 type InsightsView = 'overview' | 'monthly' | 'payouts' | 'expenses';
+
+const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: string }[] = [
+  { key: '6m', label: '6m' },
+  { key: 'ytd', label: 'YTD' },
+  { key: 'fy', label: 'FY' },
+];
 
 function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
   const total = m.year * 12 + (m.month - 1) + delta;
@@ -22,21 +33,12 @@ function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
 }
 
 /**
- * Numbers nav tab: what you read periodically, as opposed to Ledger (what you act on daily).
- * Four tabs tell one sequential story:
- *   1. Trends — multi-month growth, team performance, chair capacity & retention (active dept)
- *   2. Monthly statement — money in: billed, collected & attributed per therapist (active dept)
- *   3. Payouts — money out (people & partner): pay plans, lock & payslips (all departments)
- *   4. Expenses & P&L — overheads & bottom line (all departments; P&L card Admin-only)
- *
- * A single shared Month / FY bar governs Monthly statement, Payouts, and Expenses & P&L so
- * switching tabs never silently jumps months; on whole-year Payouts views the inert Month
- * picker hides cleanly, leaving only the FY selector.
+ * Numbers nav tab: single slim toolbar row — tabs on the left, and the active period control
+ * on the right (`6m | YTD | FY` on Trends; `[All departments] + FY + ‹ Month ›` on the monthly tabs).
  */
 export function ReportsPage() {
   const clinic = useClinic();
-  const { department } = useDepartment();
-  const { canViewMonthlyStatement, canViewTeamPay, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
+  const { canViewMonthlyStatement, canViewTeamPay, canManageHr, role, entitlementsLoading } = usePermissions();
   const { isClinicWideView, isFrontDesk, isManager } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
@@ -59,12 +61,13 @@ export function ReportsPage() {
     [nowMonth.year, nowMonth.month, clinic.fyStartMonth]
   );
 
-  // Shared selected month across Monthly statement, Payouts, and Expenses & P&L.
-  // URL (?year=&month=) wins whenever present; otherwise defaults to clinic's current month.
   const activeMonth: FyMonth = useMemo(
     () => (search.year && search.month ? { year: search.year, month: search.month } : nowMonth),
     [search.year, search.month, nowMonth]
   );
+
+  const trendPeriodMode = parseInsightsTrendPeriodMode(search.period ?? '6m');
+  const trendFocusMonth = parseFocusMonth(search as Record<string, unknown>);
 
   const activeFyStart = fiscalYearOf(
     new Date(activeMonth.year, activeMonth.month - 1, 1),
@@ -79,31 +82,46 @@ export function ReportsPage() {
     return base.includes(activeFyStart) ? base : [...base, activeFyStart].sort((a, b) => a - b);
   }, [currentFy.startYear, activeFyStart]);
 
-  // Payouts reports whether its active sub-view is a whole-FY table (Summary or Whole year)
-  // so the shared bar hides the Month stepper whenever changing Month would have no effect.
+  const effectivePayoutSection: PayoutsSection = search.section ?? 'therapists';
   const [payoutPeriodScope, setPayoutPeriodScope] = useState<'month' | 'year'>(
-    search.section === 'partner' || search.section === 'therapists' ? 'month' : 'year'
+    effectivePayoutSection === 'overview' ? 'year' : 'month'
   );
 
   const setView = useCallback(
     (next: InsightsView, nextSection?: PayoutsSection) => {
-      const monthParams =
-        next !== 'overview' ? { year: activeMonth.year, month: activeMonth.month } : {};
       void navigate({
         to: '/insights',
         search:
           next === 'overview'
-            ? {}
+            ? { ...(search.period ? { period: search.period } : {}) }
             : {
                 tab: next,
-                ...monthParams,
-                ...(next === 'payouts' && nextSection ? { section: nextSection } : {}),
+                year: activeMonth.year,
+                month: activeMonth.month,
+                ...(next === 'payouts' ? { section: nextSection ?? 'therapists' } : {}),
               },
         replace: true,
         resetScroll: false,
       });
     },
-    [navigate, activeMonth.year, activeMonth.month]
+    [navigate, activeMonth.year, activeMonth.month, search.period]
+  );
+
+  const setTrendWindow = useCallback(
+    (mode: Exclude<InsightsTrendPeriodMode, 'mom'>) => {
+      const range = buildTrendMonthsInRange(mode, {
+        fyStartMonth: clinic.fyStartMonth,
+        momFocus: trendFocusMonth,
+      });
+      const last = range[range.length - 1];
+      void navigate({
+        to: '/insights',
+        search: { period: mode, year: last.year, month: last.month },
+        replace: true,
+        resetScroll: false,
+      });
+    },
+    [clinic.fyStartMonth, navigate, trendFocusMonth]
   );
 
   const setUrlMonth = useCallback(
@@ -112,18 +130,18 @@ export function ReportsPage() {
         to: '/insights',
         search:
           view === 'overview'
-            ? { year: m.year, month: m.month }
+            ? { ...(search.period ? { period: search.period } : {}), year: m.year, month: m.month }
             : {
                 tab: view,
                 year: m.year,
                 month: m.month,
-                ...(view === 'payouts' && search.section ? { section: search.section } : {}),
+                ...(view === 'payouts' ? { section: search.section ?? 'therapists' } : {}),
               },
         replace: true,
         resetScroll: false,
       });
     },
-    [navigate, view, search.section]
+    [navigate, view, search.period, search.section]
   );
 
   const changeFy = useCallback(
@@ -138,7 +156,6 @@ export function ReportsPage() {
     [clinic.fyStartMonth, nowMonth.year, nowMonth.month, setUrlMonth]
   );
 
-  // Flipping entitlements mid-session shouldn't leave someone stranded on a tab that just disappeared.
   useEffect(() => {
     if (entitlementsLoading) return;
     if (view === 'monthly' && role !== 'unknown' && !canViewMonthlyStatement) setView('overview');
@@ -146,8 +163,6 @@ export function ReportsPage() {
     if (view === 'expenses' && role !== 'unknown' && !canManageHr) setView('overview');
   }, [view, canViewMonthlyStatement, canViewTeamPay, canManageHr, role, entitlementsLoading, setView]);
 
-  // Nav already hides the Numbers link for a plain therapist (Shell.tsx);
-  // this guard covers a direct URL hit instead of rendering clinic-wide aggregates.
   if (!isClinicWideView) {
     return (
       <div className="space-y-4">
@@ -161,29 +176,9 @@ export function ReportsPage() {
 
   const multiDept = clinicDepartments(clinic).length > 1;
   const treatAsFrontDesk = isFrontDesk || (isManager && !canManageHr);
-  const showSharedPeriodBar = view !== 'overview';
+  const showAllDeptsBadge = multiDept && (view === 'payouts' || view === 'expenses');
   const showMonthStepper =
     view === 'monthly' || view === 'expenses' || (view === 'payouts' && payoutPeriodScope === 'month');
-
-  const scopeBadge =
-    !multiDept
-      ? null
-      : view === 'payouts' || view === 'expenses'
-        ? { label: 'All departments', tone: 'amber' as const }
-        : { label: `${DEPARTMENT_LABELS[department]} department`, tone: 'teal' as const };
-
-  const tabPurpose =
-    view === 'overview'
-      ? treatAsFrontDesk
-        ? 'Operational volume, repeat visits, single-visit follow-ups and referral sources.'
-        : 'Multi-month growth, team performance, chair capacity and patient retention.'
-      : view === 'monthly'
-        ? 'Money in — billed, collected, hospital split and per-therapist net attribution.'
-        : view === 'payouts'
-          ? 'Money out (people & partner) — pay plans, bonuses/deductions, month lock and payslips.'
-          : canViewPnl
-            ? 'Overheads and bottom line — whole-clinic revenue less therapist pay and operating expenses.'
-            : 'Overheads ledger — record and review monthly clinic expenses.';
 
   const minMonth: FyMonth = { year: fyChoices[0], month: clinic.fyStartMonth };
   const canStepBack =
@@ -196,159 +191,136 @@ export function ReportsPage() {
     (activeMonth.year === maxMonth.year && activeMonth.month < maxMonth.month);
 
   return (
-    <div className="space-y-5">
-      {/* Phones reach Numbers through More, so it keeps a compact title
-          there; from sm: the top nav names the page. */}
+    <div className="space-y-4">
       <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:sr-only">Numbers</h1>
 
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5 space-y-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex w-fit flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
-            {(
-              [
-                { key: 'overview', label: 'Trends' },
-                { key: 'monthly', label: 'Monthly statement' },
-                { key: 'payouts', label: 'Payouts' },
-                { key: 'expenses', label: 'Expenses & P&L' },
-              ] as const
+      {/* Single slim toolbar row: tabs on the left, active period window on the right */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex w-fit flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
+          {(
+            [
+              { key: 'overview', label: 'Trends' },
+              { key: 'monthly', label: 'Monthly statement' },
+              { key: 'payouts', label: 'Payouts' },
+              { key: 'expenses', label: 'Expenses & P&L' },
+            ] as const
+          )
+            .filter(
+              (v) =>
+                v.key === 'overview' ||
+                (v.key === 'payouts'
+                  ? canViewTeamPay
+                  : v.key === 'expenses'
+                    ? canManageHr
+                    : entitlementsLoading || canViewMonthlyStatement)
             )
-              .filter(
-                (v) =>
-                  v.key === 'overview' ||
-                  (v.key === 'payouts'
-                    ? canViewTeamPay
-                    : v.key === 'expenses'
-                      ? canManageHr
-                      : entitlementsLoading || canViewMonthlyStatement)
-              )
-              .map((v) => (
-                <button
-                  key={v.key}
-                  type="button"
-                  className={`rounded-md px-3 py-1 text-xs font-medium ${
-                    view === v.key
-                      ? 'bg-[var(--teal)] text-white'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface)]'
-                  }`}
-                  onClick={() => setView(v.key)}
-                >
-                  {v.label}
-                </button>
-              ))}
-          </div>
-
-          {showSharedPeriodBar && (
-            <div className="flex flex-wrap items-center gap-2" data-testid="numbers-shared-period-bar">
-              <select
-                className={chipSelect}
-                style={chevron}
-                aria-label="Fiscal year"
-                value={activeFyStart}
-                onChange={(e) => changeFy(Number(e.target.value))}
+            .map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                className={`rounded-md px-3 py-1 text-xs font-medium ${
+                  view === v.key
+                    ? 'bg-[var(--teal)] text-white'
+                    : 'text-[var(--muted)] hover:bg-[var(--surface)]'
+                }`}
+                onClick={() => setView(v.key)}
               >
-                {fyChoices.map((y) => (
-                  <option key={y} value={y}>
-                    FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
-                  </option>
-                ))}
-              </select>
-
-              {showMonthStepper ? (
-                <div className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Previous month"
-                    disabled={!canStepBack}
-                    onClick={() => setUrlMonth(stepFyMonth(activeMonth, -1))}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-                  >
-                    ‹
-                  </button>
-                  <select
-                    className={chipSelect}
-                    style={chevron}
-                    aria-label="Month"
-                    value={`${activeMonth.year}-${activeMonth.month}`}
-                    onChange={(e) => {
-                      const [y, m] = e.target.value.split('-').map(Number);
-                      setUrlMonth({ year: y, month: m });
-                    }}
-                  >
-                    {fyMonths.map((m) => (
-                      <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                        {monthName(m.month)} {m.year}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    aria-label="Next month"
-                    disabled={!canStepForward}
-                    onClick={() => setUrlMonth(stepFyMonth(activeMonth, 1))}
-                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-                  >
-                    ›
-                  </button>
-                </div>
-              ) : (
-                <span className="text-xs text-[var(--muted)]" data-testid="numbers-whole-year-note">
-                  Whole fiscal year
-                </span>
-              )}
-            </div>
-          )}
+                {v.label}
+              </button>
+            ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            {scopeBadge && (
+        {view === 'overview' ? (
+          !treatAsFrontDesk && (
+            <div className="flex items-center gap-2" data-testid="trends-window-bar">
+              <span className="text-xs text-[var(--muted)]">Window</span>
+              <div className={segTrack} role="group" aria-label="Trend period">
+                {TREND_WINDOWS.map((opt) => {
+                  const active = (trendPeriodMode === 'mom' ? '6m' : trendPeriodMode) === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setTrendWindow(opt.key)}
+                      className={segOption(active)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )
+        ) : (
+          <div className="flex flex-wrap items-center gap-2" data-testid="numbers-shared-period-bar">
+            {showAllDeptsBadge && (
               <span
                 data-testid="numbers-scope-badge"
-                className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                  scopeBadge.tone === 'amber'
-                    ? 'bg-[var(--amber-light)] text-[var(--amber-strong)]'
-                    : 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
-                }`}
+                className="rounded-full bg-[var(--amber-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--amber-strong)]"
+                title="Salaries, settlements and overheads apply across the whole clinic"
               >
-                {scopeBadge.label}
+                All departments
               </span>
             )}
-            <span className="text-[var(--muted)]">{tabPurpose}</span>
-          </div>
+            <select
+              className={chipSelect}
+              style={chevron}
+              aria-label="Fiscal year"
+              value={activeFyStart}
+              onChange={(e) => changeFy(Number(e.target.value))}
+            >
+              {fyChoices.map((y) => (
+                <option key={y} value={y}>
+                  FY {fiscalYearOf(new Date(y, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}
+                </option>
+              ))}
+            </select>
 
-          {canViewMonthlyStatement && canViewTeamPay && (
-            <div className="hidden items-center gap-1.5 text-[11px] text-[var(--muted)] desktop:flex">
-              <span className="font-medium text-[var(--ink)]">Month close:</span>
-              <button
-                type="button"
-                onClick={() => setView('monthly')}
-                className={view === 'monthly' ? 'font-semibold text-[var(--teal)] underline' : 'hover:underline'}
-              >
-                1. Statement
-              </button>
-              <span aria-hidden="true">→</span>
-              <button
-                type="button"
-                onClick={() => setView('payouts', 'therapists')}
-                className={view === 'payouts' ? 'font-semibold text-[var(--teal)] underline' : 'hover:underline'}
-              >
-                2. Payouts
-              </button>
-              {canManageHr && (
-                <>
-                  <span aria-hidden="true">→</span>
-                  <button
-                    type="button"
-                    onClick={() => setView('expenses')}
-                    className={view === 'expenses' ? 'font-semibold text-[var(--teal)] underline' : 'hover:underline'}
-                  >
-                    3. Expenses &amp; P&amp;L
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
+            {showMonthStepper ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  disabled={!canStepBack}
+                  onClick={() => setUrlMonth(stepFyMonth(activeMonth, -1))}
+                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
+                >
+                  ‹
+                </button>
+                <select
+                  className={chipSelect}
+                  style={chevron}
+                  aria-label="Month"
+                  value={`${activeMonth.year}-${activeMonth.month}`}
+                  onChange={(e) => {
+                    const [y, m] = e.target.value.split('-').map(Number);
+                    setUrlMonth({ year: y, month: m });
+                  }}
+                >
+                  {fyMonths.map((m) => (
+                    <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
+                      {monthName(m.month)} {m.year}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  disabled={!canStepForward}
+                  onClick={() => setUrlMonth(stepFyMonth(activeMonth, 1))}
+                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
+                >
+                  ›
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs text-[var(--muted)]" data-testid="numbers-whole-year-note">
+                Whole fiscal year
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {view === 'overview' && <ReportsOverviewPage />}
@@ -363,7 +335,7 @@ export function ReportsPage() {
         <PayoutsPage
           selectedMonth={activeMonth}
           onSelectMonth={setUrlMonth}
-          initialSection={search.section}
+          initialSection={effectivePayoutSection}
           hidePeriodControls
           onPeriodScopeChange={setPayoutPeriodScope}
         />

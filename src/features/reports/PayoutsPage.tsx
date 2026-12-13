@@ -9,7 +9,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { clinicToday } from '@/domain/clinicRegion';
-import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
+import { chipSelect, chipSelectChevron as chevron, SectionCard } from '@/components/ui';
 import { PartnerSettlementPanel } from './PartnerSettlement';
 import { PayoutsOverview, type PayoutsSection } from './PayoutsOverview';
 import { TherapistYearTable } from './TherapistYearTable';
@@ -44,7 +44,6 @@ export function PayoutsPage({
   const unsyncedVisits = useLiveQuery(() => db.outbox.filter((e) => e.table === 'visits').count(), []) ?? 0;
   const syncCaption = syncFreshnessCaption(unsyncedVisits, 'visits', syncSnapshot.lastSyncAt);
   const [section, setSection] = useState<PayoutsSection>(initialSection ?? 'overview');
-  const [therapistView, setTherapistView] = useState<'month' | 'year'>('month');
   // "Now" is the clinic's date (its time zone), not the device clock.
   const today = clinicToday(clinic);
   const now = useMemo(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }), [today]);
@@ -70,7 +69,6 @@ export function PayoutsPage({
   useEffect(() => {
     if (!initialSection) return;
     setSection(initialSection);
-    if (initialSection === 'therapists') setTherapistView('month');
   }, [initialSection]);
 
   const months = useMemo(() => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth), [fyStartYear, clinic.fyStartMonth]);
@@ -97,12 +95,12 @@ export function PayoutsPage({
   }
 
   const tabs: { key: PayoutsSection; label: string }[] = [
-    { key: 'overview', label: 'Summary' },
-    ...(showPartner ? [{ key: 'partner' as const, label: `${labels.partner} settlement` }] : []),
     { key: 'therapists', label: 'Therapist pay' },
+    ...(showPartner ? [{ key: 'partner' as const, label: `${labels.partner} settlement` }] : []),
+    { key: 'overview', label: 'Summary' },
   ];
   const active = tabs.some((t) => t.key === section) ? section : tabs[0].key;
-  const isWholeYearView = active === 'overview' || (active === 'therapists' && therapistView === 'year');
+  const isWholeYearView = active === 'overview';
 
   useEffect(() => {
     onPeriodScopeChange?.(isWholeYearView ? 'year' : 'month');
@@ -113,7 +111,6 @@ export function PayoutsPage({
   const elapsed = months.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
   const open = (m: FyMonth, to: Exclude<PayoutsSection, 'overview'>) => {
     selectMonth(m);
-    setTherapistView('month');
     setSection(to);
   };
 
@@ -185,7 +182,14 @@ export function PayoutsPage({
           </Link>
         )}
       </div>
-      {active === 'overview' && <PayoutsOverview months={elapsed} showPartner={showPartner} selectedMonth={selected} onOpen={open} />}
+      {active === 'overview' && (
+        <div className="space-y-4">
+          <PayoutsOverview months={elapsed} showPartner={showPartner} selectedMonth={selected} onOpen={open} />
+          <SectionCard title="By therapist — whole year">
+            <TherapistYearTable months={elapsed} onOpen={(m) => open(m, 'therapists')} />
+          </SectionCard>
+        </div>
+      )}
       {active === 'partner' && (
         <PartnerSettlementPanel
           month={selected}
@@ -193,18 +197,7 @@ export function PayoutsPage({
           onOpenMonth={(m) => open(m, 'partner')}
         />
       )}
-      {active === 'therapists' && (
-        <div className="space-y-3">
-          <div className="flex w-fit gap-1 rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1">
-            {(['month', 'year'] as const).map((v) => (
-              <button key={v} type="button" aria-pressed={therapistView === v} onClick={() => setTherapistView(v)} className={`min-h-9 rounded-md px-3 text-xs font-medium ${therapistView === v ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)]'}`}>
-                {v === 'month' ? 'This month' : 'Whole year'}
-              </button>
-            ))}
-          </div>
-          {therapistView === 'month' ? <TherapistEarningsCard month={selected} /> : <TherapistYearTable months={elapsed} onOpen={(m) => open(m, 'therapists')} />}
-        </div>
-      )}
+      {active === 'therapists' && <TherapistEarningsCard month={selected} />}
     </div>
   );
 }
