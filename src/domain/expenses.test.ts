@@ -8,6 +8,7 @@ import {
   isEquipmentExpense,
   monthlyPnl,
   pnlCsv,
+  withheldTaxPaise,
   type ClinicExpense,
 } from './expenses';
 
@@ -128,6 +129,51 @@ describe('expenses & monthlyPnl', () => {
   it('keeps UPI India-only in expenseModesFor', () => {
     expect(expenseModesFor(true)).toContain('upi');
     expect(expenseModesFor(false)).not.toContain('upi');
+  });
+
+  it('sums withheld TDS and professional tax and applies them to P&L only when opted in on locked/provisional views', () => {
+    const withheld = withheldTaxPaise([
+      {
+        adjustments: [
+          { kind: 'tds', amountPaise: 500000 },
+          { kind: 'professional_tax', amountPaise: 20000 },
+          { kind: 'loss_of_pay', amountPaise: 100000 },
+          { kind: 'advance_recovery', amountPaise: 200000 },
+          { kind: 'bonus', amountPaise: 300000 },
+        ],
+      },
+      { adjustments: undefined },
+    ]);
+    expect(withheld).toBe(520000);
+
+    const common = {
+      revenuePaise: 20000000 as Paise,
+      grossBilledPaise: 20000000 as Paise,
+      tdsPaise: 0 as Paise,
+      hasPartner: false,
+      locked: false,
+      therapistPayAccruedPaise: 9000000 as Paise,
+      therapistPayPaidPaise: 2000000 as Paise,
+      therapistWithheldTaxPaise: withheld,
+      expenses: [exp({ category: 'rent', amountPaise: 3500000 as Paise })],
+    };
+
+    const excluded = monthlyPnl({ ...common, openPayMode: 'provisional', includeWithheldTax: false });
+    expect(excluded.therapistPayPaise).toBe(9000000);
+    expect(excluded.withheldTaxIncluded).toBe(false);
+
+    const included = monthlyPnl({ ...common, openPayMode: 'provisional', includeWithheldTax: true });
+    expect(included.therapistPayPaise).toBe(9520000);
+    expect(included.operatingNetPaise).toBe(6980000);
+    expect(included.withheldTaxIncluded).toBe(true);
+    expect(pnlCsv({ year: 2026, month: 12, currency: 'INR', pnl: included, expenses: [] })).toContain(
+      'incl. withheld TDS & PT'
+    );
+
+    // Cash paid-so-far mode never adds accrued withheld taxes on top of payments
+    const paidMode = monthlyPnl({ ...common, openPayMode: 'paid', includeWithheldTax: true });
+    expect(paidMode.therapistPayPaise).toBe(2000000);
+    expect(paidMode.withheldTaxIncluded).toBe(false);
   });
 
   it('Privacy Invariant P1: clinic_expenses is never in Dexie, synced tables, or client-writable tables', () => {

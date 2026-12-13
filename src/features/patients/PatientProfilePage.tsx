@@ -766,7 +766,7 @@ export function PatientProfilePage() {
         admittedLabel={admittedLabel}
         painReported={homeProgramDot}
         canRecordAdvance={canCollectPayment && department !== 'ward'}
-        isFrontDesk={isFrontDesk}
+        isFrontDesk={isFrontDesk || !canViewClinicalNotes}
         noteAction={noteAction}
         backTo={effectiveBack}
         onEdit={() => setEditOpen(true)}
@@ -1072,7 +1072,7 @@ export function PatientProfilePage() {
                       assistedPlacement="after"
                       showDate={true}
                       showPatient={false}
-                      columnRole={isFrontDesk ? 'front_desk' : 'clinical'}
+                      columnRole={isFrontDesk || !canViewClinicalNotes ? 'front_desk' : 'clinical'}
                       onInvoice={() => { }}
                       onTakePayment={(row) => {
                         const v = visitById.get(row.visitId);

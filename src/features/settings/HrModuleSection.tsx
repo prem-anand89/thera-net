@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
 import { minimumTierFor, PLAN_TIER_LABELS } from '@/domain/plans';
 import { toFriendlyMessage } from '@/lib/errors';
 import { ErrorNote, Pill, SectionCard } from '@/components/ui';
+import { SAVED_NOTE_MS, SwitchRow } from './settingsShared';
 
 /**
  * Opt-in toggle for the Clinic+ HR & Expenses module (`clinics.hr_enabled`).
- * Auto-saves immediately on change; turning it off hides HR/Expenses UI and blocks HR RLS server-side without deleting data.
+ * Re-fetches the latest clinic row before saving so concurrent edits in other Settings cards aren't clobbered.
+ * Turning it off hides HR/Expenses UI and blocks HR RLS server-side without deleting data.
  */
 export function HrModuleSection() {
   const clinic = useClinic();
@@ -16,17 +18,28 @@ export function HrModuleSection() {
   const allowed = entitlements.can('hr');
   const enabled = Boolean(clinic.hrEnabled);
   const [busy, setBusy] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!justSaved) return;
+    const t = setTimeout(() => setJustSaved(false), SAVED_NOTE_MS);
+    return () => clearTimeout(t);
+  }, [justSaved]);
 
   async function toggle(next: boolean) {
     setBusy(true);
     setError(null);
+    setJustSaved(false);
     try {
+      const current = await repos.clinics.get(clinic.id);
+      if (!current) throw new Error('Clinic not found');
       await repos.clinics.put({
-        ...clinic,
+        ...current,
         hrEnabled: next,
         updatedAt: new Date().toISOString(),
       });
+      setJustSaved(true);
     } catch (e) {
       setError(toFriendlyMessage(e));
     } finally {
@@ -40,35 +53,18 @@ export function HrModuleSection() {
       title="HR & Expenses"
       action={!allowed ? <Pill tone="slate">{PLAN_TIER_LABELS[minimumTierFor('hr')]}</Pill> : undefined}
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <p className="text-sm text-[var(--ink)]">
-            Enable Operations Manager access, clinic expenses and monthly P&amp;L.
-          </p>
-          <p className="text-xs text-[var(--muted)]">
-            {allowed
-              ? 'Turning this off hides Expenses & P&L and pauses Manager HR access without deleting any saved records.'
-              : `Included on ${PLAN_TIER_LABELS[minimumTierFor('hr')]}. Therapist pay stays available under Numbers › Payouts.`}
-          </p>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label="Enable HR & Expenses module"
-          disabled={busy || (!allowed && !enabled)}
-          onClick={() => void toggle(!enabled)}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-            enabled ? 'bg-[var(--teal)]' : 'bg-[var(--border)]'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-[var(--surface)] transition-transform ${
-              enabled ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
+      <SwitchRow
+        label="Enable HR & Expenses module"
+        hint={
+          allowed
+            ? 'Enables Operations Manager HR access, clinic expenses and monthly P&L. Turning this off pauses HR access without deleting saved records.'
+            : `Included on ${PLAN_TIER_LABELS[minimumTierFor('hr')]}. Therapist pay stays available under Numbers › Payouts.`
+        }
+        checked={enabled}
+        disabled={busy || (!allowed && !enabled)}
+        saved={justSaved}
+        onChange={(next) => void toggle(next)}
+      />
       <ErrorNote message={error} />
     </SectionCard>
   );

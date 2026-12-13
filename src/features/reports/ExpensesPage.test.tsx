@@ -73,7 +73,16 @@ vi.mock('@/services', () => ({
     }),
   },
   therapistPayService: {
-    earnings: async () => [{ totalPaise: 9000000, paidPaise: 2000000 }],
+    earnings: async () => [
+      {
+        totalPaise: 9000000,
+        paidPaise: 2000000,
+        adjustments: [
+          { id: 'a1', kind: 'tds', amountPaise: 500000, note: null },
+          { id: 'a2', kind: 'professional_tax', amountPaise: 20000, note: null },
+        ],
+      },
+    ],
     monthStatus: async () => null, // open month
   },
 }));
@@ -99,6 +108,23 @@ describe('ExpensesPage', () => {
 
     // Switch to Paid so far: 2,00,000 - 20,000 - 35,000 = 1,45,000
     fireEvent.click(screen.getByRole('button', { name: 'Paid so far' }));
+    expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹1,45,000');
+  });
+
+  it('lets a clinic opt in to include withheld TDS & PT in P&L therapist cost', async () => {
+    render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
+    await screen.findByTestId('monthly-pnl-card');
+    expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹75,000');
+
+    const taxToggle = screen.getByRole('checkbox', { name: /Include withheld TDS & PT/i });
+    fireEvent.click(taxToggle);
+    // 2,00,000 - (90,000 + 5,200) - 35,000 = 69,800
+    expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹69,800');
+    expect(screen.getByText(/incl\. ₹5,200 TDS\/PT/)).toBeInTheDocument();
+
+    // Paid-so-far mode hides the withheld tax option and shows cash paid only
+    fireEvent.click(screen.getByRole('button', { name: 'Paid so far' }));
+    expect(screen.queryByRole('checkbox', { name: /Include withheld TDS & PT/i })).not.toBeInTheDocument();
     expect(screen.getByTestId('pnl-operating-net')).toHaveTextContent('₹1,45,000');
   });
 

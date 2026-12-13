@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { assertPatientInActiveClinic, canAskForFeedbackOnVisit } from './patientComms';
 
 describe('patientComms', () => {
-  it('canAskForFeedbackOnVisit allows admin and front desk', () => {
+  it('canAskForFeedbackOnVisit allows admin, front desk, and manager', () => {
     expect(
       canAskForFeedbackOnVisit({
         enablePatientComms: true,
@@ -16,6 +16,15 @@ describe('patientComms', () => {
         enablePatientComms: true,
         isAdmin: false,
         isFrontDesk: true,
+        visitTherapistId: 't1',
+      })
+    ).toBe(true);
+    expect(
+      canAskForFeedbackOnVisit({
+        enablePatientComms: true,
+        isAdmin: false,
+        isFrontDesk: false,
+        isManager: true,
         visitTherapistId: 't1',
       })
     ).toBe(true);

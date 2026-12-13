@@ -288,6 +288,7 @@ export function EditVisitModal({
   const perms = visitPermissions({
     isAdmin: permissions.isAdmin,
     isFrontDesk: permissions.role === 'front_desk',
+    isManager: permissions.role === 'manager',
     myTherapistId,
     visitTherapistId: visit.therapistId,
     invoiced: Boolean(visit.invoiceId),

@@ -11,6 +11,7 @@ import {
   isEquipmentExpense,
   monthlyPnl,
   pnlCsv,
+  withheldTaxPaise,
   type ClinicExpense,
   type ExpenseCategory,
   type ExpenseMode,
@@ -68,6 +69,7 @@ export function ExpensesPage({
   );
   const [month, setMonth] = useState(`${initial.year}-${initial.month}`);
   const [openPayMode, setOpenPayMode] = useState<OpenPnlPayMode>('provisional');
+  const [includeWithheldTax, setIncludeWithheldTax] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
   const [rev, setRev] = useState(0);
   const refresh = () => setRev((n) => n + 1);
@@ -139,6 +141,7 @@ export function ExpensesPage({
     if (!canViewPnl || !loaded || !loaded.monthly || !loaded.earnings) return null;
     const accrued = loaded.earnings.reduce((s, r) => s + r.totalPaise, 0) as Paise;
     const paid = loaded.earnings.reduce((s, r) => s + r.paidPaise, 0) as Paise;
+    const withheld = withheldTaxPaise(loaded.earnings);
     return monthlyPnl({
       revenuePaise: loaded.monthly.total.clinicSharePaise,
       grossBilledPaise: loaded.monthly.total.billPaise,
@@ -147,10 +150,12 @@ export function ExpensesPage({
       locked: loaded.locked,
       therapistPayAccruedPaise: accrued,
       therapistPayPaidPaise: paid,
+      therapistWithheldTaxPaise: withheld,
+      includeWithheldTax,
       openPayMode,
       expenses: loaded.expenses,
     });
-  }, [canViewPnl, loaded, partnerSplit, openPayMode]);
+  }, [canViewPnl, loaded, partnerSplit, openPayMode, includeWithheldTax]);
 
   if (!canManageHr) {
     return (
@@ -297,26 +302,42 @@ export function ExpensesPage({
               <p className="text-xs text-[var(--muted)]">
                 Indicative figures only — not statutory accounting (no depreciation or tax).
               </p>
-              {!loaded?.locked && (
-                <div className={segTrack} role="group" aria-label="Open month therapist pay mode">
-                  <button
-                    type="button"
-                    aria-pressed={openPayMode === 'provisional'}
-                    onClick={() => setOpenPayMode('provisional')}
-                    className={segOption(openPayMode === 'provisional')}
-                  >
-                    Provisional pay
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={openPayMode === 'paid'}
-                    onClick={() => setOpenPayMode('paid')}
-                    className={segOption(openPayMode === 'paid')}
-                  >
-                    Paid so far
-                  </button>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                {(loaded?.locked || openPayMode === 'provisional') && (
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
+                    <input
+                      type="checkbox"
+                      checked={includeWithheldTax}
+                      onChange={(e) => setIncludeWithheldTax(e.target.checked)}
+                      className="h-4 w-4 rounded accent-[var(--teal)]"
+                    />
+                    <span>
+                      Include withheld TDS &amp; PT
+                      {pnl.withheldTaxPaise > 0 ? ` (+${formatAmount(pnl.withheldTaxPaise)})` : ''}
+                    </span>
+                  </label>
+                )}
+                {!loaded?.locked && (
+                  <div className={segTrack} role="group" aria-label="Open month therapist pay mode">
+                    <button
+                      type="button"
+                      aria-pressed={openPayMode === 'provisional'}
+                      onClick={() => setOpenPayMode('provisional')}
+                      className={segOption(openPayMode === 'provisional')}
+                    >
+                      Provisional pay
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={openPayMode === 'paid'}
+                      onClick={() => setOpenPayMode('paid')}
+                      className={segOption(openPayMode === 'paid')}
+                    >
+                      Paid so far
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -337,7 +358,10 @@ export function ExpensesPage({
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
                   {formatAmount(pnl.therapistPayPaise)}
                 </div>
-                <div className="mt-0.5 text-xs text-[var(--muted)]">{pnl.statusLabel}</div>
+                <div className="mt-0.5 text-xs text-[var(--muted)]">
+                  {pnl.statusLabel}
+                  {pnl.withheldTaxIncluded ? ` · incl. ${formatAmount(pnl.withheldTaxAppliedPaise)} TDS/PT` : ''}
+                </div>
               </div>
 
               <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">

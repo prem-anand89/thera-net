@@ -47,13 +47,18 @@ vi.mock('@/app/clinicContext', () => ({
 let mockScope = {
   isAdmin: true,
   isFrontDesk: false,
+  isManager: false,
   myTherapistId: TH1 as string | undefined,
   isClinicWideView: true,
   scopeTherapistId: null as string | null,
 };
+let mockPermissions = { canManageHr: true };
 
 vi.mock('@/app/useWorkspaceScope', () => ({
   useWorkspaceScope: () => mockScope,
+}));
+vi.mock('@/app/usePermissions', () => ({
+  usePermissions: () => mockPermissions,
 }));
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -281,10 +286,12 @@ describe('Reports department scoping (G8)', () => {
     mockScope = {
       isAdmin: true,
       isFrontDesk: false,
+      isManager: false,
       myTherapistId: TH1,
       isClinicWideView: true,
       scopeTherapistId: null,
     };
+    mockPermissions = { canManageHr: true };
   });
 
   afterEach(cleanup);
@@ -351,6 +358,7 @@ describe('Reports department scoping (G8)', () => {
     mockScope = {
       isAdmin: false,
       isFrontDesk: true,
+      isManager: false,
       myTherapistId: undefined,
       isClinicWideView: true,
       scopeTherapistId: null,
@@ -367,6 +375,30 @@ describe('Reports department scoping (G8)', () => {
     expect(screen.getByText('New patients')).toBeInTheDocument();
     expect(screen.getByText('Packages this month')).toBeInTheDocument();
     expect(screen.getAllByText('Referral sources').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('treats Operations Manager like Front desk on Trends when HR is off, and restores revenue & utilisation when HR is on', () => {
+    mockScope = {
+      isAdmin: false,
+      isFrontDesk: false,
+      isManager: true,
+      myTherapistId: undefined,
+      isClinicWideView: true,
+      scopeTherapistId: null,
+    };
+    mockPermissions = { canManageHr: false };
+    const { unmount } = render(<ReportsOverviewPage />);
+    expect(screen.queryByText('Avg. charge / session')).toBeNull();
+    expect(screen.queryByText(/Revenue trend/i)).toBeNull();
+    expect(screen.queryByTestId('clinic-utilisation-card')).toBeNull();
+    expect(screen.getByText('Visits')).toBeInTheDocument();
+    unmount();
+
+    mockPermissions = { canManageHr: true };
+    render(<ReportsOverviewPage />);
+    expect(screen.getByText('Avg. charge / session')).toBeInTheDocument();
+    expect(screen.getAllByText(/Revenue trend/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('clinic-utilisation-card')).toBeInTheDocument();
   });
 
   it('hides referral conversion under a department filter (RF1) and keeps 0-visit sources out of the pie with "3 registered" (RF2)', () => {

@@ -159,11 +159,13 @@ export function todayRowToCardData(
   googleReviewUrl: string | null,
   details?: VisitDetails,
   inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
-  _offersChoice = false
+  _offersChoice = false,
+  isManager = false
 ): VisitCardData {
   const { canModify, canDelete } = visitPermissions({
     isAdmin,
     isFrontDesk,
+    isManager,
     myTherapistId,
     visitTherapistId: row.therapistId,
     invoiced: Boolean(row.invoiceId),
@@ -224,6 +226,7 @@ export function todayRowToCardData(
       enablePatientComms,
       isAdmin,
       isFrontDesk,
+      isManager,
       myTherapistId,
       visitTherapistId: row.therapistId,
     }),
@@ -274,7 +277,9 @@ export function WorkspacePage() {
   const scope = useWorkspaceScope();
   const { department } = useDepartment();
   const { displayName: accountName } = useClinicRole(clinic.id);
-  const { canBill, canCollectPayment, canViewClinicalNotes, canEditSettings } = usePermissions();
+  const { canBill, canCollectPayment, canViewClinicalNotes, canEditSettings, canManageHr } = usePermissions();
+  // When HR is off (or plan lacks Clinic+ HR), treat Manager like Front Desk for clinic revenue visibility.
+  const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
   const navigate = useNavigate();
   // The install prompt waits for the first saved visit, so a new clinic is not asked for it before it has seen the app work.
   const visitLogged = useSetupProgress(clinic.id)?.signals.visitLogged ?? false;
@@ -592,10 +597,10 @@ export function WorkspacePage() {
     () => dashboardService.receivedOnDate(clinic.id, toLocalDateStr(new Date()), scope.scopeTherapistId, department),
     [clinic.id, scope.scopeTherapistId, department]
   );
-  // Front desk: what came in today by cash / UPI / card, in place of the clinic's net revenue.
+  // Front desk (and Manager while HR is off): what came in today by cash / UPI / card, in place of clinic net revenue.
   const receivedByMethod = useLiveQuery(
-    () => (scope.isFrontDesk ? dashboardService.receivedByMethodOnDate(clinic.id, toLocalDateStr(new Date()), department) : undefined),
-    [clinic.id, scope.isFrontDesk, department]
+    () => (treatAsFrontDesk ? dashboardService.receivedByMethodOnDate(clinic.id, toLocalDateStr(new Date()), department) : undefined),
+    [clinic.id, treatAsFrontDesk, department]
   );
   // Dues: what's still owed — the whole clinic for admin/front desk, a
   // therapist's own visits for them (when billing is open to them). Per visit,
@@ -930,7 +935,8 @@ export function WorkspacePage() {
             clinic.googleReviewUrl ?? null,
             todayDetails.get(row.visitId),
             inpatientVisitBillingMode({ location: row.location, admissionId: row.admissionId }, clinic),
-            offersLocationChoice(clinic)
+            offersLocationChoice(clinic),
+            scope.isManager
           )
         )
         : [],
@@ -940,6 +946,7 @@ export function WorkspacePage() {
       openPackageGroupIds,
       scope.isAdmin,
       scope.isFrontDesk,
+      scope.isManager,
       scope.myTherapistId,
       canViewClinicalNotes,
       canShareRevenue,
@@ -1174,7 +1181,7 @@ export function WorkspacePage() {
             revenue, visits, new patients and packages with trends, so the
             header doesn't repeat it beyond this one line. Admin/front desk
             only; a therapist has no Reports access. */}
-        {scope.isClinicWideView && !scope.isFrontDesk && (
+        {scope.isClinicWideView && !treatAsFrontDesk && (
           <Link
             to="/insights"
             className="flex items-center justify-between gap-2 text-xs text-[var(--muted)] hover:text-[var(--teal)]"
@@ -1190,8 +1197,8 @@ export function WorkspacePage() {
           </Link>
         )}
 
-        {/* Front desk does not see the clinic's net revenue: it sees what came in today, which is what should be in the drawer. */}
-        {scope.isFrontDesk && scope.isClinicWideView && (
+        {/* Front desk (and Manager when HR is off) does not see the clinic's net revenue: they see what came in today. */}
+        {treatAsFrontDesk && scope.isClinicWideView && (
           <p className="flex items-start justify-between gap-2 text-xs text-[var(--muted)]">
             <span className="min-w-0">
               <span className="hidden sm:inline">

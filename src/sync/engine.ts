@@ -369,11 +369,36 @@ export class SyncEngine {
       .select('clinic_id, role')
       .eq('user_id', userId);
     if (error) return; // best-effort — next sync cycle gets another chance
-    // Remembered with the role, so a role change (front desk -> therapist) re-pulls rows the old role couldn't see.
-    const nowIds = (data ?? []).map((r) => membershipKey(r.clinic_id as string, r.role as string)).sort();
-    // Front desk can't read clinical notes on the server; drop any this device cached under an earlier role.
-    for (const r of data ?? []) {
-      if (r.role === 'front_desk') await db.consultation_notes.where('clinicId').equals(r.clinic_id as string).delete();
+    const rows = (data ?? []) as { clinic_id: string; role: string }[];
+    // Pure Ops Managers (role = 'manager' with no active linked therapists row) cannot read clinical notes on
+    // the server, same as Front Desk. Look up active therapist rows only when the user holds a manager role.
+    const managerClinicIds = rows.filter((r) => r.role === 'manager').map((r) => r.clinic_id);
+    const clinicalManagerClinics = new Set<string>();
+    if (managerClinicIds.length > 0) {
+      const { data: tRows, error: tErr } = await supabase
+        .from('therapists')
+        .select('clinic_id')
+        .eq('user_id', userId)
+        .in('clinic_id', managerClinicIds)
+        .neq('active', false);
+      if (tErr) return; // best-effort — wait for next sync cycle rather than purging a Clinical Manager's notes
+      for (const t of (tRows ?? []) as { clinic_id: string }[]) {
+        clinicalManagerClinics.add(t.clinic_id);
+      }
+    }
+    // Remembered with the role (and clinical flag for managers), so gaining clinical access re-pulls notes.
+    const nowIds = rows
+      .map((r) =>
+        membershipKey(
+          r.clinic_id,
+          r.role === 'manager' && clinicalManagerClinics.has(r.clinic_id) ? 'manager:clinical' : r.role
+        )
+      )
+      .sort();
+    // Front desk and pure Ops Managers can't read clinical notes on the server; drop any cached under an earlier role.
+    for (const r of rows) {
+      const nonClinical = r.role === 'front_desk' || (r.role === 'manager' && !clinicalManagerClinics.has(r.clinic_id));
+      if (nonClinical) await db.consultation_notes.where('clinicId').equals(r.clinic_id).delete();
       // Pay rules and payments: only an admin reads colleagues' rows. Anyone else keeps just their own therapist's.
     }
     const knownRaw = (await db.meta.get('knownClinicIds'))?.value ?? '[]';

@@ -14,10 +14,10 @@ import { useHepPainDot } from '@/features/hep/hepSignals';
  */
 export function MorePage() {
   const clinic = useClinic();
-  const { canEditSettings, canUseExercises, isAdmin, role } = usePermissions();
-  // Same gate as the desktop nav's Reports item in Shell.tsx.
-  const showReports = isAdmin || role === 'front_desk';
-  const canSeeHepRow = role === 'admin' || role === 'therapist';
+  const { canEditSettings, canUseExercises, canViewClinicalNotes, isAdmin, role } = usePermissions();
+  // Same gate as the desktop nav's Numbers item in Shell.tsx.
+  const showReports = isAdmin || role === 'front_desk' || role === 'manager';
+  const canSeeHepRow = role === 'admin' || role === 'therapist' || (role === 'manager' && canViewClinicalNotes);
   const hepPainDot = useHepPainDot(clinic.id, canUseExercises);
 
   return (

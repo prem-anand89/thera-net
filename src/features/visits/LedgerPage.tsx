@@ -141,7 +141,8 @@ export function visitToCardData(
   details?: VisitDetails,
   partnerPaymentByVisitId?: Map<UUID, number>,
   inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
-  _offersChoice = false
+  _offersChoice = false,
+  isManager = false
 ): VisitCardData {
   const p = patientById.get(v.patientId);
   const editedBy =
@@ -160,6 +161,7 @@ export function visitToCardData(
   const { canModify, canDelete } = visitPermissions({
     isAdmin,
     isFrontDesk,
+    isManager,
     myTherapistId,
     visitTherapistId: v.therapistId,
     invoiced: Boolean(v.invoiceId),
@@ -223,6 +225,7 @@ export function visitToCardData(
       enablePatientComms,
       isAdmin,
       isFrontDesk,
+      isManager,
       myTherapistId,
       visitTherapistId: v.therapistId,
     }),
@@ -300,7 +303,7 @@ export function LedgerPage() {
     [clinic.id, invoicingOnPlan]
   );
   const canViewPastInvoices = !invoicingOnPlan && invoiceRoleOk && anyInvoices === true;
-  const { myTherapistId, isClinicWideView, isFrontDesk } = useWorkspaceScope();
+  const { myTherapistId, isClinicWideView, isFrontDesk, isManager } = useWorkspaceScope();
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   // The share editor needs someone to share with: split on and more than one active therapist.
@@ -674,7 +677,8 @@ export function LedgerPage() {
           visitDetails.get(v.id),
           partnerPaymentByVisitId,
           inpatientVisitBillingMode(v, clinic),
-          offersLocationChoice(clinic)
+          offersLocationChoice(clinic),
+          isManager
         )
       ),
     [
@@ -693,6 +697,7 @@ export function LedgerPage() {
       issuedAtByInvoiceId,
       isAdmin,
       isFrontDesk,
+      isManager,
       myTherapistId,
       canViewClinicalNotes,
       invoicedSiblingGroupIds,

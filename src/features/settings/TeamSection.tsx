@@ -242,6 +242,8 @@ export type TeamMemberCardProps = {
   loginsLocked?: boolean;
   /** "Clinic includes 5 logins": which plan has room, shown with the locked email box. */
   loginsHint?: string;
+  /** Clinic+ HR tier allows assigning the Manager role. */
+  canAddManager?: boolean;
 };
 
 export function TeamMemberCard({
@@ -263,6 +265,7 @@ export function TeamMemberCard({
   rosterLimit = null,
   loginsLocked = false,
   loginsHint = '',
+  canAddManager = false,
 }: TeamMemberCardProps) {
   const { member, therapist } = person;
   const isUnlinkedTherapist = isUnlinked(person, membersLoaded);
@@ -797,7 +800,7 @@ export function TeamMemberCard({
                     >
                       <option value="therapist">Therapist</option>
                       <option value="front_desk">Front desk</option>
-                      <option value="manager">Manager</option>
+                      {(canAddManager || role === 'manager') && <option value="manager">Manager</option>}
                       <option value="admin">Admin</option>
                     </select>
                   </Field>
@@ -1083,6 +1086,7 @@ export function AddTeamMemberForm({
   loginsHint = '',
   rosterLocked = false,
   rosterHint = '',
+  canAddManager = false,
 }: {
   clinicId: string;
   onAdded: () => void;
@@ -1094,6 +1098,8 @@ export function AddTeamMemberForm({
   rosterLocked?: boolean;
   /** Plain message shown when `rosterLocked` (names the limit and the upgrade). */
   rosterHint?: string;
+  /** Clinic+ HR tier allows inviting a Manager. */
+  canAddManager?: boolean;
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -1206,7 +1212,7 @@ export function AddTeamMemberForm({
             >
               <option value="therapist">Therapist</option>
               <option value="front_desk">Front desk</option>
-              <option value="manager">Manager</option>
+              {canAddManager && <option value="manager">Manager</option>}
               <option value="admin">Admin</option>
             </select>
           </Field>
@@ -1630,6 +1636,7 @@ export function Therapists() {
         rosterLimit={rosterLimit}
         templates={templates ?? []}
         clinic={clinic}
+        canAddManager={entitlements.can('hr')}
       />
     );
   };
@@ -1764,6 +1771,7 @@ export function Therapists() {
                 loginsHint={loginsHint}
                 rosterLocked={rosterAtLimit}
                 rosterHint={rosterHint}
+                canAddManager={entitlements.can('hr')}
                 onAdded={() => {
                   setShowAddModal(false);
                   void refetchMembers();

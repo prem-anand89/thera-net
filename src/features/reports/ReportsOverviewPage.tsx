@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, reportService, repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { formatAmount } from '@/domain/money';
 import {
@@ -154,6 +155,7 @@ const ZERO_MONTH_ROW: Omit<TherapistMonthRow, 'therapistId' | 'therapistName'> =
 export function ReportsOverviewPage() {
   const clinic = useClinic();
   const scope = useWorkspaceScope();
+  const { canManageHr } = usePermissions();
   const { department } = useDepartment();
   const hasDepartmentFilter = clinicDepartments(clinic).length > 1;
   const labels = clinicShareLabels(clinic);
@@ -460,13 +462,16 @@ export function ReportsOverviewPage() {
   }
 
   const showTherapistComparison = useShowTherapistComparison();
-  const showRevenue = !scope.isFrontDesk;
+  // When HR is off (or plan lacks Clinic+ HR), treat Manager like Front Desk: operational trends only.
+  const treatAsFrontDesk = scope.isFrontDesk || (scope.isManager && !canManageHr);
+  const showRevenue = !treatAsFrontDesk;
+  const showUtilisation = scope.isAdmin || (scope.isManager && canManageHr);
   const showModalities = Boolean(clinic.clinicalDocsEnabled) && (scope.isAdmin || Boolean(scope.myTherapistId));
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
       (s.key !== 'revenue' || showRevenue) &&
       (s.key !== 'therapistComparison' || (showRevenue && showTherapistComparison)) &&
-      (s.key !== 'utilisation' || scope.isAdmin || scope.isManager) &&
+      (s.key !== 'utilisation' || showUtilisation) &&
       (s.key !== 'modalityUsage' || showModalities)
   );
 
@@ -769,7 +774,7 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
-        {(scope.isAdmin || scope.isManager) && (
+        {showUtilisation && (
           <div
             ref={(el) => {
               if (el) sectionRefs.current.set('utilisation', el);

@@ -96,6 +96,23 @@ export function expenseTotals(expenses: readonly Pick<ClinicExpense, 'category' 
 
 export type OpenPnlPayMode = 'provisional' | 'paid';
 
+/**
+ * Sums payroll tax withholdings (`tds` and `professional_tax`) across therapist pay rows.
+ * Clinics that remit TDS/PT to the government can opt in to include this in P&L staff cost
+ * (whereas `loss_of_pay` and `advance_recovery` genuinely reduce clinic outlay).
+ */
+export function withheldTaxPaise(
+  rows: readonly { adjustments?: readonly { kind: string; amountPaise: number }[] }[]
+): Paise {
+  let sum = 0;
+  for (const r of rows) {
+    for (const a of r.adjustments ?? []) {
+      if (a.kind === 'tds' || a.kind === 'professional_tax') sum += a.amountPaise;
+    }
+  }
+  return sum as Paise;
+}
+
 export interface MonthlyPnlInput {
   /** Clinic share after partner cut (= total billed after discounts for an independent clinic). */
   revenuePaise: Paise;
@@ -107,6 +124,10 @@ export interface MonthlyPnlInput {
   therapistPayAccruedPaise: Paise;
   /** Actual therapist payments recorded against this month so far. */
   therapistPayPaidPaise: Paise;
+  /** Sum of `tds` + `professional_tax` adjustments withheld from therapist net pay this month. */
+  therapistWithheldTaxPaise?: Paise;
+  /** Clinic option: add withheld TDS & professional tax into therapist cost on Locked / Provisional P&L. */
+  includeWithheldTax?: boolean;
   openPayMode: OpenPnlPayMode;
   expenses: readonly Pick<ClinicExpense, 'category' | 'amountPaise' | 'deleted'>[];
 }
@@ -117,6 +138,9 @@ export interface MonthlyPnl {
   grossBilledPaise: Paise;
   tdsPaise: Paise;
   therapistPayPaise: Paise;
+  withheldTaxPaise: Paise;
+  withheldTaxAppliedPaise: Paise;
+  withheldTaxIncluded: boolean;
   operatingExpensesPaise: Paise;
   equipmentExpensesPaise: Paise;
   totalExpensesPaise: Paise;
@@ -131,13 +155,15 @@ export interface MonthlyPnl {
 
 export function monthlyPnl(input: MonthlyPnlInput): MonthlyPnl {
   const totals = expenseTotals(input.expenses);
-  const therapistPayPaise = (
-    input.locked
+  const withheld = (input.therapistWithheldTaxPaise ?? 0) as Paise;
+  const taxApplicable = input.locked || input.openPayMode === 'provisional';
+  const withheldTaxAppliedPaise = (taxApplicable && input.includeWithheldTax ? withheld : 0) as Paise;
+  const baseTherapistPay = input.locked
+    ? input.therapistPayAccruedPaise
+    : input.openPayMode === 'provisional'
       ? input.therapistPayAccruedPaise
-      : input.openPayMode === 'provisional'
-        ? input.therapistPayAccruedPaise
-        : input.therapistPayPaidPaise
-  ) as Paise;
+      : input.therapistPayPaidPaise;
+  const therapistPayPaise = (baseTherapistPay + withheldTaxAppliedPaise) as Paise;
   const operatingNetPaise = (input.revenuePaise - therapistPayPaise - totals.operatingPaise) as Paise;
   const netAfterEquipmentPaise = (operatingNetPaise - totals.equipmentPaise) as Paise;
   const statusLabel: MonthlyPnl['statusLabel'] = input.locked
@@ -152,6 +178,9 @@ export function monthlyPnl(input: MonthlyPnlInput): MonthlyPnl {
     grossBilledPaise: input.grossBilledPaise,
     tdsPaise: input.tdsPaise,
     therapistPayPaise,
+    withheldTaxPaise: withheld,
+    withheldTaxAppliedPaise,
+    withheldTaxIncluded: withheldTaxAppliedPaise > 0,
     operatingExpensesPaise: totals.operatingPaise,
     equipmentExpensesPaise: totals.equipmentPaise,
     totalExpensesPaise: totals.totalPaise,
@@ -190,7 +219,10 @@ export function pnlCsv(input: {
 
   const lines: string[] = [header.join(',')];
   lines.push(row('Income', '', input.pnl.revenueLabel, '', '', '', input.pnl.revenuePaise));
-  lines.push(row('Therapist pay', '', 'Therapist pay', '', '', input.pnl.statusLabel, -input.pnl.therapistPayPaise));
+  const payNote = input.pnl.withheldTaxIncluded
+    ? `${input.pnl.statusLabel} · incl. withheld TDS & PT`
+    : input.pnl.statusLabel;
+  lines.push(row('Therapist pay', '', 'Therapist pay', '', '', payNote, -input.pnl.therapistPayPaise));
 
   for (const e of input.expenses) {
     if (e.deleted) continue;

@@ -83,14 +83,12 @@ export function PatientsList() {
     () => repos.referringSourceCatalog.list(clinic.id),
     [clinic.id]
   ) ?? [];
-  const { myTherapistId, isFrontDesk, isClinicWideView } = useWorkspaceScope();
+  const { myTherapistId, isFrontDesk, isManager, isClinicWideView } = useWorkspaceScope();
   const { canBill, isAdmin } = usePermissions();
-  // create_appointment_staff (the RPC the "Book" action calls) rejects
-  // anyone who isn't admin or front_desk server-side — same role check
-  // Requests → Bookings' own "New booking" card is gated on
-  // (`canSeeBookings` there). Without this, a therapist saw a live-looking
-  // Book button that always failed with "Not authorized."
-  const canBook = isAdmin || isFrontDesk;
+  // create_appointment_staff (the RPC the "Book" action calls) allows
+  // admin, front_desk, and manager server-side — same role check
+  // Requests → Bookings' own "New booking" card is gated on.
+  const canBook = isAdmin || isFrontDesk || isManager;
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState<'all' | 'mine'>('all');
   // Admin and front desk: only patients whose latest visit was with this therapist ('' = everyone).

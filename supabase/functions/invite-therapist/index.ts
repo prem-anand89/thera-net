@@ -357,7 +357,7 @@ export default async function handler(req: Request): Promise<Response> {
     if (tierEnforcementEnabled) {
       const { data: planData } = await serviceClient
         .from('clinic_plans')
-        .select('max_members, status')
+        .select('plan_tier, max_members, status')
         .eq('clinic_id', clinicId)
         .maybeSingle();
 
@@ -366,6 +366,15 @@ export default async function handler(req: Request): Promise<Response> {
           {
             error:
               "This clinic's plan is read-only — invites are unavailable until payment resumes.",
+          },
+          403
+        );
+      }
+
+      if (role === 'manager' && planData && planData.plan_tier !== 'clinic_plus') {
+        return json(
+          {
+            error: 'The Manager role is included on the Clinic+ plan.',
           },
           403
         );

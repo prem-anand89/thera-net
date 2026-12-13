@@ -1532,6 +1532,7 @@ export function NewVisitPage() {
             visitPermissions({
               isAdmin,
               isFrontDesk: role === 'front_desk',
+              isManager: role === 'manager',
               myTherapistId,
               visitTherapistId: justSaved.therapistId,
               invoiced: false,

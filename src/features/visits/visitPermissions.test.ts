@@ -4,9 +4,11 @@ import { visitPermissions } from './visitPermissions';
 const base = { isAdmin: false, isFrontDesk: false, myTherapistId: 'me', visitTherapistId: 'me', invoiced: false };
 
 describe('visitPermissions', () => {
-  it('front desk sees Edit on a saved visit but not Delete', () => {
+  it('front desk and manager see Edit on a saved visit but not Delete', () => {
     const p = visitPermissions({ ...base, isFrontDesk: true, myTherapistId: undefined, visitTherapistId: 't9' });
     expect(p).toMatchObject({ canModify: true, canDelete: false });
+    const m = visitPermissions({ ...base, isManager: true, myTherapistId: undefined, visitTherapistId: 't9' });
+    expect(m).toMatchObject({ canModify: true, canDelete: false });
   });
   it('assisting therapist sees no Edit', () => {
     const p = visitPermissions({ ...base, visitTherapistId: 'someone-else' });

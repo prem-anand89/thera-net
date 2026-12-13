@@ -7,13 +7,14 @@
 export function visitPermissions(args: {
   isAdmin: boolean;
   isFrontDesk: boolean;
+  isManager?: boolean;
   myTherapistId: string | undefined;
   visitTherapistId: string;
   invoiced: boolean;
 }): { canModify: boolean; canDelete: boolean; isOwn: boolean } {
   const isOwn = Boolean(args.myTherapistId) && args.visitTherapistId === args.myTherapistId;
   return {
-    canModify: args.isAdmin || args.isFrontDesk || isOwn,
+    canModify: args.isAdmin || args.isFrontDesk || Boolean(args.isManager) || isOwn,
     canDelete: !args.invoiced && (args.isAdmin || isOwn),
     isOwn,
   };
