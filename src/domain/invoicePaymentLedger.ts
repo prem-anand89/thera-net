@@ -25,20 +25,36 @@ export interface PaymentDisplayRow {
 export const PAYMENT_ROWS_BEFORE_FOLDING = 5;
 
 /**
- * Payments as printed. A bill that gathers a month of visits can carry a payment per visit, which made the table as long
- * as the bill. Past {@link PAYMENT_ROWS_BEFORE_FOLDING} payments, the ones with no reference are folded per mode into one
- * line ("UPI · 15 payments", first – last date, the sum). A payment with a reference (a UTR, a cheque number, an
- * advance's receipt) always keeps its own line so it can still be traced. The folded line sits where the mode's first
- * payment was, and the totals beside the table are unchanged.
+ * Payments as printed.
+ * 1. Slices of one lump-sum payment allocated across multiple visits on the same invoice share the exact same
+ *    `(date, mode, reference)` — including UTRs, cheque numbers, and advance receipt labels — so they are coalesced
+ *    first into a single line with the summed amount (never 10 duplicate ₹1,000 lines for one ₹10,000 transfer).
+ * 2. Past {@link PAYMENT_ROWS_BEFORE_FOLDING} remaining rows, payments with no reference are folded per mode into one
+ *    line ("UPI · 15 payments", first – last date, the sum). A payment with a reference always keeps its own line so
+ *    it can still be traced. The folded line sits where the mode's first payment was, and totals are unchanged.
  */
 export function condensePaymentRows(rows: LedgerRow[]): PaymentDisplayRow[] {
+  const coalesced: LedgerRow[] = [];
+  const byKey = new Map<string, LedgerRow>();
+  for (const r of rows) {
+    const key = `${r.date}\0${r.mode}\0${r.reference ?? ''}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.amountPaise += r.amountPaise;
+    } else {
+      const copy: LedgerRow = { ...r };
+      byKey.set(key, copy);
+      coalesced.push(copy);
+    }
+  }
+
   const single = (r: LedgerRow): PaymentDisplayRow => ({ dateLabel: formatDateDMY(r.date), mode: r.mode, reference: r.reference, amountPaise: r.amountPaise, count: 1 });
-  if (rows.length <= PAYMENT_ROWS_BEFORE_FOLDING) return rows.map(single);
+  if (coalesced.length <= PAYMENT_ROWS_BEFORE_FOLDING) return coalesced.map(single);
   const groups = new Map<string, LedgerRow[]>();
-  for (const r of rows) if (!r.reference) groups.set(r.mode, [...(groups.get(r.mode) ?? []), r]);
+  for (const r of coalesced) if (!r.reference) groups.set(r.mode, [...(groups.get(r.mode) ?? []), r]);
   const out: PaymentDisplayRow[] = [];
   const done = new Set<string>();
-  for (const r of rows) {
+  for (const r of coalesced) {
     const g = !r.reference ? groups.get(r.mode) : undefined;
     if (!g || g.length < 2) { out.push(single(r)); continue; }
     if (done.has(r.mode)) continue;

@@ -866,7 +866,7 @@ Additive optional fields on `AssessmentPayloadV14` (no version bump, no migratio
   receipt number; none for the partner). Stored in `payments.notes`, no schema change. The ledger
   (`buildInvoicePaymentLedger`) carries it as `reference`; a payment drawn from an advance reads "Advance" with the
   advance's receipt label (`advanceReceiptLabel`)
-  **Many payments fold (2026-12-12):** past 5 payments, those with no reference are folded per mode into one line ("UPI · 15 payments", first – last date, the sum) by `condensePaymentRows` (`domain/invoicePaymentLedger.ts`); a payment with a reference (UTR, cheque no., advance receipt) keeps its own line, and Amount paid / Balance due are unchanged.
+  **Many payments fold (2026-12-12, updated 2026-12-13):** `condensePaymentRows` (`domain/invoicePaymentLedger.ts`) first coalesces slices of one lump-sum payment allocated across multiple visits on the same invoice (identical date, mode and reference — including UTRs and advance receipts) into one summed line; past 5 remaining rows, payments with no reference are folded per mode into one line ("UPI · 15 payments", first – last date, the sum), while distinct references keep their own line and Amount paid / Balance due are unchanged.
 - **Document title**: "BILL" while outstanding, "BILL CUM RECEIPT" once paid — not
   "Invoice"/"Tax Invoice", which reads as GST terminology that doesn't apply to
   (generally GST-exempt) healthcare services and doesn't match how insurers/TPAs

@@ -74,4 +74,22 @@ describe('condensePaymentRows', () => {
     expect(out.map((r) => [r.mode, r.count])).toEqual([['Cash · 3 payments', 3], ['UPI', 1], ['UPI · 2 payments', 2]]);
     expect(out.reduce((n, r) => n + r.amountPaise, 0)).toBe(600000);
   });
+  it('coalesces slices of one lump-sum payment allocated across multiple visits (even with a UTR or <= 5 rows)', () => {
+    const tenUpiSlices = Array.from({ length: 10 }, () => row('2026-12-12', 'UPI', 'UTR12345', 100000));
+    expect(condensePaymentRows(tenUpiSlices)).toEqual([
+      { dateLabel: '12/12/26', mode: 'UPI', reference: 'UTR12345', amountPaise: 1000000, count: 1 },
+    ]);
+
+    const threeCashSlices = [row('2026-12-12', 'Cash', null, 80000), row('2026-12-12', 'Cash', null, 80000), row('2026-12-12', 'Cash', null, 80000)];
+    expect(condensePaymentRows(threeCashSlices)).toEqual([
+      { dateLabel: '12/12/26', mode: 'Cash', reference: null, amountPaise: 240000, count: 1 },
+    ]);
+  });
+  it('keeps distinct references on the same date as separate lines', () => {
+    const rows = [row('2026-12-12', 'UPI', 'UTR-1', 100000), row('2026-12-12', 'UPI', 'UTR-2', 150000)];
+    expect(condensePaymentRows(rows).map((r) => [r.reference, r.amountPaise])).toEqual([
+      ['UTR-1', 100000],
+      ['UTR-2', 150000],
+    ]);
+  });
 });
