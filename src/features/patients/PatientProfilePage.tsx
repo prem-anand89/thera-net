@@ -26,6 +26,7 @@ import { therapistColor } from '@/components/schedule/scheduleColors';
 import { usePermissions } from '@/app/usePermissions';
 import { PatientHeaderCard } from './PatientHeaderCard';
 import { PatientClinicalPicture, type HomeProgramSummary } from './PatientClinicalPicture';
+import { AthleteCard } from './AthleteCard';
 import { PatientStatusStrip } from './PatientStatusStrip';
 import { PatientAdmissionBar } from './PatientAdmissionBar';
 import { PatientFollowUpLine } from '@/features/followUp/PatientFollowUpLine';
@@ -798,6 +799,18 @@ export function PatientProfilePage() {
             ))}
           </ul>
         </details>
+      )}
+
+      {canViewClinicalNotes && patient && (
+        <AthleteCard
+          patient={patient}
+          notes={notes ?? []}
+          activeEnrollmentId={activeEnrollment?.id}
+          visitDates={visitDates}
+          today={todayIso}
+          timezone={clinicTimezone(clinic)}
+          backTo={effectiveBack}
+        />
       )}
 
       {canViewClinicalNotes && picture && (
