@@ -1,23 +1,20 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
+import type { FyMonth } from '@/domain/fiscalYear';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
 import { MonthlyStatementPage } from './MonthlyStatementPage';
 type InsightsView = 'overview' | 'monthly' | 'payouts';
 
 /**
- * Reports nav tab: what you read periodically, as opposed to Ledger (what
+ * Numbers nav tab: what you read periodically, as opposed to Ledger (what
  * you act on daily). Trends is the Dashboard (patient retention, packages,
- * revenue trend, referral sources — an "insights" page in substance, so it
- * now says so); Monthly statement is the
- * full per-therapist Bill/Clinic Share/TDS/Post-Tax/Partner Share breakdown, gated on
- * canViewPayouts (admin-only) the same way Ledger's Invoices sub-tab is
- * gated on canBill — a colleague's individual earnings, not a per-visit
- * bill amount. The nav item itself is hidden from plain therapists
- * entirely (see Shell.tsx), so anyone who reaches this page at all is
- * already admin or front_desk.
+ * revenue trend, referral sources); Monthly statement is the
+ * full per-therapist Bill/Clinic Share/TDS/Post-Tax/Partner Share breakdown;
+ * Payouts holds partner settlement and therapist pay. Selected year/month is
+ * preserved in URL search across Monthly statement and Payouts.
  */
 export function ReportsPage() {
   const { canViewMonthlyStatement, canViewTeamPay, role, entitlementsLoading } = usePermissions();
@@ -26,16 +23,35 @@ export function ReportsPage() {
   const search = useSearch({ from: '/insights' });
   const view: InsightsView = search.tab === 'monthly' ? 'monthly' : search.tab === 'payouts' ? 'payouts' : 'overview';
 
+  const urlMonth: FyMonth | undefined = useMemo(
+    () => (search.year && search.month ? { year: search.year, month: search.month } : undefined),
+    [search.year, search.month]
+  );
+
   const setView = useCallback(
     (next: InsightsView) => {
+      const monthParams =
+        next !== 'overview' && search.year && search.month ? { year: search.year, month: search.month } : {};
       void navigate({
         to: '/insights',
-        search: next === 'overview' ? {} : { tab: next },
+        search: next === 'overview' ? {} : { tab: next, ...monthParams },
         replace: true,
         resetScroll: false,
       });
     },
-    [navigate]
+    [navigate, search.year, search.month]
+  );
+
+  const setUrlMonth = useCallback(
+    (m: FyMonth) => {
+      void navigate({
+        to: '/insights',
+        search: view === 'overview' ? { year: m.year, month: m.month } : { tab: view, year: m.year, month: m.month },
+        replace: true,
+        resetScroll: false,
+      });
+    },
+    [navigate, view]
   );
 
   // canViewMonthlyStatement flipping mid-session shouldn't leave someone stranded on a tab that just disappeared.
@@ -96,8 +112,12 @@ export function ReportsPage() {
       </div>
 
       {view === 'overview' && <ReportsOverviewPage />}
-      {view === 'monthly' && canViewMonthlyStatement && <MonthlyStatementPage />}
-      {view === 'payouts' && canViewTeamPay && <PayoutsPage />}
+      {view === 'monthly' && canViewMonthlyStatement && (
+        <MonthlyStatementPage selectedMonth={urlMonth} onSelectMonth={setUrlMonth} />
+      )}
+      {view === 'payouts' && canViewTeamPay && (
+        <PayoutsPage selectedMonth={urlMonth} onSelectMonth={setUrlMonth} />
+      )}
     </div>
   );
 }

@@ -105,7 +105,7 @@ export function parseFocusMonth(search: Record<string, unknown>, asOf = new Date
 }
 
 export type InsightsTrendSearch = {
-  tab?: 'monthly' | 'payouts' | 'audit' | 'performance';
+  tab?: 'monthly' | 'payouts' | 'expenses' | 'audit' | 'performance';
   period?: InsightsTrendPeriodMode;
   year?: number;
   month?: number;
@@ -115,7 +115,13 @@ export type InsightsTrendSearch = {
 
 export function validateInsightsSearch(search: Record<string, unknown>): InsightsTrendSearch {
   const out: InsightsTrendSearch = {};
-  if (search.tab === 'monthly' || search.tab === 'payouts' || search.tab === 'audit' || search.tab === 'performance') {
+  if (
+    search.tab === 'monthly' ||
+    search.tab === 'payouts' ||
+    search.tab === 'expenses' ||
+    search.tab === 'audit' ||
+    search.tab === 'performance'
+  ) {
     out.tab = search.tab;
   }
   if (search.period != null && search.period !== '') {

@@ -65,6 +65,8 @@ export function clinicUtilisationReport(input: {
   closedDates: { closedDate: string; label: string | null }[];
   slotMinutes: number;
   asOf: { date: string; minutes: number };
+  /** Optional payBase-attributed revenue per bucket key and therapist id (overrides raw primary actualBillPaise). */
+  revenueByBucket?: ReadonlyMap<string, ReadonlyMap<string, number>>;
 }): BucketReport[] {
   const reportsWithoutPrior = input.buckets.map((bucket) => {
     const inRange = input.visits.filter((v) => v.visitDate >= bucket.from && v.visitDate <= bucket.to);
@@ -74,11 +76,15 @@ export function clinicUtilisationReport(input: {
       if (v.sharedTherapistId) worked.add(v.sharedTherapistId);
       for (const i of v.items ?? []) if (!i.deleted && i.assistingTherapistId) worked.add(i.assistingTherapistId);
     }
+    const bucketRev = input.revenueByBucket?.get(bucket.key);
     const rows = input.therapists
       .filter((t) => t.active || worked.has(t.id))
       .map((t): TherapistBucketRow => {
         const therapistVisits = inRange.filter((v) => v.therapistId === t.id);
-        const revenuePaise = therapistVisits.reduce((sum, v) => sum + (v.actualBillPaise ?? 0), 0);
+        const revenuePaise =
+          bucketRev !== undefined
+            ? (bucketRev.get(t.id) ?? 0)
+            : therapistVisits.reduce((sum, v) => sum + (v.actualBillPaise ?? 0), 0);
         const involvement = inRange.map((v) => visitInvolvement(v, t.id));
         return {
           therapistId: t.id,

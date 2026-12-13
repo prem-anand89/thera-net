@@ -20,7 +20,13 @@ import { TherapistEarningsCard } from './TherapistEarningsCard';
  * a time. The settlement and the therapist pay used to sit at the bottom of the Monthly statement; they live here so
  * the statement is about revenue. Admins only; the partner section needs the partner (revenue split) feature.
  */
-export function PayoutsPage() {
+export function PayoutsPage({
+  selectedMonth,
+  onSelectMonth,
+}: {
+  selectedMonth?: FyMonth;
+  onSelectMonth?: (m: FyMonth) => void;
+} = {}) {
   const clinic = useClinic();
   const { canViewTeamPay, canViewPayouts } = usePermissions();
   const labels = clinicShareLabels(clinic);
@@ -39,11 +45,12 @@ export function PayoutsPage() {
   // In the first days of a month the admin is settling the one that just ended, so open on that (and on its
   // financial year, which differs at a year boundary).
   const initial = useMemo(() => {
+    if (selectedMonth) return selectedMonth;
     const back = Number(today.slice(8, 10)) <= 10;
     const m = back ? (now.month === 1 ? 12 : now.month - 1) : now.month;
     const y = back && now.month === 1 ? now.year - 1 : now.year;
     return { year: y, month: m };
-  }, [today, now]);
+  }, [selectedMonth, today, now]);
   const [fyStartYear, setFyStartYear] = useState(fiscalYearOf(new Date(initial.year, initial.month - 1, 1), clinic.fyStartMonth).startYear);
   const [month, setMonth] = useState(`${initial.year}-${initial.month}`);
   const months = useMemo(() => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth), [fyStartYear, clinic.fyStartMonth]);
@@ -51,6 +58,12 @@ export function PayoutsPage() {
     const [year, m] = month.split('-').map(Number);
     return { year, month: m };
   }, [month]);
+
+  function selectMonth(next: FyMonth) {
+    setFyStartYear(fiscalYearOf(new Date(next.year, next.month - 1, 1), clinic.fyStartMonth).startYear);
+    setMonth(`${next.year}-${next.month}`);
+    onSelectMonth?.(next);
+  }
 
   // A new financial year keeps the month inside it: this month if it belongs to that year, else its latest month
   // that has started (or its first month).
@@ -60,18 +73,19 @@ export function PayoutsPage() {
     const started = inYear.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
     const pick = started[started.length - 1] ?? inYear[0];
     setMonth(`${pick.year}-${pick.month}`);
+    onSelectMonth?.(pick);
   }
 
   if (!canViewTeamPay) return <p className="text-sm text-[var(--muted)]">Payouts are visible to admins on the Clinic plan and above.</p>;
 
   const elapsed = months.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
   const open = (m: FyMonth, to: Exclude<PayoutsSection, 'overview'>) => {
-    setMonth(`${m.year}-${m.month}`);
+    selectMonth(m);
     setTherapistView('month');
     setSection(to);
   };
   const tabs: { key: PayoutsSection; label: string }[] = [
-    { key: 'overview', label: 'Overview' },
+    { key: 'overview', label: 'Summary' },
     ...(showPartner ? [{ key: 'partner' as const, label: `${labels.partner} settlement` }] : []),
     { key: 'therapists', label: 'Therapist pay' },
   ];
@@ -81,8 +95,8 @@ export function PayoutsPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <h2 className="font-display text-base font-semibold text-[var(--ink)]">Payouts</h2>
-          <p className="text-xs text-[var(--muted)]">
+          <h2 className="sr-only">Payouts</h2>
+          <p className="text-sm font-medium text-[var(--ink)]">
             {monthName(selected.month)} {selected.year}
           </p>
           {syncCaption && <p className="text-xs text-[var(--muted)]" data-testid="payouts-sync-caption">{syncCaption}</p>}
@@ -95,7 +109,16 @@ export function PayoutsPage() {
               </option>
             ))}
           </select>
-          <select className={chipSelect} style={chevron} aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+          <select
+            className={chipSelect}
+            style={chevron}
+            aria-label="Month"
+            value={month}
+            onChange={(e) => {
+              const [y, m] = e.target.value.split('-').map(Number);
+              selectMonth({ year: y, month: m });
+            }}
+          >
             {months.map((m) => (
               <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
                 {monthName(m.month)} {m.year}

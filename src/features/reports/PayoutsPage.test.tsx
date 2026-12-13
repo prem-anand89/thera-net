@@ -22,14 +22,22 @@ import { PayoutsPage } from './PayoutsPage';
 afterEach(cleanup);
 
 describe('PayoutsPage', () => {
-  it('starts on the overview, opens a month into the partner section, and can show the therapist year', () => {
-    render(<PayoutsPage />);
+  it('starts on the summary tab, opens a month into the partner section, and can show the therapist year', () => {
+    const onSelectMonth = vi.fn();
+    render(<PayoutsPage onSelectMonth={onSelectMonth} />);
+    expect(screen.getByRole('button', { name: 'Summary' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'overview open August' }));
+    expect(onSelectMonth).toHaveBeenCalledWith({ year: 2026, month: 8 });
     expect(screen.getByText('partner panel')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Therapist pay' }));
     expect(screen.getByText('therapist panel')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Whole year' }));
     expect(screen.getByText('year table')).toBeInTheDocument();
+  });
+
+  it('honours an initial selectedMonth passed from Numbers', () => {
+    render(<PayoutsPage selectedMonth={{ year: 2026, month: 10 }} />);
+    expect(screen.getByLabelText('Month')).toHaveValue('2026-10');
   });
 
   it('shows only therapist pay when the clinic has no partner', () => {

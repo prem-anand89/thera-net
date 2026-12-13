@@ -460,11 +460,14 @@ export function ReportsOverviewPage() {
   }
 
   const showTherapistComparison = useShowTherapistComparison();
+  const showRevenue = !scope.isFrontDesk;
+  const showModalities = Boolean(clinic.clinicalDocsEnabled) && (scope.isAdmin || Boolean(scope.myTherapistId));
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
-      (s.key !== 'therapistComparison' || showTherapistComparison) &&
+      (s.key !== 'revenue' || showRevenue) &&
+      (s.key !== 'therapistComparison' || (showRevenue && showTherapistComparison)) &&
       (s.key !== 'utilisation' || scope.isAdmin) &&
-      (s.key !== 'modalityUsage' || clinic.clinicalDocsEnabled)
+      (s.key !== 'modalityUsage' || showModalities)
   );
 
   // Referral sources — a slice is always "active" (defaults to the top
@@ -563,19 +566,21 @@ export function ReportsOverviewPage() {
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-        <KpiCard
-          label={scope.isClinicWideView ? revenueLabel : `My ${revenueLabel}`}
-          value={revenueDisplay != null ? formatAmount(revenueDisplay) : '—'}
-          projected={kpiMode === 'projected'}
-          trendPct={
-            revenueDisplay != null && revenueCompareValue != null
-              ? pctChange(revenueDisplay, revenueCompareValue)
-              : null
-          }
-          trendLabel={revenueCompareLabel}
-          lastMonthValue={revenueCompareValue != null ? formatAmount(revenueCompareValue) : undefined}
-        />
+      <div className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${showRevenue ? 'xl:grid-cols-6' : 'xl:grid-cols-4'}`}>
+        {showRevenue && (
+          <KpiCard
+            label={scope.isClinicWideView ? revenueLabel : `My ${revenueLabel}`}
+            value={revenueDisplay != null ? formatAmount(revenueDisplay) : '—'}
+            projected={kpiMode === 'projected'}
+            trendPct={
+              revenueDisplay != null && revenueCompareValue != null
+                ? pctChange(revenueDisplay, revenueCompareValue)
+                : null
+            }
+            trendLabel={revenueCompareLabel}
+            lastMonthValue={revenueCompareValue != null ? formatAmount(revenueCompareValue) : undefined}
+          />
+        )}
         <KpiCard
           label={scope.isClinicWideView ? 'Visits' : 'My visits'}
           value={visitsDisplay ?? '—'}
@@ -588,11 +593,13 @@ export function ReportsOverviewPage() {
           trendLabel={visitsCompareLabel}
           lastMonthValue={visitsCompareValue ?? undefined}
         />
-        <KpiCard
-          label="Avg. charge / session"
-          value={avgChargePerSession != null ? formatAmount(avgChargePerSession) : '—'}
-          trendLabel="clinic-wide this month"
-        />
+        {showRevenue && (
+          <KpiCard
+            label="Avg. charge / session"
+            value={avgChargePerSession != null ? formatAmount(avgChargePerSession) : '—'}
+            trendLabel="clinic-wide this month"
+          />
+        )}
         <KpiCard
           label={scope.isClinicWideView ? 'Repeat visits (30d)' : 'My repeat visits (30d)'}
           value={repeatVisitsThisMonth?.ratePct != null ? `${repeatVisitsThisMonth.ratePct}%` : '—'}
@@ -691,56 +698,58 @@ export function ReportsOverviewPage() {
           }}
         />
 
-        <div
-          ref={(el) => {
-            if (el) sectionRefs.current.set('revenue', el);
-            else sectionRefs.current.delete('revenue');
-          }}
-          className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
-        >
-          <SectionCard
-            title={
-              scope.isClinicWideView
-                ? revenueLabel === 'Revenue'
-                  ? 'Revenue trend'
-                  : `Revenue trend (${revenueLabel})`
-                : `My revenue trend (${revenueLabel})`
-            }
+        {showRevenue && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('revenue', el);
+              else sectionRefs.current.delete('revenue');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
           >
-            <InsightsTrendPeriodBar
-              clinic={clinic}
-              mode={trendPeriodMode}
-              onModeChange={(mode) => {
-                const range = buildTrendMonthsInRange(mode, {
-                  fyStartMonth: clinic.fyStartMonth,
-                  momFocus: focusMonth,
-                });
-                const last = range[range.length - 1];
-                updateTrendPeriod({ period: mode, year: last.year, month: last.month });
-              }}
-              momFocus={focusMonth}
-              onMomFocusChange={(m) => updateTrendPeriod({ period: 'mom', year: m.year, month: m.month })}
-              periodCaption={trendPeriodCaption}
-            />
-
-            {trend && !hasEnoughTrendHistory && (
-              <p className="py-8 text-center text-sm text-[var(--muted)]">
-                Not enough data yet — a trend needs at least two months of visits to be meaningful.
-              </p>
-            )}
-            {trend && hasEnoughTrendHistory && (
-              <RevenueTrendPanel
-                categories={categories}
-                revenuePaise={trendRevenuePaise}
-                visitCounts={trendVisitCounts}
-                revenueColumnLabel={revenueLabel}
-                currentMonthIndices={trendInProgressIndices}
+            <SectionCard
+              title={
+                scope.isClinicWideView
+                  ? revenueLabel === 'Revenue'
+                    ? 'Revenue trend'
+                    : `Revenue trend (${revenueLabel})`
+                  : `My revenue trend (${revenueLabel})`
+              }
+            >
+              <InsightsTrendPeriodBar
+                clinic={clinic}
+                mode={trendPeriodMode}
+                onModeChange={(mode) => {
+                  const range = buildTrendMonthsInRange(mode, {
+                    fyStartMonth: clinic.fyStartMonth,
+                    momFocus: focusMonth,
+                  });
+                  const last = range[range.length - 1];
+                  updateTrendPeriod({ period: mode, year: last.year, month: last.month });
+                }}
+                momFocus={focusMonth}
+                onMomFocusChange={(m) => updateTrendPeriod({ period: 'mom', year: m.year, month: m.month })}
+                periodCaption={trendPeriodCaption}
               />
-            )}
-          </SectionCard>
-        </div>
 
-        {showTherapistComparison && (
+              {trend && !hasEnoughTrendHistory && (
+                <p className="py-8 text-center text-sm text-[var(--muted)]">
+                  Not enough data yet — a trend needs at least two months of visits to be meaningful.
+                </p>
+              )}
+              {trend && hasEnoughTrendHistory && (
+                <RevenueTrendPanel
+                  categories={categories}
+                  revenuePaise={trendRevenuePaise}
+                  visitCounts={trendVisitCounts}
+                  revenueColumnLabel={revenueLabel}
+                  currentMonthIndices={trendInProgressIndices}
+                />
+              )}
+            </SectionCard>
+          </div>
+        )}
+
+        {showRevenue && showTherapistComparison && (
           <div
             ref={(el) => {
               if (el) sectionRefs.current.set('therapistComparison', el);
@@ -772,7 +781,7 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
-        {clinic.clinicalDocsEnabled && (
+        {showModalities && (
           <div
             ref={(el) => {
               if (el) sectionRefs.current.set('modalityUsage', el);

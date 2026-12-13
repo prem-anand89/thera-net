@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, reportService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { formatAmount } from '@/domain/money';
-import { fiscalYearOf, monthsOfFiscalYear, monthName } from '@/domain/fiscalYear';
+import { fiscalYearOf, monthsOfFiscalYear, monthName, type FyMonth } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import {
   btnSecondary,
@@ -16,18 +16,27 @@ import { MonthlyReportTable } from '@/components/MonthlyReportTable';
 import { useDepartment } from '@/app/DepartmentContext';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 
-export function MonthlyStatementPage() {
+export function MonthlyStatementPage({
+  selectedMonth,
+  onSelectMonth,
+}: {
+  selectedMonth?: FyMonth;
+  onSelectMonth?: (m: FyMonth) => void;
+} = {}) {
   const clinic = useClinic();
   const { department } = useDepartment();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
   const currentFy = fiscalYearOf(new Date(), clinic.fyStartMonth);
-  const [fyStartYear, setFyStartYear] = useState(currentFy.startYear);
   const { currentYear, currentMonth } = useMemo(() => {
     const d = new Date();
     return { currentYear: d.getFullYear(), currentMonth: d.getMonth() + 1 };
   }, []);
-  const [month, setMonth] = useState(`${currentYear}-${currentMonth}`);
+  const initial = selectedMonth ?? { year: currentYear, month: currentMonth };
+  const [fyStartYear, setFyStartYear] = useState(
+    fiscalYearOf(new Date(initial.year, initial.month - 1, 1), clinic.fyStartMonth).startYear
+  );
+  const [month, setMonth] = useState(`${initial.year}-${initial.month}`);
 
   const months = useMemo(
     () => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth),
@@ -38,6 +47,22 @@ export function MonthlyStatementPage() {
     const [y, m] = month.split('-').map(Number);
     return { year: y, month: m };
   }, [month]);
+
+  function selectMonth(next: FyMonth) {
+    setFyStartYear(fiscalYearOf(new Date(next.year, next.month - 1, 1), clinic.fyStartMonth).startYear);
+    setMonth(`${next.year}-${next.month}`);
+    onSelectMonth?.(next);
+  }
+
+  function changeFy(startYear: number) {
+    setFyStartYear(startYear);
+    const inYear = monthsOfFiscalYear(startYear, clinic.fyStartMonth);
+    const pick =
+      inYear.find((m) => m.year === currentYear && m.month === currentMonth) ??
+      inYear[inYear.length - 1];
+    setMonth(`${pick.year}-${pick.month}`);
+    onSelectMonth?.(pick);
+  }
 
   const report = useLiveQuery(
     () => reportService.monthly(clinic.id, selected, department),
@@ -95,11 +120,12 @@ export function MonthlyStatementPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <h2 className="font-display text-base font-semibold text-[var(--ink)]">
-            Monthly statement
-          </h2>
+          <h2 className="sr-only">Monthly statement</h2>
+          <p className="text-sm font-medium text-[var(--ink)]">
+            {monthName(selected.month)} {selected.year}
+          </p>
           <p className="text-xs text-[var(--muted)]">
-            Audited financial breakdown for {monthName(selected.month)} {selected.year}
+            Audited revenue breakdown
           </p>
         </div>
         {/* `w-full` on mobile (its own line below the title) vs `sm:w-auto` to sit
@@ -111,7 +137,7 @@ export function MonthlyStatementPage() {
             style={chevron}
             aria-label="Fiscal year"
             value={fyStartYear}
-            onChange={(e) => setFyStartYear(Number(e.target.value))}
+            onChange={(e) => changeFy(Number(e.target.value))}
           >
             {[currentFy.startYear - 2, currentFy.startYear - 1, currentFy.startYear].map((y) => (
               <option key={y} value={y}>
@@ -125,7 +151,10 @@ export function MonthlyStatementPage() {
             style={chevron}
             aria-label="Month"
             value={month}
-            onChange={(e) => setMonth(e.target.value)}
+            onChange={(e) => {
+              const [y, m] = e.target.value.split('-').map(Number);
+              selectMonth({ year: y, month: m });
+            }}
           >
             {months.map((m) => (
               <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>

@@ -12,6 +12,7 @@ import {
   clinicUtilisationReport,
   type BucketReport,
 } from '@/domain/utilisationReport';
+import { attributablePackageGroupIds, payBaseByTherapist } from '@/domain/payBase';
 import { loadUtilisationVisits } from '@/services/utilisationVisits';
 import { useDepartment } from '@/app/DepartmentContext';
 import { inDepartment } from '@/domain/departments';
@@ -46,6 +47,31 @@ export function ClinicUtilisationCard() {
     const slotMinutes = clinic.slotDurationMinutes || 30;
     const range = { from: buckets[0].from, to: buckets[buckets.length - 1].to };
     const withLines = await loadUtilisationVisits(clinic.id, visits, range, slotMinutes, repos);
+    const groupIds = attributablePackageGroupIds(visits);
+    const groups = await Promise.all(groupIds.map((g) => repos.visits.listByPackageGroup(g)));
+    const packageGroups = new Map(groupIds.map((g, i) => [g, groups[i]]));
+    const allIds = [...new Set([...visits.map((v) => v.id), ...groups.flat().map((v) => v.id)])];
+    const [allItems, allCredits] = allIds.length
+      ? await Promise.all([repos.visitItems.listByVisitIds(allIds), repos.visitCredits.listByVisitIds(allIds)])
+      : [[], []];
+    const itemsMap = new Map<string, typeof allItems>();
+    for (const it of allItems) itemsMap.set(it.visitId, [...(itemsMap.get(it.visitId) ?? []), it]);
+    const creditsMap = new Map<string, typeof allCredits>();
+    for (const cr of allCredits) creditsMap.set(cr.visitId, [...(creditsMap.get(cr.visitId) ?? []), cr]);
+    const revenueByBucket = new Map<string, Map<string, number>>();
+    for (const b of buckets) {
+      const inBucket = visits.filter((v) => v.visitDate >= b.from && v.visitDate <= b.to);
+      const base = payBaseByTherapist({
+        visits: inBucket,
+        packageGroups,
+        items: itemsMap,
+        credits: creditsMap,
+        splitEnabled: clinic.enableTherapistSplit ?? true,
+        from: b.from,
+        to: b.to,
+      });
+      revenueByBucket.set(b.key, new Map([...base.entries()].map(([id, pb]) => [id, pb.clinicSharePaise])));
+    }
     const now = new Date();
     return clinicUtilisationReport({
       buckets,
@@ -66,6 +92,7 @@ export function ClinicUtilisationCard() {
       closedDates,
       slotMinutes,
       asOf: { date: toLocalDateStr(now), minutes: minutesOfDay(now.toISOString()) },
+      revenueByBucket,
     });
   }, [
     clinic.id,
@@ -74,6 +101,7 @@ export function ClinicUtilisationCard() {
     clinic.bookingEndHour,
     clinic.closedWeekdays,
     clinic.slotDurationMinutes,
+    clinic.enableTherapistSplit,
     granularity,
     department,
   ]);

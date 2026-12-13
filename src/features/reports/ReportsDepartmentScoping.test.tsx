@@ -37,20 +37,23 @@ const mockClinic = {
   careLocations: ['clinic', 'home', 'ward'],
   slotDurationMinutes: 30,
   fyStartMonth: 4,
+  clinicalDocsEnabled: true,
 };
 
 vi.mock('@/app/clinicContext', () => ({
   useClinic: () => mockClinic,
 }));
 
+let mockScope = {
+  isAdmin: true,
+  isFrontDesk: false,
+  myTherapistId: TH1 as string | undefined,
+  isClinicWideView: true,
+  scopeTherapistId: null as string | null,
+};
+
 vi.mock('@/app/useWorkspaceScope', () => ({
-  useWorkspaceScope: () => ({
-    isAdmin: true,
-    isFrontDesk: false,
-    myTherapistId: TH1,
-    isClinicWideView: true,
-    scopeTherapistId: null,
-  }),
+  useWorkspaceScope: () => mockScope,
 }));
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -275,6 +278,13 @@ import { ReportsOverviewPage } from './ReportsOverviewPage';
 describe('Reports department scoping (G8)', () => {
   beforeEach(() => {
     currentDept = 'clinic';
+    mockScope = {
+      isAdmin: true,
+      isFrontDesk: false,
+      myTherapistId: TH1,
+      isClinicWideView: true,
+      scopeTherapistId: null,
+    };
   });
 
   afterEach(cleanup);
@@ -335,6 +345,28 @@ describe('Reports department scoping (G8)', () => {
     // Ward (₹1,200) and Home (₹800) are not shown
     expect(screen.queryByText('₹1,200')).toBeNull();
     expect(screen.queryByText('₹2,500')).toBeNull();
+  });
+
+  it('hides Clinic Revenue KPI, Avg. charge, Revenue trend, and Treatment modalities from Front desk on Trends', () => {
+    mockScope = {
+      isAdmin: false,
+      isFrontDesk: true,
+      myTherapistId: undefined,
+      isClinicWideView: true,
+      scopeTherapistId: null,
+    };
+    render(<ReportsOverviewPage />);
+
+    expect(screen.queryByText('Avg. charge / session')).toBeNull();
+    expect(screen.queryByText(/Revenue trend/i)).toBeNull();
+    expect(screen.queryByText('Treatment modalities')).toBeNull();
+    expect(screen.queryByTestId('clinic-utilisation-card')).toBeNull();
+
+    // Operational KPIs & referrals remain visible for front desk
+    expect(screen.getByText('Visits')).toBeInTheDocument();
+    expect(screen.getByText('New patients')).toBeInTheDocument();
+    expect(screen.getByText('Packages this month')).toBeInTheDocument();
+    expect(screen.getAllByText('Referral sources').length).toBeGreaterThanOrEqual(1);
   });
 
   it('hides referral conversion under a department filter (RF1) and keeps 0-visit sources out of the pie with "3 registered" (RF2)', () => {
