@@ -325,3 +325,43 @@ describe('ConditionCard due lines', () => {
     expect(screen.getByText(/Next: Phase check · in 28 days/)).toBeTruthy();
   });
 });
+
+describe('ConditionCard clearance', () => {
+  it('phase 4: outside a phase check there is no decision button; inside one, record "cleared with limits" and land in phase 5', () => {
+    const { unmount } = render(<Harness initial={payloadWith(record({ phase: 4 }), false)} />);
+    expect(screen.queryByTestId('open-clearance')).toBeNull();
+    unmount();
+    render(<Harness initial={payloadWith(record({ phase: 4 }), true)} />);
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick a decision');
+    fireEvent.click(screen.getByTestId('clearance-cleared_with_limits'));
+    fireEvent.click(screen.getByTestId('clearance-level-sport'));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Say what the limits are');
+    fireEvent.change(screen.getByLabelText('Limits'), { target: { value: 'no pivoting until 20 Jan' } });
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(screen.queryByTestId('clearance-sheet')).toBeNull();
+    const p = saved();
+    expect(p).toMatchObject({ status: 'cleared', phase: 5, clearance: { outcome: 'cleared_with_limits', level: 'sport', limits: 'no pivoting until 20 Jan', by: 'AK' } });
+    const line = screen.getByTestId('clearance-line');
+    expect(line).toHaveTextContent('Return to sport: Cleared with limits · return to sport · limits: no pivoting until 20 Jan');
+    expect(screen.getByTestId('open-clearance')).toHaveTextContent('Edit clearance');
+    expect(screen.queryByTestId('step-back')).toBeNull();
+  });
+
+  it('"not yet" needs the next step and keeps phase 4; a read-only note shows the decision but no button', () => {
+    render(<Harness initial={payloadWith(record({ phase: 4 }), true)} />);
+    fireEvent.click(screen.getByTestId('open-clearance'));
+    fireEvent.click(screen.getByTestId('clearance-not_yet'));
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Note the next step and test date');
+    fireEvent.change(screen.getByLabelText('Next step'), { target: { value: 'Re-test hops on 20 Dec' } });
+    fireEvent.click(screen.getByTestId('clearance-save'));
+    expect(saved()).toMatchObject({ status: 'active', phase: 4, clearance: { outcome: 'not_yet' } });
+    cleanup();
+    render(<Harness readOnly initial={payloadWith(record({ phase: 5, status: 'cleared', clearance: { outcome: 'cleared', level: 'sport', date: '2026-12-01', by: 'AK', at: '2026-12-01T09:00:00Z' } }), false)} />);
+    expect(screen.getByTestId('clearance-line')).toHaveTextContent('Return to sport: Cleared · return to sport');
+    expect(screen.queryByTestId('open-clearance')).toBeNull();
+  });
+});

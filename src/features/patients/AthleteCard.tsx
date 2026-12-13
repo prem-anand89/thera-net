@@ -7,6 +7,7 @@ import type { AssessmentPayloadV14 } from '@/domain/assessment/payload';
 import { athleteLine, type AthleteProfile, type LegDominance, type SeasonPhase } from '@/domain/athleteProfile';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { isAclPathwayEnabled } from '@/domain/sports/aclSwitch';
+import { clearanceLevelLabel, clearanceOutcomeLabel } from '@/domain/sports/clearance';
 import { BASE_PHASES, keyTiles, phaseDef, type TileDef, type TileValue } from '@/domain/sports/aclTemplate';
 import { loadEpisodeNotes, type EpisodeNote } from '@/domain/sports/episode';
 import { measureDef } from '@/domain/sports/measures';
@@ -209,6 +210,15 @@ export function AthleteCard({
       </div>
 
       {/* Participation & due reminders */}
+      {pathway?.clearance && (
+        <p className="text-xs text-[var(--ink)]" data-testid="athlete-clearance">
+          <span className="font-medium text-[var(--muted)]">Return to sport: </span>
+          {clearanceOutcomeLabel(pathway.clearance.outcome)}
+          {pathway.clearance.level ? ` · ${clearanceLevelLabel(pathway.clearance.level).toLowerCase()}` : ''}
+          {pathway.clearance.limits ? ` · limits: ${pathway.clearance.limits}` : ''}
+          {pathway.clearance.reviewOn ? ` · review ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
+        </p>
+      )}
       {(participation || reminders.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="athlete-status-strip">
           {participation && (
