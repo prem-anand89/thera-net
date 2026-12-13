@@ -23,6 +23,10 @@ vi.mock('dexie-react-hooks', () => ({
   },
 }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', careLocations: ['clinic', 'home'] }) }));
+let mockPerms = { canEditPayPlans: true, canLockPayMonth: true, isManager: false };
+let mockScope = { myTherapistId: undefined as string | undefined };
+vi.mock('@/app/usePermissions', () => ({ usePermissions: () => mockPerms }));
+vi.mock('@/app/useWorkspaceScope', () => ({ useWorkspaceScope: () => mockScope }));
 
 const askConfirm = vi.fn(async (_o: unknown) => true);
 vi.mock('@/lib/notify', () => ({ askConfirm: (o: unknown) => askConfirm(o) }));
@@ -68,6 +72,8 @@ import { TherapistEarningsCard, earningsLineText } from './TherapistEarningsCard
 afterEach(() => {
   cleanup();
   mockStatus = null;
+  mockPerms = { canEditPayPlans: true, canLockPayMonth: true, isManager: false };
+  mockScope = { myTherapistId: undefined };
   earnings.mockImplementation(async () => defaultEarnings());
   addPayment.mockReset();
   addPayment.mockImplementation(async () => undefined);
@@ -211,5 +217,33 @@ describe('Mark all paid', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mark all paid' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Recorded 1 of 2 payments before an error/);
+  });
+
+  it('hides Lock, Pay plan, and self-approval actions for a Clinical Manager while keeping colleague drafting', async () => {
+    mockPerms = { canEditPayPlans: false, canLockPayMonth: false, isManager: true };
+    mockScope = { myTherapistId: 't1' }; // Asha is the Clinical Manager
+    earnings.mockImplementation(async () => [
+      { ...defaultEarnings()[0], therapistId: 't1', name: 'Asha', duePaise: 2004000 },
+      { ...defaultEarnings()[0], therapistId: 't2', name: 'Rohan', duePaise: 1500000, adjustments: [] },
+    ]);
+
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    await screen.findByTestId('month-status');
+    expect(screen.queryByRole('button', { name: 'Lock month' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Set up a pay plan for')).not.toBeInTheDocument();
+
+    // Own row (Asha): cannot self-pay, self-adjust, or edit pay plan
+    fireEvent.click(screen.getByRole('button', { name: 'Asha expand' }));
+    const ownRow = screen.getByTestId('earnings-t1');
+    expect(within(ownRow).queryByRole('button', { name: '+ Record a payment' })).not.toBeInTheDocument();
+    expect(within(ownRow).queryByRole('button', { name: '+ Bonus or deduction' })).not.toBeInTheDocument();
+    expect(within(ownRow).queryByRole('button', { name: 'Pay plan' })).not.toBeInTheDocument();
+
+    // Colleague row (Rohan): CAN draft adjustments & record payments, still cannot edit pay plan
+    fireEvent.click(screen.getByRole('button', { name: 'Rohan expand' }));
+    const colRow = screen.getByTestId('earnings-t2');
+    expect(within(colRow).getByRole('button', { name: '+ Record a payment' })).toBeInTheDocument();
+    expect(within(colRow).getByRole('button', { name: '+ Bonus or deduction' })).toBeInTheDocument();
+    expect(within(colRow).queryByRole('button', { name: 'Pay plan' })).not.toBeInTheDocument();
   });
 });

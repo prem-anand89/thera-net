@@ -3,6 +3,8 @@ import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos, therapistPayService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
+import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { formatAmount, type Paise } from '@/domain/money';
 import { DEPARTMENT_LABELS } from '@/domain/departments';
 import { formatDateDMY, monthName, type FyMonth } from '@/domain/fiscalYear';
@@ -49,6 +51,8 @@ export function earningsLineText(l: EarningsLine): string {
  */
 export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const clinic = useClinic();
+  const { canEditPayPlans, isManager } = usePermissions();
+  const { myTherapistId } = useWorkspaceScope();
   const [rev, setRev] = useState(0);
   const refresh = () => setRev((n) => n + 1);
   // Visits still come from Dexie (so a synced visit re-runs this); the pay rows come from the server.
@@ -83,8 +87,10 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const [paying, setPaying] = useState<string | null>(null);
   const [markingAllPaid, setMarkingAllPaid] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const unpaidRows = (rows ?? []).filter((r) => r.duePaise > 0);
-  const toPay = unpaidRows.length;
+  const unpaidRows = (rows ?? []).filter(
+    (r) => r.duePaise > 0 && !(isManager && myTherapistId && r.therapistId === myTherapistId)
+  );
+  const toPay = (rows ?? []).filter((r) => r.duePaise > 0).length;
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
@@ -158,11 +164,12 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           )}
         </div>
       )}
-      {rows && <MyPaySwitch />}
+      {rows && canEditPayPlans && <MyPaySwitch />}
       {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} onChanged={refresh} />}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {
           const isOpen = open === r.therapistId;
+          const isOwnManagerRow = isManager && Boolean(myTherapistId) && r.therapistId === myTherapistId;
           const chip = !r.hasRule ? 'No plan' : r.duePaise <= 0 && r.paidPaise > 0 ? 'Paid' : r.paidPaise > 0 ? 'Part paid' : !ended && !locked ? 'Running' : r.totalPaise > 0 ? 'To pay' : '—';
           return (
             <li key={r.therapistId} data-testid={`earnings-${r.therapistId}`}>
@@ -204,7 +211,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                         <li key={a.id ?? i} className="flex justify-between gap-3">
                           <span>
                             {adjustmentLabel(a.kind, isGstIndia(clinic))}{a.note ? ` — ${a.note}` : ''}
-                            {!locked && a.id && (
+                            {!locked && a.id && !isOwnManagerRow && (
                               <button type="button" className="ml-2 text-xs text-[var(--rust)] hover:underline" onClick={() => void removeAdjustment(a.id!)} disabled={removing.busy}>Remove</button>
                             )}
                           </span>
@@ -227,8 +234,12 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                               </span>
                               <span className="flex items-center gap-2">
                                 <span className="font-num text-[var(--ink)]">{formatAmount(p.amountPaise)}</span>
-                                <button type="button" className="min-h-9 text-[var(--teal)] hover:underline" onClick={() => setEditingPayment(p.id)}>Edit</button>
-                                <button type="button" className="min-h-9 text-[var(--rust)] hover:underline" onClick={() => void removePayment(p.id)}>Remove</button>
+                                {!isOwnManagerRow && (
+                                  <>
+                                    <button type="button" className="min-h-9 text-[var(--teal)] hover:underline" onClick={() => setEditingPayment(p.id)}>Edit</button>
+                                    <button type="button" className="min-h-9 text-[var(--rust)] hover:underline" onClick={() => void removePayment(p.id)}>Remove</button>
+                                  </>
+                                )}
                               </span>
                             </span>
                           )}
@@ -239,11 +250,13 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                   <p className="mt-1 text-xs text-[var(--muted)]">
                     Net pay {signed(r.totalPaise)} · Paid {formatAmount(r.paidPaise)} · {r.duePaise >= 0 ? 'Still to pay' : 'Overpaid by'} {formatAmount(Math.abs(r.duePaise) as Paise)}
                   </p>
-                  <div className="mt-2 flex gap-3">
-                    <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setPaying(paying === r.therapistId ? null : r.therapistId)}>
-                      + Record a payment
-                    </button>
-                    {!locked && (
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    {!isOwnManagerRow && (
+                      <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setPaying(paying === r.therapistId ? null : r.therapistId)}>
+                        + Record a payment
+                      </button>
+                    )}
+                    {!locked && !isOwnManagerRow && (
                       <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setAdding(adding === r.therapistId ? null : r.therapistId)}>
                         + Bonus or deduction
                       </button>
@@ -253,9 +266,11 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                         Payslip
                       </Link>
                     )}
-                    <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(r.therapistId)}>
-                      Pay plan
-                    </button>
+                    {canEditPayPlans && (
+                      <button type="button" className="min-h-11 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setEditing(r.therapistId)}>
+                        Pay plan
+                      </button>
+                    )}
                   </div>
                   {adding === r.therapistId && <AdjustmentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} onDone={() => setAdding(null)} onSaved={refresh} />}
                   {paying === r.therapistId && <PayPaymentForm clinicId={clinic.id} therapistId={r.therapistId} month={month} duePaise={r.duePaise} onDone={() => setPaying(null)} onSaved={refresh} />}
@@ -265,30 +280,32 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           );
         })}
       </ul>
-      <div className="mt-3">
-        {editing === null || rules === undefined ? (
-          <div className="flex items-center gap-2">
-            <select className={`${inputCls} max-w-56`} aria-label="Set up a pay plan for" value="" onChange={(e) => e.target.value && setEditing(e.target.value)}>
-              <option value="">+ Set up a pay plan for…</option>
-              {(therapists ?? []).filter((t) => t.active).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <PayPlanSheet
-            key={editing}
-            clinicId={clinic.id}
-            therapistId={editing}
-            name={therapists?.find((t) => t.id === editing)?.name ?? 'Therapist'}
-            rules={(rules ?? []).filter((r) => r.therapistId === editing)}
-            current={ruleInForce(rules ?? [], editing, monthStart)}
-            defaultFrom={monthStart}
-            onDone={() => setEditing(null)}
-            onSaved={refresh}
-          />
-        )}
-      </div>
+      {canEditPayPlans && (
+        <div className="mt-3">
+          {editing === null || rules === undefined ? (
+            <div className="flex items-center gap-2">
+              <select className={`${inputCls} max-w-56`} aria-label="Set up a pay plan for" value="" onChange={(e) => e.target.value && setEditing(e.target.value)}>
+                <option value="">+ Set up a pay plan for…</option>
+                {(therapists ?? []).filter((t) => t.active).map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <PayPlanSheet
+              key={editing}
+              clinicId={clinic.id}
+              therapistId={editing}
+              name={therapists?.find((t) => t.id === editing)?.name ?? 'Therapist'}
+              rules={(rules ?? []).filter((r) => r.therapistId === editing)}
+              current={ruleInForce(rules ?? [], editing, monthStart)}
+              defaultFrom={monthStart}
+              onDone={() => setEditing(null)}
+              onSaved={refresh}
+            />
+          )}
+        </div>
+      )}
       {markingAllPaid && locked && unpaidRows.length > 0 && (
         <MarkAllPaidDialog
           clinicId={clinic.id}

@@ -10,6 +10,7 @@ import { syncStatus } from '@/sync/status';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
 import { useInFlight } from './useInFlight';
 import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput } from '@/components/ui';
@@ -24,6 +25,7 @@ export function MonthBanner({
   clinicId: string; month: FyMonth; status: PayMonthStatus | null; toPay: number; started: boolean; ended: boolean; changed: LockDiff[]; onChanged: () => void;
 }) {
   const clinic = useClinic();
+  const { canLockPayMonth } = usePermissions();
   const sync = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const [error, setError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
@@ -82,11 +84,12 @@ export function MonthBanner({
         <p className="text-sm font-medium text-[var(--ink)]" data-testid="month-status">
           {locked ? `Locked${lockedOn ? ` ${lockedOn}` : ''}${lockedBy ? ` by ${lockedBy}` : ''}` : ended ? 'Open' : 'Month still running'} · {!ended && !locked ? 'pay is worked out as visits are logged' : toPay === 0 ? 'everyone is paid' : `${toPay} ${toPay === 1 ? 'person' : 'people'} still to pay`}
         </p>
-        {locked ? (
-          <button type="button" className={btnSecondary} onClick={() => setUnlocking(true)} disabled={busy || unlocking}>Unlock…</button>
-        ) : (
-          <button type="button" className={ended ? btnPrimary : btnSecondary} onClick={() => void lock()} disabled={busy || !started}>Lock month</button>
-        )}
+        {canLockPayMonth &&
+          (locked ? (
+            <button type="button" className={btnSecondary} onClick={() => setUnlocking(true)} disabled={busy || unlocking}>Unlock…</button>
+          ) : (
+            <button type="button" className={ended ? btnPrimary : btnSecondary} onClick={() => void lock()} disabled={busy || !started}>Lock month</button>
+          ))}
       </div>
       {!locked && !started && <p className="mt-1 text-xs text-[var(--muted)]">A month can be locked once it has started.</p>}
       {locked && changed.length > 0 && (
