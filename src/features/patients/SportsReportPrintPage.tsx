@@ -25,6 +25,11 @@ import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE, PRINT_TOOLBAR_SAFE } from '@
 import { repos } from '@/services';
 import type { Clinic, Patient, Therapist } from '@/domain/types';
 
+/** A4, with the patient and "Page n of m" in the bottom margin of every page (Chrome / Edge print). */
+const cssText = (t: string) => t.replace(/[\\"\n]/g, ' ');
+const pageCss = (name: string, mrno: string) =>
+  `@page { size: A4; margin: 14mm 14mm 18mm; @bottom-left { content: "${cssText(name)} · ${cssText(mrno)} · ACL phase report"; font-size: 8pt; color: #666; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #666; } }`;
+
 const H2 = 'border-b border-[var(--doc-rule)] pb-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]';
 const SECTION = 'mt-4 break-inside-avoid';
 const TH = 'py-0.5 pr-2 text-left text-[11px] font-medium text-[var(--muted)]';
@@ -85,7 +90,7 @@ function TestsTable({ rows, target, side }: { rows: ReportTestRow[]; target: num
                 <td className="pr-2 tabular-nums">{r.sides === 'bilateral' && r.uninvolved !== undefined ? `${num(r.uninvolved)} ${r.unit}` : '—'}</td>
                 <td className={`pr-2 tabular-nums ${below ? 'font-semibold text-[var(--amber-strong)]' : ''}`}>
                   {pct(r.lsi)}{below ? ' ▼' : ''}
-                  {r.lsi !== null && r.previousLsi != null ? <span className="block text-[10.5px] font-normal text-[var(--muted)]">was {pct(r.previousLsi)}</span> : null}
+                  {r.trend.length >= 2 ? <span className="block text-[10.5px] font-normal text-[var(--muted)]" data-testid="report-trend">{r.trend.map((n) => Math.round(n)).join(' → ')}</span> : null}
                 </td>
                 <td className="pr-2 tabular-nums">{pct(r.vsBaseline)}</td>
                 <td className="tabular-nums">{reportDate(r.date)}</td>
@@ -95,19 +100,21 @@ function TestsTable({ rows, target, side }: { rows: ReportTestRow[]; target: num
         </tbody>
       </table>
       <p className="mt-1 text-[10.5px] text-[var(--muted)]" data-testid="report-basis">
-        Operated and other are the values compared: the best trial for strength, the mean of the trials for everything else. Symmetry is operated ÷ other; ▼ is below the {target}% target.
+        Operated and other are the values compared: the best trial for strength, the mean of the trials for everything else. Symmetry is operated ÷ other; ▼ is below the {target}% target; the line under it is the last readings, oldest first.
       </p>
     </>
   );
 }
 
 /** The page itself. */
-export function SportsReportDocument({ report, clinic, patient, patientLine, therapist, logoUrl, partnerLogoUrl }: {
+export function SportsReportDocument({ report, clinic, patient, patientLine, targetLine, therapist, logoUrl, partnerLogoUrl }: {
   report: PhaseReport;
   clinic: Clinic;
   patient: Patient;
   /** Age, sex, sport and level in one line. */
   patientLine?: string;
+  /** The athlete's target event, e.g. "Target: State league, 15 Mar 2027". */
+  targetLine?: string;
   therapist: Therapist | undefined;
   logoUrl: string | null;
   partnerLogoUrl: string | null;
@@ -140,8 +147,51 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, the
           {h.weeks !== null ? ` · ${h.weeks} weeks since surgery` : ''}
           {h.surgeon ? ` · Surgeon: ${h.surgeon}` : ''}
         </p>
+        {(h.injuryDate || h.mechanism) && (
+          <p className="text-[var(--ink)]" data-testid="report-injury">
+            {h.injuryDate ? `Injury ${reportDate(h.injuryDate)}` : 'Injury'}
+            {h.mechanism ? ` · ${h.mechanism}` : ''}
+          </p>
+        )}
+        {targetLine ? <p className="text-[var(--ink)]" data-testid="report-target">{targetLine}</p> : null}
         <Stepper report={report} />
       </section>
+
+      <p className="mt-2 rounded bg-[var(--teal-mist)] px-3 py-1.5 text-sm font-semibold text-[var(--ink)]" data-testid="report-summary-line">{report.summaryLine}</p>
+
+      {(report.clearance || report.limits) && (
+        <section className={`${SECTION} rounded bg-[var(--amber-light)] px-3 py-2`} data-testid="report-clearance">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--amber-strong)]">Limits and clearance</h2>
+          <div className="mt-1 space-y-0.5 text-sm text-[var(--ink)]">
+            {report.clearance && (
+              <p>
+                <span className="font-semibold">Return to sport: {clearanceOutcomeLabel(report.clearance.outcome)}</span>
+                {report.clearance.level ? ` · ${clearanceLevelLabel(report.clearance.level).toLowerCase()}` : ''}
+                {` · confirmed by ${report.clearance.by}, ${reportDate(report.clearance.date)}`}
+              </p>
+            )}
+            {report.limits && <p>Limits: {report.limits}</p>}
+          </div>
+        </section>
+      )}
+
+      {report.impression && (
+        <section className={SECTION} data-testid="report-impression">
+          <h2 className={H2}>Physiotherapist&rsquo;s summary</h2>
+          <div className="mt-1 space-y-0.5 text-sm text-[var(--ink)]">
+            {(report.impression.workingDiagnosis || report.impression.prognosis || report.impression.irritability) && (
+              <p>
+                {[
+                  report.impression.workingDiagnosis ? `Working diagnosis: ${report.impression.workingDiagnosis}` : null,
+                  report.impression.prognosis ? `Prognosis: ${report.impression.prognosis}` : null,
+                  report.impression.irritability ? `Irritability: ${report.impression.irritability}` : null,
+                ].filter(Boolean).join(' · ')}
+              </p>
+            )}
+            {report.impression.reasoning && <p>{report.impression.reasoning}</p>}
+          </div>
+        </section>
+      )}
 
       {report.gates.length > 0 && (
         <section className={SECTION} data-testid="report-gates">
@@ -157,12 +207,13 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, the
                   <tr key={g.label} className="border-t border-[var(--border)]">
                     <td className="py-0.5 pr-2">{g.label}</td>
                     <td className="pr-2 tabular-nums">{g.value ?? '—'}</td>
-                    <td className={`font-medium ${st.tone}`}>{st.mark} {st.word}</td>
+                    <td className={`${g.status === 'not_tested' ? 'font-semibold' : 'font-medium'} ${st.tone}`}>{st.mark} {st.word}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          {report.gates.some((g) => g.status === 'not_tested') && <p className="mt-1 text-[10.5px] text-[var(--muted)]">A criterion that has not been tested counts as not yet met.</p>}
         </section>
       )}
 
@@ -176,31 +227,25 @@ export function SportsReportDocument({ report, clinic, patient, patientLine, the
       {report.questionnaires.length > 0 && (
         <section className={SECTION} data-testid="report-questionnaires">
           <h2 className={H2}>Questionnaires</h2>
-          <ul className="mt-1 space-y-0.5 text-sm">
-            {report.questionnaires.map((q) => (
-              <li key={q.name}>
-                <span className="font-semibold">{q.name} {num(q.score)} / {q.max}</span>
-                {q.band ? ` · ${q.band}` : ''}
-                {q.last !== undefined ? ` · last ${num(q.last)} (${q.change! > 0 ? '+' : ''}${num(q.change)})` : ''}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {(report.clearance || report.limits) && (
-        <section className={`${SECTION} rounded bg-[var(--amber-light)] px-3 py-2`} data-testid="report-clearance">
-          <h2 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--amber-strong)]">Limits and clearance</h2>
-          <div className="mt-1 space-y-0.5 text-sm text-[var(--ink)]">
-            {report.clearance && (
-              <p>
-                <span className="font-semibold">Return to sport: {clearanceOutcomeLabel(report.clearance.outcome)}</span>
-                {report.clearance.level ? ` · ${clearanceLevelLabel(report.clearance.level).toLowerCase()}` : ''}
-                {` · confirmed by ${report.clearance.by}, ${reportDate(report.clearance.date)}`}
-              </p>
-            )}
-            {report.limits && <p>Limits: {report.limits}</p>}
-          </div>
+          <table className="mt-1 w-full text-[12px]">
+            <thead>
+              <tr><th className={TH}>Scale</th><th className={TH}>Score</th><th className={TH}>Reading</th><th className={TH}>Last</th><th className={TH}>Change</th></tr>
+            </thead>
+            <tbody>
+              {report.questionnaires.map((q) => (
+                <tr key={q.name} className="break-inside-avoid border-t border-[var(--border)] align-top">
+                  <td className="py-0.5 pr-2">{q.name}</td>
+                  <td className="pr-2 tabular-nums font-semibold">{num(q.score)} / {q.max}</td>
+                  <td className="pr-2">
+                    {q.band ?? '—'}
+                    {q.reference ? <span className="block text-[10.5px] text-[var(--muted)]">{q.reference}</span> : null}
+                  </td>
+                  <td className="pr-2 tabular-nums">{q.last !== undefined ? num(q.last) : '—'}</td>
+                  <td className="tabular-nums">{q.change !== undefined ? `${q.change > 0 ? '+' : ''}${num(q.change)}` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       )}
 
@@ -301,14 +346,16 @@ export function SportsReportPrintPage() {
     patient.sex === 'M' ? 'Male' : patient.sex === 'F' ? 'Female' : patient.sex === 'Other' ? 'Other' : null,
     patient.athleteProfile ? athleteLine(patient.athleteProfile) : null,
   ].filter(Boolean).join(' · ');
+  const target = patient.athleteProfile?.targetEvent;
+  const targetLine = target ? `Target: ${target.name}${target.date ? `, ${reportDate(target.date)}` : ''}` : undefined;
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
-      <style>{'@page { size: A4; margin: 14mm; }'}</style>
+      <style>{pageCss(patient.name, patient.mrno)}</style>
       <div className={`no-print mx-auto flex max-w-[210mm] flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
         {back}
         <button type="button" className={`${btnPrimary} ml-auto`} onClick={() => window.print()}>Print / Save PDF</button>
       </div>
-      <SportsReportDocument report={report} clinic={clinic} patient={patient} patientLine={patientLine} therapist={therapist} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+      <SportsReportDocument report={report} clinic={clinic} patient={patient} patientLine={patientLine} targetLine={targetLine} therapist={therapist} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
     </div>
   );
 }

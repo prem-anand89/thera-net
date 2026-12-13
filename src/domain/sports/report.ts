@@ -22,7 +22,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** "2026-01-12" -> "12 Jan 2026". Reports leave the app (a surgeon reads them), so the month is a word: 12/01/26 can be read two ways. */
 export function reportDate(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split('-');
-  return `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
+  // A month-only date (an approximate surgery or injury date) prints as "Jan 2026".
+  return d ? `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}` : `${MONTHS[Number(m) - 1] ?? m} ${y}`;
 }
 
 export interface ReportGate { label: string; status: 'met' | 'not_met' | 'not_tested'; value?: string }
@@ -48,15 +49,21 @@ export interface ReportTestRow {
   lsi: number | null;
   /** The symmetry at the reading before this one (same fatigue state). */
   previousLsi?: number | null;
+  /** The last four symmetry readings (same fatigue state), oldest first, ending with this one. */
+  trend: number[];
   /** Involved as a percent of the healthy baseline. */
   vsBaseline: number | null;
   fatigued: boolean;
   date: string;
 }
 
-export interface ReportQuestionnaire { name: string; score: number; max: number; band?: string; last?: number; change?: number }
+export interface ReportQuestionnaire { name: string; /** How the score is read, e.g. the band limits. */ reference?: string; score: number; max: number; band?: string; last?: number; change?: number }
 
 export interface PhaseReport {
+  /** One line at the top: where the athlete is in the pathway and what is decided. */
+  summaryLine: string;
+  /** The physiotherapist's own impression, from the note's Impression section. */
+  impression?: { workingDiagnosis?: string; prognosis?: string; irritability?: string; reasoning?: string };
   title: string;
   /** The phase the report is about (the one just completed when a move was confirmed on this note). */
   phase: PhaseNumber;
@@ -67,7 +74,7 @@ export interface PhaseReport {
     side: 'Right' | 'Left';
     /** R or L: the operated side, for the column headings. */
     sideCode: 'R' | 'L'; surgeryDate?: string; surgeryApproximate: boolean; weeks: number | null; graft?: string; kindLabel: string;
-    noteDate: string; surgeon?: string; lsiTarget: number;
+    noteDate: string; surgeon?: string; injuryDate?: string; mechanism?: string; lsiTarget: number;
     /** The rehab phases 1 to 5 with where the athlete is. */
     steps: { phase: PhaseNumber; name: string; state: 'done' | 'current' | 'upcoming' }[];
   };
@@ -83,8 +90,8 @@ export interface PhaseReport {
 
 const GRAFT_LABEL: Record<string, string> = { bptb: 'Patellar tendon', hamstring: 'Hamstring', quad_tendon: 'Quad tendon', allograft: 'Allograft' };
 const KIND_LABEL: Record<PathwayRecord['kind'], string> = { aclr: 'ACL reconstruction', revision: 'Revision ACL reconstruction', nonop: 'Non-operative ACL' };
-const SCORES: { id: string; name: string }[] = [
-  { id: 'acl.rsi', name: 'ACL-RSI' }, { id: 'tsk11', name: 'TSK-11' }, { id: 'koos', name: 'KOOS' }, { id: 'ikdc', name: 'IKDC' },
+const SCORES: { id: string; name: string; reference?: string }[] = [
+  { id: 'acl.rsi', name: 'ACL-RSI', reference: 'low below 56 · moderate 56–75 · good above 75' }, { id: 'tsk11', name: 'TSK-11', reference: 'high fear of movement above 18' }, { id: 'koos', name: 'KOOS' }, { id: 'ikdc', name: 'IKDC' },
 ];
 
 /** The episode as it stood when the note was completed: that note and everything before it. */
@@ -104,7 +111,7 @@ function questionnaireRows(episode: readonly EpisodeNote[], monthsSince: number 
     let band = line?.tail || undefined;
     if (q.id === 'acl.rsi' && monthsSince !== null && aclRsiBand(r.value, monthsSince).behindOnConfidence) band = `${band ?? ''}${band ? ' · ' : ''}behind on confidence for this stage`;
     out.push({
-      name: q.name, score: r.value, max: getOutcomeScale(q.id === 'acl.rsi' ? 'aclrsi' : q.id)?.max ?? 100, ...(band ? { band } : {}),
+      name: q.name, ...(q.reference ? { reference: q.reference } : {}), score: r.value, max: getOutcomeScale(q.id === 'acl.rsi' ? 'aclrsi' : q.id)?.max ?? 100, ...(band ? { band } : {}),
       ...(typeof prev === 'number' ? { last: prev, change: Math.round((r.value - prev) * 10) / 10 } : {}),
     });
   }
@@ -130,6 +137,7 @@ function testRows(episode: readonly EpisodeNote[], involved: 'R' | 'L', p: Pathw
         lsi: inv && oth ? lsiOf(r, involved).lsi : null,
         ...(prev && prev.right && prev.left ? { previousLsi: lsiOf(prev, involved).lsi } : {}),
         vsBaseline: inv ? lsiVsBaseline(r, involved, base) : null,
+        trend: all.filter((x) => x.right && x.left).map((x) => lsiOf(x, involved).lsi).filter((n): n is number => typeof n === 'number').slice(-4),
         fatigued, date: r.date,
         ...(method ? { method } : {}),
         ...(fatigued && r.fatigueProtocol ? { protocol: r.fatigueProtocol } : {}),
@@ -190,7 +198,23 @@ export function buildPhaseReport(i: {
     if (due) next.push(`Next phase check around ${reportDate(due.dueOn)}`);
   }
 
+  const metCount = gates.filter((g) => g.status === 'met').length;
+  const untested = gates.filter((g) => g.status === 'not_tested').length;
+  const summaryLine = [
+    `Phase ${phase} of ${BASE_PHASES.filter((b) => b.phase >= 1).length}${moved ? ' completed' : ''}`,
+    gates.length ? `${metCount} of ${gates.length} criteria met${untested ? ` (${untested} not tested)` : ''}` : null,
+    `Return to sport: ${p.clearance ? clearanceOutcomeLabel(p.clearance.outcome).toLowerCase() : 'not yet decided'}`,
+  ].filter(Boolean).join(' · ');
+  const imp = i.payload.impression;
+  const impression = imp && (imp.workingDiagnosis || imp.prognosis || imp.irritability || imp.reasoning?.trim())
+    ? { ...(imp.workingDiagnosis ? { workingDiagnosis: imp.workingDiagnosis } : {}), ...(imp.prognosis ? { prognosis: imp.prognosis } : {}), ...(imp.irritability ? { irritability: imp.irritability } : {}), ...(imp.reasoning?.trim() ? { reasoning: imp.reasoning.trim().slice(0, 600) } : {}) }
+    : undefined;
+  const injuryDate = p.injuryDate ?? i.payload.chiefComplaint.injuryDate;
+  const mechanism = i.payload.chiefComplaint.mechanism?.trim();
+
   return {
+    summaryLine,
+    ...(impression ? { impression } : {}),
     title: `Phase ${phase} report${p.clearance && p.status === 'cleared' ? ' and return-to-sport decision' : ''}`,
     phase,
     phaseName: def.name,
@@ -205,6 +229,8 @@ export function buildPhaseReport(i: {
       kindLabel: KIND_LABEL[p.kind],
       noteDate: i.noteDate,
       ...(p.surgeon ? { surgeon: p.surgeon } : {}),
+      ...(injuryDate ? { injuryDate } : {}),
+      ...(mechanism ? { mechanism } : {}),
       lsiTarget: p.lsiTarget ?? 90,
       steps: BASE_PHASES.filter((b) => b.phase >= 1).map((b) => ({ phase: b.phase, name: b.name, state: (b.phase < p.phase ? 'done' : b.phase === p.phase ? 'current' : 'upcoming') as 'done' | 'current' | 'upcoming' })),
     },
