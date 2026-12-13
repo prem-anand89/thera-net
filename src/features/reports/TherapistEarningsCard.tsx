@@ -23,6 +23,7 @@ import { clinicCurrencyCode, clinicToday, isGstIndia } from '@/domain/clinicRegi
 import { askConfirm } from '@/lib/notify';
 import {
   ErrorNote,
+  InfoTip,
   inputCls,
   pillAccent,
   pillNeutral,
@@ -155,10 +156,15 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   }
 
   return (
-    <SectionCard title={`Therapist pay — ${monthName(month.month)} ${month.year}`}>
-      <p className="text-sm text-[var(--muted)]">
-        From each therapist's pay plan: fixed pay, plus a commission on net revenue or a fee per visit. Net revenue: the bill after discounts, minus the partner's share.
-      </p>
+    <SectionCard
+      title={`Therapist pay — ${monthName(month.month)} ${month.year}`}
+      badge={
+        <InfoTip
+          align="left"
+          text="Calculated from each therapist's pay plan: fixed pay plus commission on net revenue (bill after discounts minus partner share) or a fee per visit."
+        />
+      }
+    >
       {loaded?.error && <ErrorNote message={loaded.error} />}
       <ErrorNote message={actionError} />
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}

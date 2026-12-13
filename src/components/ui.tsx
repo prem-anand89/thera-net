@@ -513,7 +513,7 @@ export function KebabMenu({
  * work on phones/tablets, since there's no hover state to trigger it, and
  * these are aimed squarely at non-technical staff who may be on one.
  */
-export function InfoTip({ text }: { text: string }) {
+export function InfoTip({ text, align = 'right' }: { text: string; align?: 'left' | 'right' }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="relative inline-block align-middle">
@@ -528,7 +528,11 @@ export function InfoTip({ text }: { text: string }) {
         ?
       </button>
       {open && (
-        <span className="absolute right-0 top-full z-30 mt-1 w-52 rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-white">
+        <span
+          className={`absolute top-full z-30 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-md bg-[var(--ink)] px-2.5 py-1.5 text-left text-xs font-normal leading-snug text-white ${
+            align === 'left' ? 'left-0' : 'right-0'
+          }`}
+        >
           {text}
         </span>
       )}

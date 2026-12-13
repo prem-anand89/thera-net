@@ -5,7 +5,7 @@ import { formatDateDMY } from '@/domain/fiscalYear';
 import { feedbackService } from '@/services';
 import type { NoReturnReasonItem } from '@/domain/types';
 import type { SingleVisitPatientRow } from '@/services/dashboardService';
-import { SectionCard, Pill, pillSmAccent, pillSmNeutral, filterChip, ChipCount } from '@/components/ui';
+import { InfoTip, SectionCard, Pill, pillSmAccent, pillSmNeutral, filterChip, ChipCount } from '@/components/ui';
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
 
 type TriageFilter = 'all' | 'needs_review' | 'logged' | 'closed';
@@ -147,6 +147,12 @@ export function SingleVisitPatientsCard({
     >
       <SectionCard
         title="Single-visit patients"
+        badge={
+          <InfoTip
+            align="left"
+            text="Patients with exactly 1 completed visit more than 14 days ago. Review retention, reach out, or log a drop-off reason."
+          />
+        }
         action={
           allRows.length > 0 ? (
             <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-right">
@@ -162,51 +168,46 @@ export function SingleVisitPatientsCard({
       >
         {/* Collapsed State: Executive Triage Summary */}
         {!isExpanded && allRows.length > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <p className="text-xs text-[var(--muted)]">
-                {allRows.length} patients with exactly 1 completed visit &gt; 14 days ago. Review retention or conduct outreach:
-              </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilter('needs_review');
-                    setIsExpanded(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rust)]/30 bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust)] shadow-2xs hover:bg-[var(--rust)] hover:text-white transition-colors cursor-pointer"
-                  title="Filter to patients needing review"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--rust)]" aria-hidden="true" />
-                  <span>{counts.needsReview} Need review</span>
-                </button>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter('needs_review');
+                  setIsExpanded(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--rust)]/30 bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust)] shadow-2xs hover:bg-[var(--rust)] hover:text-white transition-colors cursor-pointer"
+                title="Filter to patients needing review"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--rust)]" aria-hidden="true" />
+                <span>{counts.needsReview} Need review</span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilter('logged');
-                    setIsExpanded(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--amber)]/30 bg-[var(--amber-light)] px-3 py-1 text-xs font-semibold text-[var(--amber-strong)] shadow-2xs hover:bg-[var(--amber)] hover:text-white transition-colors cursor-pointer"
-                  title="Filter to patients with reason logged"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--amber)]" aria-hidden="true" />
-                  <span>{counts.logged} Reason logged</span>
-                </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter('logged');
+                  setIsExpanded(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--amber)]/30 bg-[var(--amber-light)] px-3 py-1 text-xs font-semibold text-[var(--amber-strong)] shadow-2xs hover:bg-[var(--amber)] hover:text-white transition-colors cursor-pointer"
+                title="Filter to patients with reason logged"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--amber)]" aria-hidden="true" />
+                <span>{counts.logged} Reason logged</span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilter('closed');
-                    setIsExpanded(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--teal)]/30 bg-[var(--teal-light)] px-3 py-1 text-xs font-semibold text-[var(--teal-strong)] shadow-2xs hover:bg-[var(--teal)] hover:text-white transition-colors cursor-pointer"
-                  title="Filter to resolved/closed dropouts"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--teal)]" aria-hidden="true" />
-                  <span>{counts.closed} Resolved</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter('closed');
+                  setIsExpanded(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--teal)]/30 bg-[var(--teal-light)] px-3 py-1 text-xs font-semibold text-[var(--teal-strong)] shadow-2xs hover:bg-[var(--teal)] hover:text-white transition-colors cursor-pointer"
+                title="Filter to resolved/closed dropouts"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--teal)]" aria-hidden="true" />
+                <span>{counts.closed} Resolved</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
@@ -225,17 +226,17 @@ export function SingleVisitPatientsCard({
         {/* Expanded State (or empty/loading states) */}
         {(isExpanded || allRows.length === 0 || patients === undefined) && (
           <div>
-            {/* Helper copy & Manage reasons trigger */}
+            {/* Manage reasons & Collapse */}
             {allRows.length > 0 && (
-              <div className="mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-[var(--border)]">
-                <p className="text-xs text-[var(--muted)] leading-relaxed">
-                  Patients with exactly one completed visit, more than 14 days ago. Review retention, call or send reminders, and categorize dropouts to improve clinic return rates.
-                </p>
-                <div className="flex items-center gap-3 self-start sm:self-auto shrink-0">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border)]">
+                <span className="text-xs text-[var(--muted)]">
+                  1 completed visit &gt; 14d ago
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setManageReasonsOpen((o) => !o)}
-                    className="text-xs font-semibold text-[var(--teal)] hover:text-[var(--teal-strong)] hover:underline transition-colors cursor-pointer"
+                    className={pillSmAccent}
                   >
                     {manageReasonsOpen ? 'Hide reason settings' : 'Manage reasons'}
                   </button>

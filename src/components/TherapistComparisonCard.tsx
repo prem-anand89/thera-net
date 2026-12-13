@@ -6,7 +6,7 @@ import { useClinic } from '@/app/clinicContext';
 import { clinicBillingConfig, clinicShareLabels } from '@/domain/types';
 import { formatAmount, type Paise } from '@/domain/money';
 import { monthName } from '@/domain/fiscalYear';
-import { SectionCard, filterChip } from '@/components/ui';
+import { InfoTip, SectionCard, filterChip } from '@/components/ui';
 import { useTherapistUtilisation } from '@/components/useTherapistUtilisation';
 import { useShowTherapistComparison } from '@/components/useShowTherapistComparison';
 import {
@@ -203,19 +203,33 @@ export function TherapistComparisonCard({
 
   if (!showComparison) return null;
 
-  return (
-    <SectionCard title="Team performance">
-      <p className="mb-3 text-xs text-[var(--muted)]">
-        Productivity, clinical retention and yield per therapist. Click any column to sort, or pick a therapist to inspect their multi-month trend below.
-      </p>
+  const activeMonthLabel = categories[chartMonthIndex];
 
+  return (
+    <SectionCard
+      title="Team performance"
+      badge={
+        <InfoTip
+          align="left"
+          text="Productivity, 30d retention, utilisation and yield per therapist. Tap any column header to sort, or tap a therapist row to inspect their multi-month trend."
+        />
+      }
+      action={
+        controlledTrend && activeMonthLabel ? (
+          <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-2.5 py-0.5 text-xs font-medium text-[var(--muted)]">
+            {activeMonthLabel}
+            {chartMonthIsInProgress ? ' · live' : ''}
+          </span>
+        ) : undefined
+      }
+    >
       {trend && therapistNames.length === 0 && (
         <p className="text-sm text-[var(--muted)]">No visits recorded in this period.</p>
       )}
 
       {trend && therapistNames.length > 0 && (
         <div className="space-y-4">
-          {categories.length > 1 && (
+          {!controlledTrend && categories.length > 1 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <span className="mr-1 shrink-0 text-xs text-[var(--muted)]">Month:</span>
               {categories.map((label, i) => (

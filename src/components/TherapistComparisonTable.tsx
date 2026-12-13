@@ -30,7 +30,7 @@ export function TableColumnHead({
   sorted?: boolean;
 }) {
   return (
-    <th className={thN} title={detail} aria-sort={sorted ? 'descending' : undefined}>
+    <th className={`${thN} whitespace-nowrap`} title={detail} aria-sort={sorted ? 'descending' : undefined}>
       <div>
         {onSort ? (
           <button
@@ -206,12 +206,12 @@ export function TherapistComparisonTable({
                 <tr
                   key={row.therapistName}
                   className={`transition-colors ${
-                    isSelected ? 'bg-[var(--teal-light)]/35' : 'hover:bg-[var(--paper)]/50'
+                    isSelected ? 'bg-[var(--teal-mist)]' : 'hover:bg-[var(--paper)]/50'
                   }`}
                 >
                   <td
                     className={`${tdT} sticky left-0 z-[1] ${
-                      isSelected ? 'bg-[var(--teal-light)]/35' : 'bg-[var(--surface)]'
+                      isSelected ? 'bg-[var(--teal-mist)]' : 'bg-[var(--surface)]'
                     } shadow-[2px_0_4px_rgba(0,0,0,0.04)] font-medium text-[var(--ink)]`}
                   >
                     {onSelectTherapist ? (
@@ -378,17 +378,14 @@ export function TherapistComparisonTable({
           )}
         </table>
       </div>
-      <p className="border-t border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)] tab:hidden">
-        Swipe sideways for more columns.
-      </p>
       {anyLeader && (
-        <p className="border-t border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
+        <p className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
           Top marks the best in each column among therapists with at least {MIN_VISITS_FOR_RANKING} patients treated in the period.
         </p>
       )}
       {anyUnsetHours && (
-        <p className="border-t border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
-          Therapists without personal shift hours show hours worked instead of a % — set their hours in Settings › Team.
+        <p className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
+          Set their hours in Settings › Team to show utilisation %.
         </p>
       )}
     </div>

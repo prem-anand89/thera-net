@@ -15,7 +15,7 @@ import {
 } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels, type NoReturnReasonItem } from '@/domain/types';
 import type { MonthlyReport, TherapistMonthRow } from '@/services/reportService';
-import { SectionCard, th, td, tdNum, thNum, segOption, segTrack, filterChip } from '@/components/ui';
+import { InfoTip, SectionCard, th, td, tdNum, thNum, segOption, segTrack, filterChip } from '@/components/ui';
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
 import { BarChart } from '@/components/BarChart';
 import { RevenueTrendPanel } from '@/components/RevenueTrendPanel';
@@ -971,10 +971,7 @@ export function ReportsOverviewPage() {
             }}
             className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
           >
-            <SectionCard title="Treatment modalities">
-              <p className="mb-3 text-xs text-[var(--muted)]">
-                From clinical notes, across all visits.
-              </p>
+            <SectionCard title="Treatment modalities" subtitle="From clinical notes">
               {modalityUsage === undefined ? null : modalityUsage.length === 0 ? (
                 <p className="py-6 text-center text-sm text-[var(--muted)]">
                   No modalities recorded in any clinical note yet.
@@ -1002,10 +999,15 @@ export function ReportsOverviewPage() {
           }}
           className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
         >
-          <SectionCard title="Referral sources">
-            <p className="mb-4 text-xs text-[var(--muted)]">
-              Click a slice to view patient breakdown. Doctor and hospital referrals break down by partner name.
-            </p>
+          <SectionCard
+            title="Referral sources"
+            badge={
+              <InfoTip
+                align="left"
+                text="Tap a slice to inspect its patients. Doctor and hospital referrals break down by partner name."
+              />
+            }
+          >
             {referralSources && referralSources.length > 0 && referralActive ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-3">

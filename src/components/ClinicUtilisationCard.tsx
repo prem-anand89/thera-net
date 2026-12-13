@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
-import { SectionCard } from '@/components/ui';
+import { InfoTip, SectionCard } from '@/components/ui';
 import type { FyMonth } from '@/domain/fiscalYear';
 import { minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import {
@@ -218,10 +218,15 @@ export function ClinicUtilisationView({
     ) ?? false;
 
   return (
-    <SectionCard title="Clinic capacity & work hours">
-      <p className="mb-4 text-xs text-[var(--muted)]">
-        Worked clinical hours versus available shift capacity across the selected window. Filter by practitioner or compare against the prior period.
-      </p>
+    <SectionCard
+      title="Clinic capacity & work hours"
+      badge={
+        <InfoTip
+          align="left"
+          text="Worked clinical hours versus available shift capacity across the selected window. Filter by practitioner or compare against the prior period."
+        />
+      }
+    >
 
       {!report && <p className="py-8 text-center text-sm text-[var(--muted)]">Loading…</p>}
       {report && !hasAnyData && (
