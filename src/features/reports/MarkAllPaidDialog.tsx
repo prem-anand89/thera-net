@@ -84,7 +84,11 @@ export function MarkAllPaidDialog({
             Mark all paid — {label}
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            Record full balance payments for <span className="font-medium text-[var(--ink)]">{unpaid.length} therapists</span> totalling{' '}
+            Record full balance payments for{' '}
+            <span className="font-medium text-[var(--ink)]">
+              {unpaid.length} {unpaid.length === 1 ? 'therapist' : 'therapists'}
+            </span>{' '}
+            totalling{' '}
             <span className="font-num font-semibold text-[var(--ink)]">{formatAmount(totalPaise)}</span>.
           </p>
         </div>
