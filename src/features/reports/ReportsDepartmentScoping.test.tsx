@@ -9,6 +9,19 @@ globalThis.IntersectionObserver = vi.fn(() => ({
   unobserve: vi.fn(),
   disconnect: vi.fn(),
 })) as unknown as typeof IntersectionObserver;
+
+if (typeof window !== 'undefined' && !window.matchMedia) {
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+}
 import type { Department } from '@/domain/departments';
 import { createReportService } from '@/services/reportService';
 import { createDashboardService } from '@/services/dashboardService';
@@ -61,13 +74,29 @@ vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => mockPermissions,
 }));
 
+let mockTodayIso = '2026-11-15';
+vi.mock('@/domain/clinicRegion', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/domain/clinicRegion')>();
+  return {
+    ...actual,
+    clinicToday: () => mockTodayIso,
+  };
+});
+
+let mockSearch: { period?: string; year?: number; month?: number } = {
+  period: 'ytd',
+  year: 2026,
+  month: 11,
+};
+const mockNavigate = vi.fn();
+
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>();
   return {
     ...actual,
     Link: ({ children, to }: { children: React.ReactNode; to?: string }) => <a href={to ?? '#'}>{children}</a>,
-    useNavigate: () => vi.fn(),
-    useSearch: () => ({ period: 'ytd', year: 2026, month: 11 }),
+    useNavigate: () => mockNavigate,
+    useSearch: () => mockSearch,
   };
 });
 
@@ -205,9 +234,13 @@ vi.mock('@/components/TherapistComparisonCard', () => ({
   TherapistComparisonCard: () => <div data-testid="therapist-comparison-card" />,
 }));
 
-const mockMonthlyReport = (billPaise: number) => ({
-  month: { year: 2026, month: 11 },
-  title: 'November 2026',
+const mockMonthlyReport = (
+  billPaise: number,
+  month: { year: number; month: number } = { year: 2026, month: 11 },
+  visitCount = 1
+) => ({
+  month,
+  title: `${month.year}-${month.month}`,
   rows: [
     {
       therapistId: TH1,
@@ -221,11 +254,11 @@ const mockMonthlyReport = (billPaise: number) => ({
       sharedPaise: 0,
       netClinicSharePaise: billPaise,
       netPostTaxPaise: billPaise,
-      visitCount: 1,
-      patientsTreated: 1,
+      visitCount,
+      patientsTreated: visitCount,
       assistedVisitCount: 0,
-      billedSessionCount: 1,
-      uniquePatients: 1,
+      billedSessionCount: visitCount,
+      uniquePatients: visitCount,
     },
   ],
   total: {
@@ -240,11 +273,11 @@ const mockMonthlyReport = (billPaise: number) => ({
     sharedPaise: 0,
     netClinicSharePaise: billPaise,
     netPostTaxPaise: billPaise,
-    visitCount: 1,
-    patientsTreated: 1,
+    visitCount,
+    patientsTreated: visitCount,
     assistedVisitCount: 0,
-    billedSessionCount: 1,
-    uniquePatients: 1,
+    billedSessionCount: visitCount,
+    uniquePatients: visitCount,
   },
 });
 
@@ -253,6 +286,7 @@ vi.mock('dexie-react-hooks', () => ({
 }));
 
 let mockReferralStats: unknown[] = [];
+let mockCustomTrend: ReturnType<typeof mockMonthlyReport>[] | null = null;
 
 vi.mock('@/services', () => ({
   repos: {
@@ -261,9 +295,10 @@ vi.mock('@/services', () => ({
     therapists: { list: () => [{ id: TH1, name: 'Dr. Anita', active: true }] },
   },
   dashboardService: {
-    revenueTrend: (_cid: string, _months: unknown, dept?: Department) => [
-      mockMonthlyReport(dept === 'home' ? 80000 : dept === 'ward' ? 120000 : 50000),
-    ],
+    revenueTrend: (_cid: string, _months: unknown, dept?: Department) =>
+      mockCustomTrend ?? [
+        mockMonthlyReport(dept === 'home' ? 80000 : dept === 'ward' ? 120000 : 50000),
+      ],
     singleVisitPatients: () => [],
     referralSourceStats: () => mockReferralStats,
     modalityUsage: () => [],
@@ -273,8 +308,8 @@ vi.mock('@/services', () => ({
   reportService: {
     totalsForRange: (_cid: string, _from: string, _to: string, dept?: Department) =>
       mockMonthlyReport(dept === 'home' ? 80000 : dept === 'ward' ? 120000 : 50000),
-    monthly: (_cid: string, _m: { year: number; month: number }, dept?: Department) =>
-      mockMonthlyReport(dept === 'home' ? 80000 : dept === 'ward' ? 120000 : 50000),
+    monthly: (_cid: string, m: { year: number; month: number }, dept?: Department) =>
+      mockMonthlyReport(dept === 'home' ? 80000 : dept === 'ward' ? 120000 : 50000, m),
   },
 }));
 
@@ -283,6 +318,10 @@ import { ReportsOverviewPage } from './ReportsOverviewPage';
 describe('Reports department scoping (G8)', () => {
   beforeEach(() => {
     currentDept = 'clinic';
+    mockTodayIso = '2026-11-15';
+    mockSearch = { period: 'ytd', year: 2026, month: 11 };
+    mockCustomTrend = null;
+    mockNavigate.mockReset();
     mockScope = {
       isAdmin: true,
       isFrontDesk: false,
@@ -451,5 +490,59 @@ describe('Reports department scoping (G8)', () => {
       mockClinic.careLocations = ['clinic', 'home', 'ward'];
       mockReferralStats = [];
     }
+  });
+
+  it('KPI strip follows focusMonth with a ‹ Month Year › stepper, hides pacing/projection on past months, and steps cleanly across Jan 1 YTD rollover', () => {
+    // 1. Current month (Nov 2026): Compare chips visible, Next disabled, Previous steps to Oct 2026
+    mockTodayIso = '2026-11-15';
+    mockSearch = { period: 'ytd', year: 2026, month: 11 };
+    const { unmount } = render(<ReportsOverviewPage />);
+
+    expect(screen.getByTestId('kpi-month-label')).toHaveTextContent('November 2026');
+    expect(screen.getByRole('button', { name: 'Next KPI month' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Same day last month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Month-end projection' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous KPI month' }));
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    const prevSearchFn = mockNavigate.mock.calls[0][0].search as (p: Record<string, unknown>) => Record<string, unknown>;
+    expect(prevSearchFn({})).toEqual({ period: 'ytd', year: 2026, month: 10 });
+    unmount();
+
+    // 2. Month rollover (Dec 1, 2026) while inspecting Nov 2026: shows Nov figures (not Dec ₹0), hides pacing/projection
+    mockNavigate.mockReset();
+    mockTodayIso = '2026-12-01';
+    mockSearch = { period: 'ytd', year: 2026, month: 11 };
+    mockCustomTrend = [
+      mockMonthlyReport(40000, { year: 2026, month: 10 }, 4),
+      mockMonthlyReport(95000, { year: 2026, month: 11 }, 9),
+      mockMonthlyReport(0, { year: 2026, month: 12 }, 0),
+    ];
+    const { unmount: unmountPast } = render(<ReportsOverviewPage />);
+
+    expect(screen.getByTestId('kpi-month-label')).toHaveTextContent('November 2026');
+    const kpiStrip = screen.getByTestId('kpi-strip');
+    expect(within(kpiStrip).getByText('₹950')).toBeInTheDocument();
+    expect(within(kpiStrip).getByText('vs Oct: ₹400')).toBeInTheDocument();
+    expect(within(kpiStrip).getByText('clinic-wide in Nov')).toBeInTheDocument();
+    expect(screen.getByTestId('kpi-past-month-compare')).toHaveTextContent('Comparing November vs October');
+    expect(screen.queryByRole('button', { name: 'Same day last month' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Month-end projection' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next KPI month' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'This month' })).toBeInTheDocument();
+    unmountPast();
+
+    // 3. Jan 1st in YTD mode: stepping back from Jan 2027 switches window to 6m so Dec 2026 is reachable
+    mockNavigate.mockReset();
+    mockTodayIso = '2027-01-01';
+    mockSearch = { period: 'ytd', year: 2027, month: 1 };
+    mockCustomTrend = [mockMonthlyReport(0, { year: 2027, month: 1 }, 0)];
+    render(<ReportsOverviewPage />);
+
+    expect(screen.getByTestId('kpi-month-label')).toHaveTextContent('January 2027');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous KPI month' }));
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    const janBackSearchFn = mockNavigate.mock.calls[0][0].search as (p: Record<string, unknown>) => Record<string, unknown>;
+    expect(janBackSearchFn({})).toEqual({ period: '6m', year: 2026, month: 12 });
   });
 });
