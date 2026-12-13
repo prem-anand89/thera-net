@@ -40,6 +40,12 @@ import {
 
 type KpiComparisonMode = 'standard' | 'pacing' | 'projected';
 
+const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: string }[] = [
+  { key: '6m', label: '6m' },
+  { key: 'ytd', label: 'YTD' },
+  { key: 'fy', label: 'FY' },
+];
+
 /** Jump-nav sections, in the order they appear on the page — the "Full page
  *  restructure" this became: a long undifferentiated scroll of 6 cards had
  *  no way to jump to a specific one, same complaint the note editor had
@@ -633,44 +639,67 @@ export function ReportsOverviewPage() {
           label of the six). sm:grid-cols-3 already gives every width from
           640px up two comfortable rows of 3 in the meantime. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1" data-testid="kpi-month-stepper">
-          <button
-            type="button"
-            aria-label="Previous KPI month"
-            onClick={() => stepKpiMonth(-1)}
-            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-          >
-            ‹
-          </button>
-          <span
-            data-testid="kpi-month-label"
-            className="min-w-[6.75rem] px-1.5 text-center text-xs font-semibold text-[var(--ink)]"
-          >
-            {monthName(focusMonth.month)} {focusMonth.year}
-          </span>
-          <button
-            type="button"
-            aria-label="Next KPI month"
-            disabled={isCurrentMonth}
-            onClick={() => stepKpiMonth(1)}
-            className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
-          >
-            ›
-          </button>
-          {!isCurrentMonth && (
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start">
+          <div className="inline-flex items-center gap-1" data-testid="kpi-month-stepper">
             <button
               type="button"
-              onClick={() =>
-                updateTrendPeriod({
-                  period: trendPeriodMode === 'mom' ? 'ytd' : trendPeriodMode,
-                  year: currentMonth.year,
-                  month: currentMonth.month,
-                })
-              }
-              className="ml-1 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal-strong)] hover:bg-[var(--teal-light)]"
+              aria-label="Previous KPI month"
+              onClick={() => stepKpiMonth(-1)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
             >
-              This month
+              ‹
             </button>
+            <span
+              data-testid="kpi-month-label"
+              className="min-w-[6.25rem] px-1 text-center text-xs font-semibold text-[var(--ink)] sm:min-w-[6.75rem] sm:px-1.5"
+            >
+              {monthName(focusMonth.month)} {focusMonth.year}
+            </span>
+            <button
+              type="button"
+              aria-label="Next KPI month"
+              disabled={isCurrentMonth}
+              onClick={() => stepKpiMonth(1)}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-sm font-semibold text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-35"
+            >
+              ›
+            </button>
+            {!isCurrentMonth && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateTrendPeriod({
+                    period: trendPeriodMode === 'mom' ? 'ytd' : trendPeriodMode,
+                    year: currentMonth.year,
+                    month: currentMonth.month,
+                  })
+                }
+                className="ml-0.5 rounded-full border border-[var(--teal)]/40 bg-[var(--teal-mist)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal-strong)] hover:bg-[var(--teal-light)] sm:ml-1 sm:px-2.5 sm:text-xs"
+              >
+                This month
+              </button>
+            )}
+          </div>
+
+          {!treatAsFrontDesk && (
+            <div className="flex items-center gap-1.5" data-testid="trends-window-bar">
+              <div className={segTrack} role="group" aria-label="Trend period">
+                {TREND_WINDOWS.map((opt) => {
+                  const active = (trendPeriodMode === 'mom' ? '6m' : trendPeriodMode) === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateTrendPeriod({ period: opt.key })}
+                      className={`${segOption(active)} px-2.5`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
 

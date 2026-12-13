@@ -6,26 +6,14 @@ import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicToday } from '@/domain/clinicRegion';
 import { clinicDepartments } from '@/domain/departments';
 import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
-import { chipSelect, chipSelectChevron as chevron, segOption, segTrack } from '@/components/ui';
+import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
 import type { PayoutsSection } from './PayoutsOverview';
 import { MonthlyStatementPage } from './MonthlyStatementPage';
 import { ExpensesPage } from './ExpensesPage';
-import {
-  buildTrendMonthsInRange,
-  parseFocusMonth,
-  parseInsightsTrendPeriodMode,
-  type InsightsTrendPeriodMode,
-} from './insightsTrendPeriod';
 
 type InsightsView = 'overview' | 'monthly' | 'payouts' | 'expenses';
-
-const TREND_WINDOWS: { key: Exclude<InsightsTrendPeriodMode, 'mom'>; label: string }[] = [
-  { key: '6m', label: '6m' },
-  { key: 'ytd', label: 'YTD' },
-  { key: 'fy', label: 'FY' },
-];
 
 function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
   const total = m.year * 12 + (m.month - 1) + delta;
@@ -39,7 +27,7 @@ function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
 export function ReportsPage() {
   const clinic = useClinic();
   const { canViewMonthlyStatement, canViewTeamPay, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
-  const { isClinicWideView, isFrontDesk, isManager } = useWorkspaceScope();
+  const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
   const search = useSearch({ from: '/insights' });
   const view: InsightsView =
@@ -65,9 +53,6 @@ export function ReportsPage() {
     () => (search.year && search.month ? { year: search.year, month: search.month } : nowMonth),
     [search.year, search.month, nowMonth]
   );
-
-  const trendPeriodMode = parseInsightsTrendPeriodMode(search.period ?? '6m');
-  const trendFocusMonth = parseFocusMonth(search as Record<string, unknown>);
 
   const activeFyStart = fiscalYearOf(
     new Date(activeMonth.year, activeMonth.month - 1, 1),
@@ -105,23 +90,6 @@ export function ReportsPage() {
       });
     },
     [navigate, activeMonth.year, activeMonth.month, search.period]
-  );
-
-  const setTrendWindow = useCallback(
-    (mode: Exclude<InsightsTrendPeriodMode, 'mom'>) => {
-      const range = buildTrendMonthsInRange(mode, {
-        fyStartMonth: clinic.fyStartMonth,
-        momFocus: trendFocusMonth,
-      });
-      const last = range[range.length - 1];
-      void navigate({
-        to: '/insights',
-        search: { period: mode, year: last.year, month: last.month },
-        replace: true,
-        resetScroll: false,
-      });
-    },
-    [clinic.fyStartMonth, navigate, trendFocusMonth]
   );
 
   const setUrlMonth = useCallback(
@@ -175,7 +143,6 @@ export function ReportsPage() {
   }
 
   const multiDept = clinicDepartments(clinic).length > 1;
-  const treatAsFrontDesk = isFrontDesk || (isManager && !canManageHr);
   const showAllDeptsBadge = multiDept && (view === 'payouts' || view === 'expenses');
   const showMonthStepper =
     view === 'monthly' || view === 'expenses' || (view === 'payouts' && payoutPeriodScope === 'month');
@@ -230,33 +197,11 @@ export function ReportsPage() {
             ))}
         </div>
 
-        {view === 'overview' ? (
-          !treatAsFrontDesk && (
-            <div className="flex items-center gap-2" data-testid="trends-window-bar">
-              <span className="hidden text-xs text-[var(--muted)] sm:inline">Window</span>
-              <div className={segTrack} role="group" aria-label="Trend period">
-                {TREND_WINDOWS.map((opt) => {
-                  const active = (trendPeriodMode === 'mom' ? '6m' : trendPeriodMode) === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setTrendWindow(opt.key)}
-                      className={segOption(active)}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )
-        ) : (
+        {view !== 'overview' && (
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2" data-testid="numbers-shared-period-bar">
-            <div className="flex flex-nowrap items-center gap-1.5">
+            <div className="flex flex-nowrap items-center gap-1">
               <select
-                className={`${chipSelect} min-h-8 sm:min-h-9`}
+                className={`${chipSelect} min-h-8 pl-2.5 pr-6 sm:min-h-9 sm:pl-3 sm:pr-7`}
                 style={chevron}
                 aria-label="Fiscal year"
                 value={activeFyStart}
@@ -281,7 +226,7 @@ export function ReportsPage() {
                     ‹
                   </button>
                   <select
-                    className={`${chipSelect} min-h-8 sm:min-h-9`}
+                    className={`${chipSelect} min-h-8 pl-2.5 pr-6 sm:min-h-9 sm:pl-3 sm:pr-7`}
                     style={chevron}
                     aria-label="Month"
                     value={`${activeMonth.year}-${activeMonth.month}`}
@@ -315,7 +260,7 @@ export function ReportsPage() {
             {showAllDeptsBadge && (
               <span
                 data-testid="numbers-scope-badge"
-                className="whitespace-nowrap rounded-full bg-[var(--amber-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--amber-strong)]"
+                className="hidden whitespace-nowrap rounded-full bg-[var(--amber-light)] px-2 py-0.5 text-[11px] font-semibold text-[var(--amber-strong)] sm:inline-flex"
                 title="Salaries, settlements and overheads apply across the whole clinic"
               >
                 All departments

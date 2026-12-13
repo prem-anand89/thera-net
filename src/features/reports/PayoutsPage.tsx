@@ -38,10 +38,11 @@ export function PayoutsPage({
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
   const showPartner = partnerSplit && canViewPayouts;
-  // Partner and pay figures are worked out from this device's visits, so say how fresh they are.
+  // Only surface the sync caption when this device actually has unsynced visits
+  // (when synced, the top-bar sync indicator already communicates freshness without taking a row).
   const syncSnapshot = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const unsyncedVisits = useLiveQuery(() => db.outbox.filter((e) => e.table === 'visits').count(), []) ?? 0;
-  const syncCaption = syncFreshnessCaption(unsyncedVisits, 'visits', syncSnapshot.lastSyncAt);
+  const syncCaption = unsyncedVisits > 0 ? syncFreshnessCaption(unsyncedVisits, 'visits', syncSnapshot.lastSyncAt) : null;
   const [section, setSection] = useState<PayoutsSection>(initialSection ?? 'overview');
   // "Now" is the clinic's date (its time zone), not the device clock.
   const today = clinicToday(clinic);
@@ -124,7 +125,7 @@ export function PayoutsPage({
                 {isWholeYearView ? `FY ${fiscalYearOf(new Date(fyStartYear, clinic.fyStartMonth - 1, 1), clinic.fyStartMonth).label}` : `${monthName(selected.month)} ${selected.year}`}
               </p>
             )}
-            {syncCaption && <p className="text-xs text-[var(--muted)]" data-testid="payouts-sync-caption">{syncCaption}</p>}
+            {syncCaption && <p className="text-xs font-medium text-[var(--amber-strong)]" data-testid="payouts-sync-caption">{syncCaption}</p>}
           </div>
           {!hidePeriodControls && (
             <div className="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto">
