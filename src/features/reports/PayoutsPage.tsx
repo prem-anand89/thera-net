@@ -13,6 +13,7 @@ import { PartnerSettlementPanel } from './PartnerSettlement';
 import { PayoutsOverview, type PayoutsSection } from './PayoutsOverview';
 import { TherapistYearTable } from './TherapistYearTable';
 import { TherapistEarningsCard } from './TherapistEarningsCard';
+import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 
 
 /**
@@ -34,6 +35,7 @@ export function PayoutsPage({
   onPeriodScopeChange?: (scope: 'month' | 'year') => void;
 } = {}) {
   const clinic = useClinic();
+  const compactMonth = useCompactMonth();
   const { canViewTeamPay, canViewPayouts } = usePermissions();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
@@ -149,7 +151,7 @@ export function PayoutsPage({
                 >
                   {months.map((m) => (
                     <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                      {monthName(m.month)} {m.year}
+                      {formatMonthPickerLabel(m, compactMonth)}
                     </option>
                   ))}
                 </select>

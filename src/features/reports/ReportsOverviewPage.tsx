@@ -37,6 +37,7 @@ import {
   trendPeriodLabel,
   type InsightsTrendPeriodMode,
 } from './insightsTrendPeriod';
+import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 
 type KpiComparisonMode = 'standard' | 'pacing' | 'projected';
 
@@ -165,6 +166,7 @@ const ZERO_MONTH_ROW: Omit<TherapistMonthRow, 'therapistId' | 'therapistName'> =
 
 export function ReportsOverviewPage() {
   const clinic = useClinic();
+  const compactMonth = useCompactMonth();
   const scope = useWorkspaceScope();
   const { canManageHr } = usePermissions();
   const { department } = useDepartment();
@@ -651,9 +653,9 @@ export function ReportsOverviewPage() {
             </button>
             <span
               data-testid="kpi-month-label"
-              className="min-w-[6.25rem] px-1 text-center text-xs font-semibold text-[var(--ink)] sm:min-w-[6.75rem] sm:px-1.5"
+              className="min-w-[4.75rem] px-1 text-center text-xs font-semibold text-[var(--ink)] sm:min-w-[6.75rem] sm:px-1.5"
             >
-              {monthName(focusMonth.month)} {focusMonth.year}
+              {formatMonthPickerLabel(focusMonth, compactMonth)}
             </span>
             <button
               type="button"

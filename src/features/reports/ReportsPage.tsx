@@ -5,13 +5,14 @@ import { usePermissions } from '@/app/usePermissions';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { clinicToday } from '@/domain/clinicRegion';
 import { clinicDepartments } from '@/domain/departments';
-import { fiscalYearOf, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
+import { fiscalYearOf, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { chipSelect, chipSelectChevron as chevron } from '@/components/ui';
 import { ReportsOverviewPage } from './ReportsOverviewPage';
 import { PayoutsPage } from './PayoutsPage';
 import type { PayoutsSection } from './PayoutsOverview';
 import { MonthlyStatementPage } from './MonthlyStatementPage';
 import { ExpensesPage } from './ExpensesPage';
+import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 
 type InsightsView = 'overview' | 'monthly' | 'payouts' | 'expenses';
 
@@ -26,6 +27,7 @@ function stepFyMonth(m: FyMonth, delta: -1 | 1): FyMonth {
  */
 export function ReportsPage() {
   const clinic = useClinic();
+  const compactMonth = useCompactMonth();
   const { canViewMonthlyStatement, canViewTeamPay, canManageHr, canViewPnl, role, entitlementsLoading } = usePermissions();
   const { isClinicWideView } = useWorkspaceScope();
   const navigate = useNavigate();
@@ -237,7 +239,7 @@ export function ReportsPage() {
                   >
                     {fyMonths.map((m) => (
                       <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                        {monthName(m.month)} {m.year}
+                        {formatMonthPickerLabel(m, compactMonth)}
                       </option>
                     ))}
                   </select>

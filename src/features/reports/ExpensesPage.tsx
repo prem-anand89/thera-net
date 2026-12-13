@@ -41,6 +41,7 @@ import {
   segTrack,
 } from '@/components/ui';
 import { useInFlight } from './useInFlight';
+import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
 
@@ -60,6 +61,7 @@ export function ExpensesPage({
   hidePeriodControls?: boolean;
 } = {}) {
   const clinic = useClinic();
+  const compactMonth = useCompactMonth();
   const { canManageHr, canViewPnl } = usePermissions();
   const india = isGstIndia(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
@@ -342,7 +344,7 @@ export function ExpensesPage({
             >
               {months.map((m) => (
                 <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                  {monthName(m.month)} {m.year}
+                  {formatMonthPickerLabel(m, compactMonth)}
                 </option>
               ))}
             </select>

@@ -17,6 +17,7 @@ import {
 import { MonthlyReportTable } from '@/components/MonthlyReportTable';
 import { useDepartment } from '@/app/DepartmentContext';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
+import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 
 export function MonthlyStatementPage({
   selectedMonth,
@@ -28,6 +29,7 @@ export function MonthlyStatementPage({
   hidePeriodControls?: boolean;
 } = {}) {
   const clinic = useClinic();
+  const compactMonth = useCompactMonth();
   const { department } = useDepartment();
   const labels = clinicShareLabels(clinic);
   const { partnerSplit, therapistSplit } = clinicBillingConfig(clinic);
@@ -165,7 +167,7 @@ export function MonthlyStatementPage({
             >
               {months.map((m) => (
                 <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>
-                  {monthName(m.month)} {m.year}
+                  {formatMonthPickerLabel(m, compactMonth)}
                 </option>
               ))}
             </select>
