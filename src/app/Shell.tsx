@@ -74,12 +74,12 @@ export const NAV = [
 ] as const;
 
 /** Filter header nav items by user role / permissions. */
-export function filterNavItems(role: string) {
+export function filterNavItems(role: string, treatsPatients = false) {
   return NAV.filter(
     (item) =>
       (item.to !== '/schedule' || role !== 'unknown') &&
-      (item.to !== '/insights' || role === 'admin' || role === 'front_desk') &&
-      (item.to !== '/hep' || role === 'admin' || role === 'therapist')
+      (item.to !== '/insights' || role === 'admin' || role === 'front_desk' || role === 'manager') &&
+      (item.to !== '/hep' || role === 'admin' || role === 'therapist' || (role === 'manager' && treatsPatients))
   );
 }
 
@@ -137,7 +137,10 @@ export function Shell() {
   const effectiveMemberDepartments = memberDepartments ?? myTherapist?.careLocations;
 
   const appointmentRequests = useLiveQuery(
-    () => clinic && (role === 'admin' || role === 'front_desk') ? repos.appointmentRequests.listByClinic(clinic.id) : undefined,
+    () =>
+      clinic && (role === 'admin' || role === 'front_desk' || role === 'manager')
+        ? repos.appointmentRequests.listByClinic(clinic.id)
+        : undefined,
     [clinic?.id, role]
   );
   const pendingRequestsCount = appointmentRequests?.filter(r => r.status === 'pending').length ?? 0;
@@ -153,9 +156,12 @@ export function Shell() {
   const newVisitFrom = (['/workspace', '/schedule', '/ledger', '/patients'] as const).find((p) =>
     pathname.startsWith(p)
   );
-  const nav = useMemo(() => filterNavItems(role), [role]);
+  const nav = useMemo(() => filterNavItems(role, Boolean(myTherapistId)), [role, myTherapistId]);
   const hepAvailable = hepAvailableForClinic(clinic);
-  const hepPainDot = useHepPainDot(clinic?.id, (role === 'admin' || role === 'therapist') && hepAvailable);
+  const hepPainDot = useHepPainDot(
+    clinic?.id,
+    (role === 'admin' || role === 'therapist' || (role === 'manager' && Boolean(myTherapistId))) && hepAvailable
+  );
 
   const prevUserId = useRef<string | null>(null);
 
@@ -444,7 +450,7 @@ export function Shell() {
                       account items never move. */}
                   <div className="relative flex shrink-0 items-center justify-end max-sm:w-[5.5rem]">
                     <span className="flex items-center max-sm:group-has-[[data-sync-expanded=true]]/hdr:invisible">
-                      {(role === 'admin' || role === 'front_desk') && (
+                      {(role === 'admin' || role === 'front_desk' || role === 'manager') && (
                         <NotificationBell
                           clinicId={clinic.id}
                           userId={session?.user?.id}

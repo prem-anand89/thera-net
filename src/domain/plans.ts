@@ -9,7 +9,7 @@ import type { PlanTier } from './types';
  * only `notePrinting` (print / save-as-PDF of a note, session log or insurer
  * packet) is.
  */
-export type PlanFeature = 'invoicing' | 'revenueSplit' | 'advancedModules' | 'notePrinting' | 'inpatient' | 'teamPay';
+export type PlanFeature = 'invoicing' | 'revenueSplit' | 'advancedModules' | 'notePrinting' | 'inpatient' | 'teamPay' | 'hr';
 
 /**
  * One row per tier, matching the Settings-page table in the tier plan:
@@ -20,10 +20,10 @@ export type PlanFeature = 'invoicing' | 'revenueSplit' | 'advancedModules' | 'no
  * has is a number, not a feature: see `TIER_LIMITS`.
  */
 const TIER_FEATURES: Record<PlanTier, Record<PlanFeature, boolean>> = {
-  lite: { invoicing: false, revenueSplit: false, advancedModules: false, notePrinting: false, inpatient: false, teamPay: false },
-  solo: { invoicing: true, revenueSplit: false, advancedModules: false, notePrinting: true, inpatient: false, teamPay: false },
-  clinic: { invoicing: true, revenueSplit: true, advancedModules: false, notePrinting: true, inpatient: true, teamPay: true },
-  clinic_plus: { invoicing: true, revenueSplit: true, advancedModules: true, notePrinting: true, inpatient: true, teamPay: true },
+  lite: { invoicing: false, revenueSplit: false, advancedModules: false, notePrinting: false, inpatient: false, teamPay: false, hr: false },
+  solo: { invoicing: true, revenueSplit: false, advancedModules: false, notePrinting: true, inpatient: false, teamPay: false, hr: false },
+  clinic: { invoicing: true, revenueSplit: true, advancedModules: false, notePrinting: true, inpatient: true, teamPay: true, hr: false },
+  clinic_plus: { invoicing: true, revenueSplit: true, advancedModules: true, notePrinting: true, inpatient: true, teamPay: true, hr: true },
 };
 
 /**

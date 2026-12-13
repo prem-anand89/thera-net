@@ -6,7 +6,7 @@ interface InviteRequest {
   action?: 'invite' | 'resend';
   clinicId: string;
   email?: string;
-  role?: 'admin' | 'therapist' | 'front_desk';
+  role?: 'admin' | 'therapist' | 'front_desk' | 'manager';
   /** Required for every role — seeds clinic_members.display_name (shown
    *  throughout the app instead of raw email; the invited person can
    *  rename themselves once they've signed in) and, for a therapist
@@ -317,8 +317,8 @@ export default async function handler(req: Request): Promise<Response> {
       return json({ error: 'Missing required fields: email, role' }, 400);
     }
 
-    if (!['admin', 'therapist', 'front_desk'].includes(role)) {
-      return json({ error: 'Invalid role: must be admin, therapist, or front_desk' }, 400);
+    if (!['admin', 'therapist', 'front_desk', 'manager'].includes(role)) {
+      return json({ error: 'Invalid role: must be admin, manager, therapist, or front_desk' }, 400);
     }
 
     if (!name?.trim()) {

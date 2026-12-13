@@ -4,11 +4,12 @@ import { db } from '@/lib/db';
 import { getSupabase } from '@/lib/supabase';
 import { useSession } from './useSession';
 
-export type ClinicRole = 'admin' | 'therapist' | 'front_desk' | 'unknown';
+export type ClinicRole = 'admin' | 'therapist' | 'front_desk' | 'manager' | 'unknown';
 
 /** Shared with Settings → Team's member list so the two never drift. */
 export const CLINIC_ROLE_LABELS: Record<Exclude<ClinicRole, 'unknown'>, string> = {
   admin: 'Admin',
+  manager: 'Manager',
   therapist: 'Therapist',
   front_desk: 'Front desk',
 };
@@ -97,7 +98,7 @@ export function useClinicRole(clinicId: string): {
         ({
           data,
         }: {
-          data: { role: 'admin' | 'therapist' | 'front_desk'; display_name: string | null; departments?: string[] | null } | null;
+          data: { role: 'admin' | 'therapist' | 'front_desk' | 'manager'; display_name: string | null; departments?: string[] | null } | null;
         }) => {
           if (cancelled) return;
           const resolved: CachedRole = { role: data?.role ?? 'unknown', displayName: data?.display_name ?? null, departments: data?.departments ?? null };

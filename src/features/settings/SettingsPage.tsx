@@ -15,6 +15,7 @@ import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
 import { AdvancedFold, LockedCard } from './settingsShared';
 import { PlanSection } from './PlanSection';
 import { ClinicProfileSection, ClinicRegionSection, DailyAgendaSection, ClinicHoursSection, AfterVisitSection, PaymentsSection, CareLocationsSection } from './ClinicSections';
+import { HrModuleSection } from './HrModuleSection';
 import { BillingSection, IpInvoicePrefixSection, PartnerSection } from './BillingSections';
 import { PatientCommsSection } from './BookingSections';
 import { cleanDepartmentHours, DepartmentHoursSection } from './DepartmentHoursSection';
@@ -515,6 +516,7 @@ export function SettingsPage() {
             <ClinicProfileSection onDirtyChange={setProfileDirty} invoicing={canSeeBilling}>
               <CareLocationsSection onDirtyChange={setCareLocationsDirty} />
               <ClinicRegionSection onDirtyChange={setClinicRegionDirty} />
+              <HrModuleSection />
             </ClinicProfileSection>
           )}
           {activeTab === 'notes' && (

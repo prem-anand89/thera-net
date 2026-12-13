@@ -31,6 +31,11 @@ describe('filterNavItems', () => {
     const paths = items.map((i) => i.to);
     expect(paths).toEqual(['/workspace', '/ledger']);
   });
+
+  it('shows Numbers to a pure Operations Manager without HEP, and adds HEP when linked as a Clinical Manager', () => {
+    expect(filterNavItems('manager', false).map((i) => i.to)).toEqual(['/workspace', '/schedule', '/ledger', '/insights']);
+    expect(filterNavItems('manager', true).map((i) => i.to)).toEqual(['/workspace', '/schedule', '/ledger', '/insights', '/hep']);
+  });
 });
 
 describe('shouldShowPhoneBottomNav', () => {

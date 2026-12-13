@@ -38,6 +38,7 @@ export function PlanSection() {
     { key: 'notePrinting', label: 'Print / PDF of notes' },
     { key: 'inpatient', label: 'Inpatient admissions and ward rounds' },
     { key: 'teamPay', label: 'Payouts: partner settlement, therapist pay and payslips' },
+    { key: 'hr', label: 'HR & Expenses: Operations Manager role, clinic expenses and monthly P&L' },
   ];
 
   return (

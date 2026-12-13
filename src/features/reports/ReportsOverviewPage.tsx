@@ -466,7 +466,7 @@ export function ReportsOverviewPage() {
     (s) =>
       (s.key !== 'revenue' || showRevenue) &&
       (s.key !== 'therapistComparison' || (showRevenue && showTherapistComparison)) &&
-      (s.key !== 'utilisation' || scope.isAdmin) &&
+      (s.key !== 'utilisation' || scope.isAdmin || scope.isManager) &&
       (s.key !== 'modalityUsage' || showModalities)
   );
 
@@ -769,7 +769,7 @@ export function ReportsOverviewPage() {
           </div>
         )}
 
-        {scope.isAdmin && (
+        {(scope.isAdmin || scope.isManager) && (
           <div
             ref={(el) => {
               if (el) sectionRefs.current.set('utilisation', el);

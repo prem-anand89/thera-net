@@ -46,6 +46,7 @@ interface ClinicMember {
  *  avatar in Settings → Team — admin teal, therapist moss, front_desk amber. */
 const ROLE_ACCENT: Record<Exclude<ClinicRole, 'unknown'>, Accent> = {
   admin: 'teal',
+  manager: 'teal',
   therapist: 'moss',
   front_desk: 'amber',
 };
@@ -113,9 +114,9 @@ export interface TeamPerson {
   therapist: Therapist | null;
 }
 
-export type TeamFilter = 'all' | 'admins' | 'therapists' | 'front_desk' | 'invited' | 'inactive' | 'unlinked';
+export type TeamFilter = 'all' | 'admins' | 'managers' | 'therapists' | 'front_desk' | 'invited' | 'inactive' | 'unlinked';
 
-export type TeamRoleGroupKey = 'admin' | 'therapist' | 'front_desk';
+export type TeamRoleGroupKey = 'admin' | 'manager' | 'therapist' | 'front_desk';
 
 export interface TeamRoleGroup {
   key: TeamRoleGroupKey;
@@ -124,13 +125,13 @@ export interface TeamRoleGroup {
 }
 
 /**
- * A person is Inactive only if they have no active non-treating login (admin / front_desk)
- * AND their therapist roster row is inactive. A front-desk or admin login whose historical
+ * A person is Inactive only if they have no active non-treating login (admin / manager / front_desk)
+ * AND their therapist roster row is inactive. A front-desk, manager, or admin login whose historical
  * therapist row is inactive stays active in All and in their own role filter.
  */
 export function isTeamPersonInactive(person: TeamPerson): boolean {
   const hasNonTreatingLogin = Boolean(
-    person.member && (person.member.role === 'front_desk' || person.member.role === 'admin')
+    person.member && (person.member.role === 'front_desk' || person.member.role === 'admin' || person.member.role === 'manager')
   );
   if (hasNonTreatingLogin) return false;
   return person.therapist?.active === false;
@@ -139,6 +140,7 @@ export function isTeamPersonInactive(person: TeamPerson): boolean {
 /** Role bucket for filters and All-view grouping: each person belongs to exactly one group. */
 export function teamPersonRoleGroup(person: TeamPerson): TeamRoleGroupKey {
   if (person.member?.role === 'admin') return 'admin';
+  if (person.member?.role === 'manager') return 'manager';
   if (person.member?.role === 'front_desk') return 'front_desk';
   return 'therapist';
 }
@@ -151,6 +153,7 @@ export function filterTeamList(
   if (filter === 'inactive') return teamList.filter(isTeamPersonInactive);
   const active = teamList.filter((p) => !isTeamPersonInactive(p));
   if (filter === 'admins') return active.filter((p) => teamPersonRoleGroup(p) === 'admin');
+  if (filter === 'managers') return active.filter((p) => teamPersonRoleGroup(p) === 'manager');
   if (filter === 'therapists') return active.filter((p) => teamPersonRoleGroup(p) === 'therapist');
   if (filter === 'front_desk') return active.filter((p) => teamPersonRoleGroup(p) === 'front_desk');
   if (filter === 'invited') return active.filter((p) => Boolean(p.member && p.member.status !== 'active'));
@@ -160,6 +163,7 @@ export function filterTeamList(
 
 const ROLE_GROUP_ORDER: { key: TeamRoleGroupKey; label: string }[] = [
   { key: 'admin', label: 'Admins' },
+  { key: 'manager', label: 'Managers' },
   { key: 'therapist', label: 'Therapists' },
   { key: 'front_desk', label: 'Front desk' },
 ];
@@ -167,6 +171,7 @@ const ROLE_GROUP_ORDER: { key: TeamRoleGroupKey; label: string }[] = [
 export function groupTeamByRole(people: TeamPerson[]): TeamRoleGroup[] {
   const byGroup = new Map<TeamRoleGroupKey, TeamPerson[]>([
     ['admin', []],
+    ['manager', []],
     ['therapist', []],
     ['front_desk', []],
   ]);
@@ -351,13 +356,14 @@ export function TeamMemberCard({
     [clinicRoster, therapist?.id]
   );
   const [publicBookableDraft, setPublicBookableDraft] = useState(therapist ? therapist.publicBookable !== false : true);
-  const [bookableDraft, setBookableDraft] = useState(therapist ? therapist.active !== false : role !== 'front_desk');
-  // Only an admin chooses: a therapist always treats patients (taking one off the schedule is Deactivate, so an inactive
-  // one stays inactive here), and front desk never does.
+  const [bookableDraft, setBookableDraft] = useState(
+    therapist ? therapist.active !== false : role !== 'front_desk' && role !== 'manager'
+  );
+  // Admins and Managers choose whether they also treat patients; therapists always treat, front desk never does.
   const treatsDraft =
     roleDraft === 'front_desk'
       ? false
-      : roleDraft === 'admin'
+      : roleDraft === 'admin' || roleDraft === 'manager'
         ? bookableDraft
         : role === 'therapist' && therapist
           ? therapist.active !== false
@@ -507,7 +513,7 @@ export function TeamMemberCard({
   const pendingInvite = Boolean(!personInactive && member && member.status !== 'active');
   const isBookable = !!therapist && role !== 'front_desk' && therapist.active !== false;
   const showClinicalRoster = Boolean(
-    therapist && role !== 'front_desk' && !(role === 'admin' && therapist.active === false)
+    therapist && role !== 'front_desk' && !((role === 'admin' || role === 'manager') && therapist.active === false)
   );
   const isActiveToday = Boolean(
     member?.lastActiveAt && toLocalDateStr(new Date(member.lastActiveAt)) === toLocalDateStr(new Date())
@@ -791,6 +797,7 @@ export function TeamMemberCard({
                     >
                       <option value="therapist">Therapist</option>
                       <option value="front_desk">Front desk</option>
+                      <option value="manager">Manager</option>
                       <option value="admin">Admin</option>
                     </select>
                   </Field>
@@ -847,7 +854,7 @@ export function TeamMemberCard({
                   </div>
                 )}
 
-                {roleDraft === 'admin' && (
+                {(roleDraft === 'admin' || roleDraft === 'manager') && (
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3 space-y-1.5">
                     <div className="flex items-center justify-between">
                       <div className="pr-2">
@@ -1106,8 +1113,9 @@ export function AddTeamMemberForm({
     }
   }, [role]);
 
-  // Only an admin login chooses. A therapist treats patients; so does someone added to the schedule without a login.
-  const effectiveBookable = role === 'front_desk' ? false : role === 'admin' && needsLogin ? bookable : true;
+  // Admins and Managers choose whether they also treat patients; therapists always treat; someone added without a login treats.
+  const effectiveBookable =
+    role === 'front_desk' ? false : (role === 'admin' || role === 'manager') && needsLogin ? bookable : true;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1198,6 +1206,7 @@ export function AddTeamMemberForm({
             >
               <option value="therapist">Therapist</option>
               <option value="front_desk">Front desk</option>
+              <option value="manager">Manager</option>
               <option value="admin">Admin</option>
             </select>
           </Field>
@@ -1224,7 +1233,7 @@ export function AddTeamMemberForm({
             {rosterHint}
           </p>
         )}
-        {role === 'admin' && needsLogin && (
+        {(role === 'admin' || role === 'manager') && needsLogin && (
           <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
             <input
               type="checkbox"
@@ -1388,6 +1397,7 @@ export function Therapists() {
     () => ({
       all: filterTeamList(teamList, 'all', membersLoaded).length,
       admins: filterTeamList(teamList, 'admins', membersLoaded).length,
+      managers: filterTeamList(teamList, 'managers', membersLoaded).length,
       therapists: filterTeamList(teamList, 'therapists', membersLoaded).length,
       front_desk: filterTeamList(teamList, 'front_desk', membersLoaded).length,
       invited: filterTeamList(teamList, 'invited', membersLoaded).length,
@@ -1627,6 +1637,7 @@ export function Therapists() {
   const visibleFilters: { key: TeamFilter; label: string }[] = [
     { key: 'all', label: 'All' },
     { key: 'admins', label: 'Admins' },
+    ...(filterCounts.managers > 0 ? [{ key: 'managers' as const, label: 'Managers' }] : []),
     { key: 'therapists', label: 'Therapists' },
     { key: 'front_desk', label: 'Front desk' },
     { key: 'invited', label: 'Invited' },
