@@ -1,6 +1,7 @@
 import type { AssessmentPayloadV14, RegionKey } from '../payload';
 import { entryScore, measureChange, psfsMean } from './score';
 import { MSK_SCALES } from './msk';
+import { SPORTS_SCALES } from './sports';
 import type { OutcomeEntryV14, OutcomeLens, OutcomeScale } from './types';
 
 export * from './types';
@@ -13,7 +14,7 @@ export { entryScore, measureChange, psfsMean, scoreQuestionnaire } from './score
 export const SHOW_UNVERIFIED_OUTCOMES = false;
 
 /** New modules add a file of scales and one line here. */
-export const OUTCOME_SCALES: readonly OutcomeScale[] = [...MSK_SCALES];
+export const OUTCOME_SCALES: readonly OutcomeScale[] = [...MSK_SCALES, ...SPORTS_SCALES];
 
 const BY_ID = new Map(OUTCOME_SCALES.map((s) => [s.id, s]));
 export const getOutcomeScale = (id: string): OutcomeScale | undefined => BY_ID.get(id);
@@ -42,6 +43,7 @@ export function suggestedScales(
   const rank = (s: OutcomeScale): number => {
     if (s.id === 'psfs') return 0;
     if (s.id === 'groc') return opts.followUp ? 1 : 99;
+    if (s.lens === 'sports' && p.pathway) return 2;
     if (s.regions && region && s.regions.includes(region)) return 2;
     if (!s.regions && lenses.has(s.lens) && s.lens !== 'msk') return 3;
     return 98;
@@ -118,11 +120,13 @@ export function outcomeLine(entry: OutcomeEntryV14): OutcomeLine | null {
   if (score === null) return null;
   const head = `${scale.short} ${scale.kind === 'groc' ? signed(score) : fmt(score)}${scale.unit}`;
   const ch = measureChange(scale, score, entry.last?.score);
-  const tail = ch
+  const band = scale.band?.(score) ?? null;
+  const changeText = ch
     ? `last ${fmt(entry.last!.score)}, ${signed(ch.delta)}${
         ch.meaningful ? ` · meaningful ${ch.improved ? 'improvement' : 'decline'}` : ''
       }`
     : '';
+  const tail = [band?.label, changeText].filter(Boolean).join(' · ');
   const detail =
     scale.kind === 'psfs'
       ? (entry.psfs ?? [])
@@ -130,7 +134,7 @@ export function outcomeLine(entry: OutcomeEntryV14): OutcomeLine | null {
           .map((r) => `${r.activity.trim().toLowerCase()} ${fmt(r.score as number)}`)
           .join(', ')
       : '';
-  return { short: scale.short, head, tail, tone: ch?.tone ?? 'neutral', detail };
+  return { short: scale.short, head, tail, tone: band?.tone === 'concern' ? 'concern' : (ch?.tone ?? band?.tone ?? 'neutral'), detail };
 }
 
 /** Compact fold wording: "LEFS 52/80 · PSFS 6.3/10". */

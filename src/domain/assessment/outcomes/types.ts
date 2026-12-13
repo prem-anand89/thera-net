@@ -82,6 +82,8 @@ export interface OutcomeScale {
   sections?: readonly OutcomeSection[];
   items?: readonly OutcomeItem[];
   scoring?: Scoring;
+  /** A reading of the score against the scale's own cut-offs ("low confidence"); shown beside the score. */
+  band?: (score: number) => { label: string; tone: 'clear' | 'concern' | 'neutral' } | null;
 }
 
 /** One scale recorded on a note. Everything but `id` is optional: untouched stays absent. */

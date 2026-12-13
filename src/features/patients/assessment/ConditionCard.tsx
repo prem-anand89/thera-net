@@ -9,6 +9,7 @@ import {
   applyConfirmation, OVERRIDE_REASONS, proceededAnyway, type ConfirmInput, type OverrideKind,
 } from '@/domain/sports/overrides';
 import { externalMeasureName, isExternalRow, joinedAtPhase, joinedOn } from '@/domain/sports/join';
+import { canRecordClearance, clearanceLevelLabel, clearanceOutcomeLabel, recordClearance } from '@/domain/sports/clearance';
 import { canCancelPhaseCheck, canStartPhaseCheck, cancelPhaseCheck, checkCanMoveForward, startPhaseCheck } from '@/domain/sports/phaseCheck';
 import { DISCHARGE_REASONS, MANUAL_STATUSES, setPathwayStatus } from '@/domain/sports/pathway';
 import { phaseSummaryLine } from '@/domain/sports/pathwayStatus';
@@ -16,6 +17,7 @@ import { daysUntil, pathwayReminders, suggestedFollowUp, type PathwayReminder } 
 import { weeksSinceSurgery } from '@/domain/sports/time';
 import type { DischargeReason, Graft, PathwayStatus, PhaseNumber } from '@/domain/sports/types';
 import { assessmentInputCls } from './AssessmentControls';
+import { ClearanceSheet, type ClearanceFields } from './ClearanceSheet';
 import { TimelineSheet } from './TimelineSheet';
 import { usePathwayStatus } from './usePathwayStatus';
 
@@ -61,6 +63,7 @@ export function ConditionCard({
   // "Left before clearance" is held here until a reason is picked; nothing is saved without one.
   const [leavingPending, setLeavingPending] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
+  const [showClearance, setShowClearance] = useState(false);
   const pathway = payload.pathway;
   // The open note joins the episode (as for the gates), so a phase check started, a questionnaire filled or a hop test
   // typed today clears its reminder and shows on the timeline.
@@ -115,6 +118,21 @@ export function ConditionCard({
   }
 
   function ask(a: Asking) { setAsking(a); setCode(''); setNote(''); setError(''); }
+
+  /** Saves the return-to-sport decision; returns the error to show, or null when saved. */
+  function saveClearance(f: ClearanceFields): string | null {
+    if (!pathway || !gates) return 'Nothing to confirm';
+    const full = { ...f, results: gates.results, by, at: new Date().toISOString(), onDate: today };
+    const check = recordClearance(pathway, full);
+    if (!check.ok) return check.error;
+    onChange((prev) => {
+      if (!prev.pathway) return prev;
+      const r = recordClearance(prev.pathway, full);
+      return r.ok ? { ...prev, pathway: r.pathway } : prev;
+    });
+    setShowClearance(false);
+    return null;
+  }
 
   function applyStatus(s: PathwayStatus, reason?: DischargeReason) {
     onChange((prev) => {
@@ -247,6 +265,25 @@ export function ConditionCard({
           )}
         </p>
       )}
+      {pathway.clearance && (
+        <p data-testid="clearance-line" className="mt-2 text-sm text-[var(--ink)]">
+          <span className="font-semibold">Return to sport: {clearanceOutcomeLabel(pathway.clearance.outcome)}</span>
+          {pathway.clearance.level ? ` · ${clearanceLevelLabel(pathway.clearance.level).toLowerCase()}` : ''}
+          {pathway.clearance.limits ? ` · limits: ${pathway.clearance.limits}` : ''}
+          {pathway.clearance.note ? ` · ${pathway.clearance.note}` : ''}
+          {pathway.clearance.reviewOn ? ` · review ${formatDateDM(pathway.clearance.reviewOn)}` : ''}
+          <span className="text-[var(--muted)]"> · {pathway.clearance.by}, {formatDateDMY(pathway.clearance.date)}</span>
+        </p>
+      )}
+      {showClearance && !readOnly && gates && (
+        <ClearanceSheet
+          {...(pathway.clearance ? { existing: pathway.clearance } : {})}
+          gatesText={line?.text}
+          today={today}
+          onSubmit={saveClearance}
+          onClose={() => setShowClearance(false)}
+        />
+      )}
       {due.length > 0 && (
         <DueLines due={due} today={today} followUpOn={followUpOn} onSuggestFollowUp={onSuggestFollowUp} />
       )}
@@ -287,7 +324,12 @@ export function ConditionCard({
           {inCheck && paused && (
             <Button type="button" data-testid="proceed-anyway" className={actionBtn} onClick={() => ask({ kind: 'proceed_anyway' })}>Proceed anyway…</Button>
           )}
-          {pathway.phase > minPhase && (
+          {canRecordClearance(pathway) && (pathway.status === 'cleared' || inCheck) && (
+            <Button type="button" data-testid="open-clearance" className={actionBtn} onClick={() => setShowClearance(true)}>
+              {pathway.status === 'cleared' ? 'Edit clearance' : 'Record return-to-sport decision'}
+            </Button>
+          )}
+          {pathway.phase > minPhase && pathway.status !== 'cleared' && (
             <Button type="button" data-testid="step-back" className={actionBtn} onClick={() => ask({ kind: 'step_back' })}>Step back a phase…</Button>
           )}
           {inCheck && handTickable.length > 0 && (

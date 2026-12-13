@@ -62,6 +62,28 @@ export interface PathwayEvent {
   note?: string;
 }
 
+/** The return-to-sport decision (spec 6.10): cleared, cleared with limits, or not yet. */
+export type ClearanceOutcome = 'cleared' | 'cleared_with_limits' | 'not_yet';
+/** Phase 4 levels; a clearance records which one. */
+export type ClearanceLevel = 'participation' | 'sport' | 'performance';
+
+export interface ClearanceRecord {
+  outcome: ClearanceOutcome;
+  /** Required unless the outcome is "not yet". */
+  level?: ClearanceLevel;
+  /** What the athlete may not do yet; required for "cleared with limits". */
+  limits?: string;
+  /** When the limits or the decision are looked at again (YYYY-MM-DD). */
+  reviewOn?: string;
+  /** Free text: for "not yet" the next step and test date. */
+  note?: string;
+  /** Clinic date the decision was made (YYYY-MM-DD). */
+  date: string;
+  by: string;
+  /** ISO timestamp. */
+  at: string;
+}
+
 export interface Pathway {
   kind: PathwayKind;
   status: PathwayStatus;
@@ -87,6 +109,8 @@ export interface Pathway {
   events: PathwayEvent[];
   /** Snapshots saved when the physio confirmed something (spec 6.12), oldest first. Absent until the first one. */
   confirmations?: ConfirmationSnapshot[];
+  /** The latest return-to-sport decision (a "not yet" stays here until a clearance replaces it). */
+  clearance?: ClearanceRecord;
 }
 
 export type LandingQuality = 'good' | 'fair' | 'poor';
