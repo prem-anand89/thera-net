@@ -4,27 +4,39 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { clinicCurrencyCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
+import { clashesWithActiveTherapist, staffRoleLabel, type ClinicStaff } from '@/domain/clinicStaff';
 import {
-  EXPENSE_CATEGORIES,
-  EXPENSE_CATEGORY_LABELS,
   EXPENSE_MODE_LABELS,
+  expenseCategoriesFor,
+  expenseCategoryLabel,
   expenseModesFor,
+  expensesLedgerCsv,
   isEquipmentExpense,
   monthlyPnl,
   pnlCsv,
+  unpostedRecurringForMonth,
   withheldTaxPaise,
   type ClinicExpense,
   type ExpenseCategory,
   type ExpenseMode,
   type OpenPnlPayMode,
+  type RecurringExpense,
+  type RecurringExpenseCategory,
 } from '@/domain/expenses';
 import { fiscalYearOf, formatDateDMY, monthName, monthsOfFiscalYear, type FyMonth } from '@/domain/fiscalYear';
 import { formatAmount, type Paise } from '@/domain/money';
-import { clinicBillingConfig } from '@/domain/types';
+import { clinicBillingConfig, type Therapist } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { downloadFile } from '@/lib/pdfShare';
-import { dashboardService, expenseService, reportService, therapistPayService } from '@/services';
+import {
+  clinicStaffService,
+  dashboardService,
+  expenseService,
+  reportService,
+  repos,
+  therapistPayService,
+} from '@/services';
 import {
   btnPrimary,
   btnSecondary,
@@ -46,10 +58,11 @@ import { formatMonthPickerLabel, useCompactMonth } from './useCompactMonth';
 const signed = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
 
 /**
- * Numbers › Expenses & P&L (HR Phase 1, Clinic+ with `clinics.hr_enabled`).
- * Server-only: expenses are never cached in Dexie or backup exports.
- * Admin sees the Monthly P&L card (with Provisional vs Paid-so-far toggle on open months) and CSV export;
- * Operations Manager records and lists expenses only (bottom-line Operating net stays Admin-only).
+ * Numbers › Expenses & P&L (HR Phase 1 + 1.5, Clinic+ with `clinics.hr_enabled`).
+ * Server-only: expenses and recurring templates are never cached in Dexie or backup exports.
+ * Admin sees the Monthly P&L card (with unified Team & salaries vs Clinic overheads, Provisional vs
+ * Paid-so-far toggle on open months, and CSV export) plus Admin-only `Staff salaries`;
+ * Operations Manager records, posts non-salary recurring templates, lists, and exports operational expenses.
  */
 export function ExpensesPage({
   selectedMonth,
@@ -62,7 +75,7 @@ export function ExpensesPage({
 } = {}) {
   const clinic = useClinic();
   const compactMonth = useCompactMonth();
-  const { canManageHr, canViewPnl } = usePermissions();
+  const { isAdmin, canManageHr, canViewPnl } = usePermissions();
   const india = isGstIndia(clinic);
   const { partnerSplit } = clinicBillingConfig(clinic);
 
@@ -81,9 +94,11 @@ export function ExpensesPage({
     setFyStartYear(fiscalYearOf(new Date(selectedMonth.year, selectedMonth.month - 1, 1), clinic.fyStartMonth).startYear);
     setMonth(`${selectedMonth.year}-${selectedMonth.month}`);
   }, [selectedMonth?.year, selectedMonth?.month, clinic.fyStartMonth]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const [openPayMode, setOpenPayMode] = useState<OpenPnlPayMode>('provisional');
   const [includeWithheldTax, setIncludeWithheldTax] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | 'all'>('all');
+  const [mobileFormOpen, setMobileFormOpen] = useState(false);
   const [rev, setRev] = useState(0);
   const refresh = () => setRev((n) => n + 1);
 
@@ -92,11 +107,30 @@ export function ExpensesPage({
   const [expenseDate, setExpenseDate] = useState(today);
   const [category, setCategory] = useState<ExpenseCategory>('supplies');
   const [amountPaise, setAmountPaise] = useState<Paise | null>(null);
+  const [staffId, setStaffId] = useState('');
   const [vendor, setVendor] = useState('');
   const [paymentMode, setPaymentMode] = useState<ExpenseMode | ''>('');
   const [note, setNote] = useState('');
+  const [repeatMonthly, setRepeatMonthly] = useState(false);
+  const [repeatDay, setRepeatDay] = useState<number>(Number(today.slice(8, 10)) || 1);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Pick & edit state for recurring banner
+  const [pickMode, setPickMode] = useState(false);
+  const [pickSelected, setPickSelected] = useState<Record<string, boolean>>({});
+  const [pickAmounts, setPickAmounts] = useState<Record<string, Paise | null>>({});
+
+  // Collapsible Monthly recurring drawer & inline template editor
+  const [recurringDrawerOpen, setRecurringDrawerOpen] = useState(false);
+  const [editingRecurringId, setEditingRecurringId] = useState<string | null>(null);
+  const [editRecAmount, setEditRecAmount] = useState<Paise | null>(null);
+  const [editRecDay, setEditRecDay] = useState<number>(1);
+  const [editRecVendor, setEditRecVendor] = useState('');
+  const [editRecNote, setEditRecNote] = useState('');
+
   const { busy, run } = useInFlight();
+
+  const visibleCategories = useMemo(() => expenseCategoriesFor(isAdmin), [isAdmin]);
 
   const months = useMemo(
     () => monthsOfFiscalYear(fyStartYear, clinic.fyStartMonth),
@@ -115,6 +149,7 @@ export function ExpensesPage({
   function selectMonth(next: FyMonth) {
     setFyStartYear(fiscalYearOf(new Date(next.year, next.month - 1, 1), clinic.fyStartMonth).startYear);
     setMonth(`${next.year}-${next.month}`);
+    setPickMode(false);
     onSelectMonth?.(next);
   }
 
@@ -124,6 +159,7 @@ export function ExpensesPage({
     const started = inYear.filter((m) => m.year < now.year || (m.year === now.year && m.month <= now.month));
     const pick = started[started.length - 1] ?? inYear[0];
     setMonth(`${pick.year}-${pick.month}`);
+    setPickMode(false);
     onSelectMonth?.(pick);
   }
 
@@ -133,12 +169,15 @@ export function ExpensesPage({
       return Promise.all([
         expenseService.listMonth(clinic.id, selected.year, selected.month),
         expenseService.listMonth(clinic.id, prevMonth.year, prevMonth.month),
+        expenseService.listRecurring ? expenseService.listRecurring(clinic.id).catch(() => [] as RecurringExpense[]) : Promise.resolve([] as RecurringExpense[]),
+        isAdmin && clinicStaffService?.list ? clinicStaffService.list(clinic.id).catch(() => [] as ClinicStaff[]) : Promise.resolve([] as ClinicStaff[]),
+        isAdmin && repos?.therapists?.list ? repos.therapists.list(clinic.id).catch(() => [] as Therapist[]) : Promise.resolve([] as Therapist[]),
         canViewPnl ? reportService.monthly(clinic.id, selected) : Promise.resolve(null),
         canViewPnl ? dashboardService.monthlyCollection(clinic.id, selected) : Promise.resolve(null),
         canViewPnl ? therapistPayService.earnings(clinic.id, selected.year, selected.month) : Promise.resolve(null),
         canViewPnl ? therapistPayService.monthStatus(clinic.id, selected.year, selected.month) : Promise.resolve(null),
       ]).then(
-        async ([expenses, prevExpenses, monthly, collection, earnings, status]) => {
+        async ([expenses, prevExpenses, recurringTemplates, supportStaff, therapists, monthly, collection, earnings, status]) => {
           const locked = status?.status === 'locked';
           const drift =
             canViewPnl && locked && therapistPayService.diffAgainstSnapshot
@@ -146,7 +185,11 @@ export function ExpensesPage({
               : [];
           return {
             expenses,
+            prevExpenses,
             prevRecurring: prevExpenses.filter((e) => !e.deleted && !isEquipmentExpense(e)),
+            recurringTemplates,
+            supportStaff,
+            therapists,
             monthly,
             collection,
             earnings,
@@ -157,7 +200,11 @@ export function ExpensesPage({
         },
         (e: unknown) => ({
           expenses: [] as ClinicExpense[],
+          prevExpenses: [] as ClinicExpense[],
           prevRecurring: [] as ClinicExpense[],
+          recurringTemplates: [] as RecurringExpense[],
+          supportStaff: [] as ClinicStaff[],
+          therapists: [] as Therapist[],
           monthly: null,
           collection: null,
           earnings: null,
@@ -167,7 +214,7 @@ export function ExpensesPage({
         })
       );
     },
-    [clinic.id, selected.year, selected.month, prevMonth.year, prevMonth.month, canManageHr, canViewPnl, rev]
+    [clinic.id, selected.year, selected.month, prevMonth.year, prevMonth.month, canManageHr, canViewPnl, isAdmin, rev]
   );
 
   const pnl = useMemo(() => {
@@ -190,6 +237,78 @@ export function ExpensesPage({
     });
   }, [canViewPnl, loaded, partnerSplit, openPayMode, includeWithheldTax]);
 
+  const expenses = useMemo(() => {
+    const raw = loaded?.expenses ?? [];
+    return isAdmin ? raw : raw.filter((e) => e.category !== 'staff_salaries');
+  }, [loaded?.expenses, isAdmin]);
+
+  const recurringTemplates = useMemo(() => {
+    const raw = loaded?.recurringTemplates ?? [];
+    return isAdmin ? raw : raw.filter((t) => t.category !== 'staff_salaries');
+  }, [loaded?.recurringTemplates, isAdmin]);
+
+  const activeSupportStaff = useMemo(
+    () => (loaded?.supportStaff ?? []).filter((s) => s.active && !s.deleted),
+    [loaded?.supportStaff]
+  );
+
+  const targetMonthStart = `${selected.year}-${String(selected.month).padStart(2, '0')}-01`;
+  const currentMonthStart = `${now.year}-${String(now.month).padStart(2, '0')}-01`;
+  const isFutureMonth = targetMonthStart > currentMonthStart;
+
+  const unpostedRecurring = useMemo(
+    () => (isFutureMonth ? [] : unpostedRecurringForMonth(recurringTemplates, expenses, targetMonthStart)),
+    [isFutureMonth, recurringTemplates, expenses, targetMonthStart]
+  );
+
+  const vendorSuggestions = useMemo(() => {
+    const set = new Set<string>();
+    const add = (v: string | null | undefined) => {
+      const t = v?.trim();
+      if (t) set.add(t);
+    };
+    for (const e of expenses) add(e.vendor);
+    for (const e of loaded?.prevExpenses ?? []) {
+      if (isAdmin || e.category !== 'staff_salaries') add(e.vendor);
+    }
+    for (const r of recurringTemplates) add(r.vendor);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [expenses, loaded?.prevExpenses, recurringTemplates, isAdmin]);
+
+  const categorySummary = useMemo(() => {
+    const map = new Map<ExpenseCategory, { paise: number; count: number }>();
+    let totalPaise = 0;
+    for (const e of expenses) {
+      if (e.deleted) continue;
+      totalPaise += e.amountPaise;
+      const cur = map.get(e.category) ?? { paise: 0, count: 0 };
+      cur.paise += e.amountPaise;
+      cur.count += 1;
+      map.set(e.category, cur);
+    }
+    const items = Array.from(map.entries())
+      .map(([cat, stats]) => ({ category: cat, paise: stats.paise as Paise, count: stats.count }))
+      .sort((a, b) => b.paise - a.paise);
+    return { totalPaise: totalPaise as Paise, items };
+  }, [expenses]);
+
+  const activeRecurringMonthlyPaise = useMemo(
+    () =>
+      recurringTemplates.reduce(
+        (sum, t) => sum + (t.active && !t.deleted ? t.amountPaise : 0),
+        0
+      ) as Paise,
+    [recurringTemplates]
+  );
+
+  const therapistClash = useMemo(
+    () =>
+      isAdmin && category === 'staff_salaries' && vendor.trim()
+        ? clashesWithActiveTherapist(vendor, loaded?.therapists ?? [])
+        : null,
+    [isAdmin, category, vendor, loaded?.therapists]
+  );
+
   if (!canManageHr) {
     return (
       <p className="text-sm text-[var(--muted)]">
@@ -198,17 +317,20 @@ export function ExpensesPage({
     );
   }
 
-  const expenses = loaded?.expenses ?? [];
   const filtered = categoryFilter === 'all' ? expenses : expenses.filter((e) => e.category === categoryFilter);
+  const dueSumPaise = unpostedRecurring.reduce((sum, t) => sum + t.amountPaise, 0) as Paise;
 
   function resetForm() {
     setEditingId(null);
     setExpenseDate(today);
     setCategory('supplies');
     setAmountPaise(null);
+    setStaffId('');
     setVendor('');
     setPaymentMode('');
     setNote('');
+    setRepeatMonthly(false);
+    setRepeatDay(Number(today.slice(8, 10)) || 1);
     setFormError(null);
   }
 
@@ -217,16 +339,52 @@ export function ExpensesPage({
     setExpenseDate(e.expenseDate);
     setCategory(e.category);
     setAmountPaise(e.amountPaise);
+    setStaffId(e.staffId ?? '');
     setVendor(e.vendor ?? '');
     setPaymentMode(e.paymentMode ?? '');
     setNote(e.note ?? '');
+    setRepeatMonthly(false);
     setFormError(null);
+    setMobileFormOpen(true);
+  }
+
+  function openPickAndEdit() {
+    const sel: Record<string, boolean> = {};
+    const amts: Record<string, Paise | null> = {};
+    for (const t of unpostedRecurring) {
+      sel[t.id] = true;
+      amts[t.id] = t.amountPaise;
+    }
+    setPickSelected(sel);
+    setPickAmounts(amts);
+    setPickMode(true);
   }
 
   const submitExpense = () =>
     run(async () => {
       setFormError(null);
       try {
+        let recurringId: string | null = null;
+        let recurringMonth: string | null = null;
+        const linkedStaffId = isAdmin && category === 'staff_salaries' && staffId ? staffId : null;
+
+        if (!editingId && repeatMonthly && category !== 'equipment') {
+          const ym = expenseDate.slice(0, 7);
+          const createdTpl = await expenseService.saveRecurring(clinic.id, {
+            category: category as RecurringExpenseCategory,
+            amountPaise: (amountPaise ?? 0) as Paise,
+            vendor,
+            paymentMode: paymentMode || null,
+            note,
+            staffId: linkedStaffId,
+            dayOfMonth: repeatDay,
+            startsFrom: `${ym}-01`,
+            active: true,
+          });
+          recurringId = createdTpl.id;
+          recurringMonth = ym;
+        }
+
         await expenseService.save(clinic.id, {
           id: editingId ?? undefined,
           expenseDate,
@@ -235,8 +393,12 @@ export function ExpensesPage({
           vendor,
           paymentMode: paymentMode || null,
           note,
+          staffId: linkedStaffId,
+          recurringId,
+          recurringMonth,
         });
         resetForm();
+        setMobileFormOpen(false);
         refresh();
       } catch (e) {
         setFormError(toFriendlyMessage(e));
@@ -246,7 +408,7 @@ export function ExpensesPage({
   async function removeExpense(e: ClinicExpense) {
     const ok = await askConfirm({
       title: 'Remove this expense?',
-      message: `${EXPENSE_CATEGORY_LABELS[e.category]} (${formatAmount(e.amountPaise)}) will be removed from ${monthName(selected.month)} ${selected.year}.`,
+      message: `${expenseCategoryLabel(e.category)} (${formatAmount(e.amountPaise)}) will be removed from ${monthName(selected.month)} ${selected.year}.`,
       confirmLabel: 'Remove',
       destructive: true,
     });
@@ -261,9 +423,121 @@ export function ExpensesPage({
     }
   }
 
+  const postAllRecurring = () =>
+    run(async () => {
+      setFormError(null);
+      try {
+        await expenseService.postRecurring(clinic.id, selected.year, selected.month);
+        setPickMode(false);
+        refresh();
+      } catch (err) {
+        setFormError(toFriendlyMessage(err));
+      }
+    });
+
+  const postSelectedRecurring = () =>
+    run(async () => {
+      setFormError(null);
+      const chosen = unpostedRecurring.filter((t) => pickSelected[t.id]);
+      if (chosen.length === 0) {
+        setFormError('Select at least one recurring expense to post.');
+        return;
+      }
+      const overrides: Record<string, Paise> = {};
+      for (const t of chosen) {
+        const amt = pickAmounts[t.id];
+        if (!amt || amt <= 0) {
+          setFormError(`Enter a valid amount for ${expenseCategoryLabel(t.category)}.`);
+          return;
+        }
+        if (amt !== t.amountPaise) overrides[t.id] = amt;
+      }
+      try {
+        await expenseService.postRecurring(clinic.id, selected.year, selected.month, {
+          templateIds: chosen.map((t) => t.id),
+          overrides,
+        });
+        setPickMode(false);
+        refresh();
+      } catch (err) {
+        setFormError(toFriendlyMessage(err));
+      }
+    });
+
+  const toggleRecurringActive = (t: RecurringExpense) =>
+    run(async () => {
+      setFormError(null);
+      try {
+        await expenseService.saveRecurring(clinic.id, {
+          id: t.id,
+          staffId: t.staffId,
+          category: t.category,
+          amountPaise: t.amountPaise,
+          vendor: t.vendor,
+          paymentMode: t.paymentMode,
+          note: t.note,
+          dayOfMonth: t.dayOfMonth,
+          startsFrom: t.startsFrom,
+          active: !t.active,
+        });
+        refresh();
+      } catch (err) {
+        setFormError(toFriendlyMessage(err));
+      }
+    });
+
+  function startEditRecurring(t: RecurringExpense) {
+    setEditingRecurringId(t.id);
+    setEditRecAmount(t.amountPaise);
+    setEditRecDay(t.dayOfMonth);
+    setEditRecVendor(t.vendor ?? '');
+    setEditRecNote(t.note ?? '');
+  }
+
+  const saveEditRecurring = (t: RecurringExpense) =>
+    run(async () => {
+      setFormError(null);
+      try {
+        await expenseService.saveRecurring(clinic.id, {
+          id: t.id,
+          staffId: t.staffId,
+          category: t.category,
+          amountPaise: (editRecAmount ?? 0) as Paise,
+          vendor: editRecVendor,
+          paymentMode: t.paymentMode,
+          note: editRecNote,
+          dayOfMonth: editRecDay,
+          startsFrom: t.startsFrom,
+          active: t.active,
+        });
+        setEditingRecurringId(null);
+        refresh();
+      } catch (err) {
+        setFormError(toFriendlyMessage(err));
+      }
+    });
+
+  async function removeRecurringTemplate(t: RecurringExpense) {
+    const ok = await askConfirm({
+      title: 'Remove recurring template?',
+      message: `${expenseCategoryLabel(t.category)}${t.vendor ? ` (${t.vendor})` : ''} will stop repeating in future months. Already-posted expenses stay intact.`,
+      confirmLabel: 'Remove',
+      destructive: true,
+    });
+    if (!ok) return;
+    setFormError(null);
+    try {
+      await expenseService.removeRecurring(t.id);
+      if (editingRecurringId === t.id) setEditingRecurringId(null);
+      refresh();
+    } catch (err) {
+      setFormError(toFriendlyMessage(err));
+    }
+  }
+
   const copyFromPrevMonth = () =>
     run(async () => {
-      const items = loaded?.prevRecurring ?? [];
+      const items = (loaded?.prevRecurring ?? []).filter((e) => isAdmin || e.category !== 'staff_salaries');
       if (items.length === 0) return;
       const ok = await askConfirm({
         title: `Copy ${items.length} operating expense${items.length === 1 ? '' : 's'} from ${monthName(prevMonth.month)}?`,
@@ -285,6 +559,7 @@ export function ExpensesPage({
             vendor: item.vendor,
             paymentMode: item.paymentMode,
             note: item.note,
+            staffId: item.staffId ?? null,
           });
         }
         refresh();
@@ -305,6 +580,17 @@ export function ExpensesPage({
     downloadFile(
       new File([csv], `pnl-${selected.year}-${String(selected.month).padStart(2, '0')}.csv`, { type: 'text/csv' })
     );
+  }
+
+  function exportExpensesCsv() {
+    const periodLabel = `${selected.year}-${String(selected.month).padStart(2, '0')}`;
+    const csv = expensesLedgerCsv({
+      clinicName: clinic.name ?? 'Clinic',
+      periodLabel,
+      currencyCode: clinicCurrencyCode(clinic),
+      expenses,
+    });
+    downloadFile(new File([csv], `expenses-${periodLabel}.csv`, { type: 'text/csv' }));
   }
 
   return (
@@ -415,7 +701,9 @@ export function ExpensesPage({
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                   <span>{pnl.revenueLabel}</span>
-                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal)]">Statement</span>
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal)]">
+                    Statement
+                  </span>
                 </div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
                   {formatAmount(pnl.revenuePaise)}
@@ -441,25 +729,31 @@ export function ExpensesPage({
                 className="block rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3 transition-colors hover:border-[var(--teal)]"
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                  <span>− Therapist pay</span>
-                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal)]">{loaded?.locked ? 'Payouts' : 'Lock pay'}</span>
+                  <span>− Team &amp; salaries</span>
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--teal)]">
+                    {loaded?.locked ? 'Payouts' : 'Lock pay'}
+                  </span>
                 </div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
-                  {formatAmount(pnl.therapistPayPaise)}
+                  {formatAmount(pnl.teamAndSalariesPaise)}
                 </div>
                 <div className="mt-0.5 text-xs text-[var(--muted)]">
+                  Therapists {formatAmount(pnl.therapistPayPaise)}
+                  {pnl.staffSalariesPaise > 0 ? ` · Support staff ${formatAmount(pnl.staffSalariesPaise)}` : ''}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--muted)]">
                   {pnl.statusLabel}
                   {pnl.withheldTaxIncluded ? ` · incl. ${formatAmount(pnl.withheldTaxAppliedPaise)} TDS/PT` : ''}
                 </div>
               </Link>
 
               <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-                <div className="text-xs text-[var(--muted)]">− Operating expenses</div>
+                <div className="text-xs text-[var(--muted)]">− Clinic overheads</div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--ink)]">
-                  {formatAmount(pnl.operatingExpensesPaise)}
+                  {formatAmount(pnl.clinicOverheadsPaise)}
                 </div>
                 <div className="mt-0.5 text-xs text-[var(--muted)]">
-                  {pnl.operatingCount} item{pnl.operatingCount === 1 ? '' : 's'} (excl. equipment)
+                  {pnl.clinicOverheadCount} item{pnl.clinicOverheadCount === 1 ? '' : 's'} (excl. salaries &amp; equipment)
                 </div>
               </div>
 
@@ -500,127 +794,384 @@ export function ExpensesPage({
         </SectionCard>
       )}
 
+      {/* Mobile list-first toggle bar (only visible below desktop breakpoint) */}
+      <div className="flex items-center justify-between gap-2 desktop:hidden">
+        <button
+          type="button"
+          className={mobileFormOpen || editingId ? btnSecondary : btnPrimary}
+          onClick={() => {
+            if (editingId) {
+              resetForm();
+              setMobileFormOpen(false);
+            } else {
+              setMobileFormOpen((v) => !v);
+            }
+          }}
+        >
+          {mobileFormOpen || editingId ? 'Hide form' : '+ Record expense'}
+        </button>
+      </div>
+
       {/* Record expense + Expenses list (visible to both Admin and Operations Manager) */}
       <div className="grid grid-cols-1 gap-4 desktop:grid-cols-3">
-        <SectionCard title={editingId ? 'Edit expense' : 'Record expense'}>
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Date">
-                <input
-                  type="date"
-                  className={inputCls}
-                  value={expenseDate}
-                  onChange={(e) => setExpenseDate(e.target.value)}
-                  disabled={busy}
-                />
-              </Field>
-              <Field label="Amount">
-                <RupeeInput valuePaise={amountPaise} onChange={setAmountPaise} disabled={busy} />
-              </Field>
-              <div className="sm:col-span-2">
-                <Field label="Category">
+        <div
+          data-testid="expense-form-panel"
+          className={mobileFormOpen || editingId ? 'block' : 'hidden desktop:block'}
+        >
+          <SectionCard title={editingId ? 'Edit expense' : 'Record expense'}>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Date">
+                  <input
+                    type="date"
+                    className={inputCls}
+                    value={expenseDate}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setExpenseDate(nextDate);
+                      const d = Number(nextDate.slice(8, 10));
+                      if (d >= 1 && d <= 31) setRepeatDay(d);
+                    }}
+                    disabled={busy}
+                  />
+                </Field>
+                <Field label="Amount">
+                  <RupeeInput valuePaise={amountPaise} onChange={setAmountPaise} disabled={busy} />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Category">
+                    <select
+                      className={inputCls}
+                      value={category}
+                      onChange={(e) => {
+                        const next = e.target.value as ExpenseCategory;
+                        setCategory(next);
+                        if (next !== 'staff_salaries') setStaffId('');
+                        if (next === 'equipment') setRepeatMonthly(false);
+                      }}
+                      disabled={busy}
+                    >
+                      {visibleCategories.map((c) => (
+                        <option key={c} value={c}>
+                          {expenseCategoryLabel(c)}
+                          {c === 'equipment' ? ' (shown separately on P&L)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+
+                {isAdmin && category === 'staff_salaries' && (
+                  <div className="sm:col-span-2">
+                    <Field label="Support staff member (optional)">
+                      <select
+                        className={inputCls}
+                        value={staffId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setStaffId(nextId);
+                          const member = activeSupportStaff.find((s) => s.id === nextId);
+                          if (member) setVendor(member.name);
+                        }}
+                        disabled={busy}
+                      >
+                        <option value="">Other / custom payee</option>
+                        {activeSupportStaff.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} · {staffRoleLabel(s.roleKind)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2">
+                  <Field label={category === 'staff_salaries' ? 'Vendor / Payee (optional)' : 'Vendor (optional)'}>
+                    <input
+                      type="text"
+                      list="expense-vendor-suggestions"
+                      className={inputCls}
+                      value={vendor}
+                      onChange={(e) => setVendor(e.target.value)}
+                      placeholder={category === 'staff_salaries' ? 'e.g. Receptionist name' : 'e.g. Landlord, PhysioMart'}
+                      disabled={busy}
+                    />
+                  </Field>
+                  {therapistClash && (
+                    <p className="mt-1 rounded-lg border border-[var(--rust)]/30 bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--rust)]">
+                      {therapistClash.name} is an active therapist — their pay is already tracked in Payouts. Logging it here would double-count their salary.
+                    </p>
+                  )}
+                </div>
+                <Field label="Mode (optional)">
                   <select
                     className={inputCls}
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
+                    value={paymentMode}
+                    onChange={(e) => setPaymentMode(e.target.value as ExpenseMode | '')}
                     disabled={busy}
                   >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {EXPENSE_CATEGORY_LABELS[c]}
-                        {c === 'equipment' ? ' (shown separately on P&L)' : ''}
+                    <option value="">—</option>
+                    {expenseModesFor(india).map((m) => (
+                      <option key={m} value={m}>
+                        {EXPENSE_MODE_LABELS[m]}
                       </option>
                     ))}
                   </select>
                 </Field>
-              </div>
-              <div className="sm:col-span-2">
-                <Field label="Vendor (optional)">
+                <Field label="Note (optional)">
                   <input
                     type="text"
                     className={inputCls}
-                    value={vendor}
-                    onChange={(e) => setVendor(e.target.value)}
-                    placeholder="e.g. Landlord, PhysioMart"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Optional note"
                     disabled={busy}
                   />
                 </Field>
               </div>
-              <Field label="Mode (optional)">
-                <select
-                  className={inputCls}
-                  value={paymentMode}
-                  onChange={(e) => setPaymentMode(e.target.value as ExpenseMode | '')}
-                  disabled={busy}
-                >
-                  <option value="">—</option>
-                  {expenseModesFor(india).map((m) => (
-                    <option key={m} value={m}>
-                      {EXPENSE_MODE_LABELS[m]}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Note (optional)">
-                <input
-                  type="text"
-                  className={inputCls}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Optional note"
-                  disabled={busy}
-                />
-              </Field>
-            </div>
-            <ErrorNote message={formError} />
-            <div className="flex gap-2">
-              <button type="button" className={btnPrimary} onClick={() => void submitExpense()} disabled={busy}>
-                {busy ? 'Saving…' : editingId ? 'Save expense' : 'Add expense'}
-              </button>
-              {editingId && (
-                <button type="button" className={btnSecondary} onClick={resetForm} disabled={busy}>
-                  Cancel
+
+              {!editingId && category !== 'equipment' && (
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)]">
+                    <input
+                      type="checkbox"
+                      checked={repeatMonthly}
+                      onChange={(e) => setRepeatMonthly(e.target.checked)}
+                      disabled={busy}
+                      className="h-4 w-4 rounded accent-[var(--teal)]"
+                    />
+                    <span>Repeat every month</span>
+                  </label>
+                  {repeatMonthly && (
+                    <div className="mt-2 flex items-center gap-2">
+                      <label htmlFor="expense-repeat-day" className="text-xs text-[var(--muted)]">
+                        Day of month
+                      </label>
+                      <input
+                        id="expense-repeat-day"
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={repeatDay}
+                        onChange={(e) => setRepeatDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))}
+                        disabled={busy}
+                        className="w-20 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 font-num text-xs text-[var(--ink)]"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <ErrorNote message={formError} />
+              <div className="flex gap-2">
+                <button type="button" className={btnPrimary} onClick={() => void submitExpense()} disabled={busy}>
+                  {busy ? 'Saving…' : editingId ? 'Save expense' : 'Add expense'}
                 </button>
+                {editingId && (
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    onClick={() => {
+                      resetForm();
+                      setMobileFormOpen(false);
+                    }}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </div>
+            <datalist id="expense-vendor-suggestions">
+              {vendorSuggestions.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          </SectionCard>
+        </div>
+
+        <div className="space-y-4 desktop:col-span-2">
+          {/* Ready-to-post recurring banner (appears whenever active started templates aren't posted yet) */}
+          {unpostedRecurring.length > 0 && (
+            <div
+              data-testid="recurring-due-banner"
+              className="rounded-2xl border border-[var(--teal)]/35 bg-[var(--teal-soft,var(--paper))] p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-[var(--ink)]">
+                    {unpostedRecurring.length} recurring expense{unpostedRecurring.length === 1 ? '' : 's'} ready for{' '}
+                    {monthName(selected.month)}
+                  </p>
+                  <p className="text-xs text-[var(--muted)]">
+                    Total {formatAmount(dueSumPaise)} · Post as-is or edit variable bills first
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={btnPrimary}
+                    disabled={busy}
+                    onClick={() => void postAllRecurring()}
+                  >
+                    {busy ? 'Posting…' : 'Post all'}
+                  </button>
+                  <button
+                    type="button"
+                    className={btnSecondary}
+                    disabled={busy}
+                    onClick={() => (pickMode ? setPickMode(false) : openPickAndEdit())}
+                  >
+                    {pickMode ? 'Close' : 'Pick & edit'}
+                  </button>
+                </div>
+              </div>
+
+              {pickMode && (
+                <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+                  {unpostedRecurring.map((t) => {
+                    const label = `${expenseCategoryLabel(t.category)}${t.vendor ? ` — ${t.vendor}` : ''}`;
+                    const checked = Boolean(pickSelected[t.id]);
+                    return (
+                      <div
+                        key={t.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2"
+                      >
+                        <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm text-[var(--ink)]">
+                          <input
+                            type="checkbox"
+                            aria-label={`Include ${label}`}
+                            checked={checked}
+                            onChange={(e) => setPickSelected((prev) => ({ ...prev, [t.id]: e.target.checked }))}
+                            disabled={busy}
+                            className="h-4 w-4 rounded accent-[var(--teal)]"
+                          />
+                          <span>
+                            <span className="font-medium">{expenseCategoryLabel(t.category)}</span>
+                            {t.vendor ? <span className="text-xs text-[var(--muted)]"> · {t.vendor}</span> : null}
+                            <span className="text-xs text-[var(--muted)]"> · Day {t.dayOfMonth}</span>
+                          </span>
+                        </label>
+                        <div className="w-32">
+                          <RupeeInput
+                            ariaLabel={`Amount for ${label}`}
+                            valuePaise={pickAmounts[t.id] ?? t.amountPaise}
+                            onChange={(v) => setPickAmounts((prev) => ({ ...prev, [t.id]: v }))}
+                            disabled={busy || !checked}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      className={btnSecondary}
+                      disabled={busy}
+                      onClick={() => setPickMode(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className={btnPrimary}
+                      disabled={busy}
+                      onClick={() => void postSelectedRecurring()}
+                    >
+                      {busy ? 'Posting…' : 'Post selected'}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
-          </div>
-        </SectionCard>
+          )}
 
-        <div className="desktop:col-span-2">
           <SectionCard
             title={`Expenses — ${monthName(selected.month)} ${selected.year}`}
             action={
-              <select
-                className={chipSelect}
-                style={chevron}
-                aria-label="Filter by category"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value as ExpenseCategory | 'all')}
-              >
-                <option value="all">All categories</option>
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {EXPENSE_CATEGORY_LABELS[c]}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  className={chipSelect}
+                  style={chevron}
+                  aria-label="Filter by category"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value as ExpenseCategory | 'all')}
+                >
+                  <option value="all">All categories</option>
+                  {visibleCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {expenseCategoryLabel(c)}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className={pillSmNeutral}
+                  onClick={exportExpensesCsv}
+                  disabled={expenses.length === 0}
+                >
+                  Export expenses (CSV)
+                </button>
+              </div>
             }
           >
+            {/* Month total + category breakdown pills strip (visible to Admin and Operations Manager) */}
+            {expenses.length > 0 && (
+              <div
+                data-testid="expenses-month-summary"
+                className="mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs"
+              >
+                <span className="mr-1 font-medium text-[var(--ink)]">
+                  Month total:{' '}
+                  <strong className="font-num">{formatAmount(categorySummary.totalPaise)}</strong>
+                  <span className="ml-1 font-normal text-[var(--muted)]">
+                    ({expenses.length} item{expenses.length === 1 ? '' : 's'})
+                  </span>
+                </span>
+                {categorySummary.items.map((item) => {
+                  const active = categoryFilter === item.category;
+                  return (
+                    <button
+                      key={item.category}
+                      type="button"
+                      onClick={() => setCategoryFilter(active ? 'all' : item.category)}
+                      className={
+                        active
+                          ? 'rounded-full border border-[var(--teal)] bg-[var(--teal)] px-2.5 py-0.5 text-xs font-medium text-white'
+                          : 'rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs text-[var(--ink)] hover:border-[var(--teal)]'
+                      }
+                    >
+                      {expenseCategoryLabel(item.category)} <span className="font-num">{formatAmount(item.paise)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {loaded === undefined ? (
               <p className="py-4 text-sm text-[var(--muted)]">Loading…</p>
             ) : filtered.length === 0 ? (
               <div className="space-y-2 py-4">
                 <p className="text-sm text-[var(--muted)]">No expenses recorded for this month.</p>
-                {expenses.length === 0 && (loaded?.prevRecurring.length ?? 0) > 0 && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void copyFromPrevMonth()}
-                    className={btnSecondary}
-                  >
-                    Copy {loaded!.prevRecurring.length} operating expense{loaded!.prevRecurring.length === 1 ? '' : 's'} from {monthName(prevMonth.month)}
-                  </button>
-                )}
+                {expenses.length === 0 &&
+                  recurringTemplates.length === 0 &&
+                  (loaded?.prevRecurring.filter((e) => isAdmin || e.category !== 'staff_salaries').length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void copyFromPrevMonth()}
+                      className={btnSecondary}
+                    >
+                      Copy{' '}
+                      {loaded!.prevRecurring.filter((e) => isAdmin || e.category !== 'staff_salaries').length} operating
+                      expense
+                      {loaded!.prevRecurring.filter((e) => isAdmin || e.category !== 'staff_salaries').length === 1
+                        ? ''
+                        : 's'}{' '}
+                      from {monthName(prevMonth.month)}
+                    </button>
+                  )}
               </div>
             ) : (
               <ul className="divide-y divide-[var(--border)] text-sm" data-testid="expenses-list">
@@ -628,10 +1179,15 @@ export function ExpensesPage({
                   <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-[var(--ink)]">{EXPENSE_CATEGORY_LABELS[e.category]}</span>
+                        <span className="font-medium text-[var(--ink)]">{expenseCategoryLabel(e.category)}</span>
                         {isEquipmentExpense(e) && (
                           <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-xs text-[var(--muted)]">
                             Equipment
+                          </span>
+                        )}
+                        {e.recurringId && (
+                          <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-xs text-[var(--teal)]">
+                            Recurring
                           </span>
                         )}
                         {e.vendor && <span className="text-xs text-[var(--muted)]">· {e.vendor}</span>}
@@ -644,24 +1200,150 @@ export function ExpensesPage({
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-num font-semibold text-[var(--ink)]">{formatAmount(e.amountPaise)}</span>
-                      <button
-                        type="button"
-                        className={pillSmNeutral}
-                        onClick={() => startEdit(e)}
-                      >
+                      <button type="button" className={pillSmNeutral} onClick={() => startEdit(e)}>
                         Edit
                       </button>
-                      <button
-                        type="button"
-                        className={pillSmDanger}
-                        onClick={() => void removeExpense(e)}
-                      >
+                      <button type="button" className={pillSmDanger} onClick={() => void removeExpense(e)}>
                         Remove
                       </button>
                     </div>
                   </li>
                 ))}
               </ul>
+            )}
+
+            {/* Collapsible Monthly recurring templates drawer */}
+            {recurringTemplates.length > 0 && (
+              <div className="mt-4 border-t border-[var(--border)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setRecurringDrawerOpen((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-left text-xs font-medium text-[var(--ink)] hover:border-[var(--teal)]"
+                >
+                  <span>
+                    Monthly recurring ({recurringTemplates.length} ·{' '}
+                    <span className="font-num">{formatAmount(activeRecurringMonthlyPaise)}/mo</span>)
+                  </span>
+                  <span className="text-[var(--muted)]">{recurringDrawerOpen ? 'Hide' : 'Manage'}</span>
+                </button>
+                {recurringDrawerOpen && (
+                  <ul className="mt-2 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm">
+                    {recurringTemplates.map((t) => (
+                      <li key={t.id} className="py-2.5">
+                        {editingRecurringId === t.id ? (
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                              <Field label="Amount">
+                                <RupeeInput
+                                  valuePaise={editRecAmount}
+                                  onChange={setEditRecAmount}
+                                  disabled={busy}
+                                />
+                              </Field>
+                              <Field label="Day of month">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={31}
+                                  className={inputCls}
+                                  value={editRecDay}
+                                  onChange={(e) =>
+                                    setEditRecDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
+                                  }
+                                  disabled={busy}
+                                />
+                              </Field>
+                              <Field label="Vendor / Payee">
+                                <input
+                                  type="text"
+                                  className={inputCls}
+                                  value={editRecVendor}
+                                  onChange={(e) => setEditRecVendor(e.target.value)}
+                                  disabled={busy}
+                                />
+                              </Field>
+                            </div>
+                            <Field label="Note (optional)">
+                              <input
+                                type="text"
+                                className={inputCls}
+                                value={editRecNote}
+                                onChange={(e) => setEditRecNote(e.target.value)}
+                                disabled={busy}
+                              />
+                            </Field>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                className={btnPrimary}
+                                disabled={busy}
+                                onClick={() => void saveEditRecurring(t)}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className={btnSecondary}
+                                disabled={busy}
+                                onClick={() => setEditingRecurringId(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-[var(--ink)]">{expenseCategoryLabel(t.category)}</span>
+                                {!t.active && (
+                                  <span className="rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-xs text-[var(--muted)]">
+                                    Paused
+                                  </span>
+                                )}
+                                {t.vendor && <span className="text-xs text-[var(--muted)]">· {t.vendor}</span>}
+                              </div>
+                              <div className="text-xs text-[var(--muted)]">
+                                Day {t.dayOfMonth} · From {t.startsFrom.slice(0, 7)}
+                                {t.note ? ` · ${t.note}` : ''}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-num font-semibold text-[var(--ink)]">
+                                {formatAmount(t.amountPaise)}
+                              </span>
+                              <button
+                                type="button"
+                                className={pillSmNeutral}
+                                disabled={busy}
+                                onClick={() => void toggleRecurringActive(t)}
+                              >
+                                {t.active ? 'Pause' : 'Resume'}
+                              </button>
+                              <button
+                                type="button"
+                                className={pillSmNeutral}
+                                disabled={busy}
+                                onClick={() => startEditRecurring(t)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className={pillSmDanger}
+                                disabled={busy}
+                                onClick={() => void removeRecurringTemplate(t)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </SectionCard>
         </div>
