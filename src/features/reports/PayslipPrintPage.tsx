@@ -7,7 +7,6 @@ import { usePermissions } from '@/app/usePermissions';
 import { publicLogoUrl } from '@/lib/supabase';
 import { monthName } from '@/domain/fiscalYear';
 import { hasPayslipContent } from '@/domain/payRegister';
-import type { TherapistPayPayment } from '@/domain/types';
 import type { TherapistPayRow } from '@/services/therapistPayService';
 import { btnPrimary, btnSecondary, ErrorNote } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
@@ -15,9 +14,9 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { Payslip } from './PayslipView';
 
 /**
- * Payslips for a locked month (plan 2026-12-11, step 6): one therapist when `therapistId` is given, otherwise every
- * therapist, one per page, skipping anyone with nothing on the month. A month that is not locked has no payslips: the
- * figures are not final until it is. Payments are read live, so a slip moves to "Paid in full" without unlocking.
+ * Payslips for a locked month (plan 2026-12-11, step 6): one therapist's slip when `therapistId` is given; otherwise a
+ * list to choose from (anyone with nothing on the month is left out), never everyone's pay in one document. A month that
+ * is not locked has no payslips: the figures are not final until it is. The slip carries no payment details.
  */
 export function PayslipPrintPage() {
   const clinic = useClinic();
@@ -29,10 +28,9 @@ export function PayslipPrintPage() {
         therapistPayService.monthStatus(clinic.id, year, month),
         therapistPayService.earnings(clinic.id, year, month),
         repos.payMonths.lines(clinic.id, year, month),
-        therapistPayService.listPayments(clinic.id, year, month),
       ]).then(
-        ([status, rows, lines, payments]) => ({ status, rows, lines, payments, error: null as string | null }),
-        (e: unknown) => ({ status: null, rows: [] as TherapistPayRow[], lines: [], payments: [] as TherapistPayPayment[], error: toFriendlyMessage(e) })
+        ([status, rows, lines]) => ({ status, rows, lines, error: null as string | null }),
+        (e: unknown) => ({ status: null, rows: [] as TherapistPayRow[], lines: [], error: toFriendlyMessage(e) })
       ),
     [clinic.id, year, month]
   );
@@ -45,8 +43,10 @@ export function PayslipPrintPage() {
     const planByTherapist = new Map(data.lines.map((l) => [l.therapistId, l.planText]));
     return data.rows
       .filter((r) => (therapistId ? r.therapistId === therapistId : hasPayslipContent({ netPayPaise: r.totalPaise, visits: r.visits, adjustmentCount: r.adjustments.length, earningsLineCount: r.lines.length })))
-      .map((r) => ({ row: r, planText: planByTherapist.get(r.therapistId) ?? null, payments: data.payments.filter((p) => p.therapistId === r.therapistId) }));
+      .map((r) => ({ row: r, planText: planByTherapist.get(r.therapistId) ?? null }));
   }, [data, locked, therapistId]);
+  // Without a chosen therapist the page lists people to pick from; it never prints everyone's pay in one document.
+  const picking = !therapistId;
 
   return (
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
@@ -55,7 +55,7 @@ export function PayslipPrintPage() {
         <Link to="/insights" search={{ tab: 'payouts' }} className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}>
           ← Back
         </Link>
-        <button type="button" className={`${btnPrimary} ml-auto`} disabled={slips.length === 0} onClick={() => window.print()}>
+        <button type="button" className={`${btnPrimary} ml-auto`} disabled={picking || slips.length === 0} onClick={() => window.print()}>
           Print / Save PDF
         </button>
       </div>
@@ -73,9 +73,26 @@ export function PayslipPrintPage() {
         ) : slips.length === 0 ? (
           <p className="p-4 text-sm text-[var(--muted)]">Nobody has pay to show for {monthName(month)} {year}.</p>
         ) : (
-          slips.map((s) => (
-            <Payslip key={s.row.therapistId} clinic={clinic} row={s.row} planText={s.planText} payments={s.payments} year={year} month={month} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
-          ))
+          picking ? (
+            <section className="p-4" aria-label="Choose a therapist">
+              <h1 className="text-base font-semibold text-[var(--ink)]">Payslips · {monthName(month)} {year}</h1>
+              <p className="mt-1 text-sm text-[var(--muted)]">Each payslip is its own document, so you can share one person's pay without showing anyone else's.</p>
+              <ul className="mt-3 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                {slips.map((s) => (
+                  <li key={s.row.therapistId}>
+                    <Link to="/insights/payslip-print" search={{ year, month, therapistId: s.row.therapistId }} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <span className="font-medium text-[var(--ink)]">{s.row.name}</span>
+                      <span className="text-[var(--teal)]">Open payslip ›</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : (
+            slips.map((s) => (
+              <Payslip key={s.row.therapistId} clinic={clinic} row={s.row} planText={s.planText} year={year} month={month} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+            ))
+          )
         )}
       </div>
     </div>

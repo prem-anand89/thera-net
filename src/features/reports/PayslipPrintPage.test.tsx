@@ -42,17 +42,20 @@ import { PayslipPrintPage } from './PayslipPrintPage';
 afterEach(() => { cleanup(); search = { year: 2026, month: 5 }; status = { status: 'locked' }; team = true; });
 
 describe('PayslipPrintPage', () => {
-  it('prints one slip per therapist with something on the month, with payments and balance', async () => {
+  it('without a therapist it lists who to open and never prints everyone at once', async () => {
     render(<PayslipPrintPage />);
     expect(await screen.findByText('Asha')).toBeInTheDocument();
     expect(screen.queryByText('Ravi')).not.toBeInTheDocument();
-    expect(screen.getByText(/UTR1/)).toBeInTheDocument();
-    expect(screen.getByText('Balance to pay')).toBeInTheDocument();
+    expect(screen.getByText('Open payslip ›')).toBeInTheDocument();
+    expect(screen.queryByText('Payslip')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Print / Save PDF' })).toBeDisabled();
   });
-  it('shows a single therapist even with nothing on the month', async () => {
+  it('shows one therapist\'s slip, with no payment details, even with nothing on the month', async () => {
     search = { year: 2026, month: 5, therapistId: 't2' };
     render(<PayslipPrintPage />);
     expect(await screen.findByText('Ravi')).toBeInTheDocument();
+    expect(screen.queryByText('Asha')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Balance to pay|UTR1/)).not.toBeInTheDocument();
   });
   it('asks to lock the month first', async () => {
     status = { status: 'open' };

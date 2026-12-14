@@ -29,7 +29,6 @@ import {
   ErrorNote,
   InfoTip,
   inputCls,
-  pillAccent,
   pillPrimary,
   pillSmAccent,
   pillSmDanger,
@@ -174,13 +173,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       {rows && !rows.some((r) => r.hasRule) && <p className="mt-2 text-sm text-[var(--muted)]">No pay plans yet. Set one up for a therapist below.</p>}
       {rows && rows.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {locked ? (
-            <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month }} className={pillAccent}>
-              Payslips (PDF)
-            </Link>
-          ) : (
-            <span className="text-xs text-[var(--muted)]">Payslips are ready once the month is locked</span>
-          )}
+          {!locked && <span className="text-xs text-[var(--muted)]">Payslips are ready once the month is locked</span>}
           {locked && unpaidRows.length >= 2 && (
             <button type="button" className={pillPrimary} onClick={() => setMarkingAllPaid(true)}>
               Mark all paid

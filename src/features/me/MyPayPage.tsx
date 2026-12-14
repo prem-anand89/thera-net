@@ -4,8 +4,10 @@ import { therapistPayService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { publicLogoUrl } from '@/lib/supabase';
 import { toFriendlyMessage } from '@/lib/errors';
-import { monthName } from '@/domain/fiscalYear';
 import type { MyPayslipMonth } from '@/domain/payAdjustments';
+import { formatAmount, type Paise } from '@/domain/money';
+import { formatDateDMY, monthName } from '@/domain/fiscalYear';
+import { PAY_METHOD_LABELS } from '@/domain/payAdjustments';
 import { btnPrimary, btnSecondary, ErrorNote, pillSmPrimary } from '@/components/ui';
 import { PRINT_BACK_TOUCH, PRINT_TOOLBAR_SAFE } from '@/lib/safeArea';
 import { Payslip } from '@/features/reports/PayslipView';
@@ -100,9 +102,38 @@ export function MyPayPage() {
               ))}
             </ul>
             {error && <div className="no-print px-3"><ErrorNote message={error} /></div>}
-            {data.issued.map((m) => (
-              <Payslip key={`${m.year}-${m.month}`} clinic={clinic} row={m.row} planText={m.planText} payments={m.payments} year={m.year} month={m.month} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
-            ))}
+            {data.issued.map((m) => {
+              const paid = m.payments.reduce((n, p) => n + p.amountPaise, 0);
+              const balance = m.row.totalPaise - paid;
+              return (
+                <div key={`${m.year}-${m.month}`}>
+                  <Payslip clinic={clinic} row={m.row} planText={m.planText} year={m.year} month={m.month} logoUrl={logoUrl} partnerLogoUrl={partnerLogoUrl} />
+                  <section className="no-print mx-3 mt-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3" aria-label={`Payments for ${monthName(m.month)} ${m.year}`}>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Payments received · {monthName(m.month)} {m.year}</h3>
+                    {m.payments.length === 0 ? (
+                      <p className="mt-1 text-sm text-[var(--muted)]">No payment recorded yet.</p>
+                    ) : (
+                      <ul className="mt-1 divide-y divide-[var(--border)] text-sm">
+                        {m.payments.map((p) => (
+                          <li key={p.id} className="flex justify-between gap-3 py-1.5">
+                            <span>
+                              {p.paidDate ? formatDateDMY(p.paidDate) : 'Date not recorded'}
+                              {p.method && <span className="text-[var(--muted)]"> · {PAY_METHOD_LABELS[p.method]}</span>}
+                              {p.reference && <span className="text-[var(--muted)]"> · {p.reference}</span>}
+                            </span>
+                            <span className="font-num">{formatAmount(p.amountPaise)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className={`mt-2 flex justify-between text-sm font-semibold ${balance > 0 ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>
+                      <span>{balance > 0 ? 'Balance to pay' : balance < 0 ? 'Paid more than net pay by' : 'Paid in full'}</span>
+                      <span className="font-num">{formatAmount(Math.abs(balance) as Paise)}</span>
+                    </p>
+                  </section>
+                </div>
+              );
+            })}
           </>
         )}
       </div>
