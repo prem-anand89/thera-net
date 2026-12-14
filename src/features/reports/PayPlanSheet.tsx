@@ -8,7 +8,7 @@ import type { PayPlace } from '@/domain/payBase';
 import { therapistPayService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
-import { clinicToday, isGstIndia } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { splitRatesFor } from '@/domain/split';
 import { useInFlight } from './useInFlight';
 import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput } from '@/components/ui';
@@ -38,6 +38,10 @@ export function PayPlanSheet({
   // Starts at the month on screen, never at the current rule's start: saving there would rewrite every month since.
   const [from, setFrom] = useState(defaultFrom.slice(0, 7));
   const [salary, setSalary] = useState<Paise | null>(current?.monthlySalaryPaise ?? null);
+  const [defaultPt, setDefaultPt] = useState<Paise | null>(current?.defaultPtPaise ?? null);
+  const [defaultTdsPct, setDefaultTdsPct] = useState<string>(
+    current?.defaultTdsPct != null && current.defaultTdsPct > 0 ? String(current.defaultTdsPct) : ''
+  );
   const [comps, setComps] = useState<Record<PayPlace, PayComponent>>({
     clinic: current?.components.clinic ?? blankComponent(),
     home: current?.components.home ?? blankComponent(),
@@ -53,7 +57,10 @@ export function PayPlanSheet({
   const [pickOther, setPickOther] = useState(from !== thisMonth && from !== nextMonth);
   // The basis choice only matters when a partner deducts tax at some place; otherwise both bases are equal.
   const taxed = places.some((p) => splitRatesFor(clinic, p).taxPct > 0);
-  const taxWord = isGstIndia(clinic) ? 'TDS' : 'tax';
+  const india = isGstIndia(clinic);
+  const allowPt = india && clinicCountryCode(clinic) === '+91';
+  const taxWord = india ? 'TDS' : 'tax';
+  const tdsLabel = india ? 'TDS %' : 'Tax withheld %';
   const rows: Array<{ key: string; place: PayPlace; label: string }> =
     same && places.length > 1 ? [{ key: 'all', place: places[0], label: 'Every place' }] : places.map((p) => ({ key: p, place: p, label: DEPARTMENT_LABELS[p] }));
 
@@ -89,7 +96,16 @@ export function PayPlanSheet({
       if (!ok) return;
     }
     try {
-      await therapistPayService.saveRule({ clinicId, therapistId, effectiveFrom: `${from}-01`, monthlySalaryPaise: salary && salary > 0 ? salary : null, components: comps });
+      const parsedTds = defaultTdsPct.trim() === '' ? null : Number(defaultTdsPct);
+      await therapistPayService.saveRule({
+        clinicId,
+        therapistId,
+        effectiveFrom: `${from}-01`,
+        monthlySalaryPaise: salary && salary > 0 ? salary : null,
+        components: comps,
+        defaultPtPaise: allowPt && defaultPt && defaultPt > 0 ? defaultPt : null,
+        defaultTdsPct: parsedTds !== null && parsedTds > 0 ? parsedTds : null,
+      });
       onSaved();
       onDone();
     } catch (e) {
@@ -210,6 +226,32 @@ export function PayPlanSheet({
               );
             })}
           </ul>
+        </div>
+
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+            4 · Statutory deductions (optional)
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {allowPt && (
+              <Field label="Professional tax (monthly)" hint="Optional fixed monthly amount.">
+                <RupeeInput valuePaise={defaultPt} onChange={setDefaultPt} ariaLabel="Professional tax (monthly)" />
+              </Field>
+            )}
+            <Field label={tdsLabel} hint="Suggested when closing open months.">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                className={inputCls}
+                aria-label={tdsLabel}
+                value={defaultTdsPct}
+                onChange={(e) => setDefaultTdsPct(e.target.value)}
+                placeholder="e.g. 10"
+              />
+            </Field>
+          </div>
         </div>
 
         {rules.length > 0 && (

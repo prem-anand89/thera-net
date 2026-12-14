@@ -26,23 +26,22 @@ import { PayoutsPage } from './PayoutsPage';
 afterEach(cleanup);
 
 describe('PayoutsPage', () => {
-  it('starts on the summary tab (with the therapist year table inline), opens a month into partner, and switches to therapist pay', () => {
+  it('starts on Therapist pay by default, and opens Summary/Partner when switched or requested via initialSection', () => {
     const onSelectMonth = vi.fn();
     render(<PayoutsPage onSelectMonth={onSelectMonth} />);
-    expect(screen.getByRole('button', { name: 'Summary' })).toBeInTheDocument();
+    expect(screen.getByText('therapist panel')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
     expect(screen.getByText('year table')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'overview open August' }));
     expect(onSelectMonth).toHaveBeenCalledWith({ year: 2026, month: 8 });
     expect(screen.getByText('partner panel')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Therapist pay' }));
-    expect(screen.getByText('therapist panel')).toBeInTheDocument();
   });
 
-  it('hides the inert Month picker on Summary (whole FY) and honours selectedMonth on Therapist pay', () => {
+  it('honours selectedMonth on Therapist pay and hides the inert Month picker on Summary (whole FY)', () => {
     render(<PayoutsPage selectedMonth={{ year: 2026, month: 10 }} />);
-    expect(screen.queryByLabelText('Month')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Therapist pay' }));
     expect(screen.getByLabelText('Month')).toHaveValue('2026-10');
+    fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
+    expect(screen.queryByLabelText('Month')).not.toBeInTheDocument();
   });
 
   it('shows only therapist pay when the clinic has no partner', () => {

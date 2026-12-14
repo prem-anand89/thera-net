@@ -1,5 +1,6 @@
 import type { Paise } from './money';
 import { formatAmount, roundToRupeeHalfUp } from './money';
+import { splitPhone } from './countryCodes';
 import { DEPARTMENT_LABELS } from './departments';
 import type { UUID } from './types';
 import type { DeliveredCount, PayPlace, PlaceBase } from './payBase';
@@ -23,6 +24,10 @@ export interface TherapistPayRule {
   effectiveFrom: string;
   monthlySalaryPaise: Paise | null;
   components: Record<PayPlace, PayComponent>;
+  /** Optional default monthly professional tax (paise) — India only (`isGstIndia` + `+91`). */
+  defaultPtPaise?: Paise | null;
+  /** Optional default TDS / tax withheld percentage (0–100) applied to gross monthly earnings. */
+  defaultTdsPct?: number | null;
   deleted: boolean;
   updatedAt: string;
   createdBy?: UUID | null;
@@ -134,4 +139,83 @@ export function ruleText(rule: TherapistPayRule, places: PayPlace[]): string {
     if (c.kind !== 'covered') parts.push(`${componentText(c)} at ${DEPARTMENT_LABELS[p]}`);
   }
   return parts.length ? parts.join(' + ') : 'No pay';
+}
+
+export interface PendingStatutoryAdjustment {
+  kind: 'professional_tax' | 'tds';
+  amountPaise: Paise;
+  note: string;
+}
+
+/**
+ * Computes statutory deductions configured on the therapist's pay plan that haven't been added
+ * to the month's adjustments yet. PT is strictly gated on `allowPt` (`isGstIndia && +91`).
+ */
+export function pendingStatutoryAdjustments(opts: {
+  rule: TherapistPayRule | null;
+  grossEarningsPaise: Paise;
+  existingAdjustments: readonly { kind: string }[];
+  allowPt: boolean;
+}): PendingStatutoryAdjustment[] {
+  const { rule, grossEarningsPaise, existingAdjustments, allowPt } = opts;
+  if (!rule) return [];
+  const existing = new Set(existingAdjustments.map((a) => a.kind));
+  const out: PendingStatutoryAdjustment[] = [];
+  if (allowPt && rule.defaultPtPaise && rule.defaultPtPaise > 0 && !existing.has('professional_tax')) {
+    out.push({
+      kind: 'professional_tax',
+      amountPaise: rule.defaultPtPaise,
+      note: 'From pay plan',
+    });
+  }
+  if (rule.defaultTdsPct && rule.defaultTdsPct > 0 && grossEarningsPaise > 0 && !existing.has('tds')) {
+    const tdsPaise = roundToRupeeHalfUp((grossEarningsPaise * rule.defaultTdsPct) / 100);
+    if (tdsPaise > 0) {
+      out.push({
+        kind: 'tds',
+        amountPaise: tdsPaise,
+        note: `From pay plan (${rule.defaultTdsPct}%)`,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Builds a targeted `https://wa.me/<digits>?text=...` payslip summary link for a locked month.
+ * Privacy guard: returns `null` when phone is missing or invalid — never returns bare `wa.me/?text=`.
+ */
+export function buildPayslipWhatsAppUrl(opts: {
+  clinicName: string;
+  monthLabel: string;
+  therapistName: string;
+  phone: string | null | undefined;
+  defaultCountryCode: string;
+  visitCount: number | null;
+  earningsPaise: Paise;
+  deductionsPaise: Paise;
+  netPayPaise: Paise;
+  paidPaise: Paise;
+  duePaise: Paise;
+}): string | null {
+  const raw = opts.phone?.trim() ?? '';
+  if (!raw) return null;
+  const compact = raw.replace(/[\s\-()]/g, '');
+  if (!/\d/.test(compact)) return null;
+  const { code, national } = splitPhone(compact.replace(/^00/, '+'), opts.defaultCountryCode);
+  if (!national.replace(/\D/g, '')) return null;
+  const digits = `${code}${national}`.replace(/\D/g, '');
+  if (!digits) return null;
+
+  const lines = [
+    `${opts.clinicName} — Payslip summary (${opts.monthLabel})`,
+    `Hi ${opts.therapistName},`,
+    ...(opts.visitCount !== null ? [`Visits: ${Math.round(opts.visitCount * 100) / 100}`] : []),
+    `Gross earnings: ${formatAmount(opts.earningsPaise)}`,
+    ...(opts.deductionsPaise > 0 ? [`Deductions: −${formatAmount(opts.deductionsPaise)}`] : []),
+    `Net pay: ${formatAmount(opts.netPayPaise)}`,
+    `Paid: ${formatAmount(opts.paidPaise)}`,
+    opts.duePaise > 0 ? `Balance due: ${formatAmount(opts.duePaise)}` : 'Status: Paid in full',
+  ];
+  return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }

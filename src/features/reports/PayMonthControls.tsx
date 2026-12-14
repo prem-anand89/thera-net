@@ -20,7 +20,7 @@ const signedAmount = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` :
 
 /** The month's state at the top of the sheet: how many are still to pay, and Lock / Unlock. */
 export function MonthBanner({
-  clinicId, month, status, toPay, started, ended, changed, totals, onChanged,
+  clinicId, month, status, toPay, started, ended, changed, totals, unplannedWithVisits = [], onChanged,
 }: {
   clinicId: string;
   month: FyMonth;
@@ -30,6 +30,7 @@ export function MonthBanner({
   ended: boolean;
   changed: LockDiff[];
   totals?: { netPaise: number; paidPaise: number; duePaise: number };
+  unplannedWithVisits?: Array<{ name: string; visits: number }>;
   onChanged: () => void;
 }) {
   const clinic = useClinic();
@@ -57,9 +58,17 @@ export function MonthBanner({
       // After an unlock the old figures are still saved: show what would change before saving over them.
       const diff = await therapistPayService.diffAgainstSnapshot(clinicId, month.year, month.month);
       const detail = diff.length ? ` Since the last lock: ${diff.map((d) => `${d.name} ${signedAmount(d.deltaPaise)}`).join(', ')}.` : '';
+      const unplannedNote = unplannedWithVisits.length
+        ? ` Warning: ${unplannedWithVisits
+            .map((u) => {
+              const v = Math.round(u.visits * 100) / 100;
+              return `${u.name} has ${v} visit${v === 1 ? '' : 's'} with no pay plan (${formatAmount(0 as Paise)} pay)`;
+            })
+            .join('; ')}.`
+        : '';
       const ok = await askConfirm({
         title: `Lock ${label}?`,
-        message: `${clinicToday(clinic) < nextMonthStart(month) ? `${label} has not ended yet: visits logged later this month will not be counted. ` : ''}The earnings and adjustments are saved as they are now. Visits changed after this will not alter them. Payments can still be recorded.${detail}`,
+        message: `${clinicToday(clinic) < nextMonthStart(month) ? `${label} has not ended yet: visits logged later this month will not be counted. ` : ''}The earnings and adjustments are saved as they are now. Visits changed after this will not alter them. Payments can still be recorded.${unplannedNote}${detail}`,
         confirmLabel: 'Lock month',
       });
       if (!ok) return;
@@ -167,6 +176,11 @@ export function AdjustmentForm({
         </Field>
         <Field label="Amount"><RupeeInput valuePaise={amount} onChange={setAmount} /></Field>
       </div>
+      {kind === 'advance_recovery' && (
+        <p className="mt-2 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--muted)]">
+          Only deduct an advance here if you did not already reduce a recorded payment — otherwise it will be subtracted twice.
+        </p>
+      )}
       <div className="mt-2"><Field label="Note (optional)"><input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field></div>
       <div className="mt-2 flex gap-2">
         <button type="button" className={btnPrimary} onClick={() => void submit()} disabled={busy}>Add</button>

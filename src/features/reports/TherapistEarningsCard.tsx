@@ -8,7 +8,13 @@ import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { formatAmount, type Paise } from '@/domain/money';
 import { DEPARTMENT_LABELS } from '@/domain/departments';
 import { formatDateDMY, monthName, type FyMonth } from '@/domain/fiscalYear';
-import { ruleInForce, type EarningsLine } from '@/domain/therapistPay';
+import {
+  buildPayslipWhatsAppUrl,
+  pendingStatutoryAdjustments,
+  ruleInForce,
+  type EarningsLine,
+  type PendingStatutoryAdjustment,
+} from '@/domain/therapistPay';
 import { toFriendlyMessage } from '@/lib/errors';
 import { PayPlanSheet } from './PayPlanSheet';
 import { useInFlight } from './useInFlight';
@@ -19,7 +25,7 @@ import { MyPaySwitch } from './MyPaySwitch';
 import { payRegisterCsv } from '@/domain/payRegister';
 import { downloadFile } from '@/lib/pdfShare';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
-import { clinicCurrencyCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicCurrencyCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { askConfirm } from '@/lib/notify';
 import {
   ErrorNote,
@@ -98,9 +104,14 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   const [paying, setPaying] = useState<string | null>(null);
   const [markingAllPaid, setMarkingAllPaid] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [dismissedStatutory, setDismissedStatutory] = useState<Record<string, boolean>>({});
   const unpaidRows = (rows ?? []).filter(
     (r) => r.duePaise > 0 && !(isManager && myTherapistId && r.therapistId === myTherapistId)
   );
+  const unplannedWithVisits = (rows ?? [])
+    .filter((r) => !r.hasRule && (r.visits ?? 0) > 0)
+    .map((r) => ({ name: r.name, visits: r.visits! }));
+  const allowPt = isGstIndia(clinic) && clinicCountryCode(clinic) === '+91';
   const toPay = (rows ?? []).filter((r) => r.duePaise > 0).length;
   const payrollTotals = rows
     ? {
@@ -123,6 +134,23 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
   }
   const removing = useInFlight();
   const removeAdjustment = (id: string) => removing.run(() => removeAdjustmentNow(id));
+  const applyingStatutory = useInFlight();
+  const applyStatutory = (therapistId: string, pending: PendingStatutoryAdjustment[]) =>
+    applyingStatutory.run(async () => {
+      setActionError(null);
+      try {
+        for (const item of pending) {
+          await therapistPayService.addAdjustment(clinic.id, therapistId, month.year, month.month, {
+            kind: item.kind,
+            amountPaise: item.amountPaise,
+            note: item.note,
+          });
+        }
+        refresh();
+      } catch (e) {
+        setActionError(toFriendlyMessage(e));
+      }
+    });
   async function removeAdjustmentNow(id: string) {
     setActionError(null);
     try {
@@ -188,11 +216,52 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         </div>
       )}
       {rows && canEditPayPlans && <MyPaySwitch />}
-      {rows && <MonthBanner clinicId={clinic.id} month={month} status={status} toPay={toPay} started={started} ended={ended} changed={loaded?.changed ?? []} totals={payrollTotals} onChanged={refresh} />}
+      {rows && (
+        <MonthBanner
+          clinicId={clinic.id}
+          month={month}
+          status={status}
+          toPay={toPay}
+          started={started}
+          ended={ended}
+          changed={loaded?.changed ?? []}
+          totals={payrollTotals}
+          unplannedWithVisits={unplannedWithVisits}
+          onChanged={refresh}
+        />
+      )}
       <ul className="mt-2 divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
         {(rows ?? []).map((r) => {
           const isOpen = open === r.therapistId;
           const isOwnManagerRow = isManager && Boolean(myTherapistId) && r.therapistId === myTherapistId;
+          const activeRule = ruleInForce(rules ?? [], r.therapistId, monthStart);
+          const grossEarningsPaise = (r.totalPaise + r.deductionsPaise) as Paise;
+          const dismissKey = `${month.year}-${month.month}-${r.therapistId}`;
+          const pendingStatutory =
+            !locked && !isOwnManagerRow && !dismissedStatutory[dismissKey]
+              ? pendingStatutoryAdjustments({
+                  rule: activeRule,
+                  grossEarningsPaise,
+                  existingAdjustments: r.adjustments,
+                  allowPt,
+                })
+              : [];
+          const therapistRecord = therapists?.find((t) => t.id === r.therapistId);
+          const waPayslipUrl = locked
+            ? buildPayslipWhatsAppUrl({
+                clinicName: clinic.name ?? 'Clinic',
+                monthLabel: `${monthName(month.month)} ${month.year}`,
+                therapistName: r.name,
+                phone: therapistRecord?.phone,
+                defaultCountryCode: clinicCountryCode(clinic),
+                visitCount: r.visits,
+                earningsPaise: grossEarningsPaise,
+                deductionsPaise: r.deductionsPaise,
+                netPayPaise: r.totalPaise,
+                paidPaise: r.paidPaise,
+                duePaise: r.duePaise,
+              })
+            : null;
           const chip = !r.hasRule ? 'No plan' : r.duePaise <= 0 && r.paidPaise > 0 ? 'Paid' : r.paidPaise > 0 ? 'Part paid' : !ended && !locked ? 'Running' : r.totalPaise > 0 ? 'To pay' : '—';
           return (
             <li key={r.therapistId} data-testid={`earnings-${r.therapistId}`}>
@@ -300,10 +369,40 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                         + Bonus or deduction
                       </button>
                     )}
+                    {pendingStatutory.length > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          className={pillSmAccent}
+                          disabled={applyingStatutory.busy}
+                          onClick={() => void applyStatutory(r.therapistId, pendingStatutory)}
+                        >
+                          {allowPt ? '+ Apply plan PT & TDS' : '+ Apply plan tax'}
+                        </button>
+                        <button
+                          type="button"
+                          className={pillSmNeutral}
+                          aria-label={`Dismiss statutory suggestion for ${r.name}`}
+                          onClick={() => setDismissedStatutory((prev) => ({ ...prev, [dismissKey]: true }))}
+                        >
+                          Skip
+                        </button>
+                      </span>
+                    )}
                     {locked && (
                       <Link to="/insights/payslip-print" search={{ year: month.year, month: month.month, therapistId: r.therapistId }} className={pillSmAccent}>
                         Payslip
                       </Link>
+                    )}
+                    {waPayslipUrl && (
+                      <a
+                        href={waPayslipUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={pillSmNeutral}
+                      >
+                        WhatsApp
+                      </a>
                     )}
                     {canEditPayPlans && (
                       <button type="button" className={pillSmNeutral} onClick={() => setEditing(r.therapistId)}>

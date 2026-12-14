@@ -45,7 +45,7 @@ export function PayoutsPage({
   const syncSnapshot = useSyncExternalStore(syncStatus.subscribe, () => syncStatus.get());
   const unsyncedVisits = useLiveQuery(() => db.outbox.filter((e) => e.table === 'visits').count(), []) ?? 0;
   const syncCaption = unsyncedVisits > 0 ? syncFreshnessCaption(unsyncedVisits, 'visits', syncSnapshot.lastSyncAt) : null;
-  const [section, setSection] = useState<PayoutsSection>(initialSection ?? 'overview');
+  const [section, setSection] = useState<PayoutsSection>(initialSection ?? 'therapists');
   // "Now" is the clinic's date (its time zone), not the device clock.
   const today = clinicToday(clinic);
   const now = useMemo(() => ({ year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) }), [today]);

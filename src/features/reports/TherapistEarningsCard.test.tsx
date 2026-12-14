@@ -10,6 +10,13 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/repositories/payRemote', () => ({
   memberNames: async () => new Map([['u1', 'Prem']]),
 }));
+const mockSyncSnapshot = { online: true, pending: 0, lastSuccessAt: Date.now() };
+vi.mock('@/sync/status', () => ({
+  syncStatus: {
+    subscribe: () => () => undefined,
+    get: () => mockSyncSnapshot,
+  },
+}));
 
 vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: <T,>(fn: () => Promise<T> | T, deps: unknown[] = []) => {
@@ -34,7 +41,12 @@ vi.mock('@/lib/notify', () => ({ askConfirm: (o: unknown) => askConfirm(o) }));
 const payments = [{ id: 'p1', therapistId: 't1', amountPaise: 1000000, paidDate: '2026-06-03', method: 'bank', reference: 'UTR123' }];
 const saveRule = vi.fn(async (r: unknown) => r);
 const addPayment = vi.fn(async (..._a: unknown[]) => undefined);
+const addAdjustment = vi.fn(async (..._a: unknown[]) => undefined);
 let mockStatus: { status: 'open' | 'locked'; lockedAt?: string; lockedBy?: string } | null = null;
+let mockRules: Array<Record<string, unknown>> = [];
+let mockTherapists: Array<{ id: string; name: string; active: boolean; phone?: string | null }> = [
+  { id: 't1', name: 'Asha', active: true, phone: '+91 98765 43210' },
+];
 const defaultEarnings = () => [
   {
     therapistId: 't1', name: 'Asha', hasRule: true, adjustments: [{ id: 'a1', kind: 'advance_recovery', amountPaise: 5000, note: 'Advance' }], deductionsPaise: 5000, locked: false, visits: 18, netRevenuePaise: 4200000, totalPaise: 3004000, paidPaise: 1000000, duePaise: 2004000,
@@ -47,7 +59,7 @@ const defaultEarnings = () => [
 ];
 const earnings = vi.fn(async () => defaultEarnings());
 vi.mock('@/services', () => ({
-  repos: { therapists: { list: async () => [{ id: 't1', name: 'Asha', active: true }] } },
+  repos: { therapists: { list: async () => mockTherapists } },
   therapistPayService: {
     earnings: () => earnings(),
     listPayments: async () => payments,
@@ -56,11 +68,11 @@ vi.mock('@/services', () => ({
     monthStatus: async () => mockStatus,
     diffAgainstSnapshot: async () => [],
     listAdjustments: async () => [],
-    addAdjustment: vi.fn(),
+    addAdjustment: (...a: unknown[]) => addAdjustment(...a),
     removeAdjustment: vi.fn(),
     lockMonth: vi.fn(),
     unlockMonth: vi.fn(),
-    listRules: async () => [],
+    listRules: async () => mockRules,
     saveRule: (r: unknown) => saveRule(r),
     addPayment: (...a: unknown[]) => addPayment(...a),
     removeRule: vi.fn(),
@@ -72,11 +84,16 @@ import { TherapistEarningsCard, earningsLineText } from './TherapistEarningsCard
 afterEach(() => {
   cleanup();
   mockStatus = null;
+  mockRules = [];
+  mockTherapists = [{ id: 't1', name: 'Asha', active: true, phone: '+91 98765 43210' }];
   mockPerms = { canEditPayPlans: true, canLockPayMonth: true, isManager: false };
   mockScope = { myTherapistId: undefined };
   earnings.mockImplementation(async () => defaultEarnings());
   addPayment.mockReset();
   addPayment.mockImplementation(async () => undefined);
+  addAdjustment.mockReset();
+  addAdjustment.mockImplementation(async () => undefined);
+  askConfirm.mockClear();
 });
 
 describe('TherapistEarningsCard', () => {
@@ -246,5 +263,102 @@ describe('Mark all paid', () => {
     expect(within(colRow).getByRole('button', { name: '+ Record a payment' })).toBeInTheDocument();
     expect(within(colRow).getByRole('button', { name: '+ Bonus or deduction' })).toBeInTheDocument();
     expect(within(colRow).queryByRole('button', { name: 'Pay plan' })).not.toBeInTheDocument();
+  });
+
+  it('warns before locking when a therapist has visits with no pay plan', async () => {
+    earnings.mockImplementation(async () => [
+      ...defaultEarnings(),
+      {
+        therapistId: 't2',
+        name: 'Prem Anand',
+        hasRule: false,
+        adjustments: [],
+        deductionsPaise: 0,
+        locked: false,
+        visits: 5,
+        netRevenuePaise: 950000,
+        totalPaise: 0,
+        paidPaise: 0,
+        duePaise: 0,
+        lines: [],
+      },
+    ]);
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock month' }));
+    await waitFor(() =>
+      expect(askConfirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: expect.stringContaining('Prem Anand has 5 visits with no pay plan (₹0 pay)'),
+        })
+      )
+    );
+  });
+
+  it('shows anti-double-deduction hint when selecting Advance recovery in AdjustmentForm', async () => {
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Bonus or deduction' }));
+    expect(screen.queryByText(/subtracted twice/i)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'advance_recovery' } });
+    expect(screen.getByText(/subtracted twice/i)).toBeInTheDocument();
+  });
+
+  it('offers + Apply plan PT & TDS on open months when plan has pending statutory defaults', async () => {
+    mockRules = [
+      {
+        id: 'r1',
+        clinicId: 'c1',
+        therapistId: 't1',
+        effectiveFrom: '2026-01-01',
+        monthlySalaryPaise: 3000000,
+        components: { clinic: { kind: 'covered' }, home: { kind: 'covered' }, ward: { kind: 'covered' } },
+        defaultPtPaise: 20000,
+        defaultTdsPct: 10,
+        deleted: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ];
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    const applyBtn = await screen.findByRole('button', { name: /\+ Apply plan PT & TDS/i });
+    fireEvent.click(applyBtn);
+    await waitFor(() => expect(addAdjustment).toHaveBeenCalledTimes(2));
+    expect(addAdjustment).toHaveBeenNthCalledWith(
+      1,
+      'c1',
+      't1',
+      2026,
+      5,
+      expect.objectContaining({ kind: 'professional_tax', amountPaise: 20000 })
+    );
+    expect(addAdjustment).toHaveBeenNthCalledWith(
+      2,
+      'c1',
+      't1',
+      2026,
+      5,
+      expect.objectContaining({ kind: 'tds', amountPaise: 300900 })
+    );
+  });
+
+  it('shows phone-validated WhatsApp payslip link on locked rows only when therapist has a valid phone', async () => {
+    mockStatus = { status: 'locked', lockedAt: '2026-06-01T10:00:00Z', lockedBy: 'u1' };
+    mockTherapists = [
+      { id: 't1', name: 'Asha', active: true, phone: '+91 98765 43210' },
+      { id: 't2', name: 'Rohan', active: true, phone: null },
+    ];
+    earnings.mockImplementation(async () => [
+      { ...defaultEarnings()[0], therapistId: 't1', name: 'Asha', locked: true },
+      { ...defaultEarnings()[0], therapistId: 't2', name: 'Rohan', locked: true },
+    ]);
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    const ashaRow = screen.getByTestId('earnings-t1');
+    const waLink = within(ashaRow).getByRole('link', { name: /WhatsApp/i });
+    expect(waLink).toHaveAttribute('href', expect.stringMatching(/^https:\/\/wa\.me\/919876543210\?text=/));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rohan expand' }));
+    const rohanRow = screen.getByTestId('earnings-t2');
+    expect(within(rohanRow).queryByRole('link', { name: /WhatsApp/i })).not.toBeInTheDocument();
   });
 });

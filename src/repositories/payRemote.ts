@@ -32,11 +32,46 @@ export const remoteTherapistPayRules: TherapistPayRuleRepo = {
       .eq('clinic_id', clinicId)
       .eq('deleted', false);
     if (error) fail(error);
-    return (data ?? []).map((r) => rowToDomain<TherapistPayRule>(r));
+    return (data ?? []).map((r) => {
+      const mapped = rowToDomain<TherapistPayRule>(r);
+      return {
+        ...mapped,
+        defaultPtPaise: mapped.defaultPtPaise ?? null,
+        defaultTdsPct: mapped.defaultTdsPct == null ? null : Number(mapped.defaultTdsPct),
+      };
+    });
   },
   async put(rule) {
-    const { error } = await client().from('therapist_pay_rules').upsert(domainToRow({ ...rule }));
-    if (error) fail(error);
+    const basePayload: Record<string, unknown> = {
+      id: rule.id,
+      clinicId: rule.clinicId,
+      therapistId: rule.therapistId,
+      effectiveFrom: rule.effectiveFrom,
+      monthlySalaryPaise: rule.monthlySalaryPaise,
+      components: rule.components,
+      deleted: rule.deleted,
+      updatedAt: rule.updatedAt,
+    };
+    if (rule.createdBy !== undefined) basePayload.createdBy = rule.createdBy;
+    if (rule.updatedBy !== undefined) basePayload.updatedBy = rule.updatedBy;
+    const fullPayload: Record<string, unknown> = {
+      ...basePayload,
+      defaultPtPaise: rule.defaultPtPaise ?? null,
+      defaultTdsPct: rule.defaultTdsPct ?? null,
+    };
+    const { error } = await client().from('therapist_pay_rules').upsert(domainToRow(fullPayload));
+    if (error) {
+      const missingCol =
+        error.code === '42703' ||
+        error.code === 'PGRST204' ||
+        Boolean(error.message?.includes('schema cache'));
+      if (missingCol && rule.defaultPtPaise == null && rule.defaultTdsPct == null) {
+        const retry = await client().from('therapist_pay_rules').upsert(domainToRow(basePayload));
+        if (retry.error) fail(retry.error);
+        return;
+      }
+      fail(error);
+    }
   },
 };
 

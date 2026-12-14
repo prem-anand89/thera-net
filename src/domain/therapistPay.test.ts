@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ruleInForce, therapistEarnings, type TherapistPayRule } from './therapistPay';
+import {
+  buildPayslipWhatsAppUrl,
+  pendingStatutoryAdjustments,
+  ruleInForce,
+  therapistEarnings,
+  type TherapistPayRule,
+} from './therapistPay';
+import type { Paise } from './money';
 import { payBaseByTherapist, payBaseByTherapistAndPlace, deliveredVisitCounts, type PayBaseInput } from './payBase';
 import type { Visit } from './types';
 
@@ -63,5 +70,75 @@ describe('deliveredVisitCounts', () => {
     expect(withPct.get('t1')!.clinic.count).toBeCloseTo(0.6);
     const none = deliveredVisitCounts(input([visit(free)]));
     expect(none.get('t1')!.clinic).toMatchObject({ count: 1, complimentary: 1 });
+  });
+});
+
+describe('pendingStatutoryAdjustments', () => {
+  it('computes rounded TDS and fixed PT when allowed, and omits already-applied kinds', () => {
+    const r = rule({
+      defaultPtPaise: 20000 as Paise,
+      defaultTdsPct: 10,
+    });
+    const all = pendingStatutoryAdjustments({
+      rule: r,
+      grossEarningsPaise: 4500000 as Paise,
+      existingAdjustments: [],
+      allowPt: true,
+    });
+    expect(all).toEqual([
+      { kind: 'professional_tax', amountPaise: 20000, note: 'From pay plan' },
+      { kind: 'tds', amountPaise: 450000, note: 'From pay plan (10%)' },
+    ]);
+
+    // Non-India clinic omits PT even if set on rule
+    const noPt = pendingStatutoryAdjustments({
+      rule: r,
+      grossEarningsPaise: 4500000 as Paise,
+      existingAdjustments: [],
+      allowPt: false,
+    });
+    expect(noPt.map((a) => a.kind)).toEqual(['tds']);
+
+    // Already-present adjustments are skipped
+    const skipped = pendingStatutoryAdjustments({
+      rule: r,
+      grossEarningsPaise: 4500000 as Paise,
+      existingAdjustments: [{ kind: 'tds' }],
+      allowPt: true,
+    });
+    expect(skipped.map((a) => a.kind)).toEqual(['professional_tax']);
+  });
+});
+
+describe('buildPayslipWhatsAppUrl', () => {
+  const base = {
+    clinicName: 'Beyond Rehab',
+    monthLabel: 'May 2026',
+    therapistName: 'Asha',
+    defaultCountryCode: '+91',
+    visitCount: 18,
+    earningsPaise: 3009000 as Paise,
+    deductionsPaise: 5000 as Paise,
+    netPayPaise: 3004000 as Paise,
+    paidPaise: 1000000 as Paise,
+    duePaise: 2004000 as Paise,
+  };
+
+  it('builds a targeted wa.me URL with normalized country code when phone is valid', () => {
+    const url = buildPayslipWhatsAppUrl({ ...base, phone: '98765 43210' });
+    expect(url).not.toBeNull();
+    expect(url!).toMatch(/^https:\/\/wa\.me\/919876543210\?text=/);
+    const decoded = decodeURIComponent(url!.split('?text=')[1]);
+    expect(decoded).toContain('Beyond Rehab');
+    expect(decoded).toContain('May 2026');
+    expect(decoded).toContain('Asha');
+    expect(decoded).toContain('₹30,040');
+  });
+
+  it('returns null when phone is blank, null, or non-numeric (never bare wa.me/?text=)', () => {
+    expect(buildPayslipWhatsAppUrl({ ...base, phone: null })).toBeNull();
+    expect(buildPayslipWhatsAppUrl({ ...base, phone: '' })).toBeNull();
+    expect(buildPayslipWhatsAppUrl({ ...base, phone: 'abc' })).toBeNull();
+    expect(buildPayslipWhatsAppUrl({ ...base, phone: '+91' })).toBeNull();
   });
 });

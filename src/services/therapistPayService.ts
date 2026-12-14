@@ -21,6 +21,8 @@ export interface RuleInput {
   effectiveFrom: string;
   monthlySalaryPaise: Paise | null;
   components: TherapistPayRule['components'];
+  defaultPtPaise?: Paise | null;
+  defaultTdsPct?: number | null;
 }
 
 /** `totalPaise` is net pay (earnings lines + bonuses − deductions); `duePaise` is net pay less payments. */
@@ -64,6 +66,10 @@ export function createTherapistPayService(repos: Repos) {
     async saveRule(input: RuleInput): Promise<TherapistPayRule> {
       if (!isMonthStart(input.effectiveFrom)) throw new Error('A pay rule starts on the 1st of a month.');
       if (input.monthlySalaryPaise !== null && input.monthlySalaryPaise < 0) throw new Error('The salary cannot be negative.');
+      if (input.defaultPtPaise != null && input.defaultPtPaise < 0) throw new Error('Professional tax cannot be negative.');
+      if (input.defaultTdsPct != null && (!Number.isFinite(input.defaultTdsPct) || input.defaultTdsPct < 0 || input.defaultTdsPct > 100)) {
+        throw new Error('Tax withheld percentage must be between 0 and 100.');
+      }
       for (const c of Object.values(input.components)) {
         const problem = validateComponent(c);
         if (problem) throw new Error(problem);
@@ -78,6 +84,8 @@ export function createTherapistPayService(repos: Repos) {
         effectiveFrom: input.effectiveFrom,
         monthlySalaryPaise: input.monthlySalaryPaise,
         components: input.components,
+        defaultPtPaise: input.defaultPtPaise && input.defaultPtPaise > 0 ? input.defaultPtPaise : null,
+        defaultTdsPct: input.defaultTdsPct && input.defaultTdsPct > 0 ? input.defaultTdsPct : null,
         deleted: false,
         updatedAt: new Date().toISOString(),
       };
