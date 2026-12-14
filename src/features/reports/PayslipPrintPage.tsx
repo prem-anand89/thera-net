@@ -52,9 +52,15 @@ export function PayslipPrintPage() {
     <div className="min-h-screen bg-[var(--paper)] print:bg-[var(--surface)]">
       <style>{`@page { size: A4 portrait; margin: 10mm; } @media print { .payslip + .payslip { break-before: page; } }`}</style>
       <div className={`no-print mx-auto flex max-w-3xl flex-wrap items-center gap-2 ${PRINT_TOOLBAR_SAFE}`}>
-        <Link to="/insights" search={{ tab: 'payouts' }} className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}>
-          ← Back
-        </Link>
+        {therapistId ? (
+          <Link to="/insights/payslip-print" search={{ year, month }} className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}>
+            ← All payslips
+          </Link>
+        ) : (
+          <Link to="/insights" search={{ tab: 'payouts' }} className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}>
+            ← Back
+          </Link>
+        )}
         <button type="button" className={`${btnPrimary} ml-auto`} disabled={picking || slips.length === 0} onClick={() => window.print()}>
           Print / Save PDF
         </button>

@@ -105,7 +105,7 @@ describe('TherapistEarningsCard', () => {
     expect(screen.queryByText('Fixed pay (monthly salary)')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Asha expand' }));
     expect(await screen.findByText('Fixed pay (monthly salary)')).toBeInTheDocument();
-    expect(screen.getByText(/Package sessions run by colleagues/)).toBeInTheDocument();
+    expect(screen.getByText(/Package visits seen by colleagues/)).toBeInTheDocument();
     expect(screen.getAllByText(/^−/, { selector: 'span.font-num' })).toHaveLength(2); // the package line and the deduction
     expect(screen.getByText(/Still to pay/)).toBeInTheDocument();
     expect(screen.getByText(/Advance recovery — Advance/)).toBeInTheDocument();

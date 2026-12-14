@@ -152,8 +152,8 @@ export const remotePayMonths: PayMonthRepo = {
   async myPayslips(clinicId) {
     const { data, error } = await client().rpc('list_my_payslips', { p_clinic: clinicId });
     if (error) fail(error);
-    type Raw = { year: number; month: number; status: PayslipStatus; decline_note: string | null };
-    return ((data ?? []) as Raw[]).map((r): MyPayslipMonth => ({ year: r.year, month: r.month, status: r.status, declineNote: r.decline_note }));
+    type Raw = { year: number; month: number; status: PayslipStatus; decline_note: string | null; revised_at?: string | null };
+    return ((data ?? []) as Raw[]).map((r): MyPayslipMonth => ({ year: r.year, month: r.month, status: r.status, declineNote: r.decline_note, revisedAt: r.revised_at ?? null }));
   },
   async requestPayslip(clinicId, year, month) {
     const { error } = await client().rpc('request_payslip', { p_clinic: clinicId, p_year: year, p_month: month });

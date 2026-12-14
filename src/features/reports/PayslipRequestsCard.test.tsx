@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a> }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 let pending: unknown[] = [];
 const decide = vi.fn(async (_id: string, _issue: boolean, _note?: string) => { pending = []; });
@@ -24,6 +25,7 @@ describe('PayslipRequestsCard', () => {
     pending = [req];
     render(<PayslipRequestsCard />);
     expect(await screen.findByText(/May 2026/)).toBeInTheDocument();
+    expect(screen.getByText('Preview')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Issue' }));
     await waitFor(() => expect(decide).toHaveBeenCalledWith('r1', true, undefined));
     await waitFor(() => expect(screen.queryByTestId('payslip-requests')).not.toBeInTheDocument());

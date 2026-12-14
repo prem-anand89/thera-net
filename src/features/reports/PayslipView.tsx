@@ -68,7 +68,8 @@ export function Payslip({
           )}
           {row.visits !== null && (
             <p className="text-xs text-[var(--muted)]">
-              {Math.round(row.visits * 100) / 100} visit{row.visits === 1 ? '' : 's'}
+              {Number.isInteger(row.visits) ? row.visits : row.visits.toFixed(1)} visit{row.visits === 1 ? '' : 's'}
+              {!Number.isInteger(row.visits) ? ' (shared sessions count in part)' : ''}
               {row.netRevenuePaise ? ` · ${formatAmount(row.netRevenuePaise as Paise)} net revenue` : ''}
             </p>
           )}

@@ -91,6 +91,7 @@ export function MyPayPage() {
                     <p className="text-xs text-[var(--muted)]">
                       {STATUS_TEXT[m.status]}
                       {m.status === 'declined' && m.declineNote ? `: ${m.declineNote}` : ''}
+                      {m.status === 'issued' && m.revisedAt ? ` · revised ${formatDateDMY(m.revisedAt.slice(0, 10))}` : ''}
                     </p>
                   </div>
                   {(m.status === 'none' || m.status === 'declined') && (

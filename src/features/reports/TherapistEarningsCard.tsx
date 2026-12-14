@@ -47,7 +47,8 @@ export function earningsLineText(l: EarningsLine): string {
   if (l.kind === 'salary') return 'Fixed pay (monthly salary)';
   if (l.kind === 'percent') return `${place}: ${l.pct}% of ${BASIS_LABEL[l.basis!]} (${signed(l.basePaise!)})`;
   if (l.kind === 'package_adjustment') {
-    return `${place}: ${l.basePaise! < 0 ? 'Package sessions run by colleagues' : 'Package sessions taken over from colleagues'} (${l.pct}% of ${signed(l.basePaise!)})`;
+    const what = l.basePaise! < 0 ? 'Package visits seen by colleagues' : "Package visits you saw for colleagues' patients";
+    return `${place}: ${what}${l.pct === 100 ? '' : ` (${l.pct}% of ${signed(l.basePaise!)})`}`;
   }
   const n = Math.round(l.count! * 100) / 100;
   const extras = [
@@ -224,8 +225,6 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                 earningsPaise: grossEarningsPaise,
                 deductionsPaise: r.deductionsPaise,
                 netPayPaise: r.totalPaise,
-                paidPaise: r.paidPaise,
-                duePaise: r.duePaise,
               })
             : null;
           const chip = !r.hasRule ? 'No plan' : r.duePaise <= 0 && r.paidPaise > 0 ? 'Paid' : r.paidPaise > 0 ? 'Part paid' : !ended && !locked ? 'Running' : r.totalPaise > 0 ? 'To pay' : '—';

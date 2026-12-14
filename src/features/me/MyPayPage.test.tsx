@@ -32,7 +32,7 @@ afterEach(cleanup);
 
 describe('MyPayPage', () => {
   it('shows each locked month as a payslip, newest first, with the payment made', async () => {
-    months = [{ year: 2026, month: 6, status: 'issued', declineNote: null }, { year: 2026, month: 5, status: 'issued', declineNote: null }];
+    months = [{ year: 2026, month: 6, status: 'issued', declineNote: null, revisedAt: '2026-07-04T10:00:00Z' }, { year: 2026, month: 5, status: 'issued', declineNote: null, revisedAt: null }];
     result = async () => [
       { year: 2026, month: 6, planText: 'Salary', row: row(3000000), payments: [{ id: 'p1', amountPaise: 3000000, paidDate: '2026-07-02', method: 'bank', reference: 'UTR9' }] },
       { year: 2026, month: 5, planText: 'Salary', row: row(2000000), payments: [] },
@@ -40,6 +40,7 @@ describe('MyPayPage', () => {
     render(<MyPayPage />);
     expect(await screen.findByText(/UTR9/)).toBeInTheDocument();
     expect(screen.getAllByText('Payslip')).toHaveLength(2);
+    expect(screen.getByText(/revised 04\/07\/26/)).toBeInTheDocument();
     expect(screen.getByText('Paid in full')).toBeInTheDocument();
     expect(screen.getByText('Balance to pay')).toBeInTheDocument();
   });

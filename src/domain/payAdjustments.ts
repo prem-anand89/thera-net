@@ -109,6 +109,8 @@ export interface MyPayslipMonth {
   month: number;
   status: PayslipStatus;
   declineNote: string | null;
+  /** When the month was locked again after the slip was issued (its figures may have changed); else null. */
+  revisedAt: string | null;
 }
 
 /** A pending request in the admin's inbox (`list_payslip_requests`). */

@@ -164,7 +164,7 @@ describe('TherapistComparisonTable idle people and shift-hour prompts', () => {
 describe('TherapistComparisonTable on a phone', () => {
   it('draws one card per therapist, with a sort picker, and selects on tap', async () => {
     vi.resetModules();
-    vi.doMock('@/features/schedule/useIsPhone', () => ({ useIsPhone: () => true }));
+    vi.doMock('@/components/useMediaQuery', () => ({ useMediaQuery: () => true }));
     const { TherapistComparisonTable: Phone } = await import('./TherapistComparisonTable');
     const onSelect = vi.fn();
     render(<Phone rows={[row({ therapistName: 'Priya', utilisation: 0.72, workedMinutes: 180, availableMinutes: 240 })]} onSelectTherapist={onSelect} />);
@@ -173,6 +173,6 @@ describe('TherapistComparisonTable on a phone', () => {
     expect(screen.getByText('72%')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Priya/ }));
     expect(onSelect).toHaveBeenCalledWith('Priya');
-    vi.doUnmock('@/features/schedule/useIsPhone');
+    vi.doUnmock('@/components/useMediaQuery');
   });
 });

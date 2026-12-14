@@ -135,8 +135,6 @@ describe('buildPayslipWhatsAppUrl', () => {
     earningsPaise: 3009000 as Paise,
     deductionsPaise: 5000 as Paise,
     netPayPaise: 3004000 as Paise,
-    paidPaise: 1000000 as Paise,
-    duePaise: 2004000 as Paise,
   };
 
   it('builds a targeted wa.me URL with normalized country code when phone is valid', () => {
@@ -157,10 +155,8 @@ describe('buildPayslipWhatsAppUrl', () => {
     expect(buildPayslipWhatsAppUrl({ ...base, phone: '+91' })).toBeNull();
   });
 
-  it('notes overpayment when duePaise is negative', () => {
-    const url = buildPayslipWhatsAppUrl({ ...base, phone: '9876543210', duePaise: -50000 as Paise });
-    expect(url).not.toBeNull();
-    const decoded = decodeURIComponent(url!.split('?text=')[1]);
-    expect(decoded).toContain('Overpaid by ₹500');
+  it('says nothing about payment, like the payslip itself', () => {
+    const decoded = decodeURIComponent(buildPayslipWhatsAppUrl({ ...base, phone: '9876543210' })!.split('?text=')[1]);
+    expect(decoded).not.toMatch(/Paid|Balance|Overpaid/);
   });
 });

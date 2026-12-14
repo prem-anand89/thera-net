@@ -1,7 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { formatAmount, type Paise } from '@/domain/money';
 import { th, thNum, td, tdNum } from '@/components/ui';
-import { useIsPhone } from '@/features/schedule/useIsPhone';
+import { useMediaQuery } from '@/components/useMediaQuery';
+
+/** Below the `tab:` breakpoint (46.5rem): the phone card layout. */
+const PHONE_QUERY = '(max-width: 46.49rem)';
 import {
   columnLeaders,
   metricValue,
@@ -100,7 +103,7 @@ export function TherapistComparisonTable({
   /** 'auto' shows one card per therapist on a phone; 'table' always draws the table (the printed review). */
   layout?: 'auto' | 'table';
 }) {
-  const phone = useIsPhone() && layout === 'auto';
+  const phone = useMediaQuery(PHONE_QUERY) && layout === 'auto';
   const [showIdle, setShowIdle] = useState(false);
   const showUtilisation = rows.some((r) => r.utilisation !== undefined);
   const hasAnyActiveDays = rows.some((r) => (r.activeDays ?? 0) > 0);
