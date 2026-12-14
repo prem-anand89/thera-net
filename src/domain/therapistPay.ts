@@ -134,9 +134,12 @@ export function componentText(c: PayComponent): string {
 export function ruleText(rule: TherapistPayRule, places: PayPlace[]): string {
   const parts: string[] = [];
   if (rule.monthlySalaryPaise && rule.monthlySalaryPaise > 0) parts.push(`${formatAmount(rule.monthlySalaryPaise)} fixed pay`);
-  for (const p of places) {
-    const c = rule.components[p] ?? DEFAULT_COMPONENT;
-    if (c.kind !== 'covered') parts.push(`${componentText(c)} at ${DEPARTMENT_LABELS[p]}`);
+  const variable = places.map((p) => ({ p, c: rule.components[p] ?? DEFAULT_COMPONENT })).filter((x) => x.c.kind !== 'covered');
+  // The same pay at every place reads as one phrase, not "… at OP + … at Home + … at Ward".
+  if (variable.length > 0 && variable.length === places.length && variable.every((x) => componentText(x.c) === componentText(variable[0].c))) {
+    parts.push(componentText(variable[0].c));
+  } else {
+    for (const x of variable) parts.push(`${componentText(x.c)} at ${DEPARTMENT_LABELS[x.p]}`);
   }
   return parts.length ? parts.join(' + ') : 'No pay';
 }

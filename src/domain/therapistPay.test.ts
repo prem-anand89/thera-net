@@ -3,6 +3,7 @@ import {
   buildPayslipWhatsAppUrl,
   pendingStatutoryAdjustments,
   ruleInForce,
+  ruleText,
   therapistEarnings,
   type TherapistPayRule,
 } from './therapistPay';
@@ -20,6 +21,20 @@ const visit = (o: Partial<Visit>): Visit =>
     clinicSharePaise: 80000, postTaxPaise: 72000, deleted: false, ...o }) as unknown as Visit;
 const input = (visits: Visit[], packageGroups = new Map<string, Visit[]>()): PayBaseInput =>
   ({ visits, packageGroups, items: new Map(), credits: new Map(), from: '2026-05-01', to: '2026-05-31' });
+
+describe('ruleText', () => {
+  const pct = (n: number) => ({ kind: 'percent' as const, basis: 'clinic_share' as const, pct: n });
+  it('says the same pay at every place once, not once per place', () => {
+    const r = rule({ monthlySalaryPaise: 2500000 as Paise, components: { clinic: pct(40), home: pct(40), ward: pct(40) } });
+    expect(ruleText(r, ['clinic', 'home', 'ward'])).toBe('₹25,000 fixed pay + 40% of net revenue');
+  });
+  it('names the place when the pay differs by place or only some places pay', () => {
+    const r = rule({ components: { clinic: { kind: 'covered' }, home: pct(35), ward: { kind: 'covered' } } });
+    expect(ruleText(r, ['clinic', 'home', 'ward'])).toBe('35% of net revenue at Home');
+    const r2 = rule({ components: { clinic: pct(30), home: pct(40), ward: pct(40) } });
+    expect(ruleText(r2, ['clinic', 'home', 'ward'])).toBe('30% of net revenue at OP + 40% of net revenue at Home + 40% of net revenue at IP');
+  });
+});
 
 describe('ruleInForce', () => {
   it('takes the latest rule that started on or before the month', () => {

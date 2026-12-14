@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
-import { formatAmount, type Paise } from '@/domain/money';
+import { currencySymbol, formatAmount, type Paise } from '@/domain/money';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 import { monthName } from '@/domain/fiscalYear';
-import { componentText, type PayComponent, type TherapistPayRule } from '@/domain/therapistPay';
+import { componentText, ruleText, type PayComponent, type TherapistPayRule } from '@/domain/therapistPay';
 import type { PayPlace } from '@/domain/payBase';
 import { therapistPayService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -22,6 +22,16 @@ function addMonth(ym: string): string {
 }
 const monthWords = (ym: string) => `${monthName(Number(ym.slice(5, 7)))} ${ym.slice(0, 4)}`;
 const sameComponent = (a: PayComponent, b: PayComponent) => JSON.stringify(a) === JSON.stringify(b);
+
+/** An amount field with the currency symbol inside it, so a bare number is never a guess. */
+function MoneyField({ valuePaise, onChange, ariaLabel }: { valuePaise: Paise | null; onChange: (v: Paise | null) => void; ariaLabel?: string }) {
+  return (
+    <div className="relative">
+      <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--muted)]">{currencySymbol()}</span>
+      <RupeeInput valuePaise={valuePaise} onChange={onChange} ariaLabel={ariaLabel} className={`font-num ${inputCls} pl-7`} />
+    </div>
+  );
+}
 
 /** A therapist's example month for the live "what this pays" line: ₹1,00,000 net revenue, 10 visits. */
 const EXAMPLE_REVENUE_PAISE = 10_000_000;
@@ -76,7 +86,7 @@ function VariableEditor({
       )}
       {comp.kind === 'per_visit' && (
         <div className="max-w-64">
-          <Field label="Fee per visit"><RupeeInput valuePaise={comp.amountPaise || null} onChange={(v) => onChange({ kind: 'per_visit', amountPaise: (v ?? 0) as Paise })} ariaLabel={`${label} amount per visit`} /></Field>
+          <Field label="Fee per visit"><MoneyField valuePaise={comp.amountPaise || null} onChange={(v) => onChange({ kind: 'per_visit', amountPaise: (v ?? 0) as Paise })} ariaLabel={`${label} amount per visit`} /></Field>
         </div>
       )}
     </div>
@@ -135,7 +145,7 @@ export function PayPlanSheet({
     } else {
       for (const p of places) if (comps[p].kind !== 'covered') parts.push(`${componentText(comps[p])} at ${DEPARTMENT_LABELS[p]}`);
     }
-    return `${name}: ${parts.length ? parts.join(' + ') : 'no pay'} from ${monthWords(from)}.`;
+    return `${parts.length ? parts.join(' + ') : 'No pay'} from ${monthWords(from)}.`;
   })();
 
   const { busy, run } = useInFlight();
@@ -196,6 +206,17 @@ export function PayPlanSheet({
     return null;
   })();
   const [showStart, setShowStart] = useState(from !== thisMonth);
+  const planSig = JSON.stringify([salary ?? 0, comps, defaultPt ?? 0, defaultTdsPct.trim(), from]);
+  const [startSig] = useState(planSig);
+  const dirty = planSig !== startSig;
+  const currentFrom = current ? current.effectiveFrom.slice(0, 7) : null;
+  const fromNote = !currentFrom
+    ? null
+    : from === currentFrom
+      ? `This updates the plan that started in ${monthWords(currentFrom)}.`
+      : from > currentFrom
+        ? `The plan from ${monthWords(currentFrom)} stays as it is until ${monthWords(from)}; this one takes over from then.`
+        : `This also changes the months from ${monthWords(from)}, before the plan that started in ${monthWords(currentFrom)}.`;
   const hasStatutory = Boolean(defaultPt) || defaultTdsPct.trim() !== '';
 
   return (
@@ -214,14 +235,21 @@ export function PayPlanSheet({
     >
       <div className="space-y-5" data-testid="pay-rule-editor">
         <div className="rounded-lg bg-[var(--teal-light)] p-3">
-          <p className="text-sm font-medium text-[var(--ink)]" data-testid="pay-plan-summary">{summary}</p>
+          {current && (
+            <p className="text-xs text-[var(--muted)]" data-testid="pay-plan-current">
+              Current plan · since {monthWords(currentFrom!)}: <span className="text-[var(--ink)]">{ruleText(current, places)}</span>
+            </p>
+          )}
+          <p className={`${current ? 'mt-1.5' : ''} text-sm font-medium text-[var(--ink)]`} data-testid="pay-plan-summary">
+            {dirty || !current ? 'New plan: ' : 'No changes yet: '}{summary}
+          </p>
           {example && <p className="mt-1 text-xs text-[var(--muted)]" data-testid="pay-plan-example">{example}</p>}
         </div>
 
         <div>
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Fixed pay</p>
           <div className="max-w-64">
-            <Field label="Monthly salary" hint="Leave blank if there is no salary."><RupeeInput valuePaise={salary} onChange={setSalary} /></Field>
+            <Field label="Monthly salary" hint="Leave blank if there is no salary."><MoneyField valuePaise={salary} onChange={setSalary} ariaLabel="Monthly salary" /></Field>
           </div>
         </div>
 
@@ -250,14 +278,15 @@ export function PayPlanSheet({
 
         <div>
           <p className="text-sm text-[var(--ink)]">
-            Starts: <strong>{monthWords(from)}</strong>{' '}
+            Applies from: <strong>{monthWords(from)}</strong>{' '}
             <button type="button" className="min-h-11 px-1 text-xs font-medium text-[var(--teal)] hover:underline" aria-expanded={showStart} onClick={() => setShowStart((v) => !v)}>
               {showStart ? 'Done' : 'Change'}
             </button>
           </p>
+          {fromNote && <p className="text-xs text-[var(--muted)]">{fromNote}</p>}
           {showStart && (
             <fieldset className="mt-1">
-              <legend className="sr-only">Starts</legend>
+              <legend className="sr-only">Applies from</legend>
               <div className="flex flex-wrap gap-2">
                 {[
                   { key: 'this', label: `This month · ${monthWords(thisMonth)}`, on: !pickOther && from === thisMonth, pick: () => { setPickOther(false); setFrom(thisMonth); } },
@@ -290,7 +319,7 @@ export function PayPlanSheet({
           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {allowPt && (
               <Field label="Professional tax (monthly)" hint="Optional fixed monthly amount.">
-                <RupeeInput valuePaise={defaultPt} onChange={setDefaultPt} ariaLabel="Professional tax (monthly)" />
+                <MoneyField valuePaise={defaultPt} onChange={setDefaultPt} ariaLabel="Professional tax (monthly)" />
               </Field>
             )}
             <Field label={tdsLabel} hint="Suggested when closing open months.">
@@ -311,11 +340,13 @@ export function PayPlanSheet({
 
         {rules.length > 0 && (
           <details className="text-xs text-[var(--muted)]">
-            <summary className="min-h-11 cursor-pointer">Earlier plans ({rules.length})</summary>
-            <ul className="mt-1 space-y-1">
-              {rules.map((r) => (
-                <li key={r.id}>
-                  From {monthWords(r.effectiveFrom.slice(0, 7))}{' '}
+            <summary className="min-h-11 cursor-pointer">Plan history ({rules.length})</summary>
+            <ul className="mt-1 space-y-1.5">
+              {[...rules].sort((x, y) => y.effectiveFrom.localeCompare(x.effectiveFrom)).map((r) => (
+                <li key={r.id} className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-[var(--ink)]">From {monthWords(r.effectiveFrom.slice(0, 7))}</span>
+                  {current?.id === r.id && <span className="rounded-full bg-[var(--teal-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--teal-strong)]">Current</span>}
+                  <span>{ruleText(r, places)}</span>
                   <button type="button" className="text-[var(--rust)] hover:underline" onClick={() => void remove(r)} disabled={busy}>Remove</button>
                 </li>
               ))}

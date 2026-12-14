@@ -144,6 +144,20 @@ describe('TherapistEarningsCard', () => {
 });
 
 describe('PayPlanSheet', () => {
+  it('shows the plan in force at the top, says "No changes yet" until something is edited, and lists it in the plan history', async () => {
+    mockRules = [
+      { id: 'r1', clinicId: 'c', therapistId: 't1', effectiveFrom: '2026-01-01', monthlySalaryPaise: 3000000, components: { clinic: { kind: 'covered' }, home: { kind: 'percent', basis: 'post_tax', pct: 40 }, ward: { kind: 'covered' } }, deleted: false, updatedAt: '' },
+    ];
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
+    expect(screen.getByTestId('pay-plan-current')).toHaveTextContent('Current plan · since January 2026');
+    expect(screen.getByTestId('pay-plan-summary')).toHaveTextContent('No changes yet');
+    fireEvent.change(screen.getByLabelText('Home percent'), { target: { value: '45' } });
+    expect(screen.getByTestId('pay-plan-summary')).toHaveTextContent('New plan: ');
+    expect(screen.getByText('Plan history (1)')).toBeInTheDocument();
+  });
+
   it('opens as a dialog right away when Pay plan is tapped, with fixed and variable pay in view', async () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
@@ -160,7 +174,7 @@ describe('PayPlanSheet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
     fireEvent.click(screen.getByRole('button', { name: 'Every place commission' }));
     fireEvent.change(screen.getByLabelText('Every place percent'), { target: { value: '30' } });
-    expect(screen.getByTestId('pay-plan-summary')).toHaveTextContent('Asha: 30% of net revenue from May 2026.');
+    expect(screen.getByTestId('pay-plan-summary')).toHaveTextContent('New plan: 30% of net revenue from May 2026.');
     expect(screen.getByTestId('pay-plan-example')).toHaveTextContent('on ₹1,00,000 net revenue this pays ₹30,000');
     fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
     await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
