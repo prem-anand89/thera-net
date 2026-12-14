@@ -57,6 +57,7 @@ import {
 } from '@/components/VisitCard';
 import { useVisitColumnPrefs } from '@/app/useVisitColumnPrefs';
 import { useSession } from '@/app/useSession';
+import { ProfileGapsCard } from './ProfileGapsCard';
 import {
   useNewFeedbackResponseCount,
   useGoogleReviewEligibleRequestIds,
@@ -1150,6 +1151,7 @@ export function WorkspacePage() {
         />
       )}
       <NotificationNudge />
+      <ProfileGapsCard />
       <header className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:space-y-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">

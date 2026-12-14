@@ -69,6 +69,11 @@ export function AccountMenu({
   const setup = useSetupProgress(clinicId);
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  useEffect(() => {
+    const onOpen = () => setAccountOpen(true);
+    window.addEventListener('theranet:open-account', onOpen);
+    return () => window.removeEventListener('theranet:open-account', onOpen);
+  }, []);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
