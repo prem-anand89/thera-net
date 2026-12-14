@@ -16,6 +16,36 @@ export type PayComponent =
   | { kind: 'percent'; basis: 'clinic_share' | 'post_tax'; pct: number }
   | { kind: 'per_visit'; amountPaise: Paise };
 
+/** One named part of the monthly salary (Basic, HRA…). Display only: the parts add up to the salary. */
+export interface FixedPart {
+  label: string;
+  amountPaise: Paise;
+}
+
+export const MAX_FIXED_PARTS = 8;
+
+/** null when the parts are fine (or absent); otherwise a plain sentence saying what is wrong. */
+export function fixedPartsProblem(parts: readonly FixedPart[] | null | undefined, salary: Paise | null): string | null {
+  if (!parts || parts.length === 0) return null;
+  if (parts.length > MAX_FIXED_PARTS) return `Use at most ${MAX_FIXED_PARTS} parts.`;
+  if (parts.some((p) => !p.label.trim())) return 'Give every part a name.';
+  if (parts.some((p) => !(p.amountPaise >= 0))) return 'A part cannot be negative.';
+  const sum = parts.reduce((n, p) => n + p.amountPaise, 0);
+  if (sum !== (salary ?? 0)) return 'The parts must add up to the monthly salary.';
+  return null;
+}
+
+/** Basic 50% · HRA 25% · Special allowance 25%, the last part taking the remainder so it always adds up. India preset only. */
+export function indiaSalarySplit(salary: Paise): FixedPart[] {
+  const basic = Math.round(salary * 0.5);
+  const hra = Math.round(salary * 0.25);
+  return [
+    { label: 'Basic', amountPaise: basic as Paise },
+    { label: 'HRA', amountPaise: hra as Paise },
+    { label: 'Special allowance', amountPaise: (salary - basic - hra) as Paise },
+  ];
+}
+
 export interface TherapistPayRule {
   id: UUID;
   clinicId: UUID;
@@ -23,6 +53,8 @@ export interface TherapistPayRule {
   /** Always the 1st of a month (YYYY-MM-01): a change applies from then, never part-way through a month. */
   effectiveFrom: string;
   monthlySalaryPaise: Paise | null;
+  /** Optional split of the salary into named parts; null = shown as one "Fixed pay" line. */
+  fixedParts?: FixedPart[] | null;
   components: Record<PayPlace, PayComponent>;
   /** Optional default monthly professional tax (paise) — India only (`isGstIndia` + `+91`). */
   defaultPtPaise?: Paise | null;
@@ -54,6 +86,8 @@ export type EarningsLineKind = 'salary' | 'percent' | 'per_visit' | 'package_adj
 
 export interface EarningsLine {
   kind: EarningsLineKind;
+  /** Salary line only: the named parts the salary was split into at the time (kept in the locked snapshot). */
+  parts?: FixedPart[];
   place?: PayPlace;
   /** Base the % was taken of (percent and adjustment lines). */
   basePaise?: Paise;
@@ -91,7 +125,7 @@ export function therapistEarnings(
   const lines: EarningsLine[] = [];
   if (!rule) return { therapistId, hasRule: false, lines, totalPaise: 0 };
   if (rule.monthlySalaryPaise && rule.monthlySalaryPaise > 0) {
-    lines.push({ kind: 'salary', amountPaise: rule.monthlySalaryPaise });
+    lines.push({ kind: 'salary', amountPaise: rule.monthlySalaryPaise, ...(rule.fixedParts?.length ? { parts: rule.fixedParts } : {}) });
   }
   for (const place of PAY_PLACES) {
     const c = rule.components[place] ?? DEFAULT_COMPONENT;

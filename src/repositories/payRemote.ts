@@ -38,6 +38,7 @@ export const remoteTherapistPayRules: TherapistPayRuleRepo = {
         ...mapped,
         defaultPtPaise: mapped.defaultPtPaise ?? null,
         defaultTdsPct: mapped.defaultTdsPct == null ? null : Number(mapped.defaultTdsPct),
+        fixedParts: Array.isArray(mapped.fixedParts) && mapped.fixedParts.length ? mapped.fixedParts : null,
       };
     });
   },
@@ -58,6 +59,7 @@ export const remoteTherapistPayRules: TherapistPayRuleRepo = {
       ...basePayload,
       defaultPtPaise: rule.defaultPtPaise ?? null,
       defaultTdsPct: rule.defaultTdsPct ?? null,
+      fixedParts: rule.fixedParts?.length ? rule.fixedParts : null,
     };
     const { error } = await client().from('therapist_pay_rules').upsert(domainToRow(fullPayload));
     if (error) {
@@ -65,7 +67,7 @@ export const remoteTherapistPayRules: TherapistPayRuleRepo = {
         error.code === '42703' ||
         error.code === 'PGRST204' ||
         Boolean(error.message?.includes('schema cache'));
-      if (missingCol && rule.defaultPtPaise == null && rule.defaultTdsPct == null) {
+      if (missingCol && rule.defaultPtPaise == null && rule.defaultTdsPct == null && !rule.fixedParts?.length) {
         const retry = await client().from('therapist_pay_rules').upsert(domainToRow(basePayload));
         if (retry.error) fail(retry.error);
         return;
@@ -189,4 +191,24 @@ export async function memberNames(clinicId: string): Promise<Map<string, string>
     /* the banner then says "an admin" */
   }
   return out;
+}
+
+/** The annual CTC a person was offered (admin-only, server-only record; never calculated with). */
+export async function getOfferedCtc(therapistId: string): Promise<Paise | null> {
+  const { data, error } = await client().from('team_offer_records').select('annual_ctc_paise').eq('therapist_id', therapistId).maybeSingle();
+  if (error) fail(error);
+  return data ? (Number(data.annual_ctc_paise) as Paise) : null;
+}
+
+/** Saves the offered CTC; null or 0 removes the record. */
+export async function saveOfferedCtc(clinicId: string, therapistId: string, annualPaise: Paise | null): Promise<void> {
+  if (!annualPaise || annualPaise <= 0) {
+    const { error } = await client().from('team_offer_records').delete().eq('therapist_id', therapistId);
+    if (error) fail(error);
+    return;
+  }
+  const { error } = await client()
+    .from('team_offer_records')
+    .upsert({ clinic_id: clinicId, therapist_id: therapistId, annual_ctc_paise: annualPaise }, { onConflict: 'therapist_id' });
+  if (error) fail(error);
 }

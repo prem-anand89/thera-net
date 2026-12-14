@@ -3,10 +3,12 @@ import type { Paise } from '@/domain/money';
 import { deliveredVisitCounts, payBaseByTherapistAndPlace } from '@/domain/payBase';
 import { payTotals, type AdjustmentLine, type LockLineInput, type MyPayMonth, type PayAdjustment, type PayAdjustmentKind, type PayMonthLine, type PayMonthStatus } from '@/domain/payAdjustments';
 import {
+  fixedPartsProblem,
   isMonthStart,
   ruleText,
   ruleInForce,
   therapistEarnings,
+  type FixedPart,
   type PayComponent,
   type TherapistEarnings,
   type TherapistPayRule,
@@ -20,6 +22,7 @@ export interface RuleInput {
   therapistId: UUID;
   effectiveFrom: string;
   monthlySalaryPaise: Paise | null;
+  fixedParts?: FixedPart[] | null;
   components: TherapistPayRule['components'];
   defaultPtPaise?: Paise | null;
   defaultTdsPct?: number | null;
@@ -70,6 +73,8 @@ export function createTherapistPayService(repos: Repos) {
     async saveRule(input: RuleInput): Promise<TherapistPayRule> {
       if (!isMonthStart(input.effectiveFrom)) throw new Error('A pay rule starts on the 1st of a month.');
       if (input.monthlySalaryPaise !== null && input.monthlySalaryPaise < 0) throw new Error('The salary cannot be negative.');
+      const partsProblem = fixedPartsProblem(input.fixedParts, input.monthlySalaryPaise);
+      if (partsProblem) throw new Error(partsProblem);
       if (input.defaultPtPaise != null && input.defaultPtPaise < 0) throw new Error('Professional tax cannot be negative.');
       if (input.defaultTdsPct != null && (!Number.isFinite(input.defaultTdsPct) || input.defaultTdsPct < 0 || input.defaultTdsPct > 100)) {
         throw new Error('Tax withheld percentage must be between 0 and 100.');
@@ -87,6 +92,7 @@ export function createTherapistPayService(repos: Repos) {
         therapistId: input.therapistId,
         effectiveFrom: input.effectiveFrom,
         monthlySalaryPaise: input.monthlySalaryPaise,
+        fixedParts: input.fixedParts?.length ? input.fixedParts : null,
         components: input.components,
         defaultPtPaise: input.defaultPtPaise && input.defaultPtPaise > 0 ? input.defaultPtPaise : null,
         defaultTdsPct: input.defaultTdsPct && input.defaultTdsPct > 0 ? input.defaultTdsPct : null,

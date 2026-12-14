@@ -9,6 +9,8 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('@/repositories/payRemote', () => ({
   memberNames: async () => new Map([['u1', 'Prem']]),
+  getOfferedCtc: async () => null,
+  saveOfferedCtc: async () => undefined,
 }));
 const mockSyncSnapshot = { online: true, pending: 0, lastSuccessAt: Date.now() };
 vi.mock('@/sync/status', () => ({

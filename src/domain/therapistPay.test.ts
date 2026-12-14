@@ -160,3 +160,24 @@ describe('buildPayslipWhatsAppUrl', () => {
     expect(decoded).not.toMatch(/Paid|Balance|Overpaid/);
   });
 });
+
+import { fixedPartsProblem, indiaSalarySplit, therapistEarnings as earningsFor } from './therapistPay';
+describe('salary parts', () => {
+  it('india preset always adds up', () => {
+    for (const s of [3000000, 3333333, 100001]) {
+      expect(indiaSalarySplit(s as never).reduce((n, p) => n + p.amountPaise, 0)).toBe(s);
+    }
+    expect(indiaSalarySplit(3000000 as never).map((p) => p.amountPaise)).toEqual([1500000, 750000, 750000]);
+  });
+  it('refuses parts that do not add up, blank names, or none', () => {
+    expect(fixedPartsProblem([{ label: 'A', amountPaise: 1 as never }], 2 as never)).toMatch(/add up/);
+    expect(fixedPartsProblem([{ label: ' ', amountPaise: 2 as never }], 2 as never)).toMatch(/name/);
+    expect(fixedPartsProblem(null, 2 as never)).toBeNull();
+    expect(fixedPartsProblem([{ label: 'A', amountPaise: 2 as never }], 2 as never)).toBeNull();
+  });
+  it('carries the parts on the salary earnings line', () => {
+    const rule = { id: 'r', clinicId: 'c', therapistId: 't', effectiveFrom: '2027-01-01', monthlySalaryPaise: 200, fixedParts: [{ label: 'Basic', amountPaise: 200 }], components: {}, deleted: false, updatedAt: '' } as never;
+    const e = earningsFor('t', rule, undefined, undefined);
+    expect(e.lines[0]).toMatchObject({ kind: 'salary', amountPaise: 200, parts: [{ label: 'Basic', amountPaise: 200 }] });
+  });
+});

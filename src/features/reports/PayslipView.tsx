@@ -90,12 +90,21 @@ export function Payslip({
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Earnings</h3>
           <table className="w-full text-sm">
             <tbody>
-              {row.lines.map((l, i) => (
-                <tr key={i} className="border-b border-[var(--border)]">
-                  <td className="py-1.5 pr-2">{earningsLineText(l)}</td>
-                  <td className="font-num py-1.5 text-right">{signed(l.amountPaise)}</td>
-                </tr>
-              ))}
+              {row.lines.flatMap((l, i) =>
+                l.kind === 'salary' && l.parts?.length
+                  ? l.parts.map((p, j) => (
+                      <tr key={`${i}-${j}`} className="border-b border-[var(--border)]">
+                        <td className="py-1.5 pr-2">{p.label}</td>
+                        <td className="font-num py-1.5 text-right">{signed(p.amountPaise)}</td>
+                      </tr>
+                    ))
+                  : [
+                      <tr key={i} className="border-b border-[var(--border)]">
+                        <td className="py-1.5 pr-2">{earningsLineText(l)}</td>
+                        <td className="font-num py-1.5 text-right">{signed(l.amountPaise)}</td>
+                      </tr>,
+                    ]
+              )}
               {earnedAdjustments.map((a, i) => adjustmentRow(a, false, i))}
               {row.lines.length === 0 && earnedAdjustments.length === 0 && (
                 <tr><td className="py-1.5 text-[var(--muted)]" colSpan={2}>Nothing earned this month</td></tr>
@@ -105,6 +114,14 @@ export function Payslip({
               <tr><td className="py-1.5 font-semibold">Total earnings</td><td className="font-num py-1.5 text-right font-semibold">{signed(earnings)}</td></tr>
             </tfoot>
           </table>
+          {row.lines.some((l) => l.kind === 'salary' && l.parts?.length) && (
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              {row.lines
+                .filter((l) => l.kind === 'salary' && l.parts?.length)
+                .map((l) => `${l.parts!.map((p) => p.label).join(', ')} together are the ${formatAmount(l.amountPaise)} fixed pay.`)
+                .join(' ')}
+            </p>
+          )}
         </div>
         <div>
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Deductions</h3>

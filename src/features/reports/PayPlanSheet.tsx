@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { currencySymbol, formatAmount, type Paise } from '@/domain/money';
 import { clinicDepartments, DEPARTMENT_LABELS } from '@/domain/departments';
 import { monthName } from '@/domain/fiscalYear';
-import { componentText, ruleText, type PayComponent, type TherapistPayRule } from '@/domain/therapistPay';
+import { componentText, fixedPartsProblem, indiaSalarySplit, ruleText, type PayComponent, type TherapistPayRule } from '@/domain/therapistPay';
+import { getOfferedCtc, saveOfferedCtc } from '@/repositories/payRemote';
 import type { PayPlace } from '@/domain/payBase';
 import { therapistPayService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -109,6 +110,20 @@ export function PayPlanSheet({
   // Starts at the month on screen, never at the current rule's start: saving there would rewrite every month since.
   const [from, setFrom] = useState(defaultFrom.slice(0, 7));
   const [salary, setSalary] = useState<Paise | null>(current?.monthlySalaryPaise ?? null);
+  // The optional split of the salary: null = no split; each part's amount is null while being typed.
+  const [parts, setParts] = useState<{ label: string; amount: Paise | null }[] | null>(
+    current?.fixedParts?.length ? current.fixedParts.map((p) => ({ label: p.label, amount: p.amountPaise })) : null
+  );
+  const [ctc, setCtc] = useState<Paise | null>(null);
+  const [ctcStart, setCtcStart] = useState<Paise | null>(null);
+  useEffect(() => {
+    let live = true;
+    getOfferedCtc(therapistId).then((v) => { if (live) { setCtc(v); setCtcStart(v); } }, () => undefined);
+    return () => { live = false; };
+  }, [therapistId]);
+  const partsSum = (parts ?? []).reduce((n, p) => n + (p.amount ?? 0), 0);
+  const partsList = (parts ?? []).map((p) => ({ label: p.label, amountPaise: (p.amount ?? 0) as Paise }));
+  const partsProblem = parts ? fixedPartsProblem(partsList, salary && salary > 0 ? salary : null) : null;
   const [defaultPt, setDefaultPt] = useState<Paise | null>(current?.defaultPtPaise ?? null);
   const [defaultTdsPct, setDefaultTdsPct] = useState<string>(
     current?.defaultTdsPct != null && current.defaultTdsPct > 0 ? String(current.defaultTdsPct) : ''
@@ -162,6 +177,7 @@ export function PayPlanSheet({
       });
       if (!ok) return;
     }
+    if (partsProblem) { setError(partsProblem); return; }
     try {
       const parsedTds = defaultTdsPct.trim() === '' ? null : Number(defaultTdsPct);
       await therapistPayService.saveRule({
@@ -169,10 +185,12 @@ export function PayPlanSheet({
         therapistId,
         effectiveFrom: `${from}-01`,
         monthlySalaryPaise: salary && salary > 0 ? salary : null,
+        fixedParts: parts && salary && salary > 0 ? partsList : null,
         components: comps,
         defaultPtPaise: allowPt && defaultPt && defaultPt > 0 ? defaultPt : null,
         defaultTdsPct: parsedTds === 0 ? null : parsedTds,
       });
+      if (ctc !== ctcStart) await saveOfferedCtc(clinicId, therapistId, ctc);
       onSaved();
       onDone();
     } catch (e) {
@@ -206,7 +224,7 @@ export function PayPlanSheet({
     return null;
   })();
   const [showStart, setShowStart] = useState(from !== thisMonth);
-  const planSig = JSON.stringify([salary ?? 0, comps, defaultPt ?? 0, defaultTdsPct.trim(), from]);
+  const planSig = JSON.stringify([salary ?? 0, parts, ctc === ctcStart ? 0 : (ctc ?? -1), comps, defaultPt ?? 0, defaultTdsPct.trim(), from]);
   const [startSig] = useState(planSig);
   const dirty = planSig !== startSig;
   const currentFrom = current ? current.effectiveFrom.slice(0, 7) : null;
@@ -250,6 +268,43 @@ export function PayPlanSheet({
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Fixed pay</p>
           <div className="max-w-64">
             <Field label="Monthly salary" hint="Leave blank if there is no salary."><MoneyField valuePaise={salary} onChange={setSalary} ariaLabel="Monthly salary" /></Field>
+          </div>
+          {salary && salary > 0 ? (
+            parts === null ? (
+              <button type="button" className="mt-1 min-h-11 px-1 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setParts(clinicCountryCode(clinic) === '+91' ? indiaSalarySplit(salary).map((p) => ({ label: p.label, amount: p.amountPaise })) : [{ label: '', amount: null }])}>
+                Split the salary into parts (optional)
+              </button>
+            ) : (
+              <div className="mt-2 space-y-2 rounded-xl border border-[var(--border)] p-3" data-testid="salary-split">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-sm font-semibold text-[var(--ink)]">Split the salary</p>
+                  <button type="button" className="min-h-11 px-1 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => setParts(null)}>Remove split</button>
+                </div>
+                <p className="text-xs text-[var(--muted)]">Shows on the payslip as separate earnings lines. The parts must add up to the monthly salary. It changes no figures.</p>
+                {parts.map((p, i) => (
+                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_9rem_2.75rem] items-center gap-2">
+                    <input className={inputCls} aria-label={`Part ${i + 1} name`} placeholder="Name" value={p.label} onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
+                    <MoneyField valuePaise={p.amount} onChange={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} ariaLabel={`Part ${i + 1} amount`} />
+                    <button type="button" aria-label={`Remove part ${i + 1}`} className="min-h-11 text-lg text-[var(--muted)]" onClick={() => setParts(parts.length > 1 ? parts.filter((_, j) => j !== i) : null)}>×</button>
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {parts.length < 8 && (
+                    <button type="button" className="min-h-11 rounded-full border border-[var(--teal)] px-3 text-sm font-medium text-[var(--teal)]" onClick={() => setParts([...parts, { label: '', amount: null }])}>+ Add a part</button>
+                  )}
+                  <p className={`text-sm font-semibold ${partsSum === salary ? 'text-[var(--moss-strong)]' : 'text-[var(--amber-strong)]'}`} data-testid="split-total">
+                    {partsSum === salary ? `Adds up to ${formatAmount(salary)} ✓` : `Adds up to ${formatAmount(partsSum as Paise)} of ${formatAmount(salary)}`}
+                  </p>
+                </div>
+              </div>
+            )
+          ) : null}
+        </div>
+
+        <div>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">For your records</p>
+          <div className="max-w-64">
+            <Field label="Annual CTC as offered (optional)" hint="What you told them when they joined. Admins only; never worked out or put on a payslip."><MoneyField valuePaise={ctc} onChange={setCtc} ariaLabel="Annual CTC as offered" /></Field>
           </div>
         </div>
 
