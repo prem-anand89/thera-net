@@ -11,7 +11,7 @@ import { askConfirm } from '@/lib/notify';
 import { clinicCountryCode, clinicToday, isGstIndia } from '@/domain/clinicRegion';
 import { splitRatesFor } from '@/domain/split';
 import { useInFlight } from './useInFlight';
-import { btnPrimary, btnSecondary, ErrorNote, Field, inputCls, RupeeInput } from '@/components/ui';
+import { btnPrimary, btnSecondary, Field, inputCls, RupeeInput, SheetDialog } from '@/components/ui';
 
 const blankComponent = (): PayComponent => ({ kind: 'covered' });
 /** "2026-12" -> "2027-01". */
@@ -23,10 +23,71 @@ function addMonth(ym: string): string {
 const monthWords = (ym: string) => `${monthName(Number(ym.slice(5, 7)))} ${ym.slice(0, 4)}`;
 const sameComponent = (a: PayComponent, b: PayComponent) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A therapist's example month for the live "what this pays" line: ₹1,00,000 net revenue, 10 visits. */
+const EXAMPLE_REVENUE_PAISE = 10_000_000;
+const EXAMPLE_VISITS = 10;
+
 /**
- * The pay plan sheet: start month, fixed pay, then variable pay by place. Places are collapsed rows (only the one
- * being edited opens), "Same for every place" sets them all at once, and the footer stays in view with a plain
- * sentence of what will be saved.
+ * Variable pay for one place (or for every place): None / Commission / Fee per visit as one tap, then only the field
+ * that choice needs.
+ */
+function VariableEditor({
+  label, comp, onChange, taxed, taxWord,
+}: {
+  label: string; comp: PayComponent; onChange: (c: PayComponent) => void; taxed: boolean; taxWord: string;
+}) {
+  const choices: Array<{ kind: PayComponent['kind']; text: string }> = [
+    { kind: 'covered', text: 'None' },
+    { kind: 'percent', text: 'Commission' },
+    { kind: 'per_visit', text: 'Fee per visit' },
+  ];
+  const pick = (kind: PayComponent['kind']) =>
+    onChange(kind === 'percent' ? { kind: 'percent', basis: 'clinic_share', pct: 0 } : kind === 'per_visit' ? { kind: 'per_visit', amountPaise: 0 as Paise } : blankComponent());
+  return (
+    <div className="space-y-2">
+      <div role="group" aria-label={`${label} variable pay`} className="flex flex-wrap gap-2">
+        {choices.map((c) => (
+          <button
+            key={c.kind}
+            type="button"
+            aria-pressed={comp.kind === c.kind}
+            aria-label={`${label} ${c.text.toLowerCase()}`}
+            onClick={() => comp.kind !== c.kind && pick(c.kind)}
+            className={`min-h-11 flex-1 rounded-md border px-3 text-sm ${comp.kind === c.kind ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--ink)]' : 'border-[var(--border)] text-[var(--ink)]'}`}
+          >
+            {c.text}
+          </button>
+        ))}
+      </div>
+      {comp.kind === 'percent' && (
+        <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2">
+          <Field label="Commission %">
+            <input type="number" inputMode="decimal" min={0} max={100} step="0.5" className={inputCls} aria-label={`${label} percent`} value={comp.pct || ''} onChange={(e) => onChange({ ...comp, pct: Number(e.target.value) })} placeholder="e.g. 40" />
+          </Field>
+          {taxed ? (
+            <select className={inputCls} aria-label={`${label} basis`} value={comp.basis} onChange={(e) => onChange({ ...comp, basis: e.target.value as 'clinic_share' | 'post_tax' })}>
+              <option value="clinic_share">of net revenue</option>
+              <option value="post_tax">of net revenue after {taxWord}</option>
+            </select>
+          ) : (
+            <span className="pb-2 text-sm text-[var(--muted)]">of net revenue</span>
+          )}
+        </div>
+      )}
+      {comp.kind === 'per_visit' && (
+        <div className="max-w-64">
+          <Field label="Fee per visit"><RupeeInput valuePaise={comp.amountPaise || null} onChange={(v) => onChange({ kind: 'per_visit', amountPaise: (v ?? 0) as Paise })} ariaLabel={`${label} amount per visit`} /></Field>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The pay plan, as a sheet that opens at once (a bottom sheet on phones, a dialog from `sm:` up), so a tap on
+ * "Pay plan" is never answered by something off-screen. Fixed pay and variable pay sit together: a salary field, then
+ * None / Commission / Fee per visit with just the field that choice needs. Different rates per place, the start month,
+ * statutory deductions and earlier plans stay one small step away. The sentence of what will be saved is always on top.
  */
 export function PayPlanSheet({
   clinicId, therapistId, name, rules, current, defaultFrom, onDone, onSaved,
@@ -48,7 +109,6 @@ export function PayPlanSheet({
     ward: current?.components.ward ?? blankComponent(),
   });
   const [same, setSame] = useState(places.every((p) => sameComponent(comps[p], comps[places[0]])));
-  const [openPlace, setOpenPlace] = useState<PayPlace | null>(null);
   const [error, setError] = useState<string | null>(null);
   const set = (p: PayPlace, c: PayComponent) => setComps(same ? { clinic: c, home: c, ward: c } : { ...comps, [p]: c });
 
@@ -61,12 +121,9 @@ export function PayPlanSheet({
   const allowPt = india && clinicCountryCode(clinic) === '+91';
   const taxWord = india ? 'TDS' : 'tax';
   const tdsLabel = india ? 'TDS %' : 'Tax withheld %';
-  const rows: Array<{ key: string; place: PayPlace; label: string }> =
-    same && places.length > 1 ? [{ key: 'all', place: places[0], label: 'Every place' }] : places.map((p) => ({ key: p, place: p, label: DEPARTMENT_LABELS[p] }));
 
   function turnSame(on: boolean) {
     setSame(on);
-    setOpenPlace(null);
     if (on) { const c = comps[places[0]]; setComps({ clinic: c, home: c, ward: c }); }
   }
 
@@ -123,39 +180,46 @@ export function PayPlanSheet({
     try { await therapistPayService.removeRule(r); onSaved(); } catch (e) { setError(toFriendlyMessage(e)); }
   }
 
+  const sameLabel = places.length > 1 ? 'Every place' : DEPARTMENT_LABELS[places[0]];
+  const example = (() => {
+    if (!(same || places.length === 1)) return null;
+    const c = comps[places[0]];
+    const base = salary && salary > 0 ? salary : 0;
+    if (c.kind === 'percent' && c.pct > 0) {
+      const total = base + Math.round((EXAMPLE_REVENUE_PAISE * c.pct) / 100);
+      return `Example: on ${formatAmount(EXAMPLE_REVENUE_PAISE as Paise)} net revenue this pays ${formatAmount(total as Paise)}.`;
+    }
+    if (c.kind === 'per_visit' && c.amountPaise > 0) {
+      const total = base + EXAMPLE_VISITS * c.amountPaise;
+      return `Example: ${EXAMPLE_VISITS} visits pay ${formatAmount(total as Paise)}.`;
+    }
+    return null;
+  })();
+  const [showStart, setShowStart] = useState(from !== thisMonth);
+  const hasStatutory = Boolean(defaultPt) || defaultTdsPct.trim() !== '';
+
   return (
-    <div className="rounded-md border border-[var(--border)] bg-[var(--paper)]" data-testid="pay-rule-editor">
-      <div className="space-y-4 p-3">
-        <p className="text-sm font-medium text-[var(--ink)]">Pay plan — {name}</p>
-        <fieldset>
-          <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">1 · Starts</legend>
-          <div className="flex flex-wrap gap-2">
-            {[
-              { key: 'this', label: `This month · ${monthWords(thisMonth)}`, on: !pickOther && from === thisMonth, pick: () => { setPickOther(false); setFrom(thisMonth); } },
-              { key: 'next', label: `Next month · ${monthWords(nextMonth)}`, on: !pickOther && from === nextMonth, pick: () => { setPickOther(false); setFrom(nextMonth); } },
-              { key: 'other', label: 'Another month…', on: pickOther, pick: () => setPickOther(true) },
-            ].map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                aria-pressed={o.on}
-                onClick={o.pick}
-                className={`min-h-11 rounded-md border px-3 text-sm ${o.on ? 'border-[var(--teal)] bg-[var(--teal-soft,#eaf3f2)] font-semibold text-[var(--ink)]' : 'border-[var(--border)] text-[var(--ink)]'}`}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-          {pickOther && (
-            <div className="mt-2 max-w-48">
-              <input type="month" aria-label="Effective from month" className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)} />
-            </div>
-          )}
-          <p className="mt-1 text-xs text-[var(--muted)]">Pay changes on the 1st, never part-way through a month.</p>
-        </fieldset>
+    <SheetDialog
+      open
+      title={`Pay plan — ${name}`}
+      onClose={onDone}
+      busy={busy}
+      error={error}
+      footer={
+        <>
+          <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>Save pay plan</button>
+          <button type="button" className={btnSecondary} onClick={onDone} disabled={busy}>Close</button>
+        </>
+      }
+    >
+      <div className="space-y-5" data-testid="pay-rule-editor">
+        <div className="rounded-lg bg-[var(--teal-light)] p-3">
+          <p className="text-sm font-medium text-[var(--ink)]" data-testid="pay-plan-summary">{summary}</p>
+          {example && <p className="mt-1 text-xs text-[var(--muted)]" data-testid="pay-plan-example">{example}</p>}
+        </div>
 
         <div>
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">2 · Fixed pay</p>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Fixed pay</p>
           <div className="max-w-64">
             <Field label="Monthly salary" hint="Leave blank if there is no salary."><RupeeInput valuePaise={salary} onChange={setSalary} /></Field>
           </div>
@@ -163,76 +227,67 @@ export function PayPlanSheet({
 
         <div>
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">3 · Variable pay</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Variable pay</p>
             {places.length > 1 && (
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--ink)]">
-                <input type="checkbox" role="switch" checked={same} onChange={(e) => turnSame(e.target.checked)} />
-                Same for every place
-              </label>
+              <button type="button" className="min-h-11 px-1 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => turnSame(!same)}>
+                {same ? 'Different rates per place' : 'Same rate for every place'}
+              </button>
             )}
           </div>
-          <ul className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)] bg-white">
-            {rows.map((row) => {
-              const c = comps[row.place];
-              const open = openPlace === row.place;
-              return (
-                <li key={row.key} className="p-2">
-                  <div className="flex min-h-11 items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-[var(--ink)]">{row.label}</span>
-                    <span className="flex-1 text-right text-sm text-[var(--muted)]">{componentText(c)}</span>
-                    <button
-                      type="button"
-                      className="min-h-11 px-2 text-xs font-medium text-[var(--teal)] hover:underline"
-                      aria-expanded={open}
-                      aria-label={`${open ? 'Close' : 'Edit'} ${row.label}`}
-                      onClick={() => setOpenPlace(open ? null : row.place)}
-                    >
-                      {open ? 'Done' : 'Edit'}
-                    </button>
-                  </div>
-                  {open && (
-                    <div className="mt-1 grid grid-cols-1 items-end gap-2 sm:grid-cols-3">
-                      <select
-                        className={inputCls}
-                        aria-label={`${row.label} pay`}
-                        value={c.kind}
-                        onChange={(e) =>
-                          set(row.place, e.target.value === 'percent' ? { kind: 'percent', basis: 'clinic_share', pct: 0 } : e.target.value === 'per_visit' ? { kind: 'per_visit', amountPaise: 0 as Paise } : blankComponent())
-                        }
-                      >
-                        <option value="covered">Included in fixed pay</option>
-                        <option value="percent">Commission</option>
-                        <option value="per_visit">Fee per visit</option>
-                      </select>
-                      {c.kind === 'percent' && (
-                        <>
-                          {taxed ? (
-                            <select className={inputCls} aria-label={`${row.label} basis`} value={c.basis} onChange={(e) => set(row.place, { ...c, basis: e.target.value as 'clinic_share' | 'post_tax' })}>
-                              <option value="clinic_share">% of net revenue</option>
-                              <option value="post_tax">% of net revenue after {taxWord}</option>
-                            </select>
-                          ) : (
-                            <span className="self-center text-sm text-[var(--muted)]">% of net revenue</span>
-                          )}
-                          <input type="number" min={0} max={100} step="0.5" className={inputCls} aria-label={`${row.label} percent`} value={c.pct || ''} onChange={(e) => set(row.place, { ...c, pct: Number(e.target.value) })} placeholder="%" />
-                        </>
-                      )}
-                      {c.kind === 'per_visit' && (
-                        <div className="sm:col-span-2"><RupeeInput valuePaise={c.amountPaise || null} onChange={(v) => set(row.place, { kind: 'per_visit', amountPaise: (v ?? 0) as Paise })} ariaLabel={`${row.label} amount per visit`} /></div>
-                      )}
-                    </div>
-                  )}
+          {same || places.length === 1 ? (
+            <VariableEditor label={sameLabel} comp={comps[places[0]]} onChange={(c) => set(places[0], c)} taxed={taxed} taxWord={taxWord} />
+          ) : (
+            <ul className="space-y-4">
+              {places.map((p) => (
+                <li key={p}>
+                  <p className="mb-1 text-sm font-medium text-[var(--ink)]">{DEPARTMENT_LABELS[p]}</p>
+                  <VariableEditor label={DEPARTMENT_LABELS[p]} comp={comps[p]} onChange={(c) => set(p, c)} taxed={taxed} taxWord={taxWord} />
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div>
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            4 · Statutory deductions (optional)
+          <p className="text-sm text-[var(--ink)]">
+            Starts: <strong>{monthWords(from)}</strong>{' '}
+            <button type="button" className="min-h-11 px-1 text-xs font-medium text-[var(--teal)] hover:underline" aria-expanded={showStart} onClick={() => setShowStart((v) => !v)}>
+              {showStart ? 'Done' : 'Change'}
+            </button>
           </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {showStart && (
+            <fieldset className="mt-1">
+              <legend className="sr-only">Starts</legend>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { key: 'this', label: `This month · ${monthWords(thisMonth)}`, on: !pickOther && from === thisMonth, pick: () => { setPickOther(false); setFrom(thisMonth); } },
+                  { key: 'next', label: `Next month · ${monthWords(nextMonth)}`, on: !pickOther && from === nextMonth, pick: () => { setPickOther(false); setFrom(nextMonth); } },
+                  { key: 'other', label: 'Another month…', on: pickOther, pick: () => setPickOther(true) },
+                ].map((o) => (
+                  <button
+                    key={o.key}
+                    type="button"
+                    aria-pressed={o.on}
+                    onClick={o.pick}
+                    className={`min-h-11 rounded-md border px-3 text-sm ${o.on ? 'border-[var(--teal)] bg-[var(--teal-light)] font-semibold text-[var(--ink)]' : 'border-[var(--border)] text-[var(--ink)]'}`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              {pickOther && (
+                <div className="mt-2 max-w-48">
+                  <input type="month" aria-label="Effective from month" className={inputCls} value={from} onChange={(e) => setFrom(e.target.value)} />
+                </div>
+              )}
+              <p className="mt-1 text-xs text-[var(--muted)]">Pay changes on the 1st, never part-way through a month.</p>
+            </fieldset>
+          )}
+        </div>
+
+        <details className="text-sm" open={hasStatutory}>
+          <summary className="min-h-11 cursor-pointer text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Deductions (optional)</summary>
+          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {allowPt && (
               <Field label="Professional tax (monthly)" hint="Optional fixed monthly amount.">
                 <RupeeInput valuePaise={defaultPt} onChange={setDefaultPt} ariaLabel="Professional tax (monthly)" />
@@ -252,11 +307,11 @@ export function PayPlanSheet({
               />
             </Field>
           </div>
-        </div>
+        </details>
 
         {rules.length > 0 && (
           <details className="text-xs text-[var(--muted)]">
-            <summary className="cursor-pointer">Earlier plans ({rules.length})</summary>
+            <summary className="min-h-11 cursor-pointer">Earlier plans ({rules.length})</summary>
             <ul className="mt-1 space-y-1">
               {rules.map((r) => (
                 <li key={r.id}>
@@ -267,15 +322,7 @@ export function PayPlanSheet({
             </ul>
           </details>
         )}
-        <ErrorNote message={error} />
       </div>
-      <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 rounded-b-md border-t border-[var(--border)] bg-[var(--paper)] p-3">
-        <p className="min-w-0 flex-1 text-sm text-[var(--ink)]" data-testid="pay-plan-summary">{summary}</p>
-        <div className="flex gap-2">
-          <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>Save pay plan</button>
-          <button type="button" className={btnSecondary} onClick={onDone}>Close</button>
-        </div>
-      </div>
-    </div>
+    </SheetDialog>
   );
 }

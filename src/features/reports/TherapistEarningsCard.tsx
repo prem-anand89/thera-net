@@ -280,6 +280,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                       {r.netRevenuePaise ? ` · ${formatAmount(r.netRevenuePaise as Paise)} net revenue` : ''}
                     </span>
                   )}
+                  {r.hasRule && r.planText && <span className="block text-xs text-[var(--muted)]" data-testid={`plan-text-${r.therapistId}`}>{r.planText}</span>}
                 </span>
                 <span className="flex items-center gap-2.5">
                   {r.paidPaise > 0 && r.duePaise > 0 && (
@@ -302,6 +303,11 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
                   <span className="font-num text-sm font-semibold text-[var(--ink)]">{signed(r.totalPaise)}</span>
                 </span>
               </button>
+              {!r.hasRule && !isOpen && canEditPayPlans && !isOwnManagerRow && (
+                <div className="px-3 pb-2">
+                  <button type="button" className={pillSmAccent} onClick={() => setEditing(r.therapistId)}>Set pay plan</button>
+                </div>
+              )}
               {isOpen && (
                 <div className="px-3 pb-3">
                   {!r.hasRule && <p className="text-xs text-[var(--muted)]">No pay plan for this month.</p>}
@@ -420,16 +426,15 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       </ul>
       {canEditPayPlans && (
         <div className="mt-3">
-          {editing === null || rules === undefined ? (
-            <div className="flex items-center gap-2">
-              <select className={`${inputCls} max-w-56`} aria-label="Set up a pay plan for" value="" onChange={(e) => e.target.value && setEditing(e.target.value)}>
-                <option value="">+ Set up a pay plan for…</option>
-                {(therapists ?? []).filter((t) => t.active).map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </div>
-          ) : (
+          <div className="flex items-center gap-2">
+            <select className={`${inputCls} max-w-56`} aria-label="Set up a pay plan for" value="" onChange={(e) => e.target.value && setEditing(e.target.value)}>
+              <option value="">+ Set up a pay plan for…</option>
+              {(therapists ?? []).filter((t) => t.active).map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+          {editing !== null && rules !== undefined && (
             <PayPlanSheet
               key={editing}
               clinicId={clinic.id}

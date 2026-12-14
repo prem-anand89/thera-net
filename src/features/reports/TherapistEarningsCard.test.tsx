@@ -117,9 +117,8 @@ describe('TherapistEarningsCard', () => {
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Same for every place' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Home' }));
-    fireEvent.change(screen.getByLabelText('Home pay'), { target: { value: 'percent' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Different rates per place' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Home commission' }));
     fireEvent.change(screen.getByLabelText('Home percent'), { target: { value: '35' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
     await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
@@ -145,15 +144,24 @@ describe('TherapistEarningsCard', () => {
 });
 
 describe('PayPlanSheet', () => {
+  it('opens as a dialog right away when Pay plan is tapped, with fixed and variable pay in view', async () => {
+    render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
+    expect(screen.getByRole('dialog', { name: 'Pay plan — Asha' })).toBeInTheDocument();
+    expect(screen.getByText('Monthly salary')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Every place variable pay' })).toBeInTheDocument();
+  });
+
   it('sets every place at once when the switch is on, and says it in the summary', async () => {
     saveRule.mockClear();
     render(<TherapistEarningsCard month={{ year: 2026, month: 5 }} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Asha expand' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pay plan' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Every place' }));
-    fireEvent.change(screen.getByLabelText('Every place pay'), { target: { value: 'percent' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Every place commission' }));
     fireEvent.change(screen.getByLabelText('Every place percent'), { target: { value: '30' } });
     expect(screen.getByTestId('pay-plan-summary')).toHaveTextContent('Asha: 30% of net revenue from May 2026.');
+    expect(screen.getByTestId('pay-plan-example')).toHaveTextContent('on ₹1,00,000 net revenue this pays ₹30,000');
     fireEvent.click(screen.getByRole('button', { name: 'Save pay plan' }));
     await waitFor(() => expect(saveRule).toHaveBeenCalledTimes(1));
     expect(saveRule.mock.calls[0][0]).toMatchObject({ components: { clinic: { kind: 'percent', pct: 30 }, home: { kind: 'percent', pct: 30 } } });

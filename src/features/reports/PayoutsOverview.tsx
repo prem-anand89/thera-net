@@ -91,21 +91,21 @@ export function PayoutsOverview({
   const openTherapists = todo.filter((t) => t.section === 'therapists').reduce((n, t) => n + t.amount, 0);
 
   const tile = (title: string, earned: number, paid: number, open: number) => (
-    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
-      <p className="text-sm font-semibold text-[var(--ink)]">{title}</p>
-      <dl className="mt-1 grid grid-cols-3 gap-2 text-xs text-[var(--muted)]">
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
+      <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+      <dl className="mt-3 grid grid-cols-3 gap-3 text-xs text-[var(--muted)]">
         <div><dt>Year to date</dt><dd className="font-num text-base font-semibold text-[var(--ink)]">{money(earned)}</dd></div>
         <div><dt>Paid</dt><dd className="font-num text-base font-semibold text-[var(--ink)]">{money(paid)}</dd></div>
         <div><dt>Still to pay</dt><dd className={`font-num text-base font-semibold ${open > 0 ? 'text-[var(--rust)]' : 'text-[var(--ink)]'}`}>{money(open)}</dd></div>
       </dl>
-    </div>
+    </section>
   );
 
   return (
     <div className="space-y-4">
       <ErrorNote message={data.error} />
       <div className="grid gap-3 lg:grid-cols-2">
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3 [&>section]:flex-1">
           {showPartner && tile(labels.partner, partnerDue, partnerPaid, openPartner)}
           {tile('Therapists', therapistEarned, therapistPaid, openTherapists)}
         </div>
