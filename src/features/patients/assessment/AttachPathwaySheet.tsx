@@ -149,7 +149,7 @@ function SurgeryDateField({
     onInvalid?.(Boolean(iso) && !ok);
     onChange(ok ? iso : '');
   }
-  const box = `${inputCls} text-center font-num`;
+  const box = `${inputCls} border-[var(--muted)] text-center font-num`;
   return (
     <div role="group" aria-label={label} className="flex items-center gap-2">
       <input
@@ -225,7 +225,7 @@ function Chips<T extends string>({
 }
 
 /** A labelled group of controls (not a <label>, so the first chip's name stays its own). */
-function Group({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Group({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <div>
       <p className="mb-1 text-label font-medium text-[var(--muted)]">{label}</p>
@@ -358,8 +358,9 @@ function SheetBody({
   const [procedures, setProcedures] = useState<OtherProcedure[]>(initial.procedures);
   const [surgeon, setSurgeon] = useState(initial.surgeon);
   const [phasePick, setPhasePick] = useState<PhaseNumber | null>(existing?.phase ?? null);
-  const [picking, setPicking] = useState(false);
-  const [joining, setJoining] = useState(false);
+  const [showAllPhases, setShowAllPhases] = useState(false);
+  // null = not touched: a first note long after surgery defaults to joining (the earlier phases cannot have been seen here).
+  const [joinPick, setJoinPick] = useState<boolean | null>(null);
   const [outside, setOutside] = useState<ExternalResultInput[]>([]);
 
   const nonop = kind === 'nonop';
@@ -381,7 +382,47 @@ function SheetBody({
   const ago = surgeryDate && !nonop ? when(surgeryDate, today) : null;
   // Only a new, active pathway can be a join: a planned surgery has no rehab elsewhere yet.
   const canJoin = !editing && status === 'active';
+  const joining = joinPick ?? (canJoin && autoPhase >= 2);
   const joined = canJoin && joining;
+  const suggestedText = autoPhase === 0 ? 'pre-op' : `phase ${autoPhase}`;
+
+  const startPhase = !editing && (
+    <Group
+      label="Starting phase"
+      hint={phase === autoPhase
+        ? `Suggested ${suggestedText} from the surgery date. Change it if the athlete's strength or control says otherwise.`
+        : `You changed this from the suggested ${suggestedText}.`}
+    >
+      <div role="group" aria-label="Start phase" className="chip-row">
+        {PHASES.filter((n) => !(nonop && n === 0)).map((n) => (
+          <Button
+            key={n}
+            type="button"
+            aria-pressed={phase === n}
+            aria-label={`Phase ${n}`}
+            className={`toggle-chip ${phase === n ? 'on' : ''}`}
+            onClick={() => setPhasePick(n)}
+          >
+            {n === 0 ? 'Pre-op' : n}
+          </Button>
+        ))}
+      </div>
+    </Group>
+  );
+  const rtsNotes = (
+    <>
+      {floor !== null && age != null && age < 20 && (
+        <p role="note" data-testid="pathway-under20" className="rounded-lg border border-[var(--amber,#d97706)] bg-[var(--amber-bg,#fffbeb)] px-3 py-2 text-sm text-[var(--ink)]">
+          Under 20: re-injury risk is higher. Return-to-sport testing is usual from 9–12 months, with every criterion met. A reminder only; it never blocks.
+        </p>
+      )}
+      {floor !== null && !(age != null && age < 20) && status === 'active' && (
+        <p data-testid="pathway-soft-note" className="text-sm text-[var(--muted)]">
+          {`RTS testing is usual from ${floor} months.`}
+        </p>
+      )}
+    </>
+  );
 
   function confirm() {
     // Start from the existing record so confirmations, discharge reason, milestones and events survive an edit;
@@ -415,6 +456,7 @@ function SheetBody({
     <SheetDialog
       open
       title={existing ? 'Edit the ACL pathway' : 'Attach the ACL pathway'}
+      wide
       onClose={onClose}
       footer={
         <>
@@ -455,12 +497,17 @@ function SheetBody({
         )}
 
         {canJoin && (
-          <Group label="Joining from another clinic?" hint="Earlier phases show as not seen at this clinic. Without a pre-op baseline, LSI compares the legs only.">
+          <Group
+            label="Joining from another clinic?"
+            hint={joining
+              ? 'Earlier phases show as not seen at this clinic. Without a pre-op baseline, LSI compares the legs only.'
+              : 'Started here: without a pre-op result in this clinic, LSI compares the legs only.'}
+          >
             <Chips
               label="Joining from another clinic"
               options={[{ value: 'no', label: 'No, started here' }, { value: 'yes', label: 'Yes, already in rehab' }]}
               value={joining ? 'yes' : 'no'}
-              onPick={(v) => { setJoining(v === 'yes'); setPicking(false); }}
+              onPick={(v) => setJoinPick(v === 'yes')}
             />
           </Group>
         )}
@@ -471,7 +518,7 @@ function SheetBody({
 
         {!nonop && (
           <>
-            <Group label="Surgery date" hint={ago ?? 'Day can be left blank (month only).'}>
+            <Group label="Surgery date" hint={<>{ago ? <span>{ago}</span> : null}{ago ? ' · ' : ''}Day is optional (month only is fine).</>}>
               <SurgeryDateField
                 value={surgeryDate || initial.surgeryYear}
                 onInvalid={setDateInvalid}
@@ -486,6 +533,8 @@ function SheetBody({
                 </p>
               )}
             </Group>
+            {startPhase}
+            {rtsNotes}
             <Group label="Graft">
               <Chips label="Graft" options={GRAFTS} value={graft} onPick={(g) => setGraft(graft === g ? '' : g)} />
             </Group>
@@ -503,6 +552,7 @@ function SheetBody({
                 className={inputCls}
                 value={surgeon}
                 autoComplete="off"
+                placeholder="e.g. Dr. Ramesh"
                 onChange={(e) => setSurgeon(e.target.value)}
               />
             </Field>
@@ -519,22 +569,12 @@ function SheetBody({
             )}
           </Group>
         )}
-
-        {floor !== null && age != null && age < 20 && (
-          <p role="note" data-testid="pathway-under20" className="rounded-lg border border-[var(--amber,#d97706)] bg-[var(--amber-bg,#fffbeb)] px-3 py-2 text-sm text-[var(--ink)]">
-            Under 20: re-injury risk is higher. Return-to-sport testing is usual from 9–12 months, with every criterion met. A reminder only; it never blocks.
-          </p>
-        )}
-        {floor !== null && !(age != null && age < 20) && status === 'active' && (
-          <p data-testid="pathway-soft-note" className="text-sm text-[var(--muted)]">
-            {`RTS testing is usual from ${floor} months.`}
-          </p>
-        )}
+        {nonop && startPhase}
 
         <section aria-label="What it adds" data-testid="pathway-preview">
           <h3 className="mb-1.5 text-label font-semibold text-[var(--muted)]">What it adds</h3>
           <ol className="space-y-1.5">
-            {phases.map((p) => {
+            {phases.filter((p) => showAllPhases || p.phase === phase).map((p) => {
               const here = p.phase === phase;
               const later = p.phase > phase;
               const tested = p.gates.map((g) => g.label).join(', ');
@@ -550,14 +590,7 @@ function SheetBody({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-[var(--ink)]">{p.phase === 0 ? p.name : `${p.phase} ${p.name}`}</span>
                     {here && editing && <span className="text-xs text-[var(--teal-strong)]">current phase</span>}
-                    {here && !editing && (
-                      <span className="text-xs text-[var(--teal-strong)]">
-                        {joined ? 'joins here' : 'starts here'} ·{' '}
-                        <Button type="button" className="underline" onClick={() => setPicking((v) => !v)}>
-                          change
-                        </Button>
-                      </span>
-                    )}
+                    {here && !editing && <span className="text-xs text-[var(--teal-strong)]">{joined ? 'joins here' : 'starts here'}</span>}
                     {later && <span className="text-xs text-[var(--muted)]">later</span>}
                     {joined && p.phase < phase && <span className="text-xs text-[var(--muted)]">not seen at this clinic</span>}
                   </div>
@@ -566,25 +599,14 @@ function SheetBody({
               );
             })}
           </ol>
-          {(picking || joined) && (
-            <div role="group" aria-label="Start phase" className="chip-row mt-2">
-              {PHASES.filter((n) => !(nonop && n === 0)).map((n) => (
-                <Button
-                  key={n}
-                  type="button"
-                  aria-pressed={phase === n}
-                  aria-label={`Phase ${n}`}
-                  className={`toggle-chip ${phase === n ? 'on' : ''}`}
-                  onClick={() => {
-                    setPhasePick(n);
-                    setPicking(false);
-                  }}
-                >
-                  {n}
-                </Button>
-              ))}
-            </div>
-          )}
+          <Button
+            type="button"
+            aria-expanded={showAllPhases}
+            className="mt-2 text-xs underline"
+            onClick={() => setShowAllPhases((v) => !v)}
+          >
+            {showAllPhases ? 'Hide the other phases' : `Preview all ${phases.length} phases ▸`}
+          </Button>
           {joined && (
             <div className="mt-3">
               <h3 className="mb-1.5 text-label font-semibold text-[var(--muted)]">Outside results (optional)</h3>
