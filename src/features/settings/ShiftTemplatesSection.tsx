@@ -51,6 +51,14 @@ export function ShiftTemplatesSection() {
   const entitlements = useEntitlements(clinic.id);
   const canReadSupportStaff = Boolean(clinic.hrEnabled) && entitlements.can('hr');
   const [supportStaff, setSupportStaff] = useState<ClinicStaff[]>([]);
+  const [staffRev, setStaffRev] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const bump = () => setStaffRev((n) => n + 1);
+    window.addEventListener('theranet:clinic-staff-changed', bump);
+    return () => window.removeEventListener('theranet:clinic-staff-changed', bump);
+  }, []);
 
   useEffect(() => {
     if (!canReadSupportStaff || !clinicStaffService?.list) {
@@ -69,7 +77,7 @@ export function ShiftTemplatesSection() {
     return () => {
       cancelled = true;
     };
-  }, [canReadSupportStaff, clinic.id]);
+  }, [canReadSupportStaff, clinic.id, staffRev]);
 
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);

@@ -104,6 +104,10 @@ export function ExpensesPage({
 
   // Add / Edit form state
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingRecurringMeta, setEditingRecurringMeta] = useState<{
+    recurringId: string | null;
+    recurringMonth: string | null;
+  }>({ recurringId: null, recurringMonth: null });
   const [expenseDate, setExpenseDate] = useState(today);
   const [category, setCategory] = useState<ExpenseCategory>('supplies');
   const [amountPaise, setAmountPaise] = useState<Paise | null>(null);
@@ -114,6 +118,8 @@ export function ExpensesPage({
   const [repeatMonthly, setRepeatMonthly] = useState(false);
   const [repeatDay, setRepeatDay] = useState<number>(Number(today.slice(8, 10)) || 1);
   const [formError, setFormError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
 
   // Pick & edit state for recurring banner
   const [pickMode, setPickMode] = useState(false);
@@ -322,6 +328,7 @@ export function ExpensesPage({
 
   function resetForm() {
     setEditingId(null);
+    setEditingRecurringMeta({ recurringId: null, recurringMonth: null });
     setExpenseDate(today);
     setCategory('supplies');
     setAmountPaise(null);
@@ -336,6 +343,10 @@ export function ExpensesPage({
 
   function startEdit(e: ClinicExpense) {
     setEditingId(e.id);
+    setEditingRecurringMeta({
+      recurringId: e.recurringId ?? null,
+      recurringMonth: e.recurringMonth ?? null,
+    });
     setExpenseDate(e.expenseDate);
     setCategory(e.category);
     setAmountPaise(e.amountPaise);
@@ -357,6 +368,7 @@ export function ExpensesPage({
     }
     setPickSelected(sel);
     setPickAmounts(amts);
+    setBannerError(null);
     setPickMode(true);
   }
 
@@ -364,8 +376,8 @@ export function ExpensesPage({
     run(async () => {
       setFormError(null);
       try {
-        let recurringId: string | null = null;
-        let recurringMonth: string | null = null;
+        let recurringId: string | null = editingId ? editingRecurringMeta.recurringId : null;
+        let recurringMonth: string | null = editingId ? editingRecurringMeta.recurringMonth : null;
         const linkedStaffId = isAdmin && category === 'staff_salaries' && staffId ? staffId : null;
 
         if (!editingId && repeatMonthly && category !== 'equipment') {
@@ -413,41 +425,41 @@ export function ExpensesPage({
       destructive: true,
     });
     if (!ok) return;
-    setFormError(null);
+    setListError(null);
     try {
       await expenseService.remove(e.id);
       if (editingId === e.id) resetForm();
       refresh();
     } catch (err) {
-      setFormError(toFriendlyMessage(err));
+      setListError(toFriendlyMessage(err));
     }
   }
 
   const postAllRecurring = () =>
     run(async () => {
-      setFormError(null);
+      setBannerError(null);
       try {
         await expenseService.postRecurring(clinic.id, selected.year, selected.month);
         setPickMode(false);
         refresh();
       } catch (err) {
-        setFormError(toFriendlyMessage(err));
+        setBannerError(toFriendlyMessage(err));
       }
     });
 
   const postSelectedRecurring = () =>
     run(async () => {
-      setFormError(null);
+      setBannerError(null);
       const chosen = unpostedRecurring.filter((t) => pickSelected[t.id]);
       if (chosen.length === 0) {
-        setFormError('Select at least one recurring expense to post.');
+        setBannerError('Select at least one recurring expense to post.');
         return;
       }
       const overrides: Record<string, Paise> = {};
       for (const t of chosen) {
-        const amt = pickAmounts[t.id];
+        const amt = t.id in pickAmounts ? pickAmounts[t.id] : t.amountPaise;
         if (!amt || amt <= 0) {
-          setFormError(`Enter a valid amount for ${expenseCategoryLabel(t.category)}.`);
+          setBannerError(`Enter a valid amount for ${expenseCategoryLabel(t.category)}.`);
           return;
         }
         if (amt !== t.amountPaise) overrides[t.id] = amt;
@@ -460,13 +472,13 @@ export function ExpensesPage({
         setPickMode(false);
         refresh();
       } catch (err) {
-        setFormError(toFriendlyMessage(err));
+        setBannerError(toFriendlyMessage(err));
       }
     });
 
   const toggleRecurringActive = (t: RecurringExpense) =>
     run(async () => {
-      setFormError(null);
+      setListError(null);
       try {
         await expenseService.saveRecurring(clinic.id, {
           id: t.id,
@@ -482,11 +494,12 @@ export function ExpensesPage({
         });
         refresh();
       } catch (err) {
-        setFormError(toFriendlyMessage(err));
+        setListError(toFriendlyMessage(err));
       }
     });
 
   function startEditRecurring(t: RecurringExpense) {
+    setListError(null);
     setEditingRecurringId(t.id);
     setEditRecAmount(t.amountPaise);
     setEditRecDay(t.dayOfMonth);
@@ -496,7 +509,7 @@ export function ExpensesPage({
 
   const saveEditRecurring = (t: RecurringExpense) =>
     run(async () => {
-      setFormError(null);
+      setListError(null);
       try {
         await expenseService.saveRecurring(clinic.id, {
           id: t.id,
@@ -513,7 +526,7 @@ export function ExpensesPage({
         setEditingRecurringId(null);
         refresh();
       } catch (err) {
-        setFormError(toFriendlyMessage(err));
+        setListError(toFriendlyMessage(err));
       }
     });
 
@@ -525,13 +538,13 @@ export function ExpensesPage({
       destructive: true,
     });
     if (!ok) return;
-    setFormError(null);
+    setListError(null);
     try {
       await expenseService.removeRecurring(t.id);
       if (editingRecurringId === t.id) setEditingRecurringId(null);
       refresh();
     } catch (err) {
-      setFormError(toFriendlyMessage(err));
+      setListError(toFriendlyMessage(err));
     }
   }
 
@@ -545,7 +558,7 @@ export function ExpensesPage({
         confirmLabel: 'Copy expenses',
       });
       if (!ok) return;
-      setFormError(null);
+      setListError(null);
       const daysInTarget = new Date(selected.year, selected.month, 0).getDate();
       const ym = `${selected.year}-${String(selected.month).padStart(2, '0')}`;
       try {
@@ -564,7 +577,7 @@ export function ExpensesPage({
         }
         refresh();
       } catch (e) {
-        setFormError(toFriendlyMessage(e));
+        setListError(toFriendlyMessage(e));
       }
     });
 
@@ -757,7 +770,7 @@ export function ExpensesPage({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--teal)]/30 bg-[var(--teal-soft,var(--paper))] p-3">
+              <div className="rounded-xl border border-[var(--teal)]/30 bg-[var(--teal-light)] p-3">
                 <div className="text-xs font-medium text-[var(--teal-strong)]">= Operating net</div>
                 <div className="mt-1 font-num text-base font-semibold text-[var(--teal-strong)]" data-testid="pnl-operating-net">
                   {signed(pnl.operatingNetPaise)}
@@ -996,7 +1009,7 @@ export function ExpensesPage({
           {unpostedRecurring.length > 0 && (
             <div
               data-testid="recurring-due-banner"
-              className="rounded-2xl border border-[var(--teal)]/35 bg-[var(--teal-soft,var(--paper))] p-4"
+              className="rounded-2xl border border-[var(--teal)]/35 bg-[var(--teal-light)] p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1056,7 +1069,7 @@ export function ExpensesPage({
                         <div className="w-32">
                           <RupeeInput
                             ariaLabel={`Amount for ${label}`}
-                            valuePaise={pickAmounts[t.id] ?? t.amountPaise}
+                            valuePaise={t.id in pickAmounts ? pickAmounts[t.id] : t.amountPaise}
                             onChange={(v) => setPickAmounts((prev) => ({ ...prev, [t.id]: v }))}
                             disabled={busy || !checked}
                           />
@@ -1064,6 +1077,7 @@ export function ExpensesPage({
                       </div>
                     );
                   })}
+                  <ErrorNote message={bannerError} />
                   <div className="flex justify-end gap-2 pt-1">
                     <button
                       type="button"
@@ -1084,6 +1098,7 @@ export function ExpensesPage({
                   </div>
                 </div>
               )}
+              {!pickMode && <ErrorNote message={bannerError} />}
             </div>
           )}
 
@@ -1117,6 +1132,7 @@ export function ExpensesPage({
             }
           >
             {/* Month total + category breakdown pills strip (visible to Admin and Operations Manager) */}
+            <ErrorNote message={listError} />
             {expenses.length > 0 && (
               <div
                 data-testid="expenses-month-summary"

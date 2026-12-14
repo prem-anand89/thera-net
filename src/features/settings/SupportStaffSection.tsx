@@ -287,7 +287,7 @@ export function SupportStaffSection({
             <Field label="Phone (optional)" htmlFor="support-staff-phone">
               <PhoneField id="support-staff-phone" value={phone} onChange={setPhone} disabled={busy} />
             </Field>
-            {isAdmin && linkableMembers.length > 0 && (
+            {isAdmin && (linkableMembers.length > 0 || Boolean(userId)) && (
               <Field label="Linked clinic login (optional)" htmlFor="support-staff-login">
                 <select
                   id="support-staff-login"
@@ -297,6 +297,9 @@ export function SupportStaffSection({
                   disabled={busy}
                 >
                   <option value="">No login (roster only)</option>
+                  {userId && !linkableMembers.some((m) => m.userId === userId) && (
+                    <option value={userId}>Previously linked login (inactive/removed)</option>
+                  )}
                   {linkableMembers.map((m) => (
                     <option key={m.userId} value={m.userId}>
                       {m.label} ({m.role})

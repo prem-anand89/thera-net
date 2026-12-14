@@ -637,6 +637,7 @@ export function TeamMemberCard({
             setQualDraft(therapist?.qualification ?? '');
             setDesigDraft(therapist?.designation ?? '');
             setPhoneDraft(therapist?.phone ?? '');
+            setJoinedDateDraft(therapist?.joinedDate ?? '');
             setError(null);
             setColorDraft(therapist?.color ?? '');
             setBookableDraft(therapist ? therapist.active !== false : role !== 'front_desk');

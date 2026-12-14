@@ -104,7 +104,7 @@ export function PayPlanSheet({
         monthlySalaryPaise: salary && salary > 0 ? salary : null,
         components: comps,
         defaultPtPaise: allowPt && defaultPt && defaultPt > 0 ? defaultPt : null,
-        defaultTdsPct: parsedTds !== null && parsedTds > 0 ? parsedTds : null,
+        defaultTdsPct: parsedTds === 0 ? null : parsedTds,
       });
       onSaved();
       onDone();

@@ -120,7 +120,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
         duePaise: rows.reduce((s, r) => s + Math.max(0, r.duePaise), 0),
       }
     : undefined;
-  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id), [clinic.id]);
+  const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const monthStart = `${month.year}-${String(month.month).padStart(2, '0')}-01`;
 
   const [actionError, setActionError] = useState<string | null>(null);

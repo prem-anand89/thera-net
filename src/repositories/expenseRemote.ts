@@ -70,8 +70,7 @@ export const remoteExpenses: ExpenseRepo = {
     });
   },
   async put(expense) {
-    // Omit optional Phase 1.5 link columns when null/undefined so pre-migration writes succeed safely.
-    const payload: Record<string, unknown> = {
+    const basePayload: Record<string, unknown> = {
       id: expense.id,
       clinicId: expense.clinicId,
       expenseDate: expense.expenseDate,
@@ -83,11 +82,26 @@ export const remoteExpenses: ExpenseRepo = {
       deleted: expense.deleted,
       updatedAt: expense.updatedAt,
     };
-    if (expense.recurringId != null) payload.recurringId = expense.recurringId;
-    if (expense.recurringMonth != null) payload.recurringMonth = expense.recurringMonth;
-    if (expense.staffId != null) payload.staffId = expense.staffId;
-    const { error } = await client().from('clinic_expenses').upsert(domainToRow(payload));
-    if (error) fail(error);
+    const fullPayload: Record<string, unknown> = {
+      ...basePayload,
+      recurringId: expense.recurringId ?? null,
+      recurringMonth: expense.recurringMonth ?? null,
+      staffId: expense.staffId ?? null,
+    };
+    const { error } = await client().from('clinic_expenses').upsert(domainToRow(fullPayload));
+    if (error) {
+      if (
+        isMissingTableOrColumnError(error) &&
+        expense.recurringId == null &&
+        expense.recurringMonth == null &&
+        expense.staffId == null
+      ) {
+        const retry = await client().from('clinic_expenses').upsert(domainToRow(basePayload));
+        if (retry.error) fail(retry.error);
+        return;
+      }
+      fail(error);
+    }
   },
   async remove(id) {
     const { error } = await client().from('clinic_expenses').update({ deleted: true }).eq('id', id);

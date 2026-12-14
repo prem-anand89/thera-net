@@ -26,6 +26,15 @@ export interface ClinicStaffRepo {
   remove(id: string): Promise<void>;
 }
 
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    Boolean(error.message?.includes('schema cache'))
+  );
+}
+
 export const remoteClinicStaff: ClinicStaffRepo = {
   async list(clinicId) {
     const { data, error } = await client()
@@ -34,7 +43,10 @@ export const remoteClinicStaff: ClinicStaffRepo = {
       .eq('clinic_id', clinicId)
       .eq('deleted', false)
       .order('name', { ascending: true });
-    if (error) fail(error);
+    if (error) {
+      if (isMissingTableError(error)) return [];
+      fail(error);
+    }
     return (data ?? []).map((r) => {
       const mapped = rowToDomain<ClinicStaff>(r);
       return {

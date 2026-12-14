@@ -215,7 +215,11 @@ export function buildPayslipWhatsAppUrl(opts: {
     ...(opts.deductionsPaise > 0 ? [`Deductions: −${formatAmount(opts.deductionsPaise)}`] : []),
     `Net pay: ${formatAmount(opts.netPayPaise)}`,
     `Paid: ${formatAmount(opts.paidPaise)}`,
-    opts.duePaise > 0 ? `Balance due: ${formatAmount(opts.duePaise)}` : 'Status: Paid in full',
+    opts.duePaise > 0
+      ? `Balance due: ${formatAmount(opts.duePaise)}`
+      : opts.duePaise < 0
+        ? `Overpaid by ${formatAmount(-opts.duePaise as Paise)}`
+        : 'Status: Paid in full',
   ];
   return `https://wa.me/${digits}?text=${encodeURIComponent(lines.join('\n'))}`;
 }

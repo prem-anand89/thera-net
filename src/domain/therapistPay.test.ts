@@ -141,4 +141,11 @@ describe('buildPayslipWhatsAppUrl', () => {
     expect(buildPayslipWhatsAppUrl({ ...base, phone: 'abc' })).toBeNull();
     expect(buildPayslipWhatsAppUrl({ ...base, phone: '+91' })).toBeNull();
   });
+
+  it('notes overpayment when duePaise is negative', () => {
+    const url = buildPayslipWhatsAppUrl({ ...base, phone: '9876543210', duePaise: -50000 as Paise });
+    expect(url).not.toBeNull();
+    const decoded = decodeURIComponent(url!.split('?text=')[1]);
+    expect(decoded).toContain('Overpaid by ₹500');
+  });
 });

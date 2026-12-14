@@ -47,6 +47,10 @@ returns boolean language sql stable security definer set search_path = public as
   );
 $$;
 
+revoke all on function public.is_own_staff(uuid, uuid) from public;
+revoke all on function public.is_own_staff(uuid, uuid) from anon;
+grant execute on function public.is_own_staff(uuid, uuid) to authenticated;
+
 create or replace function public.clinic_staff_before_write()
 returns trigger language plpgsql set search_path = public as $$
 begin
@@ -56,7 +60,9 @@ begin
   if tg_op = 'UPDATE' and new.user_id is distinct from old.user_id and not public.is_clinic_admin(new.clinic_id) then
     raise exception 'Only clinic admins can change staff login links' using errcode = '42501';
   end if;
-  if new.user_id is not null and not exists (
+  -- Enforce membership only when inserting or assigning a new non-null user_id,
+  -- so editing or soft-deleting a row whose login was revoked never bricks the row.
+  if new.user_id is not null and (tg_op = 'INSERT' or new.user_id is distinct from old.user_id) and not exists (
     select 1 from public.clinic_members cm
     where cm.clinic_id = new.clinic_id and cm.user_id = new.user_id
   ) then
@@ -71,6 +77,23 @@ begin
   new.updated_at := now();
   return new;
 end $$;
+
+-- Automatically unlink clinic_staff.user_id when a login is revoked from clinic_members.
+create or replace function public.unlink_clinic_staff_on_member_delete()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update public.clinic_staff
+     set user_id = null,
+         updated_at = now()
+   where clinic_id = old.clinic_id
+     and user_id = old.user_id;
+  return old;
+end $$;
+
+drop trigger if exists clinic_members_unlink_staff on public.clinic_members;
+create trigger clinic_members_unlink_staff
+  after delete on public.clinic_members
+  for each row execute function public.unlink_clinic_staff_on_member_delete();
 
 drop trigger if exists clinic_staff_actor on public.clinic_staff;
 create trigger clinic_staff_actor
@@ -255,6 +278,8 @@ declare
   v_last_day int;
   v_ym text;
   v_inserted int := 0;
+  v_k text;
+  v_v jsonb;
 begin
   perform public.hr_assert_manage(p_clinic);
   if p_year < 2000 or p_year > 2100 or p_month < 1 or p_month > 12 then
@@ -263,6 +288,11 @@ begin
   if p_overrides is null or jsonb_typeof(p_overrides) <> 'object' then
     raise exception 'Overrides must be a JSON object' using errcode = '22023';
   end if;
+  for v_k, v_v in select key, value from jsonb_each(p_overrides) loop
+    if jsonb_typeof(v_v) <> 'number' or v_v::text !~ '^[0-9]+$' or (v_v::text)::bigint <= 0 then
+      raise exception 'Override amount must be a positive whole number (paise)' using errcode = '22023';
+    end if;
+  end loop;
 
   select coalesce(c.timezone, 'Asia/Kolkata') into v_tz
   from public.clinics c
@@ -324,9 +354,58 @@ begin
 end $$;
 
 revoke all on function public.post_recurring_expenses(uuid, int, int, uuid[], jsonb) from public;
+revoke all on function public.post_recurring_expenses(uuid, int, int, uuid[], jsonb) from anon;
 grant execute on function public.post_recurring_expenses(uuid, int, int, uuid[], jsonb) to authenticated;
+
+-- Protect shift_templates from deletion while referenced by active non-clinical clinic_staff schedules.
+create or replace function public.delete_shift_template(
+  p_template_id uuid
+) returns void language plpgsql security definer set search_path = public as $$
+declare
+  v_clinic_id uuid;
+  v_active_usage integer;
+  v_staff_usage integer;
+begin
+  select clinic_id into v_clinic_id from public.shift_templates where id = p_template_id;
+  if not found then raise exception 'Shift template not found.'; end if;
+  if not (public.is_clinic_admin(v_clinic_id) or public.is_front_desk(v_clinic_id)) then
+    raise exception 'Not authorized.';
+  end if;
+
+  select count(*) into v_active_usage
+  from public.therapist_shift_assignments
+  where shift_template_id = p_template_id and status in ('approved', 'pending');
+
+  if v_active_usage > 0 then
+    raise exception 'Cannot delete template that is currently assigned to staff. Deactivate it or unassign staff first.';
+  end if;
+
+  select count(*) into v_staff_usage
+  from public.clinic_staff s
+  where s.clinic_id = v_clinic_id
+    and s.active
+    and not s.deleted
+    and exists (
+      select 1
+      from jsonb_each(s.shift_schedule) as day_entry(day_key, day_val)
+      where day_val ->> 'kind' = 'template'
+        and day_val ->> 'templateId' = p_template_id::text
+    );
+
+  if v_staff_usage > 0 then
+    raise exception 'Cannot delete template that is assigned to support staff. Unassign them first.';
+  end if;
+
+  delete from public.therapist_shift_assignments where shift_template_id = p_template_id;
+  delete from public.shift_templates where id = p_template_id;
+end $$;
+
+revoke all on function public.delete_shift_template(uuid) from public;
+revoke all on function public.delete_shift_template(uuid) from anon;
+grant execute on function public.delete_shift_template(uuid) to authenticated;
 
 -- Versioned statutory deduction defaults on therapist_pay_rules (versioned per effective_from row).
 alter table public.therapist_pay_rules
   add column if not exists default_pt_paise bigint null check (default_pt_paise is null or default_pt_paise >= 0),
   add column if not exists default_tds_pct numeric(5,2) null check (default_tds_pct is null or (default_tds_pct >= 0 and default_tds_pct <= 100));
+

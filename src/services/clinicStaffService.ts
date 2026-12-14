@@ -13,6 +13,14 @@ export interface SaveClinicStaffInput {
   active?: boolean;
 }
 
+export const CLINIC_STAFF_CHANGED_EVENT = 'theranet:clinic-staff-changed';
+
+function notifyStaffChanged() {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(CLINIC_STAFF_CHANGED_EVENT));
+  }
+}
+
 export function createClinicStaffService(repo: ClinicStaffRepo) {
   return {
     list: (clinicId: UUID) => repo.list(clinicId),
@@ -34,12 +42,19 @@ export function createClinicStaffService(repo: ClinicStaffRepo) {
         updatedAt: new Date().toISOString(),
       };
       await repo.put(record);
+      notifyStaffChanged();
       return record;
     },
 
-    updateShifts: (id: UUID, shiftSchedule: StaffShiftSchedule) => repo.updateShifts(id, shiftSchedule),
+    async updateShifts(id: UUID, shiftSchedule: StaffShiftSchedule): Promise<void> {
+      await repo.updateShifts(id, shiftSchedule);
+      notifyStaffChanged();
+    },
 
-    remove: (id: UUID) => repo.remove(id),
+    async remove(id: UUID): Promise<void> {
+      await repo.remove(id);
+      notifyStaffChanged();
+    },
   };
 }
 

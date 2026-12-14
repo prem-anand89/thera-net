@@ -401,4 +401,56 @@ describe('ExpensesPage', () => {
     render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
     expect(screen.getByText(/available on Clinic\+/i)).toBeInTheDocument();
   });
+
+  it('preserves recurringId and recurringMonth when editing a posted recurring expense', async () => {
+    currentMonthExpenses = [
+      {
+        ...mockExpenses[0],
+        recurringId: 'r1',
+        recurringMonth: '2026-12',
+      },
+    ];
+    render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
+    await screen.findByTestId('expenses-list');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '36000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save expense' }));
+    await waitFor(() => expect(saveExpense).toHaveBeenCalledTimes(1));
+    expect(saveExpense.mock.calls[0][1]).toMatchObject({
+      id: 'e1',
+      amountPaise: 3600000,
+      recurringId: 'r1',
+      recurringMonth: '2026-12',
+    });
+  });
+
+  it('keeps cleared Pick & edit amount blank and shows banner errors outside the collapsed mobile form', async () => {
+    currentMonthExpenses = [];
+    mockRecurring = [
+      {
+        id: 'r1',
+        clinicId: 'c1',
+        staffId: null,
+        category: 'utilities',
+        amountPaise: 600000 as Paise,
+        vendor: 'BESCOM',
+        paymentMode: 'upi',
+        note: null,
+        dayOfMonth: 5,
+        startsFrom: '2026-10-01',
+        active: true,
+        deleted: false,
+        updatedAt: '2026-10-01T10:00:00Z',
+      },
+    ];
+    render(<ExpensesPage selectedMonth={{ year: 2026, month: 12 }} />);
+    await screen.findByTestId('recurring-due-banner');
+    fireEvent.click(screen.getByRole('button', { name: 'Pick & edit' }));
+    const amtInput = screen.getByLabelText(/Amount for Utilities/i) as HTMLInputElement;
+    fireEvent.change(amtInput, { target: { value: '' } });
+    expect(amtInput.value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /Post selected/i }));
+    const banner = screen.getByTestId('recurring-due-banner');
+    expect(banner).toHaveTextContent(/Enter a valid amount/i);
+  });
 });
