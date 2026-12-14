@@ -45,7 +45,11 @@ describe('AttachPathwaySheet', () => {
     expect(pressed('Hamstring')).toBe('true');
     expect(pressed('Meniscus repair')).toBe('true');
     expect(screen.getByText('17 weeks ago')).toBeTruthy();
-    expect(within(screen.getByTestId('preview-phase-3')).getByText(/starts here/)).toBeTruthy();
+    // 17 weeks after surgery with no earlier note here: the join is the default, and only the chosen phase is previewed.
+    expect(pressed('Yes, already in rehab')).toBe('true');
+    expect(within(screen.getByTestId('preview-phase-3')).getByText(/joins here/)).toBeTruthy();
+    expect(screen.queryByTestId('preview-phase-4')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Preview all/ }));
     expect(screen.getByTestId('preview-phase-4').textContent).toContain('later');
     expect(screen.getByRole('button', { name: 'Confirm: start at phase 3' })).toBeTruthy();
     expect(screen.getByTestId('pathway-soft-note').textContent).toContain('9 months');
@@ -98,8 +102,10 @@ describe('AttachPathwaySheet', () => {
 
   it('join mid-rehab: marks earlier phases, records a joined event and the outside results', () => {
     const { onConfirm } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'No, started here' }));
     expect(screen.queryByTestId('outside-results')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Yes, already in rehab' }));
+    fireEvent.click(screen.getByRole('button', { name: /Preview all/ }));
     expect(within(screen.getByTestId('preview-phase-1')).getByText('not seen at this clinic')).toBeTruthy();
     expect(within(screen.getByTestId('preview-phase-3')).getByText(/joins here/)).toBeTruthy();
     expect(within(screen.getByTestId('preview-phase-4')).queryByText('not seen at this clinic')).toBeNull();
@@ -125,6 +131,7 @@ describe('AttachPathwaySheet', () => {
 
   it('a pathway begun here has no joined event and no rows; planned surgery cannot be a join', () => {
     const { onConfirm } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'No, started here' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 3' }));
     expect(onConfirm.mock.calls[0][0].events).toEqual([]);
     expect(onConfirm.mock.calls[0][1]).toBeUndefined();
@@ -132,6 +139,25 @@ describe('AttachPathwaySheet', () => {
     setup();
     fireEvent.click(screen.getByRole('button', { name: 'Planned surgery' }));
     expect(screen.queryByRole('button', { name: 'Yes, already in rehab' })).toBeNull();
+  });
+
+  it('the helper line follows the chosen answer, and the starting phase is a visible selector with its suggestion', () => {
+    setup();
+    expect(screen.getByText(/Earlier phases show as not seen at this clinic/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'No, started here' }));
+    expect(screen.queryByText(/Earlier phases show as not seen at this clinic/)).toBeNull();
+    expect(screen.getByText(/Started here: without a pre-op result/)).toBeTruthy();
+    const group = within(screen.getByRole('group', { name: 'Start phase' }));
+    expect(group.getByRole('button', { name: 'Phase 3' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/Suggested phase 3 from the surgery date/)).toBeTruthy();
+    fireEvent.click(group.getByRole('button', { name: 'Phase 2' }));
+    expect(screen.getByText(/You changed this from the suggested phase 3/)).toBeTruthy();
+  });
+
+  it('the day-is-optional hint stays once a date is typed; Surgeon has an example', () => {
+    setup();
+    expect(screen.getByText(/Day is optional/)).toBeTruthy();
+    expect((screen.getByLabelText('Surgeon') as HTMLInputElement).placeholder).toBe('e.g. Dr. Ramesh');
   });
 
   it('Not now writes nothing', () => {
@@ -143,7 +169,6 @@ describe('AttachPathwaySheet', () => {
 
   it('the phase picker changes the written phase', () => {
     const { onConfirm } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'change' }));
     fireEvent.click(screen.getByRole('button', { name: 'Phase 2' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm: start at phase 2' }));
     expect(onConfirm.mock.calls[0][0].phase).toBe(2);
