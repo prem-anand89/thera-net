@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { payoutsYearService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
@@ -5,9 +6,10 @@ import { formatAmount, type Paise } from '@/domain/money';
 import { monthName, type FyMonth } from '@/domain/fiscalYear';
 import { clinicShareLabels } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
-import { ErrorNote, pillSmAccent, SectionCard } from '@/components/ui';
+import { ErrorNote, inputCls, pillSmAccent, SectionCard } from '@/components/ui';
 import { clinicToday } from '@/domain/clinicRegion';
 import { LockMark } from './LockMark';
+import { downloadPayRegister } from './payRegisterDownload';
 import type { PartnerYearMonth, TherapistYearPerson } from '@/services/payoutsYearService';
 
 const money = (p: number) => (p < 0 ? `−${formatAmount(-p as Paise)}` : formatAmount(p as Paise));
@@ -39,6 +41,9 @@ export function PayoutsOverview({
   onOpen: (m: FyMonth, section: Exclude<PayoutsSection, 'overview'>) => void;
 }) {
   const clinic = useClinic();
+  const [csvKey, setCsvKey] = useState('');
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvError, setCsvError] = useState<string | null>(null);
   const labels = clinicShareLabels(clinic);
   const key = months.map((m) => `${m.year}-${m.month}`).join();
   const data = useLiveQuery(async () => {
@@ -55,6 +60,17 @@ export function PayoutsOverview({
 
   const today = clinicToday(clinic);
   const current: FyMonth = { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
+  async function downloadCsv(m: FyMonth) {
+    setCsvBusy(true);
+    setCsvError(null);
+    try {
+      await downloadPayRegister(clinic, m.year, m.month);
+    } catch (e) {
+      setCsvError(toFriendlyMessage(e));
+    } finally {
+      setCsvBusy(false);
+    }
+  }
   if (!data) return <p className="text-sm text-[var(--muted)]">Working out the year…</p>;
 
   const partner = data.partner;
@@ -81,6 +97,11 @@ export function PayoutsOverview({
       if (c && c.openPaise > 0) todo.push({ key: `t${i}${person.therapistId}`, who: person.name, what: `${monthName(m.month)} pay`, amount: c.openPaise, month: m, section: 'therapists' });
     }
   });
+
+  // Default to the latest month that is already locked (what an accountant wants), else the newest month.
+  const lastLockedIndex = data.locked.lastIndexOf(true);
+  const csvDefault: FyMonth | undefined = months[lastLockedIndex >= 0 ? lastLockedIndex : months.length - 1];
+  const csvMonth = (): FyMonth | undefined => months.find((m) => `${m.year}-${m.month}` === csvKey) ?? csvDefault;
 
   const sum = (f: (i: number) => number) => months.reduce((t, _m, i) => t + f(i), 0);
   const partnerDue = sum((i) => partner?.[i]?.duePaise ?? 0);
@@ -140,6 +161,21 @@ export function PayoutsOverview({
           )}
         </SectionCard>
       </div>
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5" data-testid="accountant-download">
+        <h2 className="font-display text-base font-semibold text-[var(--ink)]">For your accountant</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">One row per therapist for a month: plan, earnings, deductions, net pay, paid and balance. An open month is marked provisional in the file.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select className={`${inputCls} w-auto`} aria-label="Month for the accountant file" value={csvKey || (csvDefault ? `${csvDefault.year}-${csvDefault.month}` : '')} onChange={(e) => setCsvKey(e.target.value)}>
+            {[...months].reverse().map((m) => (
+              <option key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>{short(m)}{data.locked[months.indexOf(m)] ? '' : ' (open)'}</option>
+            ))}
+          </select>
+          <button type="button" className={pillSmAccent} disabled={csvBusy || months.length === 0} onClick={() => { const m = csvMonth(); if (m) void downloadCsv(m); }}>
+            Download for accountant (CSV)
+          </button>
+        </div>
+        <ErrorNote message={csvError} />
+      </section>
       <ul className="space-y-2 sm:hidden" aria-label="Months">
         {[...months].reverse().map((m) => {
           const i = months.indexOf(m);
