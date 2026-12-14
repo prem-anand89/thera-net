@@ -96,6 +96,17 @@ describe('therapistPayService', () => {
     expect((await svc.earnings('c', 2026, 5))[0]).toMatchObject({ duePaise: 0, paidPaise: 72000 });
   });
 
+  it('every row carries its pay plan summary, live and from the locked snapshot (the pay register Pay plan column)', async () => {
+    const { svc } = setup([{ id: 'a' }, { id: 'b' }]);
+    await svc.saveRule({ clinicId: 'c', therapistId: 't1', effectiveFrom: '2026-01-01', monthlySalaryPaise: null, components: { ...comps } });
+    const [live] = await svc.earnings('c', 2026, 5);
+    expect(live.planText).toEqual(expect.any(String));
+    expect(live.planText).not.toBe('');
+    await svc.lockMonth('c', 2026, 5);
+    const [saved] = await svc.earnings('c', 2026, 5);
+    expect(saved.planText).toBe(live.planText);
+  });
+
   it('unlocking needs a reason', async () => {
     const { svc } = setup();
     await expect(svc.unlockMonth('c', 2026, 5, '  ')).rejects.toThrow(/reason/);

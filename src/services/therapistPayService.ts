@@ -35,6 +35,8 @@ export interface TherapistPayRow extends TherapistEarnings {
   /** Delivered visits and net revenue behind the figures (null when a locked snapshot predates them). */
   visits: number | null;
   netRevenuePaise: number | null;
+  /** One-line pay plan summary (the saved one on a locked month; null when there is no plan). */
+  planText?: string | null;
   /** True when the figures come from the month's locked snapshot. */
   locked: boolean;
 }
@@ -278,6 +280,7 @@ export function createTherapistPayService(repos: Repos) {
         deductionsPaise: l.totalDeductionsPaise,
         visits: typeof l.visitCounts?.visits === 'number' ? l.visitCounts.visits : null,
         netRevenuePaise: typeof l.visitCounts?.netRevenuePaise === 'number' ? l.visitCounts.netRevenuePaise : null,
+        planText: l.planText,
         totalPaise: l.netPayPaise,
         paidPaise,
         duePaise: (l.netPayPaise - paidPaise) as Paise,
@@ -334,8 +337,9 @@ export function createTherapistPayService(repos: Repos) {
         const visitTotal = Object.values(byPlace).reduce((n, d) => n + (d?.count ?? 0), 0);
         const netRevenue = Object.values(places.get(id) ?? {}).reduce((n, b) => n + (b?.clinicSharePaise ?? 0), 0);
         // Kept in the snapshot so a locked row can show the same summary line.
-        extras.set(id, { planText: rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null, visitCounts: { ...byPlace, visits: visitTotal, netRevenuePaise: netRevenue } });
-        return { ...e, visits: visitTotal, netRevenuePaise: netRevenue, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
+        const planText = rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null;
+        extras.set(id, { planText, visitCounts: { ...byPlace, visits: visitTotal, netRevenuePaise: netRevenue } });
+        return { ...e, visits: visitTotal, netRevenuePaise: netRevenue, planText, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     return { rows, extras };

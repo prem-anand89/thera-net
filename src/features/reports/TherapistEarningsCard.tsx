@@ -170,7 +170,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
       locked,
       rows: (rows ?? []).map((r) => ({
         name: r.name,
-        planText: null,
+        planText: r.planText ?? null,
         visits: r.visits,
         netRevenuePaise: r.netRevenuePaise ?? null,
         earningsPaise: r.totalPaise + r.deductionsPaise,
