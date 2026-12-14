@@ -57,7 +57,10 @@ begin
   if tg_op = 'UPDATE' and new.clinic_id <> old.clinic_id then
     raise exception 'A staff record cannot move to another clinic' using errcode = '23514';
   end if;
-  if tg_op = 'UPDATE' and new.user_id is distinct from old.user_id and not public.is_clinic_admin(new.clinic_id) then
+  -- A signed-in non-admin may not re-link a login. System paths (auth.uid() is null: dashboard / service role user
+  -- deletion, FK set-null, clinic_members cleanup trigger) must still be able to clear it.
+  if tg_op = 'UPDATE' and new.user_id is distinct from old.user_id and auth.uid() is not null
+     and not public.is_clinic_admin(new.clinic_id) then
     raise exception 'Only clinic admins can change staff login links' using errcode = '42501';
   end if;
   -- Enforce membership only when inserting or assigning a new non-null user_id,
@@ -139,7 +142,7 @@ create table if not exists public.clinic_recurring_expenses (
   ),
   note         text,
   day_of_month smallint not null default 1 check (day_of_month between 1 and 31),
-  starts_from  date not null default date_trunc('month', now())::date check (extract(day from starts_from) = 1),
+  starts_from  date not null check (extract(day from starts_from) = 1), -- filled by trigger (clinic time zone) when omitted
   active       boolean not null default true,
   deleted      boolean not null default false,
   created_by   uuid references auth.users(id),
@@ -152,6 +155,27 @@ create index if not exists clinic_recurring_expenses_clinic_idx
   on public.clinic_recurring_expenses (clinic_id)
   where not deleted;
 
+-- Recurring templates: same-clinic staff link, and starts_from defaults to the first of the clinic's current month.
+create or replace function public.clinic_recurring_before_write()
+returns trigger language plpgsql set search_path = public as $$
+declare
+  v_tz text;
+begin
+  if new.staff_id is not null and not exists (
+    select 1 from public.clinic_staff s
+    where s.id = new.staff_id and s.clinic_id = new.clinic_id
+  ) then
+    raise exception 'Staff record does not belong to this clinic' using errcode = '23514';
+  end if;
+  if new.starts_from is null then
+    select coalesce(c.timezone, 'Asia/Kolkata') into v_tz from public.clinics c where c.id = new.clinic_id;
+    new.starts_from := date_trunc('month', (now() at time zone coalesce(v_tz, 'Asia/Kolkata'))::date)::date;
+  end if;
+  return new;
+end $$;
+
+-- Posted expenses: same-clinic staff and recurring-template links. (Separate function: the two tables have
+-- different columns, and PL/pgSQL fails on a NEW field the table does not have, even behind an AND.)
 create or replace function public.clinic_expense_links_same_clinic()
 returns trigger language plpgsql set search_path = public as $$
 begin
@@ -161,7 +185,7 @@ begin
   ) then
     raise exception 'Staff record does not belong to this clinic' using errcode = '23514';
   end if;
-  if tg_table_name = 'clinic_expenses' and new.recurring_id is not null and not exists (
+  if new.recurring_id is not null and not exists (
     select 1 from public.clinic_recurring_expenses r
     where r.id = new.recurring_id and r.clinic_id = new.clinic_id
   ) then
@@ -178,7 +202,7 @@ create trigger clinic_recurring_expenses_actor
 drop trigger if exists clinic_recurring_expenses_same_clinic on public.clinic_recurring_expenses;
 create trigger clinic_recurring_expenses_same_clinic
   before insert or update on public.clinic_recurring_expenses
-  for each row execute function public.clinic_expense_links_same_clinic();
+  for each row execute function public.clinic_recurring_before_write();
 
 alter table public.clinic_recurring_expenses enable row level security;
 
@@ -289,7 +313,7 @@ begin
     raise exception 'Overrides must be a JSON object' using errcode = '22023';
   end if;
   for v_k, v_v in select key, value from jsonb_each(p_overrides) loop
-    if jsonb_typeof(v_v) <> 'number' or v_v::text !~ '^[0-9]+$' or (v_v::text)::bigint <= 0 then
+    if jsonb_typeof(v_v) <> 'number' or v_v::text !~ '^[0-9]{1,15}$' or (v_v::text)::bigint <= 0 then
       raise exception 'Override amount must be a positive whole number (paise)' using errcode = '22023';
     end if;
   end loop;
@@ -357,7 +381,8 @@ revoke all on function public.post_recurring_expenses(uuid, int, int, uuid[], js
 revoke all on function public.post_recurring_expenses(uuid, int, int, uuid[], jsonb) from anon;
 grant execute on function public.post_recurring_expenses(uuid, int, int, uuid[], jsonb) to authenticated;
 
--- Protect shift_templates from deletion while referenced by active non-clinical clinic_staff schedules.
+-- Protect shift_templates from removal while referenced by active non-clinical clinic_staff schedules.
+-- Body = the live soft-delete version (20261011124500: removed_at, security definer) plus the staff-usage check.
 create or replace function public.delete_shift_template(
   p_template_id uuid
 ) returns void language plpgsql security definer set search_path = public as $$
@@ -366,14 +391,14 @@ declare
   v_active_usage integer;
   v_staff_usage integer;
 begin
-  select clinic_id into v_clinic_id from public.shift_templates where id = p_template_id;
+  select clinic_id into v_clinic_id from shift_templates where id = p_template_id and removed_at is null;
   if not found then raise exception 'Shift template not found.'; end if;
-  if not (public.is_clinic_admin(v_clinic_id) or public.is_front_desk(v_clinic_id)) then
+  if not (is_clinic_admin(v_clinic_id) or is_front_desk(v_clinic_id)) then
     raise exception 'Not authorized.';
   end if;
 
   select count(*) into v_active_usage
-  from public.therapist_shift_assignments
+  from therapist_shift_assignments
   where shift_template_id = p_template_id and status in ('approved', 'pending');
 
   if v_active_usage > 0 then
@@ -396,8 +421,12 @@ begin
     raise exception 'Cannot delete template that is assigned to support staff. Unassign them first.';
   end if;
 
-  delete from public.therapist_shift_assignments where shift_template_id = p_template_id;
-  delete from public.shift_templates where id = p_template_id;
+  delete from therapist_shift_assignments where shift_template_id = p_template_id;
+  update shift_templates
+     set active = false,
+         removed_at = now(),
+         updated_at = now()
+   where id = p_template_id;
 end $$;
 
 revoke all on function public.delete_shift_template(uuid) from public;
