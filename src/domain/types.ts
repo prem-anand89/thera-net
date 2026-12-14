@@ -51,7 +51,7 @@ export interface Clinic {
   billingMode?: 'simple' | 'hospital_split';
   /** Whether the internal therapist revenue-split feature is available. */
   enableTherapistSplit?: boolean;
-  /** "My pay": therapists can open their own locked pay months. Off hides it from everyone but admins (default on; clinics.therapists_see_own_pay). */
+  /** Retired: payslips are now issued on request (payslip_requests). The column clinics.therapists_see_own_pay is kept but no longer read. */
   therapistsSeeOwnPay?: boolean;
   /** When a field feeding clinicBillingConfig()/computeVisitSplit() (hasPartner,
    *  clinicSplitPct, taxPct, tdsBasis) was last changed — lets

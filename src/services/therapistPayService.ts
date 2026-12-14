@@ -226,6 +226,13 @@ export function createTherapistPayService(repos: Repos) {
       });
     },
 
+    /** The signed-in therapist's locked months with where each payslip request stands. */
+    myPayslips: (clinicId: UUID) => repos.payMonths.myPayslips(clinicId),
+    requestPayslip: (clinicId: UUID, year: number, month: number) => repos.payMonths.requestPayslip(clinicId, year, month),
+    /** Admin inbox of pending requests. */
+    payslipRequests: (clinicId: UUID) => repos.payMonths.listPayslipRequests(clinicId),
+    decidePayslipRequest: (requestId: UUID, issue: boolean, note?: string) => repos.payMonths.decidePayslipRequest(requestId, issue, note),
+
     async lockMonth(clinicId: UUID, year: number, month: number): Promise<void> {
       const { rows, extras } = await computeLive(clinicId, year, month);
       const lines: LockLineInput[] = rows

@@ -99,6 +99,7 @@ describe('MyNotificationsSheet', () => {
       'New booking requests',
       'Low-rated feedback',
       'Patient exercise alerts',
+      'Payslip requests and replies',
       'Hide patient names in notifications',
     ]);
 

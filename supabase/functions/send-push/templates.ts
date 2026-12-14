@@ -6,7 +6,9 @@ export type PushKind =
   | 'booking_request'
   | 'overnight_requests'
   | 'low_rating_feedback'
-  | 'hep_high_pain';
+  | 'hep_high_pain'
+  | 'payslip_request'
+  | 'payslip_decision';
 
 export interface PushPayload {
   title: string;
@@ -82,7 +84,7 @@ export function relativeDayLabel(ymd: string, today: string): string {
 }
 
 export interface AppointmentPushInput {
-  kind: Exclude<PushKind, 'booking_request' | 'overnight_requests' | 'low_rating_feedback' | 'hep_high_pain'>;
+  kind: Exclude<PushKind, 'booking_request' | 'overnight_requests' | 'low_rating_feedback' | 'hep_high_pain' | 'payslip_request' | 'payslip_decision'>;
   appointmentId: string;
   therapistId: string;
   /** Null when the recipient asked to keep patient names off notifications. */
@@ -146,6 +148,9 @@ export function buildPayload(kind: PushKind, when: string | null, timeZone: stri
       throw new Error('overnight_requests uses buildOvernightRequestsPayload');
     case 'hep_high_pain':
       throw new Error('hep_high_pain uses buildHepPainPayload');
+    case 'payslip_request':
+    case 'payslip_decision':
+      throw new Error('payslip kinds use buildPayslipPayload');
   }
 }
 
@@ -174,6 +179,38 @@ export function buildHepPainPayload(d: HepPainDetails, hideName = false): PushPa
     body: who ? `${who} reported pain ${score}${after}` : `A patient reported pain ${score}${after}`,
     tag: `hep-pain-${d.programId}-${d.logDate}`,
     url: `/patients/${d.patientId}?view=home-program`,
+    renotify: true,
+  };
+}
+
+export interface PayslipDetails {
+  kind: 'payslip_request' | 'payslip_decision';
+  therapistName: string;
+  year: number;
+  month: number;
+  /** For a decision: whether the slip was issued (true) or declined (false). */
+  issued?: boolean;
+  requestId: string;
+}
+
+/** A payslip request (to admins) or its answer (to the therapist). Never carries amounts. */
+export function buildPayslipPayload(d: PayslipDetails): PushPayload {
+  const monthLabel = new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(d.year, d.month - 1, 1)));
+  if (d.kind === 'payslip_request') {
+    return {
+      title: 'Payslip requested',
+      body: `${sanitizePatientName(d.therapistName)} asked for the ${monthLabel} payslip`,
+      tag: `payslip-${d.requestId}`,
+      url: '/insights?tab=payouts&section=therapists',
+      renotify: true,
+    };
+  }
+  return {
+    title: d.issued ? 'Payslip ready' : 'Payslip request declined',
+    body: d.issued ? `Your ${monthLabel} payslip is ready` : `Your ${monthLabel} payslip request was declined`,
+    tag: `payslip-${d.requestId}`,
+    url: '/my-pay',
     renotify: true,
   };
 }

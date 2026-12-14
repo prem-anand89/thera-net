@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
+import { buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
 
 Deno.test('appointment payload shows clinic-local time and no patient data', () => {
   const p = buildPayload('appointment_confirmed', '2026-10-03T10:30:00Z', 'Asia/Kolkata');
@@ -124,4 +124,16 @@ Deno.test('HEP pain alert with names hidden shows neither the patient nor the ex
 
 Deno.test('HEP pain alert without a marked exercise says only the score', () => {
   assertEquals(buildHepPainPayload({ ...pain, exerciseTitle: null }).body, 'Ravi reported pain 8/10');
+});
+
+Deno.test('buildPayslipPayload tells the admin who asked for which month, with no amounts', () => {
+  const p = buildPayslipPayload({ kind: 'payslip_request', therapistName: 'Asha', year: 2026, month: 5, requestId: 'r1' });
+  assertEquals(p.title, 'Payslip requested');
+  assertEquals(p.body, 'Asha asked for the May 2026 payslip');
+  assertStringIncludes(p.url, 'payouts');
+});
+
+Deno.test('buildPayslipPayload tells the therapist whether the slip was issued or declined', () => {
+  assertEquals(buildPayslipPayload({ kind: 'payslip_decision', therapistName: 'Asha', year: 2026, month: 5, issued: true, requestId: 'r1' }).title, 'Payslip ready');
+  assertEquals(buildPayslipPayload({ kind: 'payslip_decision', therapistName: 'Asha', year: 2026, month: 5, issued: false, requestId: 'r1' }).title, 'Payslip request declined');
 });

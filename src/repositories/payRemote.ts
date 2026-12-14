@@ -3,7 +3,7 @@ import type { PayMethod, TherapistPayPayment } from '@/domain/types';
 import type { Paise } from '@/domain/money';
 import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from './rowMapping';
-import type { PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
+import type { MyPayslipMonth, PayAdjustment, PayMonthLine, PayMonthStatus, PayslipRequest, PayslipStatus } from '@/domain/payAdjustments';
 import type { PayMonthRepo, TherapistPayPaymentRepo, TherapistPayRuleRepo } from './types';
 
 /**
@@ -148,6 +148,26 @@ export const remotePayMonths: PayMonthRepo = {
       },
       payments: (r.payments ?? []).map((p) => ({ id: p.id, amountPaise: p.amount_paise as Paise, paidDate: p.paid_date, method: p.method, reference: p.reference })),
     }));
+  },
+  async myPayslips(clinicId) {
+    const { data, error } = await client().rpc('list_my_payslips', { p_clinic: clinicId });
+    if (error) fail(error);
+    type Raw = { year: number; month: number; status: PayslipStatus; decline_note: string | null };
+    return ((data ?? []) as Raw[]).map((r): MyPayslipMonth => ({ year: r.year, month: r.month, status: r.status, declineNote: r.decline_note }));
+  },
+  async requestPayslip(clinicId, year, month) {
+    const { error } = await client().rpc('request_payslip', { p_clinic: clinicId, p_year: year, p_month: month });
+    if (error) fail(error);
+  },
+  async listPayslipRequests(clinicId) {
+    const { data, error } = await client().rpc('list_payslip_requests', { p_clinic: clinicId });
+    if (error) fail(error);
+    type Raw = { id: string; therapist_id: string; therapist_name: string; year: number; month: number; requested_at: string };
+    return ((data ?? []) as Raw[]).map((r): PayslipRequest => ({ id: r.id, therapistId: r.therapist_id, therapistName: r.therapist_name, year: r.year, month: r.month, requestedAt: r.requested_at }));
+  },
+  async decidePayslipRequest(requestId, issue, note) {
+    const { error } = await client().rpc('decide_payslip_request', { p_request: requestId, p_issue: issue, p_note: note ?? null });
+    if (error) fail(error);
   },
   async lock(clinicId, year, month, lines) {
     const { error } = await client().rpc('lock_pay_month', { p_clinic: clinicId, p_year: year, p_month: month, p_lines: lines });

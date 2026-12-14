@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { encryptPayload, vapidAuthHeader } from '../_shared/webPush.ts';
-import { buildAppointmentPayload, buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, type PushKind, type PushPayload } from './templates.ts';
+import { buildAppointmentPayload, buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, type PushKind, type PushPayload } from './templates.ts';
 import { PUSH_CATEGORY_BY_KIND, withoutOptedOut, type PushCategory } from './preferences.ts';
 import { subscriptionsToRemove } from './delivery.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
@@ -160,6 +160,25 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
           hideName,
         ),
     };
+  }
+
+  if (req.kind === 'payslip_request' || req.kind === 'payslip_decision') {
+    const { data: r } = await admin
+      .from('payslip_requests').select('id, therapist_id, year, month, status')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!r) return NOTHING;
+    const { data: t } = await admin
+      .from('therapists').select('name, user_id').eq('id', r.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!t) return NOTHING;
+    const details = { therapistName: t.name as string, year: r.year as number, month: r.month as number, requestId: r.id as string };
+    if (req.kind === 'payslip_request') {
+      if (r.status !== 'pending') return NOTHING;
+      const { data: admins } = await admin
+        .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).eq('role', 'admin');
+      return { userIds: (admins ?? []).map((m) => m.user_id), sameDay: false, build: () => buildPayslipPayload({ kind: 'payslip_request', ...details }) };
+    }
+    if (r.status === 'pending' || !t.user_id) return NOTHING;
+    return { userIds: [t.user_id], sameDay: false, build: () => buildPayslipPayload({ kind: 'payslip_decision', issued: r.status === 'issued', ...details }) };
   }
 
   const { data: fb } = await admin

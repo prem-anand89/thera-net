@@ -2,13 +2,14 @@
 // Dependency-free on purpose: the send-push edge function and the app's settings screen
 // both import this one file, so the mapping cannot drift between them.
 
-export type PushCategory = 'booking_request' | 'appointment_changes' | 'low_rating_feedback' | 'hep_high_pain' | 'hide_patient_names';
+export type PushCategory = 'booking_request' | 'appointment_changes' | 'low_rating_feedback' | 'hep_high_pain' | 'payslip' | 'hide_patient_names';
 
 export const PUSH_CATEGORIES: readonly PushCategory[] = [
   'booking_request',
   'appointment_changes',
   'low_rating_feedback',
   'hep_high_pain',
+  'payslip',
   'hide_patient_names',
 ];
 
@@ -18,6 +19,7 @@ export const PUSH_CATEGORY_DEFAULT: Record<PushCategory, boolean> = {
   appointment_changes: true,
   low_rating_feedback: true,
   hep_high_pain: true,
+  payslip: true,
   hide_patient_names: false,
 };
 
@@ -31,6 +33,8 @@ export const PUSH_CATEGORY_BY_KIND = {
   overnight_requests: 'booking_request',
   low_rating_feedback: 'low_rating_feedback',
   hep_high_pain: 'hep_high_pain',
+  payslip_request: 'payslip',
+  payslip_decision: 'payslip',
 } as const satisfies Record<string, PushCategory>;
 
 export const PUSH_CATEGORY_COPY: Record<PushCategory, { label: string; description: string }> = {
@@ -50,6 +54,10 @@ export const PUSH_CATEGORY_COPY: Record<PushCategory, { label: string; descripti
     label: 'Patient exercise alerts',
     description: 'When a patient reports pain of 7 or more after their home exercises.',
   },
+  payslip: {
+    label: 'Payslip requests and replies',
+    description: 'Admins: when a therapist asks for a payslip. Therapists: when their request is issued or declined.',
+  },
   hide_patient_names: {
     label: 'Hide patient names in notifications',
     description: 'Notifications show the time but not the patient name, so nothing shows on a locked screen.',
@@ -65,6 +73,8 @@ export function pushCategoriesFor(role: string, hasTherapistProfile: boolean): P
   // HEP pain alerts go to the prescribing therapist (found through their linked therapist profile), or to the admins
   // when there is none. So admins and linked therapists get the switch; front desk never does (HEP is clinical only).
   if (role === 'admin' || (role === 'therapist' && hasTherapistProfile)) out.push('hep_high_pain');
+  // Payslip requests go to admins; the reply goes to the linked therapist.
+  if (role === 'admin' || hasTherapistProfile) out.push('payslip');
   // Anyone who receives an alert naming a patient can choose to keep the name off their lock screen.
   if (out.length) out.push('hide_patient_names');
   return out;

@@ -193,7 +193,7 @@ export interface TherapistPayRuleRepo {
   put(rule: TherapistPayRule): Promise<void>;
 }
 
-import type { LockLineInput, MyPayMonth, PayAdjustment, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
+import type { LockLineInput, MyPayMonth, MyPayslipMonth, PayAdjustment, PayslipRequest, PayMonthLine, PayMonthStatus } from '@/domain/payAdjustments';
 
 /** Month lock, adjustments and snapshots: server-only like the other pay data. */
 export interface PayMonthRepo {
@@ -205,6 +205,14 @@ export interface PayMonthRepo {
   unlock(clinicId: UUID, year: number, month: number, reason: string): Promise<void>;
   /** The signed-in user's own locked months with their payments (`list_my_pay`; keyed to the login, never to an id). */
   myPay(clinicId: UUID): Promise<MyPayMonth[]>;
+  /** The signed-in user's own locked months with the state of each payslip request. */
+  myPayslips(clinicId: UUID): Promise<MyPayslipMonth[]>;
+  /** A therapist asks for a locked month's payslip (admins are told). */
+  requestPayslip(clinicId: UUID, year: number, month: number): Promise<void>;
+  /** Admin: pending requests, oldest first. */
+  listPayslipRequests(clinicId: UUID): Promise<PayslipRequest[]>;
+  /** Admin: issue (true) or decline (false, with an optional note) a pending request. */
+  decidePayslipRequest(requestId: UUID, issue: boolean, note?: string): Promise<void>;
 }
 
 export interface TherapistPayPaymentRepo {

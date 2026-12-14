@@ -100,6 +100,27 @@ export interface MyPayMonth {
   payments: { id: string; amountPaise: Paise; paidDate: string | null; method: PayMethod | null; reference: string | null }[];
 }
 
+/** Where a therapist's payslip request for a locked month stands ('none' = not asked yet). */
+export type PayslipStatus = 'none' | 'pending' | 'issued' | 'declined';
+
+/** One of the signed-in therapist's locked months with its request status (`list_my_payslips`). */
+export interface MyPayslipMonth {
+  year: number;
+  month: number;
+  status: PayslipStatus;
+  declineNote: string | null;
+}
+
+/** A pending request in the admin's inbox (`list_payslip_requests`). */
+export interface PayslipRequest {
+  id: string;
+  therapistId: string;
+  therapistName: string;
+  year: number;
+  month: number;
+  requestedAt: string;
+}
+
 /** What the app sends to `lock_pay_month` for one therapist: the earnings only; the server adds the rest. */
 export interface LockLineInput {
   therapistId: UUID;

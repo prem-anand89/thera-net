@@ -21,7 +21,7 @@ import { useInFlight } from './useInFlight';
 import { AdjustmentForm, MonthBanner } from './PayMonthControls';
 import { PayPaymentForm } from './PayPaymentForm';
 import { MarkAllPaidDialog } from './MarkAllPaidDialog';
-import { MyPaySwitch } from './MyPaySwitch';
+import { PayslipRequestsCard } from './PayslipRequestsCard';
 import { payRegisterCsv } from '@/domain/payRegister';
 import { downloadFile } from '@/lib/pdfShare';
 import { adjustmentLabel, isEarningKind, PAY_METHOD_LABELS } from '@/domain/payAdjustments';
@@ -215,7 +215,7 @@ export function TherapistEarningsCard({ month }: { month: FyMonth }) {
           )}
         </div>
       )}
-      {rows && canEditPayPlans && <MyPaySwitch />}
+      {canEditPayPlans && <PayslipRequestsCard />}
       {rows && (
         <MonthBanner
           clinicId={clinic.id}
