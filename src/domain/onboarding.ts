@@ -26,17 +26,15 @@ export function therapistNeedsProfileConfirm(
   return therapist.profileConfirmedAt == null || therapist.profileConfirmedAt === '';
 }
 
-export type ProfileGap = 'signature' | 'qualification' | 'registration';
-
-/** Profile items a logged-in therapist can still add after the forced profile page. Signature/registration only matter with clinical documents on. */
-export function therapistProfileGaps(
-  t: Pick<Therapist, 'signaturePath' | 'qualification' | 'registrationNo'> | undefined,
-  clinic: Pick<Clinic, 'clinicalDocsEnabled'>
-): ProfileGap[] {
-  if (!t || !clinic.clinicalDocsEnabled) return [];
-  const out: ProfileGap[] = [];
-  if (!t.signaturePath) out.push('signature');
-  if (!t.qualification?.trim()) out.push('qualification');
-  if (!t.registrationNo?.trim()) out.push('registration');
-  return out;
+/**
+ * A partner's own signature is printed on their bills only when the clinic has chosen "Each partner signs their own" (Settings › Who signs bills)
+ * and the partner (an admin who treats patients) has uploaded one (`printedSignature`, documentIdentity.ts). Clinical
+ * notes print a blank line to sign by hand when there is no image, so nothing else needs a signature.
+ */
+export function partnerSignatureMissing(
+  t: Pick<Therapist, 'signaturePath' | 'active'> | undefined,
+  clinic: Pick<Clinic, 'invoiceSignatory'>,
+  isAdmin: boolean
+): boolean {
+  return Boolean(t && t.active !== false && isAdmin && clinic.invoiceSignatory === 'partners' && !t.signaturePath);
 }

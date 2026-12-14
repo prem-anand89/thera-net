@@ -25,12 +25,13 @@ describe('onboarding helpers', () => {
   });
 });
 
-import { therapistProfileGaps } from './onboarding';
-describe('therapistProfileGaps', () => {
-  it('is empty with clinical docs off', () => {
-    expect(therapistProfileGaps({}, { clinicalDocsEnabled: false })).toEqual([]);
-  });
-  it('lists what is missing', () => {
-    expect(therapistProfileGaps({ qualification: 'BPT' }, { clinicalDocsEnabled: true })).toEqual(['signature', 'registration']);
+import { partnerSignatureMissing } from './onboarding';
+describe('partnerSignatureMissing', () => {
+  it('only when partners sign their own bills and this admin has no signature', () => {
+    expect(partnerSignatureMissing({ active: true, signaturePath: null }, { invoiceSignatory: 'partners' }, true)).toBe(true);
+    expect(partnerSignatureMissing({ active: true, signaturePath: 'x.png' }, { invoiceSignatory: 'partners' }, true)).toBe(false);
+    expect(partnerSignatureMissing({ active: true, signaturePath: null }, { invoiceSignatory: 'clinic' }, true)).toBe(false);
+    expect(partnerSignatureMissing({ active: true, signaturePath: null }, {}, true)).toBe(false);
+    expect(partnerSignatureMissing({ active: true, signaturePath: null }, { invoiceSignatory: 'partners' }, false)).toBe(false);
   });
 });

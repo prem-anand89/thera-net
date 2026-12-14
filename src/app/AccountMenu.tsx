@@ -70,9 +70,13 @@ export function AccountMenu({
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   useEffect(() => {
-    const onOpen = () => setAccountOpen(true);
-    window.addEventListener('theranet:open-account', onOpen);
-    return () => window.removeEventListener('theranet:open-account', onOpen);
+    // The Workspace partner-signature card opens My account at its Signature section.
+    const onOpen = () => {
+      setAccountOpen(true);
+      window.setTimeout(() => document.getElementById('my-signature-heading')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150);
+    };
+    window.addEventListener('theranet:open-account-signature', onOpen);
+    return () => window.removeEventListener('theranet:open-account-signature', onOpen);
   }, []);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);

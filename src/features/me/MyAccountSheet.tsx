@@ -257,8 +257,8 @@ export function MyAccountSheet({
               Signature
             </h3>
             <p className="text-hint text-[var(--muted)] leading-relaxed">
-              Printed on your clinical notes, and on bills you issue when partner signatures are enabled. PNG or JPG;
-              needs a connection.
+              Printed on your clinical notes (without it they get a blank line to sign by hand). If your clinic has each
+              partner sign their own bills, it is also printed on your bills. PNG or JPG; needs a connection.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               {signatureUrl ? (

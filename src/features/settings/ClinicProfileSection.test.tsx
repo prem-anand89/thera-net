@@ -117,12 +117,12 @@ describe('ClinicProfileSection', () => {
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
   });
 
-  it('offers "Who signs invoices" with Clinic signatory default and partner signatory help text', () => {
+  it('offers "Who signs bills" with the clinic signatory default and partner signatory help text', () => {
     render(<ClinicProfileSection onDirtyChange={vi.fn()} />);
-    expect(screen.getByRole('radio', { name: 'Clinic signatory' })).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: 'Partners sign their own bills' }));
-    expect(screen.getByRole('radio', { name: 'Partners sign their own bills' })).toBeChecked();
-    expect(screen.getByText(/Other therapists' bills and shared bills use the clinic signatory\./)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'The clinic signatory' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Each partner signs their own' }));
+    expect(screen.getByRole('radio', { name: 'Each partner signs their own' })).toBeChecked();
+    expect(screen.getByText(/A partner is an admin who also treats patients\./)).toBeInTheDocument();
   });
 
   it('opens a one-line comma address in Street with the neat-printing hint (S3)', () => {

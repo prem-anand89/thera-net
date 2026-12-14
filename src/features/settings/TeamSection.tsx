@@ -6,8 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { atSeatCap as seatCapReached } from '@/domain/seatCap';
-import { repos, therapistService, therapistPayService } from '@/services';
-import { usePermissions } from '@/app/usePermissions';
+import { repos, therapistService } from '@/services';
 import { colorClashes, nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
@@ -31,7 +30,6 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { Accent, ACCENT_VARS } from './settingsShared';
 import { isUnlinked } from './teamLinking';
 import { QuickSetupSheet } from './QuickSetupSheet';
-import { READINESS_LABEL, therapistReadiness } from '@/domain/teamReadiness';
 import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
 
 interface ClinicMember {
@@ -118,7 +116,7 @@ export interface TeamPerson {
   therapist: Therapist | null;
 }
 
-export type TeamFilter = 'all' | 'admins' | 'managers' | 'therapists' | 'front_desk' | 'invited' | 'inactive' | 'unlinked' | 'setup';
+export type TeamFilter = 'all' | 'admins' | 'managers' | 'therapists' | 'front_desk' | 'invited' | 'inactive' | 'unlinked';
 
 export type TeamRoleGroupKey = 'admin' | 'manager' | 'therapist' | 'front_desk';
 
@@ -162,8 +160,6 @@ export function filterTeamList(
   if (filter === 'front_desk') return active.filter((p) => teamPersonRoleGroup(p) === 'front_desk');
   if (filter === 'invited') return active.filter((p) => Boolean(p.member && p.member.status !== 'active'));
   if (filter === 'unlinked') return active.filter((p) => isUnlinked(p, membersLoaded));
-  // Pay is admin-only data, so "needs setup" here counts the basics (joining date, phone, hours) for everyone.
-  if (filter === 'setup') return active.filter((p) => Boolean(p.therapist && therapistReadiness(p.therapist, null).length > 0));
   return active;
 }
 
@@ -250,12 +246,9 @@ export type TeamMemberCardProps = {
   loginsHint?: string;
   /** Clinic+ HR tier allows assigning the Manager role. */
   canAddManager?: boolean;
-  /** Whether this person has a pay plan; null when the viewer is not an admin (pay is never reported then). */
-  hasPay?: boolean | null;
 };
 
 export function TeamMemberCard({
-  hasPay = null,
   person,
   membersLoaded,
   clinicId,
@@ -355,7 +348,6 @@ export function TeamMemberCard({
   const [desigDraft, setDesigDraft] = useState(therapist?.designation ?? '');
   const [clearingSig, setClearingSig] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState(therapist?.phone ?? '');
-  const [setupOpen, setSetupOpen] = useState(false);
   const [joinedDateDraft, setJoinedDateDraft] = useState(therapist?.joinedDate ?? '');
   const [colorDraft, setColorDraft] = useState(therapist?.color ?? '');
   // Colors other therapists already use, so the picker can mark them.
@@ -528,7 +520,6 @@ export function TeamMemberCard({
 
 
   const personInactive = isTeamPersonInactive(person);
-  const missingSetup = therapist ? therapistReadiness(therapist, hasPay) : [];
   const pendingInvite = Boolean(!personInactive && member && member.status !== 'active');
   const isBookable = !!therapist && role !== 'front_desk' && therapist.active !== false;
   const showClinicalRoster = Boolean(
@@ -595,25 +586,6 @@ export function TeamMemberCard({
           </div>
         </div>
       </div>
-
-      {therapist && !personInactive && missingSetup.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="readiness-pills">
-          {missingSetup.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--paper)] px-3 text-caption font-semibold text-[var(--ink)] hover:border-[var(--accent)]"
-              onClick={() => setSetupOpen(true)}
-            >
-              {READINESS_LABEL[item]}
-            </button>
-          ))}
-          <button type="button" className="min-h-8 px-2 text-caption font-semibold text-[var(--accent)] underline" onClick={() => setSetupOpen(true)}>
-            Finish setup
-          </button>
-        </div>
-      )}
-      {setupOpen && therapist && <QuickSetupSheet therapistId={therapist.id} email={member?.email} onClose={() => setSetupOpen(false)} />}
 
       <div className="space-y-2.5 text-xs text-[var(--ink)] mt-2">
         {member && (
@@ -1365,19 +1337,18 @@ export function Therapists() {
   const [deleteTarget, setDeleteTarget] = useState<Therapist | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<{ therapist: Therapist; upcoming: number } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
-  // After adding someone, open their quick setup as soon as their row shows up (an invited login arrives by sync).
-  const [setupForName, setSetupForName] = useState<string | null>(null);
+  // After adding someone who treats patients, offer their hours and pay once their new row shows up (an invited
+  // login's row arrives by sync). Only a row that did not exist before the add counts, so a namesake never matches.
+  const [setupFor, setSetupFor] = useState<{ name: string; knownIds: Set<string> } | null>(null);
   const [setupForId, setSetupForId] = useState<string | null>(null);
-  const { canEditPayPlans: isPayAdmin } = usePermissions();
-  const payRules = useLiveQuery(() => (isPayAdmin ? therapistPayService.listRules(clinic.id) : []), [clinic.id, isPayAdmin]);
   useEffect(() => {
-    if (!setupForName || !rawTherapists) return;
-    const found = [...rawTherapists].reverse().find((t) => t.name === setupForName);
+    if (!setupFor || !rawTherapists) return;
+    const found = rawTherapists.find((t) => !setupFor.knownIds.has(t.id) && t.name === setupFor.name && t.active !== false);
     if (found) {
       setSetupForId(found.id);
-      setSetupForName(null);
+      setSetupFor(null);
     }
-  }, [setupForName, rawTherapists]);
+  }, [setupFor, rawTherapists]);
 
   // Filter states
   const [filter, setFilter] = useState<TeamFilter>('all');
@@ -1468,7 +1439,6 @@ export function Therapists() {
       invited: filterTeamList(teamList, 'invited', membersLoaded).length,
       inactive: filterTeamList(teamList, 'inactive', membersLoaded).length,
       unlinked: filterTeamList(teamList, 'unlinked', membersLoaded).length,
-      setup: filterTeamList(teamList, 'setup', membersLoaded).length,
     }),
     [teamList, membersLoaded]
   );
@@ -1681,7 +1651,6 @@ export function Therapists() {
           if (p.member) void resendInvite(p.member.userId);
         }}
         onSaved={() => void refetchMembers()}
-        hasPay={isPayAdmin && p.therapist ? (payRules ?? []).some((r) => r.therapistId === p.therapist!.id && !r.deleted) : null}
         loginsLocked={Boolean(atSeatCap)}
         loginsHint={loginsHint}
         onDelete={() => {
@@ -1711,7 +1680,6 @@ export function Therapists() {
     { key: 'invited', label: 'Invited' },
     { key: 'inactive', label: 'Inactive' },
     ...(unlinkedCount > 0 ? [{ key: 'unlinked' as const, label: 'Unlinked' }] : []),
-    ...(filterCounts.setup > 0 ? [{ key: 'setup' as const, label: 'Needs setup' }] : []),
   ];
 
   const linkableSupportMembers = useMemo<LinkableStaffMember[]>(() => {
@@ -1850,7 +1818,7 @@ export function Therapists() {
                 canAddManager={entitlements.can('hr')}
                 onAdded={({ name }) => {
                   setShowAddModal(false);
-                  setSetupForName(name);
+                  setSetupFor({ name, knownIds: new Set((rawTherapists ?? []).map((t) => t.id)) });
                   void refetchMembers();
                 }}
               />

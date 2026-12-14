@@ -211,7 +211,7 @@ export function ClinicProfileSection({
                 <div>
                   <dt className="font-medium text-[var(--muted)]">Authorised signatory</dt>
                   <dd className="mt-0.5 text-[var(--ink)]">
-                    {form.signatoryName?.trim() || (invoiceSignatory === 'partners' ? 'Partners sign their own bills' : 'Blank signature line')}
+                    {form.signatoryName?.trim() || (invoiceSignatory === 'partners' ? 'Each partner signs their own bills' : 'Blank signature line')}
                   </dd>
                 </div>
               </dl>
@@ -459,13 +459,13 @@ export function ClinicProfileSection({
                 {/* Who signs invoices */}
                 <fieldset className="space-y-2 border-t border-[var(--border)] pt-5">
                   <legend className="text-label font-medium text-[var(--muted)]">
-                    Who signs invoices
+                    Who signs bills
                   </legend>
                   <div className="flex flex-wrap gap-2">
                     {(
                       [
-                        { value: 'clinic', label: 'Clinic signatory' },
-                        { value: 'partners', label: 'Partners sign their own bills' },
+                        { value: 'clinic', label: 'The clinic signatory' },
+                        { value: 'partners', label: 'Each partner signs their own' },
                       ] as const
                     ).map((opt) => {
                       const active = invoiceSignatory === opt.value;
@@ -492,7 +492,9 @@ export function ClinicProfileSection({
                     })}
                   </div>
                   <p className="text-hint text-[var(--muted)] leading-relaxed">
-                    Other therapists&apos; bills and shared bills use the clinic signatory.
+                    {invoiceSignatory === 'partners'
+                      ? 'A partner is an admin who also treats patients. A bill for one partner’s own visits carries the signature they add in My account. Every other bill, a bill shared between therapists, and a partner with no signature yet use the clinic signatory below.'
+                      : 'Every bill and receipt carries the clinic signatory below.'}
                   </p>
                 </fieldset>
 
