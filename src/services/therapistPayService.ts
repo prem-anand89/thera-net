@@ -37,6 +37,8 @@ export interface TherapistPayRow extends TherapistEarnings {
   netRevenuePaise: number | null;
   /** One-line pay plan summary (the saved one on a locked month; null when there is no plan). */
   planText?: string | null;
+  /** The therapist's title as saved at the lock (kept in the snapshot's visit counts), shown on the payslip. */
+  designation?: string | null;
   /** True when the figures come from the month's locked snapshot. */
   locked: boolean;
 }
@@ -217,6 +219,7 @@ export function createTherapistPayService(repos: Repos) {
             deductionsPaise: l.totalDeductionsPaise,
             visits: typeof l.visitCounts?.visits === 'number' ? l.visitCounts.visits : null,
             netRevenuePaise: typeof l.visitCounts?.netRevenuePaise === 'number' ? l.visitCounts.netRevenuePaise : null,
+            designation: typeof l.visitCounts?.designation === 'string' ? l.visitCounts.designation : null,
             totalPaise: l.netPayPaise,
             paidPaise,
             duePaise: (l.netPayPaise - paidPaise) as Paise,
@@ -288,6 +291,7 @@ export function createTherapistPayService(repos: Repos) {
         visits: typeof l.visitCounts?.visits === 'number' ? l.visitCounts.visits : null,
         netRevenuePaise: typeof l.visitCounts?.netRevenuePaise === 'number' ? l.visitCounts.netRevenuePaise : null,
         planText: l.planText,
+        designation: typeof l.visitCounts?.designation === 'string' ? l.visitCounts.designation : null,
         totalPaise: l.netPayPaise,
         paidPaise,
         duePaise: (l.netPayPaise - paidPaise) as Paise,
@@ -325,6 +329,7 @@ export function createTherapistPayService(repos: Repos) {
     const adjBy = new Map<UUID, AdjustmentLine[]>();
     for (const a of adjustments) adjBy.set(a.therapistId, [...(adjBy.get(a.therapistId) ?? []), { id: a.id, kind: a.kind, amountPaise: a.amountPaise, note: a.note }]);
     const names = new Map(therapists.map((t) => [t.id, t.name]));
+    const designations = new Map(therapists.map((t) => [t.id, t.designation?.trim() || null]));
     const ids = new Set<UUID>([
       ...rules.filter((r) => !r.deleted).map((r) => r.therapistId),
       ...places.keys(),
@@ -345,8 +350,8 @@ export function createTherapistPayService(repos: Repos) {
         const netRevenue = Object.values(places.get(id) ?? {}).reduce((n, b) => n + (b?.clinicSharePaise ?? 0), 0);
         // Kept in the snapshot so a locked row can show the same summary line.
         const planText = rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null;
-        extras.set(id, { planText, visitCounts: { ...byPlace, visits: visitTotal, netRevenuePaise: netRevenue } });
-        return { ...e, visits: visitTotal, netRevenuePaise: netRevenue, planText, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
+        extras.set(id, { planText, visitCounts: { ...byPlace, visits: visitTotal, netRevenuePaise: netRevenue, designation: designations.get(id) ?? null } });
+        return { ...e, visits: visitTotal, netRevenuePaise: netRevenue, planText, designation: designations.get(id) ?? null, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     return { rows, extras };

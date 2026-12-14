@@ -115,10 +115,10 @@ describe('therapistPayService', () => {
 
 describe('therapistPayService.myPay', () => {
   it('shapes the server rows like the admin rows: net pay less live payments is what is still due', async () => {
-    const line = { therapistId: 't1', therapistName: 'Asha', planText: 'Salary', visitCounts: { visits: 7, netRevenuePaise: 90000 }, earnings: [{ kind: 'salary', amountPaise: 300000 }], adjustments: [], totalEarningsPaise: 300000, totalDeductionsPaise: 20000, netPayPaise: 280000 };
+    const line = { therapistId: 't1', therapistName: 'Asha', planText: 'Salary', visitCounts: { visits: 7, netRevenuePaise: 90000, designation: 'Senior Physiotherapist' }, earnings: [{ kind: 'salary', amountPaise: 300000 }], adjustments: [], totalEarningsPaise: 300000, totalDeductionsPaise: 20000, netPayPaise: 280000 };
     const repos = { payMonths: { myPay: async () => [{ year: 2026, month: 6, line, payments: [{ id: 'p1', amountPaise: 100000, paidDate: '2026-07-01', method: 'bank', reference: null }] }] } } as unknown as Repos;
     const [m] = await createTherapistPayService(repos).myPay('c1');
     expect(m).toMatchObject({ year: 2026, month: 6, planText: 'Salary' });
-    expect(m.row).toMatchObject({ name: 'Asha', visits: 7, netRevenuePaise: 90000, totalPaise: 280000, deductionsPaise: 20000, paidPaise: 100000, duePaise: 180000, locked: true });
+    expect(m.row).toMatchObject({ name: 'Asha', designation: 'Senior Physiotherapist', visits: 7, netRevenuePaise: 90000, totalPaise: 280000, deductionsPaise: 20000, paidPaise: 100000, duePaise: 180000, locked: true });
   });
 });
