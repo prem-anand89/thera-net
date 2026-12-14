@@ -24,3 +24,13 @@ describe('onboarding helpers', () => {
     expect(therapistNeedsProfileConfirm(undefined, 'u1')).toBe(false);
   });
 });
+
+import { therapistProfileGaps } from './onboarding';
+describe('therapistProfileGaps', () => {
+  it('is empty with clinical docs off', () => {
+    expect(therapistProfileGaps({}, { clinicalDocsEnabled: false })).toEqual([]);
+  });
+  it('lists what is missing', () => {
+    expect(therapistProfileGaps({ qualification: 'BPT' }, { clinicalDocsEnabled: true })).toEqual(['signature', 'registration']);
+  });
+});
