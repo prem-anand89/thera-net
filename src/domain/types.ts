@@ -348,6 +348,8 @@ export interface Therapist {
   publicBookable?: boolean;
   /** Custom assigned hex color for the therapist's schedule column. */
   color?: string | null;
+  /** Optional ISO date (YYYY-MM-DD) the therapist joined the clinic (onboarding, leave proration, utilisation). */
+  joinedDate?: string | null;
   updatedAt: string;
 }
 
