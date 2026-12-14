@@ -3,13 +3,20 @@ import { describe, expect, it } from 'vitest';
 import { db, ALL_SYNCED_TABLES, CLIENT_WRITABLE_TABLES } from '@/lib/db';
 import type { Paise } from './money';
 import {
+  ADMIN_ONLY_EXPENSE_CATEGORIES,
+  EXPENSE_CATEGORY_LABELS,
+  expenseCategoriesFor,
+  expenseCategoryLabel,
   expenseModesFor,
+  expensesLedgerCsv,
   expenseTotals,
   isEquipmentExpense,
   monthlyPnl,
   pnlCsv,
+  unpostedRecurringForMonth,
   withheldTaxPaise,
   type ClinicExpense,
+  type RecurringExpense,
 } from './expenses';
 
 const exp = (over: Partial<ClinicExpense>): ClinicExpense => ({
@@ -176,10 +183,145 @@ describe('expenses & monthlyPnl', () => {
     expect(paidMode.withheldTaxIncluded).toBe(false);
   });
 
-  it('Privacy Invariant P1: clinic_expenses is never in Dexie, synced tables, or client-writable tables', () => {
+  it('Privacy Invariant P1: clinic_expenses, clinic_recurring_expenses, and clinic_staff are never in Dexie, synced tables, or client-writable tables', () => {
     const dexieNames = db.tables.map((t) => t.name.toLowerCase());
-    expect(dexieNames.some((n) => n.includes('expense'))).toBe(false);
-    expect((ALL_SYNCED_TABLES as readonly string[]).some((t) => t.includes('expense'))).toBe(false);
-    expect((CLIENT_WRITABLE_TABLES as readonly string[]).some((t) => t.includes('expense'))).toBe(false);
+    const forbidden = ['expense', 'recurring', 'clinic_staff', 'clinicstaff'];
+    for (const token of forbidden) {
+      expect(dexieNames.some((n) => n.includes(token))).toBe(false);
+      expect((ALL_SYNCED_TABLES as readonly string[]).some((t) => t.toLowerCase().includes(token))).toBe(false);
+      expect((CLIENT_WRITABLE_TABLES as readonly string[]).some((t) => t.toLowerCase().includes(token))).toBe(false);
+    }
+  });
+
+  it('gates staff_salaries to admins and provides defensive category labels', () => {
+    expect(ADMIN_ONLY_EXPENSE_CATEGORIES).toContain('staff_salaries');
+    expect(expenseCategoriesFor(true)).toContain('staff_salaries');
+    expect(expenseCategoriesFor(false)).not.toContain('staff_salaries');
+    expect(EXPENSE_CATEGORY_LABELS.housekeeping).toBe('Cleaning & housekeeping supplies');
+    expect(EXPENSE_CATEGORY_LABELS.staff_salaries).toBe('Staff salaries');
+    expect(expenseCategoryLabel('staff_salaries')).toBe('Staff salaries');
+    expect(expenseCategoryLabel('unknown_future_cat')).toBe('Unknown future cat');
+  });
+
+  it('groups therapist pay and staff salaries into Team & salaries and separates Clinic overheads', () => {
+    const expenses = [
+      exp({ id: 'e1', category: 'staff_salaries', amountPaise: 3000000 as Paise, vendor: 'Meena (Reception)' }),
+      exp({ id: 'e2', category: 'rent', amountPaise: 4500000 as Paise, vendor: 'Landlord' }),
+      exp({ id: 'e3', category: 'supplies', amountPaise: 500000 as Paise, vendor: 'PhysioMart' }),
+      exp({ id: 'e4', category: 'equipment', amountPaise: 1250000 as Paise, vendor: 'MedEquip' }),
+    ];
+    const pnl = monthlyPnl({
+      revenuePaise: 25000000 as Paise,
+      grossBilledPaise: 25000000 as Paise,
+      tdsPaise: 0 as Paise,
+      hasPartner: false,
+      locked: true,
+      therapistPayAccruedPaise: 9000000 as Paise,
+      therapistPayPaidPaise: 9000000 as Paise,
+      openPayMode: 'provisional',
+      expenses,
+    });
+    expect(pnl.staffSalariesPaise).toBe(3000000);
+    expect(pnl.staffSalaryCount).toBe(1);
+    expect(pnl.teamAndSalariesPaise).toBe(12000000);
+    expect(pnl.clinicOverheadsPaise).toBe(5000000);
+    expect(pnl.clinicOverheadCount).toBe(2);
+    expect(pnl.equipmentExpensesPaise).toBe(1250000);
+    expect(pnl.operatingExpensesPaise).toBe(8000000);
+    expect(pnl.operatingNetPaise).toBe(8000000);
+    expect(pnl.netAfterEquipmentPaise).toBe(6750000);
+  });
+
+  it('returns only active, started, unposted recurring templates for a month even when one-offs exist', () => {
+    const tpl = (over: Partial<RecurringExpense>): RecurringExpense => ({
+      id: 'r1',
+      clinicId: 'c1',
+      staffId: null,
+      category: 'rent',
+      amountPaise: 4500000 as Paise,
+      vendor: 'Landlord',
+      paymentMode: 'bank',
+      note: null,
+      dayOfMonth: 1,
+      startsFrom: '2026-10-01',
+      active: true,
+      deleted: false,
+      updatedAt: '2026-10-01T10:00:00Z',
+      ...over,
+    });
+    const templates = [
+      tpl({ id: 'r-due' }),
+      tpl({ id: 'r-posted', category: 'utilities', vendor: 'BESCOM' }),
+      tpl({ id: 'r-deleted-post', category: 'software', vendor: 'Internet' }),
+      tpl({ id: 'r-paused', active: false }),
+      tpl({ id: 'r-deleted', deleted: true }),
+      tpl({ id: 'r-future', startsFrom: '2026-12-01' }),
+    ];
+    const monthExpenses = [
+      exp({ id: 'e-oneoff', category: 'supplies', recurringId: null }),
+      exp({ id: 'e-posted', category: 'utilities', recurringId: 'r-posted', recurringMonth: '2026-11' }),
+      exp({
+        id: 'e-del-post',
+        category: 'software',
+        recurringId: 'r-deleted-post',
+        recurringMonth: '2026-11',
+        deleted: true,
+      }),
+    ];
+    const due = unpostedRecurringForMonth(templates, monthExpenses, '2026-11-01');
+    expect(due.map((t) => t.id)).toEqual(['r-due', 'r-deleted-post']);
+  });
+
+  it('exports itemised expenses ledger CSV with escaping, recurring flag, and decimal amounts', () => {
+    const expenses = [
+      exp({
+        id: 'e1',
+        expenseDate: '2026-11-01',
+        category: 'rent',
+        amountPaise: 4500050 as Paise,
+        vendor: 'Landlord, "A"',
+        paymentMode: 'bank',
+        note: '=HYPERLINK("bad")',
+        recurringId: 'r1',
+        recurringMonth: '2026-11',
+      }),
+      exp({
+        id: 'e2',
+        expenseDate: '2026-11-05',
+        category: 'staff_salaries',
+        amountPaise: 1500000 as Paise,
+        vendor: 'Meena',
+        paymentMode: 'upi',
+        note: null,
+        recurringId: null,
+      }),
+      exp({
+        id: 'e3',
+        expenseDate: '2026-11-08',
+        category: 'supplies',
+        amountPaise: 20000 as Paise,
+        deleted: true,
+      }),
+    ];
+    const csv = expensesLedgerCsv({
+      clinicName: 'Beyond Rehab',
+      periodLabel: '2026-11',
+      currencyCode: 'INR',
+      expenses,
+    });
+    const lines = csv.trim().split('\n');
+    expect(lines).toHaveLength(3); // header + 2 non-deleted rows
+    expect(lines[0]).toContain('Category');
+    expect(lines[0]).toContain('Recurring');
+    expect(lines[1]).toContain('2026-11-01');
+    expect(lines[1]).toContain('Rent');
+    expect(lines[1]).toContain('"Landlord, ""A"""');
+    expect(lines[1]).toContain('Yes');
+    expect(lines[1]).toContain("'=HYPERLINK");
+    expect(lines[1]).toContain('45000.50');
+    expect(lines[2]).toContain('Staff salaries');
+    expect(lines[2]).toContain('UPI');
+    expect(lines[2]).toContain('No');
+    expect(lines[2]).toContain('15000.00');
   });
 });

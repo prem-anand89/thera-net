@@ -1,4 +1,6 @@
-import type { ClinicExpense } from '@/domain/expenses';
+import type { ClinicExpense, RecurringExpense } from '@/domain/expenses';
+import type { Paise } from '@/domain/money';
+import type { UUID } from '@/domain/types';
 import { getSupabase } from '@/lib/supabase';
 import { domainToRow, rowToDomain } from './rowMapping';
 
@@ -19,10 +21,30 @@ function fail(error: { message: string } | null): never {
   throw new Error(offline ? EXPENSE_OFFLINE_MESSAGE : (error?.message ?? 'Could not reach the server.'));
 }
 
+export interface PostRecurringOptions {
+  templateIds?: UUID[];
+  overrides?: Record<UUID, Paise>;
+}
+
 export interface ExpenseRepo {
   listByRange(clinicId: string, from: string, to: string): Promise<ClinicExpense[]>;
   put(expense: ClinicExpense): Promise<void>;
   remove(id: string): Promise<void>;
+  listRecurring(clinicId: string): Promise<RecurringExpense[]>;
+  putRecurring(template: RecurringExpense): Promise<void>;
+  removeRecurring(id: string): Promise<void>;
+  postRecurring(clinicId: string, year: number, month: number, opts?: PostRecurringOptions): Promise<number>;
+}
+
+function isMissingTableOrColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    Boolean(error.message?.includes('schema cache'))
+  );
 }
 
 export const remoteExpenses: ExpenseRepo = {
@@ -37,14 +59,76 @@ export const remoteExpenses: ExpenseRepo = {
       .order('expense_date', { ascending: false })
       .order('created_at', { ascending: false });
     if (error) fail(error);
-    return (data ?? []).map((r) => rowToDomain<ClinicExpense>(r));
+    return (data ?? []).map((r) => {
+      const mapped = rowToDomain<ClinicExpense>(r);
+      return {
+        ...mapped,
+        recurringId: mapped.recurringId ?? null,
+        recurringMonth: mapped.recurringMonth ?? null,
+        staffId: mapped.staffId ?? null,
+      };
+    });
   },
   async put(expense) {
-    const { error } = await client().from('clinic_expenses').upsert(domainToRow({ ...expense }));
+    // Omit optional Phase 1.5 link columns when null/undefined so pre-migration writes succeed safely.
+    const payload: Record<string, unknown> = {
+      id: expense.id,
+      clinicId: expense.clinicId,
+      expenseDate: expense.expenseDate,
+      category: expense.category,
+      amountPaise: expense.amountPaise,
+      vendor: expense.vendor,
+      paymentMode: expense.paymentMode,
+      note: expense.note,
+      deleted: expense.deleted,
+      updatedAt: expense.updatedAt,
+    };
+    if (expense.recurringId != null) payload.recurringId = expense.recurringId;
+    if (expense.recurringMonth != null) payload.recurringMonth = expense.recurringMonth;
+    if (expense.staffId != null) payload.staffId = expense.staffId;
+    const { error } = await client().from('clinic_expenses').upsert(domainToRow(payload));
     if (error) fail(error);
   },
   async remove(id) {
     const { error } = await client().from('clinic_expenses').update({ deleted: true }).eq('id', id);
     if (error) fail(error);
+  },
+  async listRecurring(clinicId) {
+    const { data, error } = await client()
+      .from('clinic_recurring_expenses')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .eq('deleted', false)
+      .order('day_of_month', { ascending: true })
+      .order('created_at', { ascending: true });
+    if (error) {
+      if (isMissingTableOrColumnError(error)) return [];
+      fail(error);
+    }
+    return (data ?? []).map((r) => rowToDomain<RecurringExpense>(r));
+  },
+  async putRecurring(template) {
+    const { error } = await client()
+      .from('clinic_recurring_expenses')
+      .upsert(domainToRow({ ...template }));
+    if (error) fail(error);
+  },
+  async removeRecurring(id) {
+    const { error } = await client()
+      .from('clinic_recurring_expenses')
+      .update({ deleted: true })
+      .eq('id', id);
+    if (error) fail(error);
+  },
+  async postRecurring(clinicId, year, month, opts) {
+    const { data, error } = await client().rpc('post_recurring_expenses', {
+      p_clinic: clinicId,
+      p_year: year,
+      p_month: month,
+      p_template_ids: opts?.templateIds && opts.templateIds.length > 0 ? opts.templateIds : null,
+      p_overrides: opts?.overrides ?? {},
+    });
+    if (error) fail(error);
+    return Number(data ?? 0);
   },
 };

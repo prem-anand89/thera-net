@@ -10,10 +10,15 @@ export const EXPENSE_CATEGORIES = [
   'software',
   'maintenance',
   'housekeeping',
+  'staff_salaries',
   'other',
 ] as const;
 
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const ADMIN_ONLY_EXPENSE_CATEGORIES = ['staff_salaries'] as const;
+
+export type RecurringExpenseCategory = Exclude<ExpenseCategory, 'equipment'>;
 
 export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   rent: 'Rent',
@@ -23,9 +28,26 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   marketing: 'Marketing',
   software: 'Software & telecom',
   maintenance: 'Maintenance',
-  housekeeping: 'Housekeeping',
+  housekeeping: 'Cleaning & housekeeping supplies',
+  staff_salaries: 'Staff salaries',
   other: 'Other',
 };
+
+/** Defensive label lookup so unknown future/legacy categories never render blank or throw. */
+export function expenseCategoryLabel(category: string): string {
+  const known = EXPENSE_CATEGORY_LABELS[category as ExpenseCategory];
+  if (known) return known;
+  const cleaned = category.replace(/[_-]+/g, ' ').trim();
+  if (!cleaned) return 'Other';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+/** Categories visible in the Expenses UI; 'staff_salaries' is strictly Admin-only. */
+export function expenseCategoriesFor(isAdmin: boolean): ExpenseCategory[] {
+  if (isAdmin) return [...EXPENSE_CATEGORIES];
+  const adminOnly = new Set<string>(ADMIN_ONLY_EXPENSE_CATEGORIES);
+  return EXPENSE_CATEGORIES.filter((c) => !adminOnly.has(c));
+}
 
 export const EXPENSE_MODES = ['bank', 'upi', 'cash', 'card', 'cheque', 'other'] as const;
 export type ExpenseMode = (typeof EXPENSE_MODES)[number];
@@ -53,6 +75,26 @@ export interface ClinicExpense {
   vendor: string | null;
   paymentMode: ExpenseMode | null;
   note: string | null;
+  recurringId?: UUID | null;
+  recurringMonth?: string | null;
+  staffId?: UUID | null;
+  deleted: boolean;
+  updatedAt: string;
+}
+
+export interface RecurringExpense {
+  id: UUID;
+  clinicId: UUID;
+  staffId: UUID | null;
+  category: RecurringExpenseCategory;
+  amountPaise: Paise;
+  vendor: string | null;
+  paymentMode: ExpenseMode | null;
+  note: string | null;
+  dayOfMonth: number;
+  /** First day of the month (`YYYY-MM-01`) from which this template applies. */
+  startsFrom: string;
+  active: boolean;
   deleted: boolean;
   updatedAt: string;
 }
@@ -60,6 +102,29 @@ export interface ClinicExpense {
 /** Equipment purchases are derived from category (never double-modelled with a separate class field). */
 export function isEquipmentExpense(e: Pick<ClinicExpense, 'category'>): boolean {
   return e.category === 'equipment';
+}
+
+export function isStaffSalaryExpense(e: Pick<ClinicExpense, 'category'>): boolean {
+  return e.category === 'staff_salaries';
+}
+
+/**
+ * Returns active, non-deleted recurring templates whose `startsFrom` is on or before
+ * `targetMonthStart` (`YYYY-MM-01`) and that do not yet have a non-deleted expense posted
+ * in `monthExpenses`. Unrelated one-off expenses never hide due recurring templates.
+ */
+export function unpostedRecurringForMonth(
+  templates: readonly RecurringExpense[],
+  monthExpenses: readonly Pick<ClinicExpense, 'recurringId' | 'deleted'>[],
+  targetMonthStart: string
+): RecurringExpense[] {
+  const postedIds = new Set<string>();
+  for (const e of monthExpenses) {
+    if (!e.deleted && e.recurringId) postedIds.add(e.recurringId);
+  }
+  return templates.filter(
+    (t) => t.active && !t.deleted && t.startsFrom <= targetMonthStart && !postedIds.has(t.id)
+  );
 }
 
 export interface ExpenseTotals {
@@ -138,6 +203,14 @@ export interface MonthlyPnl {
   grossBilledPaise: Paise;
   tdsPaise: Paise;
   therapistPayPaise: Paise;
+  /** Non-clinical staff salaries logged under `staff_salaries` (Admin-only). */
+  staffSalariesPaise: Paise;
+  staffSalaryCount: number;
+  /** Combined `therapistPayPaise + staffSalariesPaise`. */
+  teamAndSalariesPaise: Paise;
+  /** Non-salary operating expenses (`operatingExpensesPaise - staffSalariesPaise`). */
+  clinicOverheadsPaise: Paise;
+  clinicOverheadCount: number;
   withheldTaxPaise: Paise;
   withheldTaxAppliedPaise: Paise;
   withheldTaxIncluded: boolean;
@@ -146,7 +219,7 @@ export interface MonthlyPnl {
   totalExpensesPaise: Paise;
   operatingCount: number;
   equipmentCount: number;
-  /** Revenue − Therapist pay − Operating expenses (excludes equipment purchases). */
+  /** Revenue − Team & salaries − Clinic overheads (excludes equipment purchases). */
   operatingNetPaise: Paise;
   /** Operating net − Equipment purchases. */
   netAfterEquipmentPaise: Paise;
@@ -155,6 +228,18 @@ export interface MonthlyPnl {
 
 export function monthlyPnl(input: MonthlyPnlInput): MonthlyPnl {
   const totals = expenseTotals(input.expenses);
+  let staffSalaries = 0;
+  let staffSalaryCount = 0;
+  for (const e of input.expenses) {
+    if (e.deleted) continue;
+    if (isStaffSalaryExpense(e)) {
+      staffSalaries += e.amountPaise;
+      staffSalaryCount += 1;
+    }
+  }
+  const staffSalariesPaise = staffSalaries as Paise;
+  const clinicOverheadsPaise = (totals.operatingPaise - staffSalaries) as Paise;
+  const clinicOverheadCount = totals.operatingCount - staffSalaryCount;
   const withheld = (input.therapistWithheldTaxPaise ?? 0) as Paise;
   const taxApplicable = input.locked || input.openPayMode === 'provisional';
   const withheldTaxAppliedPaise = (taxApplicable && input.includeWithheldTax ? withheld : 0) as Paise;
@@ -164,7 +249,8 @@ export function monthlyPnl(input: MonthlyPnlInput): MonthlyPnl {
       ? input.therapistPayAccruedPaise
       : input.therapistPayPaidPaise;
   const therapistPayPaise = (baseTherapistPay + withheldTaxAppliedPaise) as Paise;
-  const operatingNetPaise = (input.revenuePaise - therapistPayPaise - totals.operatingPaise) as Paise;
+  const teamAndSalariesPaise = (therapistPayPaise + staffSalariesPaise) as Paise;
+  const operatingNetPaise = (input.revenuePaise - teamAndSalariesPaise - clinicOverheadsPaise) as Paise;
   const netAfterEquipmentPaise = (operatingNetPaise - totals.equipmentPaise) as Paise;
   const statusLabel: MonthlyPnl['statusLabel'] = input.locked
     ? 'Locked'
@@ -178,6 +264,11 @@ export function monthlyPnl(input: MonthlyPnlInput): MonthlyPnl {
     grossBilledPaise: input.grossBilledPaise,
     tdsPaise: input.tdsPaise,
     therapistPayPaise,
+    staffSalariesPaise,
+    staffSalaryCount,
+    teamAndSalariesPaise,
+    clinicOverheadsPaise,
+    clinicOverheadCount,
     withheldTaxPaise: withheld,
     withheldTaxAppliedPaise,
     withheldTaxIncluded: withheldTaxAppliedPaise > 0,
@@ -226,11 +317,16 @@ export function pnlCsv(input: {
 
   for (const e of input.expenses) {
     if (e.deleted) continue;
+    const section = isEquipmentExpense(e)
+      ? 'Equipment'
+      : isStaffSalaryExpense(e)
+        ? 'Staff salaries'
+        : 'Clinic overhead';
     lines.push(
       row(
-        isEquipmentExpense(e) ? 'Equipment' : 'Operating expense',
+        section,
         e.expenseDate,
-        EXPENSE_CATEGORY_LABELS[e.category],
+        expenseCategoryLabel(e.category),
         e.vendor ?? '',
         e.paymentMode ? EXPENSE_MODE_LABELS[e.paymentMode] : '',
         e.note ?? '',
@@ -243,6 +339,48 @@ export function pnlCsv(input: {
   if (input.pnl.equipmentExpensesPaise > 0) {
     lines.push(row('Summary', '', 'Equipment purchases', '', '', '', -input.pnl.equipmentExpensesPaise));
     lines.push(row('Summary', '', 'Indicative net after equipment', '', '', '', input.pnl.netAfterEquipmentPaise));
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/** Itemised expenses ledger CSV (safe for both Admin and Operations Manager exports). */
+export function expensesLedgerCsv(opts: {
+  clinicName: string;
+  periodLabel: string;
+  currencyCode: string;
+  expenses: readonly ClinicExpense[];
+}): string {
+  const header = [
+    'Clinic',
+    'Period',
+    'Date',
+    'Category',
+    'Vendor / Payee',
+    'Mode',
+    'Recurring',
+    'Note',
+    'Amount',
+    'Currency',
+  ];
+  const lines: string[] = [header.map(csvCell).join(',')];
+  for (const e of opts.expenses) {
+    if (e.deleted) continue;
+    lines.push(
+      [
+        opts.clinicName,
+        opts.periodLabel,
+        e.expenseDate,
+        expenseCategoryLabel(e.category),
+        e.vendor ?? '',
+        e.paymentMode ? EXPENSE_MODE_LABELS[e.paymentMode] : '',
+        e.recurringId ? 'Yes' : 'No',
+        e.note ?? '',
+        moneyDecimal(e.amountPaise),
+        opts.currencyCode,
+      ]
+        .map(csvCell)
+        .join(',')
+    );
   }
   return `${lines.join('\n')}\n`;
 }
