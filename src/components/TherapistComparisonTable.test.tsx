@@ -136,3 +136,43 @@ describe('TherapistComparisonTable ranking', () => {
     expect(names()[0]).toBe('Priya');
   });
 });
+
+describe('TherapistComparisonTable idle people and shift-hour prompts', () => {
+  it('folds people with no activity into one line that can be expanded', () => {
+    render(
+      <TherapistComparisonTable
+        rows={[row({ therapistName: 'Priya' }), row({ therapistName: 'Kiran', patientsTreated: 0, visitCount: 0, netPostTaxPaise: 0, newPackages: 0, activeDays: 0 }), row({ therapistName: 'Meena', patientsTreated: 0, visitCount: 0, netPostTaxPaise: 0, newPackages: 0, activeDays: 0 })]}
+      />
+    );
+    expect(screen.getByText(/2 with no visits this period: Kiran, Meena/)).toBeInTheDocument();
+    expect(screen.queryByText('Kiran', { selector: 'span.block' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByText('Kiran', { selector: 'span.block' })).toBeInTheDocument();
+  });
+
+  it('shows the "Set shift hours" prompt once, not on every row', () => {
+    render(
+      <TherapistComparisonTable
+        rows={[row({ therapistName: 'Priya', utilisation: 0.2, utilisationClinicHours: true }), row({ therapistName: 'Kiran', utilisation: 0.3, utilisationClinicHours: true })]}
+      />
+    );
+    expect(screen.getAllByText('Set shift hours')).toHaveLength(1);
+    expect(screen.getByText(/for Priya, Kiran/)).toBeInTheDocument();
+  });
+});
+
+describe('TherapistComparisonTable on a phone', () => {
+  it('draws one card per therapist, with a sort picker, and selects on tap', async () => {
+    vi.resetModules();
+    vi.doMock('@/features/schedule/useIsPhone', () => ({ useIsPhone: () => true }));
+    const { TherapistComparisonTable: Phone } = await import('./TherapistComparisonTable');
+    const onSelect = vi.fn();
+    render(<Phone rows={[row({ therapistName: 'Priya', utilisation: 0.72, workedMinutes: 180, availableMinutes: 240 })]} onSelectTherapist={onSelect} />);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Sort by')).toBeInTheDocument();
+    expect(screen.getByText('72%')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Priya/ }));
+    expect(onSelect).toHaveBeenCalledWith('Priya');
+    vi.doUnmock('@/features/schedule/useIsPhone');
+  });
+});

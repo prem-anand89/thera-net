@@ -664,11 +664,11 @@ export function ExpensesPage({
           }
         >
           <div data-testid="monthly-pnl-card" className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-2">
               <p className="text-xs text-[var(--muted)]">
                 Indicative figures only — not statutory accounting (no depreciation or tax).
               </p>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 {(loaded?.locked || openPayMode === 'provisional') && (
                   <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
                     <input
@@ -946,7 +946,7 @@ export function ExpensesPage({
 
               {!editingId && category !== 'equipment' && (
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
-                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)]">
+                  <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium text-[var(--ink)]">
                     <input
                       type="checkbox"
                       checked={repeatMonthly}
@@ -957,7 +957,7 @@ export function ExpensesPage({
                     <span>Repeat every month</span>
                   </label>
                   {repeatMonthly && (
-                    <div className="mt-2 flex items-center gap-2">
+                    <div className="mt-1 flex items-center gap-2 pl-6">
                       <label htmlFor="expense-repeat-day" className="text-xs text-[var(--muted)]">
                         Day of month
                       </label>

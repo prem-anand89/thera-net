@@ -306,6 +306,7 @@ export function TrendsReviewPrintPage() {
                 total={comparisonTotal}
                 showPostTax={showPostTax}
                 ownLabel={labels.own}
+                layout="table"
               />
             </div>
           </section>

@@ -266,8 +266,9 @@ export function TherapistComparisonCard({
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-                    Therapist trend
+                  <span className="text-sm font-semibold text-[var(--ink)]">
+                    {activeDrillName}
+                    <span className="ml-2 text-xs font-normal text-[var(--muted)]">trend · tap another therapist above to switch</span>
                   </span>
                   <span className="text-xs text-[var(--muted)]">
                     Period total:{' '}
@@ -276,26 +277,6 @@ export function TherapistComparisonCard({
                     </strong>{' '}
                     · <strong className="font-num text-[var(--ink)]">{individualTotalVisits} visits</strong>
                   </span>
-                </div>
-                <div
-                  className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap"
-                  role="group"
-                  aria-label="Select therapist trend"
-                >
-                  {therapistNames.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      aria-pressed={activeDrillName === name}
-                      onClick={() => {
-                        setSelectedTherapistName(name);
-                        setIndividualIndex(null);
-                      }}
-                      className={`shrink-0 ${filterChip(activeDrillName === name)}`}
-                    >
-                      {name}
-                    </button>
-                  ))}
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

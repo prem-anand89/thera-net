@@ -103,6 +103,17 @@ export function PayoutsOverview({
   const csvDefault: FyMonth | undefined = months[lastLockedIndex >= 0 ? lastLockedIndex : months.length - 1];
   const csvMonth = (): FyMonth | undefined => months.find((m) => `${m.year}-${m.month}` === csvKey) ?? csvDefault;
 
+  // Earlier months with nothing in them (no pay, no partner share, not locked) are left out of the lists; the current
+  // and the selected month always stay. If every month is empty, show them all.
+  const hasActivity = (i: number) => {
+    const t = therapistMonth(i);
+    const pm = partner?.[i];
+    return Boolean(t.earned || t.paid || pm?.duePaise || pm?.receivedPaise || data.locked[i]);
+  };
+  const activeMonths = months.filter((m, i) => same(m, current) || (selectedMonth && same(m, selectedMonth)) || hasActivity(i));
+  const visibleMonths = activeMonths.length > 0 ? activeMonths : months;
+  const hiddenCount = months.length - visibleMonths.length;
+
   const sum = (f: (i: number) => number) => months.reduce((t, _m, i) => t + f(i), 0);
   const partnerDue = sum((i) => partner?.[i]?.duePaise ?? 0);
   const partnerPaid = sum((i) => partner?.[i]?.receivedPaise ?? 0);
@@ -177,7 +188,7 @@ export function PayoutsOverview({
         <ErrorNote message={csvError} />
       </section>
       <ul className="space-y-2 sm:hidden" aria-label="Months">
-        {[...months].reverse().map((m) => {
+        {[...visibleMonths].reverse().map((m) => {
           const i = months.indexOf(m);
           const running = same(m, current);
           const pm = partner?.[i];
@@ -218,7 +229,7 @@ export function PayoutsOverview({
             </tr>
           </thead>
           <tbody>
-            {[...months].reverse().map((m) => {
+            {[...visibleMonths].reverse().map((m) => {
               const i = months.indexOf(m);
               const running = same(m, current);
               const pm = partner?.[i];
@@ -246,6 +257,9 @@ export function PayoutsOverview({
           </tbody>
         </table>
       </div>
+      {hiddenCount > 0 && (
+        <p className="text-xs text-[var(--muted)]">{hiddenCount} month{hiddenCount === 1 ? '' : 's'} with no pay or partner activity {hiddenCount === 1 ? 'is' : 'are'} not listed.</p>
+      )}
     </div>
   );
 }

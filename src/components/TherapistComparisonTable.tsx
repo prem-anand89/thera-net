@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { formatAmount, type Paise } from '@/domain/money';
 import { th, thNum, td, tdNum } from '@/components/ui';
+import { useIsPhone } from '@/features/schedule/useIsPhone';
 import {
   columnLeaders,
   metricValue,
@@ -46,7 +47,7 @@ export function TableColumnHead({
           title
         )}
       </div>
-      <div className="mt-0.5 hidden text-[9px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
+      <div className="mt-0.5 hidden text-[10px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
         {detail}
       </div>
     </th>
@@ -87,6 +88,7 @@ export function TherapistComparisonTable({
   total,
   selectedTherapistName,
   onSelectTherapist,
+  layout = 'auto',
 }: {
   rows: TherapistComparisonRow[];
   total?: TherapistComparisonRow;
@@ -95,7 +97,11 @@ export function TherapistComparisonTable({
   ownLabel?: string;
   selectedTherapistName?: string | null;
   onSelectTherapist?: (therapistName: string) => void;
+  /** 'auto' shows one card per therapist on a phone; 'table' always draws the table (the printed review). */
+  layout?: 'auto' | 'table';
 }) {
+  const phone = useIsPhone() && layout === 'auto';
+  const [showIdle, setShowIdle] = useState(false);
   const showUtilisation = rows.some((r) => r.utilisation !== undefined);
   const hasAnyActiveDays = rows.some((r) => (r.activeDays ?? 0) > 0);
   const [sortBy, setSortBy] = useState<RankMetric | null>(null);
@@ -118,12 +124,30 @@ export function TherapistComparisonTable({
     [rows, showUtilisation]
   );
 
-  const shownRows = useMemo(() => {
+  const sortedRows = useMemo(() => {
     if (!sortBy) return rows;
     return [...rows].sort(
       (a, b) => (metricValue(b, sortBy) ?? -Infinity) - (metricValue(a, sortBy) ?? -Infinity)
     );
   }, [rows, sortBy]);
+
+  // People with no visits, no net share and no packages in the period fold into one line (unless they are the one
+  // being inspected, or nobody has any activity at all).
+  const isIdle = (r: TherapistComparisonRow) => r.patientsTreated === 0 && r.netPostTaxPaise === 0 && r.newPackages === 0;
+  const idleRows = sortedRows.filter((r) => isIdle(r) && r.therapistName !== selectedTherapistName);
+  const collapseIdle = idleRows.length > 0 && idleRows.length < sortedRows.length;
+  const shownRows = collapseIdle && !showIdle ? sortedRows.filter((r) => !idleRows.includes(r)) : sortedRows;
+  const idleLine = collapseIdle && (
+    <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border)] px-3 py-2 text-xs text-[var(--muted)]">
+      <span>
+        {idleRows.length} with no visits this period{showIdle ? '' : `: ${idleRows.map((r) => r.therapistName).join(', ')}`}
+      </span>
+      <button type="button" className="font-medium text-[var(--teal)] hover:underline" aria-expanded={showIdle} onClick={() => setShowIdle((v) => !v)}>
+        {showIdle ? 'Hide' : 'Show'}
+      </button>
+    </div>
+  );
+  const unsetHoursNames = rows.filter((r) => r.utilisationClinicHours).map((r) => r.therapistName);
 
   const anyLeader = Object.values(leaders).some((set) => set.size > 0);
   const anyUnsetHours = showUtilisation && rows.some((r) => r.utilisationClinicHours);
@@ -143,6 +167,124 @@ export function TherapistComparisonTable({
   const barTone = (ratio: number) =>
     ratio >= 0.7 ? 'bg-[var(--teal)]' : ratio >= 0.5 ? 'bg-[var(--amber)]' : 'bg-[var(--rust)]';
 
+  if (phone) {
+    const metric = (label: string, value: ReactNode) => (
+      <div>
+        <dt className="text-xs text-[var(--muted)]">{label}</dt>
+        <dd className="font-num text-sm font-semibold text-[var(--ink)]">{value}</dd>
+      </div>
+    );
+    const sortOptions: { key: RankMetric; label: string }[] = [
+      { key: 'visitsPerDay', label: hasAnyActiveDays ? 'Visits / day' : 'Visits' },
+      ...(showUtilisation ? [{ key: 'utilisation' as RankMetric, label: 'Utilisation' }] : []),
+      { key: 'retention', label: '30d Retention' },
+      { key: 'avgPerVisit', label: 'Avg / visit' },
+      { key: 'net', label: 'Net share' },
+    ];
+    return (
+      <div className="isolate overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
+        <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--muted)]">
+          <label htmlFor="team-sort">Sort by</label>
+          <select
+            id="team-sort"
+            className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--ink)]"
+            value={sortBy ?? ''}
+            onChange={(e) => setSortBy((e.target.value || null) as RankMetric | null)}
+          >
+            <option value="">Default order</option>
+            {sortOptions.map((o) => (
+              <option key={o.key} value={o.key}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+        <ul className="divide-y divide-[var(--border)]">
+          {shownRows.map((row) => {
+            const vpd = visitsPerDay(row);
+            const avg = avgPerVisit(row);
+            const isSelected = selectedTherapistName === row.therapistName;
+            const tops = (['visitsPerDay', 'utilisation', 'retention', 'avgPerVisit', 'net'] as RankMetric[]).filter((m) => leaders[m]?.has(row.therapistName));
+            return (
+              <li key={row.therapistName} className={isSelected ? 'bg-[var(--teal-mist)]' : undefined}>
+                <button
+                  type="button"
+                  disabled={!onSelectTherapist}
+                  onClick={() => onSelectTherapist?.(row.therapistName)}
+                  aria-expanded={onSelectTherapist ? isSelected : undefined}
+                  className="block w-full px-3 py-3 text-left"
+                >
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate text-base font-semibold text-[var(--ink)]">
+                      {onSelectTherapist && <span aria-hidden="true" className="mr-1 text-xs text-[var(--muted)]">{isSelected ? '▾' : '▸'}</span>}
+                      {row.therapistName}
+                    </span>
+                    <span className="font-num shrink-0 text-base font-bold text-[var(--ink)]">
+                      {row.netPostTaxPaise > 0 ? formatAmount(row.netPostTaxPaise as Paise) : '—'}
+                    </span>
+                  </span>
+                  <span className="flex items-baseline justify-between gap-3 text-xs text-[var(--muted)]">
+                    <span>
+                      {row.activeDays != null && row.activeDays > 0 ? `${row.activeDays} active day${row.activeDays === 1 ? '' : 's'}` : `${row.patientsTreated} session${row.patientsTreated === 1 ? '' : 's'}`}
+                      {tops.length > 0 && <span className="ml-2 rounded bg-[var(--teal-light)] px-1 text-[10px] font-semibold uppercase text-[var(--teal-strong)]">Top</span>}
+                    </span>
+                    <span>Net share{totalNet > 0 && row.netPostTaxPaise > 0 ? ` · ${Math.round((row.netPostTaxPaise / totalNet) * 100)}%` : ''}</span>
+                  </span>
+                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2">
+                    {metric(hasAnyActiveDays ? 'Visits / day' : 'Visits', vpd ? `${vpd} / day · ${row.patientsTreated}` : row.patientsTreated || '—')}
+                    {metric('30d Retention', row.retentionPct != null ? `${row.retentionPct}%` : '—')}
+                    {metric('Avg / visit', avg != null ? formatAmount(avg as Paise) : '—')}
+                    {metric('Packages', row.newPackages > 0 ? row.newPackages : '—')}
+                    {showUtilisation && (
+                      <div className="col-span-2">
+                        <dt className="text-xs text-[var(--muted)]">Utilisation</dt>
+                        <dd>
+                          {row.utilisationClinicHours ? (
+                            <span className="text-xs text-[var(--muted)]">
+                              Set shift hours{row.workedMinutes != null && row.workedMinutes > 0 ? ` · ${formatHrs(row.workedMinutes)} worked` : ''}
+                            </span>
+                          ) : row.utilisation != null ? (
+                            <span className="flex items-center gap-2">
+                              <span
+                                role="progressbar"
+                                aria-valuenow={Math.round(row.utilisation * 100)}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                className="h-2 w-full max-w-40 overflow-hidden rounded-full border border-[var(--border)]/50 bg-[var(--paper)]"
+                              >
+                                <span className={`block h-full rounded-full ${barTone(row.utilisation)}`} style={{ width: `${Math.min(100, Math.max(3, Math.round(row.utilisation * 100)))}%` }} />
+                              </span>
+                              <span className="font-num text-sm font-semibold text-[var(--ink)]">{Math.round(row.utilisation * 100)}%</span>
+                              {row.workedMinutes != null && row.availableMinutes != null && row.availableMinutes > 0 && (
+                                <span className="text-xs text-[var(--muted)]">{formatHrs(row.workedMinutes)} / {formatHrs(row.availableMinutes)}</span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-sm text-[var(--muted)]">—</span>
+                          )}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </button>
+              </li>
+            );
+          })}
+          {total && (
+            <li className="flex items-baseline justify-between gap-3 bg-[var(--paper)] px-3 py-3 text-sm font-semibold text-[var(--ink)]">
+              <span>Total · {total.patientsTreated} sessions{total.newPackages > 0 ? ` · ${total.newPackages} packages` : ''}</span>
+              <span className="font-num">{formatAmount(total.netPostTaxPaise as Paise)}</span>
+            </li>
+          )}
+        </ul>
+        {idleLine}
+        {anyUnsetHours && (
+          <p className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
+            Set their hours in Settings › Team to show utilisation % for {unsetHoursNames.join(', ')}.
+          </p>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="isolate overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs">
       <div className="overflow-x-auto overscroll-x-contain">
@@ -153,7 +295,7 @@ export function TherapistComparisonTable({
                 className={`${thT} sticky left-0 z-[1] bg-[var(--paper)] shadow-[2px_0_4px_rgba(0,0,0,0.04)]`}
               >
                 <div>Therapist</div>
-                <div className="mt-0.5 hidden text-[9px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
+                <div className="mt-0.5 hidden text-[10px] font-normal normal-case tracking-normal text-[var(--muted)] tab:block">
                   {onSelectTherapist ? 'Click for 6m trend' : 'Team member'}
                 </div>
               </th>
@@ -228,7 +370,7 @@ export function TherapistComparisonTable({
                           {row.therapistName}
                         </span>
                         {row.activeDays != null && row.activeDays > 0 && (
-                          <span className="block text-[11px] font-normal text-[var(--muted)]">
+                          <span className="block text-xs font-normal text-[var(--muted)]">
                             {row.activeDays} active day{row.activeDays === 1 ? '' : 's'}
                           </span>
                         )}
@@ -237,7 +379,7 @@ export function TherapistComparisonTable({
                       <>
                         <span className="block">{row.therapistName}</span>
                         {row.activeDays != null && row.activeDays > 0 && (
-                          <span className="block text-[11px] font-normal text-[var(--muted)]">
+                          <span className="block text-xs font-normal text-[var(--muted)]">
                             {row.activeDays} active day{row.activeDays === 1 ? '' : 's'}
                           </span>
                         )}
@@ -249,7 +391,7 @@ export function TherapistComparisonTable({
                     {lead('visitsPerDay', row.therapistName)}
                     <span className="whitespace-nowrap">{vpd ? `${vpd} / day` : row.patientsTreated}</span>
                     {vpd && (
-                      <span className="block whitespace-nowrap text-[11px] font-normal text-[var(--muted)]">
+                      <span className="block whitespace-nowrap text-xs font-normal text-[var(--muted)]">
                         {row.patientsTreated} session{row.patientsTreated === 1 ? '' : 's'}
                       </span>
                     )}
@@ -259,11 +401,15 @@ export function TherapistComparisonTable({
                     <td className={tdN}>
                       {row.utilisationClinicHours ? (
                         <div className="flex flex-col items-end gap-0.5">
-                          <span className="whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
-                            Set shift hours
-                          </span>
+                          {row.therapistName === unsetHoursNames[0] ? (
+                            <span className="whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                              Set shift hours
+                            </span>
+                          ) : (
+                            <span className="font-num text-xs text-[var(--muted)]" title="Shift hours not set">—</span>
+                          )}
                           {row.workedMinutes != null && row.workedMinutes > 0 && (
-                            <span className="whitespace-nowrap text-[11px] font-normal text-[var(--muted)]">
+                            <span className="whitespace-nowrap text-xs font-normal text-[var(--muted)]">
                               {formatHrs(row.workedMinutes)} worked
                             </span>
                           )}
@@ -289,7 +435,7 @@ export function TherapistComparisonTable({
                             </span>
                           </div>
                           {row.workedMinutes != null && row.availableMinutes != null && row.availableMinutes > 0 && (
-                            <span className="text-[11px] font-normal text-[var(--muted)]">
+                            <span className="text-xs font-normal text-[var(--muted)]">
                               {formatHrs(row.workedMinutes)} / {formatHrs(row.availableMinutes)}
                             </span>
                           )}
@@ -305,7 +451,7 @@ export function TherapistComparisonTable({
                     <span>{row.retentionPct != null ? `${row.retentionPct}%` : '—'}</span>
                   </td>
 
-                  <td className={tdN}>{row.newPackages}</td>
+                  <td className={tdN}>{row.newPackages > 0 ? row.newPackages : <span className="text-[var(--muted)]">—</span>}</td>
 
                   <td className={tdN}>
                     {lead('avgPerVisit', row.therapistName)}
@@ -314,7 +460,11 @@ export function TherapistComparisonTable({
 
                   <td className={tdN}>
                     {lead('net', row.therapistName)}
-                    <span className="font-semibold text-[var(--ink)]">{formatAmount(row.netPostTaxPaise as Paise)}</span>
+                    {row.netPostTaxPaise > 0 ? (
+                      <span className="font-semibold text-[var(--ink)]">{formatAmount(row.netPostTaxPaise as Paise)}</span>
+                    ) : (
+                      <span className="text-[var(--muted)]">—</span>
+                    )}
                     {totalNet > 0 && (
                       <div className="mt-1 flex items-center justify-end gap-1.5">
                         <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--paper)]">
@@ -378,14 +528,15 @@ export function TherapistComparisonTable({
           )}
         </table>
       </div>
+      {idleLine}
       {anyLeader && (
-        <p className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
+        <p className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
           Top marks the best in each column among therapists with at least {MIN_VISITS_FOR_RANKING} patients treated in the period.
         </p>
       )}
       {anyUnsetHours && (
-        <p className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
-          Set their hours in Settings › Team to show utilisation %.
+        <p className="border-t border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]">
+          Set their hours in Settings › Team to show utilisation %{unsetHoursNames.length > 0 ? ` for ${unsetHoursNames.join(', ')}` : ''}.
         </p>
       )}
     </div>
