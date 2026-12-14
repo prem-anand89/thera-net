@@ -1,10 +1,11 @@
 import { askConfirm } from '@/lib/notify';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/lib/db';
-import { repos, bookingService } from '@/services';
+import { repos, bookingService, clinicStaffService } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
+import { staffTemplateUsageNames, type ClinicStaff } from '@/domain/clinicStaff';
 import { Field, SectionCard, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { nameCheck, nameCheckBlocks } from '@/domain/nameCheck';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -48,6 +49,27 @@ export function ShiftTemplatesSection() {
   const assignments = useLiveQuery(() => repos.therapistShiftAssignments.listByClinic(clinic.id), [clinic.id]);
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const entitlements = useEntitlements(clinic.id);
+  const canReadSupportStaff = Boolean(clinic.hrEnabled) && entitlements.can('hr');
+  const [supportStaff, setSupportStaff] = useState<ClinicStaff[]>([]);
+
+  useEffect(() => {
+    if (!canReadSupportStaff || !clinicStaffService?.list) {
+      setSupportStaff([]);
+      return;
+    }
+    let cancelled = false;
+    void clinicStaffService
+      .list(clinic.id)
+      .then((rows) => {
+        if (!cancelled) setSupportStaff(rows);
+      })
+      .catch(() => {
+        // Offline or pre-migration: keep Shift types usable without support-staff usage names.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canReadSupportStaff, clinic.id]);
 
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
@@ -74,7 +96,10 @@ export function ShiftTemplatesSection() {
   const all = useMemo(() => templates ?? [], [templates]);
   const shown = useMemo(() => all.filter((t) => t.active), [all]);
   const hidden = useMemo(() => all.filter((t) => !t.active), [all]);
-  const usedBy = (id: string) => templateUsage(id, assignments ?? []).map((tid) => therapistMap.get(tid) ?? 'Staff');
+  const usedBy = (id: string) => [
+    ...templateUsage(id, assignments ?? []).map((tid) => therapistMap.get(tid) ?? 'Staff'),
+    ...staffTemplateUsageNames(id, supportStaff),
+  ];
 
   // A one-therapist clinic with no shift types doesn't need the card: their hours are set on the Working hours card.
   const soloWithoutTypes = (therapists ?? []).filter((t) => t.active !== false).length === 1 && all.length === 0;

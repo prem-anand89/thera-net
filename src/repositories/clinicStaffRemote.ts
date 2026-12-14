@@ -1,0 +1,62 @@
+import type { ClinicStaff, StaffShiftSchedule } from '@/domain/clinicStaff';
+import { getSupabase } from '@/lib/supabase';
+import { domainToRow, rowToDomain } from './rowMapping';
+
+/**
+ * Non-clinical staff roster is server-only (Clinic+ HR, Invariant P1):
+ * never cached in Dexie, queued in the outbox, or written to backup files.
+ */
+export const STAFF_OFFLINE_MESSAGE = 'Support staff roster needs an internet connection.';
+
+function client() {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error(STAFF_OFFLINE_MESSAGE);
+  return supabase;
+}
+
+function fail(error: { message: string } | null): never {
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  throw new Error(offline ? STAFF_OFFLINE_MESSAGE : (error?.message ?? 'Could not reach the server.'));
+}
+
+export interface ClinicStaffRepo {
+  list(clinicId: string): Promise<ClinicStaff[]>;
+  put(staff: ClinicStaff): Promise<void>;
+  updateShifts(id: string, shiftSchedule: StaffShiftSchedule): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+export const remoteClinicStaff: ClinicStaffRepo = {
+  async list(clinicId) {
+    const { data, error } = await client()
+      .from('clinic_staff')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .eq('deleted', false)
+      .order('name', { ascending: true });
+    if (error) fail(error);
+    return (data ?? []).map((r) => {
+      const mapped = rowToDomain<ClinicStaff>(r);
+      return {
+        ...mapped,
+        shiftSchedule: mapped.shiftSchedule ?? {},
+      };
+    });
+  },
+  async put(staff) {
+    const { error } = await client().from('clinic_staff').upsert(domainToRow({ ...staff }));
+    if (error) fail(error);
+  },
+  async updateShifts(id, shiftSchedule) {
+    const { error } = await client()
+      .from('clinic_staff')
+      .update({ shift_schedule: shiftSchedule })
+      .eq('id', id);
+    if (error) fail(error);
+  },
+  async remove(id) {
+    const { error } = await client().from('clinic_staff').update({ deleted: true, active: false }).eq('id', id);
+    if (error) fail(error);
+  },
+};
+

@@ -25,6 +25,7 @@ import { Field, inputCls, btnPrimary, ErrorNote, SectionCard, ConfirmDialog, Inf
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
+import { SupportStaffSection, type LinkableStaffMember } from './SupportStaffSection';
 import { toFriendlyMessage } from '@/lib/errors';
 import { Accent, ACCENT_VARS } from './settingsShared';
 import { isUnlinked } from './teamLinking';
@@ -346,6 +347,7 @@ export function TeamMemberCard({
   const [desigDraft, setDesigDraft] = useState(therapist?.designation ?? '');
   const [clearingSig, setClearingSig] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState(therapist?.phone ?? '');
+  const [joinedDateDraft, setJoinedDateDraft] = useState(therapist?.joinedDate ?? '');
   const [colorDraft, setColorDraft] = useState(therapist?.color ?? '');
   // Colors other therapists already use, so the picker can mark them.
   const clinicRoster = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
@@ -441,6 +443,9 @@ export function TeamMemberCard({
           qualification: isNowFrontDesk ? null : qualDraft.trim() || null,
           designation: isNowFrontDesk ? null : desigDraft.trim() || null,
           phone: phoneDraft.trim() || null,
+          ...(joinedDateDraft.trim() !== (therapist.joinedDate ?? '')
+            ? { joinedDate: joinedDateDraft.trim() || null }
+            : {}),
           color: colorDraft.trim() || null,
           publicBookable: shouldBeBookable ? publicBookableDraft : false,
           ...(showDepartments ? { careLocations: resolvedDept } : {}),
@@ -461,6 +466,7 @@ export function TeamMemberCard({
           qualification: qualDraft.trim() || null,
           designation: desigDraft.trim() || null,
           phone: phoneDraft.trim() || null,
+          ...(joinedDateDraft.trim() ? { joinedDate: joinedDateDraft.trim() } : {}),
           ...(showDepartments ? { careLocations: resolvedDept } : {}),
           updatedAt: new Date().toISOString(),
         });
@@ -946,6 +952,15 @@ export function TeamMemberCard({
                     )}
                     <Field label="Phone" htmlFor="therapist-edit-phone">
                       <PhoneField id="therapist-edit-phone" placeholder="WhatsApp number" value={phoneDraft} onChange={setPhoneDraft} />
+                    </Field>
+                    <Field label="Joining date (optional)" htmlFor="therapist-edit-joined">
+                      <input
+                        id="therapist-edit-joined"
+                        type="date"
+                        className={inputCls}
+                        value={joinedDateDraft}
+                        onChange={(e) => setJoinedDateDraft(e.target.value)}
+                      />
                     </Field>
                     <div>
                       <span className="mb-1 block text-xs font-medium text-[var(--muted)]">Schedule color</span>
@@ -1652,7 +1667,21 @@ export function Therapists() {
     ...(unlinkedCount > 0 ? [{ key: 'unlinked' as const, label: 'Unlinked' }] : []),
   ];
 
+  const linkableSupportMembers = useMemo<LinkableStaffMember[]>(() => {
+    const activeTherapistUserIds = new Set(
+      (rawTherapists ?? []).filter((t) => t.active !== false && t.userId).map((t) => t.userId!)
+    );
+    return (members ?? [])
+      .filter((m) => (m.role === 'front_desk' || m.role === 'manager') && !activeTherapistUserIds.has(m.userId))
+      .map((m) => ({
+        userId: m.userId,
+        label: m.displayName || m.email,
+        role: CLINIC_ROLE_LABELS[m.role as Exclude<ClinicRole, 'unknown'>] ?? m.role,
+      }));
+  }, [members, rawTherapists]);
+
   return (
+    <>
     <SectionCard
       id="settings-card-team-therapists"
       title="Team members"
@@ -1829,5 +1858,7 @@ export function Therapists() {
         />
       )}
     </SectionCard>
+    <SupportStaffSection linkableMembers={linkableSupportMembers} />
+    </>
   );
 }

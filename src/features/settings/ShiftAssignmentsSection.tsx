@@ -6,6 +6,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { PendingShiftRequestsStrip } from './PendingShiftRequestsStrip';
 import { ShiftCoverageGrid } from './ShiftCoverageGrid';
 import { SoloWorkingHours } from './SoloWorkingHours';
+import { SupportStaffShiftsCard } from './SupportStaffShiftsCard';
 
 export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHours?: () => void } = {}) {
   const clinic = useClinic();
@@ -61,6 +62,9 @@ export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHou
           clinic={clinic}
         />
       )}
+
+      {/* 3. Non-clinical support & front-desk weekly shifts (Clinic+ HR only; never alters clinical coverage). */}
+      <SupportStaffShiftsCard templates={templates} clinic={clinic} />
 
       <p className="text-xs text-[var(--muted)]">
         Clinic opening hours and closed days are in{' '}
