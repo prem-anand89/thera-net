@@ -12,18 +12,19 @@
 
 | Topic | Decision |
 |--------|-----------|
-| **Counter clinic (`hasCounter`)** | **Both** must be true: `clinics.invoicingAccess === 'billing_staff'` **and** the team has **at least one active `front_desk`** member. Otherwise behave like today (no Check in; therapists collect on New visit when `everyone` mode). |
-| **Roles** | Use **admin** and **front_desk** only (no separate “manager” role in app). `canManageBookings` = clinic-wide view = admin + front_desk. |
+| **Desk present** | An active **front_desk** member, **or** an active **manager** with no therapist row (non-treating; `is_non_clinical_member`). A manager who also treats does not by itself turn the desk on. |
+| **Check in vs To collect** | **Separate.** Check in when desk present, the viewer can manage bookings, and the department is OP. Not gated on `billing_staff`. To collect when `invoicingAccess === 'billing_staff'` and the viewer can collect. `everyone` mode has Check in (if a desk exists) and no To collect. |
+| **Roles** | **admin**, **front_desk**, **therapist**, and **manager** (`20261213110000_hr_gate_and_manager_role.sql`). Clinic-wide view includes managers. `collectPaymentAllowed` includes `isManager`. The line "no manager role" was wrong. |
 | **Done UI (collectors)** | **C:** Always-visible **To collect** lists outpatient visits that still have money to record. Folded **Done → Logged** shows **paid/settled** rows and rows that are **not** on To collect (ward, home, fully partner-collected) — **no duplicate** of a To collect row inside the fold. |
 | **Done UI (non-collectors)** | No **To collect** section. All finished appointment rows stay in folded **Done** with summary (`3 logged · 1 due`) and **Due** / **Paid ✓** / **Collected by {hospital}** as **read-only text** (no Take payment). |
-| **Who sees To collect** | **Counter clinic only**, and only people who **can collect**. A solo clinic (`everyone`, no front desk) never gets this section. They collect on New visit and Today's visits. Due on Appointments stays inside folded Done as text. |
+| **Who sees To collect** | `billing_staff` and the viewer can collect (admin, front desk, or manager). Not in `everyone` mode. Sourced from **today's visits**, so a visit with no appointment is included. |
 | **To collect eligibility** | **Outpatient (`location = clinic`) only**, while money is still unrecorded (`visitDuePaise > 0`). Includes a visit the hospital will collect, until someone records it (**Take payment** opens on **Collected by {hospital}** when `partnerCollects`). **Exclude** ward and home (those dues stay on **Today's visits**). A visit **fully** recorded as partner-collected is **settled**: label **Collected by {hospital}**, never **Due**, never **Take payment** (`isFullyPartnerCollected`). A **partial** partner payment stays due and stays on To collect if it is outpatient. |
 | **In-progress heading** | Title: **In progress** · Subtitle: **Arrived · add service** (count on title). Row actions unchanged (`Complete visit` / Walk-in tag). |
-| **Settings** | **Single knob** (`invoicingAccess`): relabel + hint that it gates **who issues invoices and who takes payment**; everyone can still **log** visits. No split in v1. |
+| **Settings** | **Single knob** (`invoicingAccess`): relabel + hint that it gates **who issues invoices and who takes payment**; everyone can still **log** visits. Option copy: **Everyone who logs visits** / **Only front desk, admins and managers**. No split in v1. |
 | **Duplicate on New visit** | **Open that visit** → `EditVisitModal` on existing visit (respect `touchedRef` / unsaved-changes guard). **Add treatments** (therapist) → same modal on that visit when front desk logged with no treatments. Invoiced: frozen bill + “ask front desk to amend” (verify treatment freeze vs service lines). |
-| **Check in scope** | **OP / clinic** only when `hasCounter` and active department is outpatient clinic. **Home / ward therapists** do **not** use Check in — they log via **New visit** (and Today’s visits) as today. Desk staff on Home department: switch to OP to Check in, or use New visit. |
-| **Walk-in RPC** | One path: **`bookingService.startWalkIn`** (align with `StartVisitSheet`; no second implementation). Phase **1b** migration required before “Any therapist” (today `start_walk_in` **requires** `p_therapist_id`). |
-| **Phase 2 delete** | **Keep** today's rule: an **admin**, or the **visit's own therapist**, may soft-delete any day. **Add** a second path: **front_desk**, or the user in `created_by` when they are not already covered, may soft-delete only when **all** hold: visit date is **today** (clinic TZ), **no invoice**, **no payment rows**, **no completed clinical note**, and any `appointments.visit_id` is cleared the way an admin delete already does. Confirm copy names who logged it (not always "you"). |
+| **Check in scope** | **OP** only, when a desk is present. **Home / ward therapists** do **not** use Check in — they log via **New visit**. Desk staff on Home: switch to OP, or use New visit. |
+| **Walk-in RPC** | One path: **`bookingService.startWalkIn`** (align with `StartVisitSheet`; no second implementation). Phase **1b** migration required before “Any therapist” (today `start_walk_in` **requires** `p_therapist_id`). **Requirement:** an arrived walk-in with `therapist_id` null stays visible to every therapist. Today `todayAppointments` drops a row when a therapist filter is set and `therapistId` does not match, so null is hidden. Include null therapist ids in that filter. |
+| **Phase 2 delete** | **Keep** today's rule: an **admin**, or the **visit's own therapist**, may soft-delete any day. Managers are **not** given a new delete (same as the HR migration). **Add** one narrow path: `visits.created_by = auth.uid()` when the existing rule did not already allow them, only if the visit date is **today** (clinic TZ), there is **no invoice**, **no payment**, and **no completed clinical note**. Do **not** allow every front-desk user to delete every same-day visit. The note check runs **inside** the security-definer trigger: front desk and non-treating managers cannot read `consultation_notes`. Clear `appointments.visit_id` the way an admin delete already does. |
 
 ---
 
@@ -34,7 +35,7 @@ No new top-level Workspace sections, no renamed cards, no new lifecycle stages. 
 Add only:
 
 1. **Check in** for counter walk-ins (Phase 1b).  
-2. **To collect** + **Take payment** on appointment rows that are due at the clinic counter (Phase 1a).  
+2. **To collect** + **Take payment** for outpatient visits that are still due, booked or not (Phase 1a).  
 3. **Duplicate / already-logged-today** guard on New visit (Phase 1a).
 
 Everything in between already exists: **Arrived**, note flows, **New visit** link, **Due** / **Paid ✓**.
@@ -60,8 +61,8 @@ Therapist or desk uses **New visit** only → appears in **Today’s visits** (e
 
 ### At the counter (collectors, Phase 1a)
 
-- Outpatient visits with money still unrecorded appear in **To collect** with **Take payment** (even when **Done** is folded). Ward and home do not.  
-- **Done** shows paid/settled rows, plus ward, home, and fully partner-collected rows (those are not duplicated in To collect).  
+- **To collect** is built from **today's visits**, not from appointments. A visit logged from New visit with no appointment still appears. Outpatient and still unrecorded only. Ward and home do not.  
+- Appointment **Done** does not repeat those due rows. It keeps paid/settled appointments, plus ward, home, and fully partner-collected ones.  
 - **Take payment** dialog: summary header (patient, **Patient ID**, therapist, time, bill, paid so far); **Change bill ›** → `EditVisitModal`; invoiced service lines frozen + message.
 
 ### Patient at counter before visit logged
@@ -70,7 +71,7 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
 
 ### No counter clinic
 
-`hasCounter` false: hide **Check in**; no **To collect** on appointments (non-collectors already use folded Done). Therapists in `everyone` mode still collect on New visit as today.
+No desk login: hide **Check in**. `everyone` mode: hide **To collect** even if a desk login exists. Therapists collect on New visit and Today's visits.
 
 ---
 
@@ -87,12 +88,12 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
 ### 1. Appointments card structure (`TodayAppointments` + `WorkspacePage`)
 
 - [ ] Rename in-progress heading to **In progress** with subtitle **Arrived · add service**; keep **Complete visit** and Walk-in / Arrived row notes.  
-- [ ] When `canCollectPayment && hasCounter`:  
-  - [ ] Build **To collect** from today’s appointments with `visitId` joined to `todayWorklist` rows.  
+- [ ] When `invoicingAccess === 'billing_staff' && canCollectPayment`:  
+  - [ ] Build **To collect** from `todayWorklist` (today's visits), **not** from appointments. A New visit with no appointment is included.  
   - [ ] Include only `location === 'clinic'` and `visitDuePaise > 0`. A fully partner-collected visit is not due. A partial partner payment still qualifies.  
-  - [ ] Row action: **Take payment** → existing `TakePaymentDialog` (wire amounts, patientId, invoice id, open Edit bill). When `partnerCollects`, the dialog still defaults to **Collected by {hospital}**.  
-  - [ ] Partition **logged** appointments: outpatient still-due → **To collect** only. Paid/settled, ward, home, and fully partner-collected → **Done** (partner-settled label is **Collected by {hospital}**, not **Due**).  
-- [ ] When the user **cannot** collect, or `hasCounter` is false: no **To collect**. Keep a single folded **Done**; summary `N logged · M due`; drop **Visit logged** on rows; **Due** / **Paid ✓** / **Collected by {hospital}** as text only.
+  - [ ] Row action: **Take payment** → existing `TakePaymentDialog` (amounts, patientId, invoice id, Edit bill). When `partnerCollects`, the dialog still defaults to **Collected by {hospital}**.  
+  - [ ] Do not also list that visit under appointment **Done**. Done keeps paid/settled appointments, ward, home, and fully partner-collected (label **Collected by {hospital}**, not **Due**).  
+- [ ] Otherwise: no **To collect**. Folded **Done** only; summary `N logged · M due`; drop **Visit logged**; **Due** / **Paid ✓** / **Collected by {hospital}** as text.
 
 **Data:** Extend props beyond `dueByVisitId: Map<id, boolean>` — pass `TodayVisitRow`-shaped fields (or a slim map) for due paise, `location`, `partnerCollectedPaise` / payment state.
 
@@ -110,18 +111,19 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
   - Example: “Prem logged a Single session (₹800).” Add a clock time only when the visit has a real one. Do not use `created_at` (sync time).  
   - **Open that visit** → `EditVisitModal` (honor `touchedRef` / exit guard).  
   - **This is a second visit** dismisses banner and allows another save.  
-- [ ] Therapist variant when someone else logged with no treatments: “Divya logged this at 10:05. Add the treatments.” → **Add treatments** → `EditVisitModal`.  
+- [ ] Therapist variant when someone else logged with no treatments: “Divya logged a Single session. Add the treatments.” No clock time. → **Add treatments** → `EditVisitModal`.  
 - [ ] Invoiced: “Bill already issued, ask front desk to amend.” Confirm whether treatments are editable when invoiced (match `EditVisitModal`).
 
 ### 4. Settings copy (`BillingSections.tsx` or adjacent)
 
 - [ ] Relabel select to reflect **who takes payment and issues bills** (keep `invoicingAccess` values).  
-- [ ] Options (wording): **Everyone who logs visits** / **Only front desk and admins**.  
+- [ ] Options (wording): **Everyone who logs visits** / **Only front desk, admins and managers**.  
 - [ ] Hint: **Everyone can always log visits. This only decides who takes money and issues invoices.**
 
 ### 5. First front desk hire (optional but in scope)
 
-- [ ] After admin adds **first** `front_desk` member while clinic still `invoicingAccess === 'everyone'`: one-shot sheet — **“Should front desk handle all billing?”** Yes → set `billing_staff`; No → leave `everyone`. **No** means Check in and To collect stay off until someone changes the setting (both halves of `hasCounter` are required). Removing the last front-desk person turns `hasCounter` off again. Tied to the add action (no per-device flag).
+- [ ] After an admin adds the **first** desk login (front desk, or a non-treating manager) while mode is still `everyone`: one-shot sheet — **“Should the desk handle all billing?”** Yes → `billing_staff` (turns **To collect** on). No → stay `everyone` (**Check in** still shows; **To collect** does not). Tied to the add action.  
+- [ ] Removing the **last** desk login while mode is still `billing_staff`: warn before save. Collection then stays with admins and any remaining managers; therapists still cannot collect.
 
 ### 6. Tests
 
@@ -143,7 +145,7 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
 
 ### UI: **+ Check in** (Appointments header, beside **+ Awaiting**)
 
-- [ ] Visible when `hasCounter && canManageBookings && department === 'clinic'` (OP).  
+- [ ] Visible when desk present && `canManageBookings` && department is OP. Not gated on `billing_staff`.  
 - [ ] **Step 1 — Patient:** shared search (same matching as Awaiting form).  
   - Existing + booked today → **Mark arrived** (`markAppointmentArrived`, offline OK).  
   - Existing + not booked → step 2.  
@@ -151,7 +153,7 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
   - Confirm **front_desk** may create patients (RLS).  
 - [ ] **Step 2 — Therapist:** pick therapist or **Any therapist** → `start_walk_in` with `p_patient_id` when known.  
 - [ ] Online-only RPC: offline → **“Check in needs a connection.”**  
-- [ ] Result: **In progress**, **Walk-in** tag; unassigned visible to therapists (confirm schedule/workspace filters).  
+- [ ] Result: **In progress**, **Walk-in** tag. **Requirement:** `todayAppointments` / `expectedToday` include rows with `therapistId == null` even when a therapist filter is on. Otherwise **Any therapist** never reaches the therapist.  
 - [ ] **Later (optional):** Awaiting entry same phone → offer check-in and clear request.
 
 ### Tests & verify
@@ -159,7 +161,7 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
 - [ ] Full `npm run test` + `npm run build`.  
 - [ ] Manual: counter clinic OP — Check in → Complete visit → pay at To collect.
 
-**Docs:** RPC signatures, walk-in flow, `hasCounter`, offline behavior.
+**Docs:** RPC signatures, walk-in flow, desk-present vs billing mode, offline behavior.
 
 ---
 
@@ -169,10 +171,11 @@ Front desk uses **In progress** row **Complete visit** → New visit → service
 
 Do **not** replace the current trigger. Today an **admin**, or the **visit's own therapist** (`is_own_therapist`), may soft-delete with no today / invoice / payment limit. Keep that.
 
-- [ ] **Add** a second allow: caller is **front_desk**, or `visits.created_by = auth.uid()` and the existing rule did not already allow them, only when **all** hold:  
+- [ ] **Add** one allow: `visits.created_by = auth.uid()` and the existing rule did not already allow them, only when **all** hold:  
   - visit **date is today** (clinic timezone),  
-  - **no invoice**, **no payments**, **no completed clinical note**,  
-  - if `appointments.visit_id` links this visit, clear it the way an admin delete already does (read that path before writing SQL).
+  - **no invoice**, **no payments**, **no completed clinical note** (query notes in this security-definer function; do not trust the client),  
+  - if `appointments.visit_id` links this visit, clear it the way an admin delete already does (read that path before writing SQL).  
+- [ ] Do not add `is_front_desk` or `is_manager` as a blanket allow. A front-desk user deletes only a visit they created. A manager deletes only as admin-equivalent today does **not** — only if they are the visit's therapist, or they are `created_by` under the rules above.
 
 ### UI
 
@@ -209,7 +212,7 @@ Do **not** replace the current trigger. Today an **admin**, or the **visit's own
 | Payments | `src/components/TakePaymentDialog.tsx`, `EditVisitModal.tsx` |
 | New visit | `src/features/visits/NewVisitPage.tsx` |
 | Check in | New sheet (or extend booking flows), `bookingService.startWalkIn`, `AddPatientSheet` |
-| Permissions | `src/app/usePermissions.ts` (`collectPaymentAllowed`), team roster for `hasCounter` |
+| Permissions | `src/app/usePermissions.ts` (`collectPaymentAllowed`, manager), team roster for desk-present |
 | RPCs | `supabase/migrations/*start_walk_in*`, `*link_appointment_visit*`, `*visits_guard_soft_delete*` |
 
 ---
@@ -218,17 +221,23 @@ Do **not** replace the current trigger. Today an **admin**, or the **visit's own
 
 | Shape | Expect |
 |--------|--------|
-| **Solo / everyone, no front_desk** | No Check in, no appointment To collect. Due stays inside folded Done as text. Duplicate banner + settings copy only. Collect on New visit and Today's visits. |
-| **Counter: billing_staff + front_desk** | Check in (OP). To collect is outpatient still-unrecorded only. Ward and home dues stay on Today's visits. Fully partner-collected reads **Collected by {hospital}**. Therapists who cannot collect see Due in Done as text only. |
-| **billing_staff + admin who treats** | Admin can collect. Phase 2 still lets them delete any day as admin. **Add treatments** uses Edit visit. |
+| **Solo / everyone, no desk login** | No Check in, no To collect. Due stays inside folded Done as text. Collect on New visit and Today's visits. |
+| **Desk login, mode still everyone** | Check in (OP). No To collect. Therapists can still collect. |
+| **billing_staff + desk** | Check in (OP). To collect is today's outpatient visits still unrecorded, with or without an appointment. Ward and home stay on Today's visits. Fully partner-collected reads **Collected by {hospital}**. Therapists who cannot collect see Due in Done as text only. A non-treating manager sees To collect. |
+| **billing_staff, last desk login removed** | Warn on remove. Admins and treating-or-not managers can still collect. Therapists cannot. Check in hides. |
 
 **Every commit:** `npm run typecheck`, `npm run lint`, related vitest.  
 **Phase 1b & 2:** full test suite + build.
 
 ---
 
-## Closed in review (2026-12-16)
+## Closed in review (2026-12-16, second pass)
 
-1. **Ward and home** are off appointment **To collect**. Their balances stay on **Today's visits** (ward: advance during the stay, rest at discharge; home: the therapist collects on the visit).  
+1. **Ward and home** are off **To collect**. Their balances stay on **Today's visits**.  
 2. **Partial partner payment** on an outpatient visit stays on **To collect**. Fully recorded partner collection is settled, not due.  
-3. **Everyone mode / no front desk** does **not** get appointment **To collect**.
+3. **`everyone` mode** does **not** get **To collect**, even when a desk login exists. **Check in** does show when a desk login exists.  
+4. **Manager** is a real role and collects. The earlier line "no manager role" was wrong.  
+5. **To collect** is sourced from today's visits, so a visit with no appointment is included.  
+6. **Any therapist** walk-ins must show for every therapist (null `therapist_id` survives the therapist filter).  
+7. Front desk delete is **creator only**. The note check is server-side.  
+8. The Claude artifact mockup is stale on the In progress heading, the settings wording, and To collect (outpatient, still due, partner-settled label). This file wins.
