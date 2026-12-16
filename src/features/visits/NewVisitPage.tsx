@@ -366,18 +366,9 @@ export function NewVisitPage() {
   // path is Patient → Therapist → Service → Payment, the four things
   // front desk always has, without a clinical field sitting between.
   const [clinicalDetailsExpanded, setClinicalDetailsExpanded] = useState(false);
-  // Two prefill paths can fill `condition` in behind this collapsed
-  // section before front desk ever opens it — the ?patientId= prefill
-  // effect (from the patient's own primaryCondition) and "Repeat last
-  // visit" (from the prior visit's own condition). Either way, a value
-  // that's about to be submitted needs to be visible, not carried over
-  // silently behind a "+ Add condition / treatments (optional)" button
-  // that still reads as empty.
-  useEffect(() => {
-    if (role === 'front_desk' && !clinicalDetailsExpanded && condition) {
-      setClinicalDetailsExpanded(true);
-    }
-  }, [role, clinicalDetailsExpanded, condition]);
+  // A condition filled in for front desk (from the patient's file, or Repeat last visit) is shown
+  // below, so a value about to be saved is never hidden. Treatments stay behind the button:
+  // reception does not see or fill them.
   const [showAllTreatments, setShowAllTreatments] = useState(false);
   const [paymentChoice, setPaymentChoice] = useState<'paid' | 'pending'>('paid');
   // Optional: a UTR, cheque number or receipt number for the payment, saved as its note and printed on the bill.
@@ -1684,8 +1675,9 @@ export function NewVisitPage() {
       setTherapistId(lastVisit.therapistId);
     }
     if (lastVisit.condition) setCondition(lastVisit.condition);
-    if (lastVisit.treatmentNotes) setNotes(lastVisit.treatmentNotes);
-    if (lastVisit.treatmentIds && lastVisit.treatmentIds.length > 0) {
+    // Treatments are the therapist's record: reception neither sees nor fills them, so Repeat visit does not copy them.
+    if (!clinicalHidden && lastVisit.treatmentNotes) setNotes(lastVisit.treatmentNotes);
+    if (!clinicalHidden && lastVisit.treatmentIds && lastVisit.treatmentIds.length > 0) {
       setTreatmentIds(lastVisit.treatmentIds);
     }
     if (lastVisit.packageGroupId) {
@@ -2116,7 +2108,7 @@ export function NewVisitPage() {
           </div>
         </div>
 
-        {clinicalHidden ? (
+        {clinicalHidden && !condition ? (
           <button
             type="button"
             className="text-left text-xs font-medium text-[var(--teal)] hover:underline"
@@ -2205,6 +2197,15 @@ export function NewVisitPage() {
                 </button>
               </p>
             ) : null}
+            {clinicalHidden && (
+              <button
+                type="button"
+                className="mt-2 text-left text-xs font-medium text-[var(--teal)] hover:underline"
+                onClick={() => setClinicalDetailsExpanded(true)}
+              >
+                + Add treatments (optional)
+              </button>
+            )}
           </div>
         )}
       </div>

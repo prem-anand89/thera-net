@@ -30,12 +30,13 @@ vi.mock('@/app/clinicContext', () => ({
   useSetClinic: () => vi.fn(),
 }));
 
+let mockRole: 'admin' | 'front_desk' = 'admin';
 vi.mock('@/app/usePermissions', () => ({
   usePermissions: () => ({
     canBill: true,
     canCollectPayment: true,
-    role: 'admin',
-    isAdmin: true,
+    role: mockRole,
+    isAdmin: mockRole === 'admin',
     canViewClinicalNotes: true,
     therapistId: 't1',
   }),
@@ -219,6 +220,7 @@ vi.mock('dexie-react-hooks', async () => {
 import { NewVisitPage } from './NewVisitPage';
 
 beforeEach(() => {
+  mockRole = 'admin';
   searchParams = {};
   createVisitMock.mockClear();
   updatePatientMock.mockClear();
@@ -448,5 +450,20 @@ describe('NewVisitPage — times done and repeat on other dates', () => {
     fireEvent.click(chip('Treatment C'));
     expect(chip('Treatment A')).toHaveAttribute('aria-pressed', 'true');
     expect(chip('Treatment C')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('NewVisitPage — front desk does not see Treatments', () => {
+  it('shows a prefilled condition but keeps the Treatments card behind a button', async () => {
+    mockRole = 'front_desk';
+    render(<NewVisitPage />);
+    await selectPatient();
+
+    // The condition copied from the patient's file is visible, so it is never saved unseen...
+    expect(screen.getByText('Condition (this visit)')).toBeInTheDocument();
+    // ...but the Treatments card is not shown until reception asks for it.
+    expect(screen.queryByRole('button', { name: 'Treatment A' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+ Add treatments (optional)' }));
+    expect(await screen.findByRole('button', { name: 'Treatment A' })).toBeInTheDocument();
   });
 });
