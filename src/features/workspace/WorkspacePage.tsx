@@ -1875,6 +1875,11 @@ export function WorkspacePage() {
           patientLabel={collectingRow.patientName}
           mrno={collectingRow.mrno}
           patientId={collectingRow.patientId}
+          therapistName={collectingRow.therapistName}
+          onChangeBill={() => {
+            setEditingVisitId(collectingRow.visitId);
+            setCollectingRow(null);
+          }}
           onClose={() => setCollectingRow(null)}
         />
       )}

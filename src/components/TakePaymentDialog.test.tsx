@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('dexie-react-hooks', () => ({ useLiveQuery: (q: () => unknown) => q() }));
 const logPayment = vi.fn();
+let mockPaid = 0;
 const mockVisits = new Map<string, unknown>();
 let mockOpenAdvances: unknown[] = [];
 const applyAdvanceMock = vi.fn();
@@ -22,7 +23,11 @@ vi.mock('@/services', () => ({
       list: async () => [...mockVisits.values()],
     },
     // useLiveQuery is mocked to run synchronously, so this thenable resolves inline.
-    payments: { listByVisit: () => ({ then: (fn: (rows: never[]) => number) => fn([]) }) },
+    payments: {
+      listByVisit: () => ({
+        then: (fn: (rows: { amountPaise: number }[]) => number) => fn(mockPaid ? [{ amountPaise: mockPaid }] : []),
+      }),
+    },
   },
   advanceService: {
     openAdvancesWithBalance: () => mockOpenAdvances,
@@ -31,6 +36,7 @@ vi.mock('@/services', () => ({
   paymentService: { invoiceBalance: () => undefined },
   directPaymentService: { logPayment: (...a: unknown[]) => logPayment(...a) },
 }));
+vi.mock('@/sync/engine', () => ({ syncEngine: { sync: async () => undefined } }));
 vi.mock('@/components/UpiQrModal', () => ({ ShowUpiQrButton: () => null }));
 
 import { TakePaymentDialog } from './TakePaymentDialog';
@@ -52,7 +58,10 @@ function open() {
 }
 
 // There is no clinic default payment method any more: a device starts from the method it used last.
-beforeEach(() => window.localStorage.setItem('theranet:last-payment-method:c1', 'cash'));
+beforeEach(() => {
+  mockPaid = 0;
+  window.localStorage.setItem('theranet:last-payment-method:c1', 'cash');
+});
 
 describe('TakePaymentDialog received date', () => {
   beforeEach(() => logPayment.mockReset().mockResolvedValue(undefined));
@@ -137,5 +146,36 @@ describe('TakePaymentDialog advances department scoping', () => {
       30000,
       expect.any(String)
     );
+  });
+});
+
+describe('TakePaymentDialog counter summary', () => {
+  beforeEach(() => logPayment.mockReset().mockResolvedValue(undefined));
+  afterEach(cleanup);
+
+  it('shows Patient ID and therapist, and Change bill calls back', async () => {
+    const onChangeBill = vi.fn();
+    render(
+      <TakePaymentDialog
+        clinicId="c1" visitId="v1" invoiceId={null} amountPaise={50000} visitDate="2026-09-20"
+        patientLabel="Ananya" mrno="W26-0001" therapistName="Dr Rao" onChangeBill={onChangeBill} onClose={() => {}}
+      />
+    );
+    expect(screen.getByText(/Patient ID W26-0001 · Dr Rao/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Change bill/ }));
+    expect(onChangeBill).toHaveBeenCalled();
+  });
+
+  it('has no summary line or Change bill when not given', () => {
+    open();
+    expect(screen.queryByRole('button', { name: /Change bill/ })).not.toBeInTheDocument();
+  });
+
+  it('refuses to save when someone else already collected the whole bill', async () => {
+    open();
+    mockPaid = 50000; // another collector saves it after this dialog opened
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Already collected by someone else/)).toBeInTheDocument();
+    expect(logPayment).not.toHaveBeenCalled();
   });
 });

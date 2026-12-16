@@ -22,6 +22,8 @@ export function TakePaymentDialog({
   patientLabel,
   mrno,
   patientId,
+  therapistName,
+  onChangeBill,
   onClose,
 }: {
   clinicId: string;
@@ -39,6 +41,10 @@ export function TakePaymentDialog({
    *  open balance (Billing & Notes Rebuild Phase 1, 1.6). Omitted call
    *  sites just don't get the nudge, same as before this existed. */
   patientId?: string;
+  /** Counter use: shows who treated the patient in the summary. */
+  therapistName?: string;
+  /** Counter use: offers "Change bill ›" (discount, service, package). The caller closes this dialog and opens the visit editor. */
+  onChangeBill?: () => void;
   onClose: () => void;
 }) {
   const dialogRef = useDialogBehavior<HTMLDivElement>(true, onClose, () => !busy);
@@ -150,6 +156,19 @@ export function TakePaymentDialog({
     setBusy(true);
     setError(null);
     try {
+      // Another collector may have taken this payment since the dialog opened: pull the latest first
+      // (online only; offline we go on with what this device has), then check what is still owed.
+      // Loaded on demand so the many pages that render this dialog don't pull the sync engine in with it.
+      await import('@/sync/engine').then(({ syncEngine }) => syncEngine.sync()).catch(() => undefined);
+      const freshInvoice = invoiceId ? await repos.invoices.get(invoiceId) : undefined;
+      const freshPaid = freshInvoice
+        ? (await paymentService.invoiceBalance(clinicId, freshInvoice)).paidPaise
+        : (await repos.payments.listByVisit(visitId)).reduce((sum, p) => sum + p.amountPaise, 0);
+      const freshCeiling = freshInvoice ? freshInvoice.totalPaise : amountPaise;
+      if (freshCeiling > 0 && freshPaid >= freshCeiling) {
+        setError('Already collected by someone else. Nothing is due on this visit now.');
+        return;
+      }
       if (splitMode) {
         // Sequential, not Promise.all — recordInvoicePayment re-reads the
         // invoice's paid-so-far total from scratch each call, so the next
@@ -212,6 +231,24 @@ export function TakePaymentDialog({
           {patientLabel} · {formatAmount(ceilingPaise)} billed
           {alreadyPaidPaise ? ` · ${formatAmount(alreadyPaidPaise)} already collected` : ''}
         </p>
+        {(therapistName || onChangeBill) && (
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+            <span>
+              Patient ID {mrno}
+              {therapistName ? ` · ${therapistName}` : ''}
+            </span>
+            {onChangeBill && (
+              <button
+                type="button"
+                className="shrink-0 font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+                disabled={busy}
+                onClick={onChangeBill}
+              >
+                Change bill ›
+              </button>
+            )}
+          </div>
+        )}
         {advanceBalancePaise > 0 && remainingDuePaise > 0 && (
           <div className="flex items-center justify-between rounded-md bg-[var(--teal-light)] px-3 py-2 text-xs text-[var(--teal-strong)]">
             <span>{formatAmount(advanceBalancePaise)} advance available</span>
