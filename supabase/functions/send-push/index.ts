@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { encryptPayload, vapidAuthHeader } from '../_shared/webPush.ts';
-import { buildAppointmentPayload, buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, type PushKind, type PushPayload } from './templates.ts';
+import { buildAppointmentPayload, buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildLeavePayload, buildPayslipPayload, type PushKind, type PushPayload } from './templates.ts';
 import { PUSH_CATEGORY_BY_KIND, withoutOptedOut, type PushCategory } from './preferences.ts';
 import { subscriptionsToRemove } from './delivery.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
@@ -179,6 +179,39 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     }
     if (r.status === 'pending' || !t.user_id) return NOTHING;
     return { userIds: [t.user_id], sameDay: false, build: () => buildPayslipPayload({ kind: 'payslip_decision', issued: r.status === 'issued', ...details }) };
+  }
+
+  if (req.kind === 'leave_request' || req.kind === 'leave_decision') {
+    const { data: r } = await admin
+      .from('leave_requests')
+      .select('id, therapist_id, staff_id, start_date, end_date, status, requested_by, decided_by')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!r) return NOTHING;
+    let personName: string | null = null;
+    let personUserId: string | null = null;
+    if (r.therapist_id) {
+      const { data: t } = await admin.from('therapists').select('name, user_id').eq('id', r.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      personName = (t?.name as string | undefined) ?? null;
+      personUserId = (t?.user_id as string | null | undefined) ?? null;
+    } else if (r.staff_id) {
+      const { data: st } = await admin.from('clinic_staff').select('name, user_id').eq('id', r.staff_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      personName = (st?.name as string | undefined) ?? null;
+      personUserId = (st?.user_id as string | null | undefined) ?? null;
+    }
+    if (!personName) return NOTHING;
+    const details = { personName, startDate: r.start_date as string, endDate: r.end_date as string, requestId: r.id as string };
+    if (req.kind === 'leave_request') {
+      if (r.status !== 'pending') return NOTHING;
+      // Admins and managers decide; the person who asked never gets their own request pushed back to them.
+      const { data: deciders } = await admin
+        .from('clinic_members').select('user_id').eq('clinic_id', req.clinic_id).in('role', ['admin', 'manager']);
+      const userIds = (deciders ?? []).map((m) => m.user_id as string).filter((id) => id !== r.requested_by);
+      return { userIds, sameDay: false, build: () => buildLeavePayload({ kind: 'leave_request', ...details }) };
+    }
+    const outcome = r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled' ? (r.status as 'approved' | 'rejected' | 'cancelled') : null;
+    // No login, still pending, or the person made the change themselves: nothing to send.
+    if (!outcome || !personUserId || personUserId === r.decided_by) return NOTHING;
+    return { userIds: [personUserId], sameDay: false, build: () => buildLeavePayload({ kind: 'leave_decision', outcome, ...details }) };
   }
 
   const { data: fb } = await admin

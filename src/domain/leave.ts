@@ -139,6 +139,8 @@ export interface LeaveRequest {
   requestedBy: string | null;
   decidedBy: string | null;
   decidedAt: string | null;
+  /** The optional note typed when it was not approved; the person it belongs to sees it. */
+  decisionNote?: string | null;
   createdAt: string;
 }
 

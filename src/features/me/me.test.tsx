@@ -100,6 +100,7 @@ describe('MyNotificationsSheet', () => {
       'Low-rated feedback',
       'Patient exercise alerts',
       'Payslip requests and replies',
+      'Leave requests and replies',
       'Hide patient names in notifications',
     ]);
 

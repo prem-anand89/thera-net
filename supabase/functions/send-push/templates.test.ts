@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from 'https://deno.land/std@0.224.0/assert/mod.ts';
-import { buildBookingRequestPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
+import { buildBookingRequestPayload, buildHepPainPayload, buildLeavePayload, buildOvernightRequestsPayload, buildPayload, buildPayslipPayload, sanitizePatientName, sanitizeSlotLabel } from './templates.ts';
 
 Deno.test('appointment payload shows clinic-local time and no patient data', () => {
   const p = buildPayload('appointment_confirmed', '2026-10-03T10:30:00Z', 'Asia/Kolkata');
@@ -136,4 +136,18 @@ Deno.test('buildPayslipPayload tells the admin who asked for which month, with n
 Deno.test('buildPayslipPayload tells the therapist whether the slip was issued or declined', () => {
   assertEquals(buildPayslipPayload({ kind: 'payslip_decision', therapistName: 'Asha', year: 2026, month: 5, issued: true, requestId: 'r1' }).title, 'Payslip ready');
   assertEquals(buildPayslipPayload({ kind: 'payslip_decision', therapistName: 'Asha', year: 2026, month: 5, issued: false, requestId: 'r1' }).title, 'Payslip request declined');
+});
+
+Deno.test('leave request names the person and the dates, never the type or reason', () => {
+  const p = buildLeavePayload({ kind: 'leave_request', personName: 'Asha', startDate: '2026-12-21', endDate: '2026-12-23', requestId: 'r1' });
+  assertEquals(p.body, 'Asha asked for leave, 21–23 Dec');
+  assertEquals(p.url, '/team-leave');
+  assertEquals(p.tag, 'leave-r1');
+});
+
+Deno.test('leave decision tells the person how it ended and opens My leave', () => {
+  const base = { kind: 'leave_decision' as const, personName: 'Asha', startDate: '2026-12-30', endDate: '2027-01-02', requestId: 'r2' };
+  assertEquals(buildLeavePayload({ ...base, outcome: 'approved' }).body, 'Your leave, 30 Dec – 2 Jan, is approved');
+  assertEquals(buildLeavePayload({ ...base, outcome: 'rejected' }).title, 'Leave not approved');
+  assertEquals(buildLeavePayload({ ...base, outcome: 'cancelled' }).url, '/my-leave');
 });

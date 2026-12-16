@@ -136,6 +136,7 @@ export function TeamLeavePage() {
       </p>
       <p className="text-xs text-[var(--muted)]">{leaveTypeLabel(r.leaveType, india)}</p>
       {r.reason && <p className="text-xs text-[var(--muted)]">Reason: {r.reason}</p>}
+      {r.status === 'rejected' && r.decisionNote && <p className="text-xs text-[var(--muted)]">Note: {r.decisionNote}</p>}
     </>
   );
 

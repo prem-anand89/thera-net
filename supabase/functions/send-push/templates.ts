@@ -8,7 +8,9 @@ export type PushKind =
   | 'low_rating_feedback'
   | 'hep_high_pain'
   | 'payslip_request'
-  | 'payslip_decision';
+  | 'payslip_decision'
+  | 'leave_request'
+  | 'leave_decision';
 
 export interface PushPayload {
   title: string;
@@ -84,7 +86,7 @@ export function relativeDayLabel(ymd: string, today: string): string {
 }
 
 export interface AppointmentPushInput {
-  kind: Exclude<PushKind, 'booking_request' | 'overnight_requests' | 'low_rating_feedback' | 'hep_high_pain' | 'payslip_request' | 'payslip_decision'>;
+  kind: Exclude<PushKind, 'booking_request' | 'overnight_requests' | 'low_rating_feedback' | 'hep_high_pain' | 'payslip_request' | 'payslip_decision' | 'leave_request' | 'leave_decision'>;
   appointmentId: string;
   therapistId: string;
   /** Null when the recipient asked to keep patient names off notifications. */
@@ -151,6 +153,9 @@ export function buildPayload(kind: PushKind, when: string | null, timeZone: stri
     case 'payslip_request':
     case 'payslip_decision':
       throw new Error('payslip kinds use buildPayslipPayload');
+    case 'leave_request':
+    case 'leave_decision':
+      throw new Error('leave kinds use buildLeavePayload');
   }
 }
 
@@ -211,6 +216,46 @@ export function buildPayslipPayload(d: PayslipDetails): PushPayload {
     body: d.issued ? `Your ${monthLabel} payslip is ready` : `Your ${monthLabel} payslip request was declined`,
     tag: `payslip-${d.requestId}`,
     url: '/my-pay',
+    renotify: true,
+  };
+}
+
+export interface LeaveDetails {
+  kind: 'leave_request' | 'leave_decision';
+  /** Whose leave it is (shown to admins and managers on a request). */
+  personName: string;
+  startDate: string;
+  endDate: string;
+  /** For a decision: how it ended. */
+  outcome?: 'approved' | 'rejected' | 'cancelled';
+  requestId: string;
+}
+
+function leaveRange(start: string, end: string): string {
+  const f = (ymd: string, withMonth: boolean) =>
+    new Intl.DateTimeFormat('en-IN', withMonth ? { day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T00:00:00Z`));
+  if (start === end) return f(start, true);
+  return start.slice(0, 7) === end.slice(0, 7) ? `${f(start, false)}–${f(end, true)}` : `${f(start, true)} – ${f(end, true)}`;
+}
+
+/** A leave request (to admins and managers) or its outcome (to the person). Never carries the type or the reason. */
+export function buildLeavePayload(d: LeaveDetails): PushPayload {
+  const range = leaveRange(d.startDate, d.endDate);
+  if (d.kind === 'leave_request') {
+    return {
+      title: 'Leave requested',
+      body: `${sanitizePatientName(d.personName)} asked for leave, ${range}`,
+      tag: `leave-${d.requestId}`,
+      url: '/team-leave',
+      renotify: true,
+    };
+  }
+  const outcome = d.outcome === 'rejected' ? 'was not approved' : d.outcome === 'cancelled' ? 'was cancelled' : 'is approved';
+  return {
+    title: d.outcome === 'rejected' ? 'Leave not approved' : d.outcome === 'cancelled' ? 'Leave cancelled' : 'Leave approved',
+    body: `Your leave, ${range}, ${outcome}`,
+    tag: `leave-${d.requestId}`,
+    url: '/my-leave',
     renotify: true,
   };
 }

@@ -86,6 +86,7 @@ export function MyLeavePage() {
                     {leaveRangeLabel(r.startDate, r.endDate)} · {leaveDaysLabel(r.days, r.dayList.length === 1 ? r.dayList[0].part : undefined)}
                   </p>
                   <p className="text-xs text-[var(--muted)]">{leaveTypeLabel(r.leaveType, india)}</p>
+                  {r.status === 'rejected' && r.decisionNote && <p className="text-xs text-[var(--muted)]">Note: {r.decisionNote}</p>}
                 </div>
                 <div className="flex items-center gap-2">
                   <LeaveStatusPill status={r.status} />
