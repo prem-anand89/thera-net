@@ -208,6 +208,7 @@ function makeFakeRepos() {
       listByClinic: async () => [],
       listByTherapist: async () => [],
     },
+    therapistLeaveDays: { listByClinic: async () => [] },
     userSeenMarkers: {
       get: async () => undefined,
       markSeen: async () => undefined,

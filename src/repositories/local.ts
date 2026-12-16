@@ -53,6 +53,7 @@ import type {
   AppointmentRequestRepo,
   AppointmentRepo,
   ClinicClosedDateRepo,
+  TherapistLeaveDaysRepo,
   ShiftTemplatesRepo,
   TherapistShiftAssignmentsRepo,
   Repos,
@@ -579,6 +580,12 @@ const therapistShiftAssignments: TherapistShiftAssignmentsRepo = {
     db.therapist_shift_assignments.where('therapistId').equals(therapistId).toArray(),
 };
 
+const therapistLeaveDays: TherapistLeaveDaysRepo = {
+  async listByClinic(clinicId) {
+    return (await db.therapist_leave_days.where('clinicId').equals(clinicId).toArray()).filter((d) => !d.deleted);
+  },
+};
+
 const userSeenMarkers: UserSeenMarkersRepo = {
   get: (userId, clinicId, key) => db.user_seen_markers.get(seenMarkerId(userId, clinicId, key)),
   async markSeen(userId, clinicId, key, at = new Date().toISOString()) {
@@ -650,6 +657,7 @@ export const repos: Repos = {
   clinicClosedDates,
   shiftTemplates,
   therapistShiftAssignments,
+  therapistLeaveDays,
   userSeenMarkers,
   userPushPreferences,
 };

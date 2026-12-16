@@ -26,6 +26,7 @@ import type {
   ClinicClosedDate,
   ShiftTemplate,
   TherapistShiftAssignment,
+  TherapistLeaveDay,
   UserSeenMarker,
   UserPushPreference,
 } from '@/domain/types';
@@ -85,6 +86,7 @@ export type SyncedTable =
   | 'clinic_closed_dates'
   | 'shift_templates'
   | 'therapist_shift_assignments'
+  | 'therapist_leave_days'
   | 'user_seen_markers'
   | 'user_push_preferences'
   | 'exercises';
@@ -125,6 +127,7 @@ export const ALL_SYNCED_TABLES = [
   'clinic_closed_dates',
   'shift_templates',
   'therapist_shift_assignments',
+  'therapist_leave_days',
   'user_seen_markers',
   'user_push_preferences',
   'exercises',
@@ -204,6 +207,7 @@ export class ClinicDB extends Dexie {
   clinic_closed_dates!: Table<ClinicClosedDate, string>;
   shift_templates!: Table<ShiftTemplate, string>;
   therapist_shift_assignments!: Table<TherapistShiftAssignment, string>;
+  therapist_leave_days!: Table<TherapistLeaveDay, string>;
   user_seen_markers!: Table<UserSeenMarker, string>;
   user_push_preferences!: Table<UserPushPreference, string>;
   /** HEP library. Pull-only like appointments: every write goes through the save_exercise RPC (online). */
@@ -362,6 +366,10 @@ export class ClinicDB extends Dexie {
           .anyOf(['therapist_pay_rules', 'therapist_pay_payments'])
           .delete();
       });
+    // Approved leave days of treating therapists (date-only). Pull-only: never in the outbox or CLIENT_WRITABLE_TABLES.
+    this.version(31).stores({
+      therapist_leave_days: 'id, clinicId, therapistId, leaveDate, [clinicId+updatedAt]',
+    });
   }
 }
 

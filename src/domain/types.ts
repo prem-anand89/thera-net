@@ -1132,6 +1132,20 @@ export interface Appointment {
   updatedBy?: UUID | null;
 }
 
+/** One approved leave day of a treating therapist (date-only: no type, no reason). Pull-only: written by the leave RPCs. */
+export interface TherapistLeaveDay {
+  id: UUID;
+  clinicId: UUID;
+  therapistId: UUID;
+  requestId: UUID | null;
+  /** YYYY-MM-DD */
+  leaveDate: string;
+  halfDay: 'full' | 'am' | 'pm';
+  /** Soft delete: shortened, cancelled or withdrawn leave. */
+  deleted: boolean;
+  updatedAt: string;
+}
+
 /** One closed calendar day (holiday / one-off closure). Written only via the
  *  `set_clinic_closed_dates` / `remove_clinic_closed_dates` RPCs; `removedAt`
  *  is a soft delete because the sync pull only ever sees upserts. */

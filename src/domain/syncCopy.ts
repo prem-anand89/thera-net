@@ -27,6 +27,7 @@ const TABLE_PHRASE: Record<SyncedTable, { one: string; many: string }> = {
   clinic_closed_dates: { one: 'closed day', many: 'closed days' },
   shift_templates: { one: 'shift template', many: 'shift templates' },
   therapist_shift_assignments: { one: 'shift assignment', many: 'shift assignments' },
+  therapist_leave_days: { one: 'leave day', many: 'leave days' },
   user_seen_markers: { one: 'notification marker', many: 'notification markers' },
   user_push_preferences: { one: 'notification setting', many: 'notification settings' },
   exercises: { one: 'exercise', many: 'exercises' },

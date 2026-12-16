@@ -28,6 +28,7 @@ import type {
   AppointmentRequest,
   Appointment,
   ClinicClosedDate,
+  TherapistLeaveDay,
   NoteMode,
   UUID,
   ShiftTemplate,
@@ -357,6 +358,11 @@ export interface ShiftTemplatesRepo {
   list(clinicId: UUID, includeInactive?: boolean): Promise<ShiftTemplate[]>;
 }
 
+/** Read-only; approved, not-deleted leave days only. */
+export interface TherapistLeaveDaysRepo {
+  listByClinic(clinicId: UUID): Promise<TherapistLeaveDay[]>;
+}
+
 export interface TherapistShiftAssignmentsRepo {
   listByClinic(clinicId: UUID): Promise<TherapistShiftAssignment[]>;
   listByTherapist(therapistId: UUID): Promise<TherapistShiftAssignment[]>;
@@ -404,6 +410,7 @@ export interface Repos {
   clinicClosedDates: ClinicClosedDateRepo;
   shiftTemplates: ShiftTemplatesRepo;
   therapistShiftAssignments: TherapistShiftAssignmentsRepo;
+  therapistLeaveDays: TherapistLeaveDaysRepo;
   userSeenMarkers: UserSeenMarkersRepo;
   userPushPreferences: UserPushPreferencesRepo;
 }
