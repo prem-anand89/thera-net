@@ -1,5 +1,8 @@
-import { isClosedDay, localDateTime, toLocalDateStr, workingIntervals, type Interval } from './schedule';
-import type { ClinicClosedDate, CareLocation, WorkingHours } from './types';
+import { isDepartmentClosedOn } from './departmentHours';
+import type { Department } from './departments';
+import { WEEKDAY_NUM_TO_STAFF_KEY, type StaffShiftSchedule } from './clinicStaff';
+import { clinicIntervals, localDateTime, toLocalDateStr, workingIntervals, type Interval } from './schedule';
+import type { ClinicClosedDate, ShiftTemplate, WorkingHours } from './types';
 
 /** Which part of a day a leave day covers. A half day is the first (am) or second (pm) half of that day's REAL hours. */
 export type LeavePart = 'full' | 'am' | 'pm';
@@ -50,19 +53,19 @@ export function isScheduledWorkday(working: Interval[], closed: boolean): boolea
   return !closed && working.some((i) => i.end > i.start);
 }
 
-/** Is the date closed for this person's department? `departments` null/absent on a closure means every department. */
-export function closedForDepartment(
+/**
+ * Is the person's workplace closed on a date? Follows the closed weekdays and holidays of the department(s) they work in
+ * (a ward holiday does not use up an outpatient therapist's leave). Someone who works in several departments is closed
+ * only when every one of them is. No departments listed = outpatient.
+ */
+export function closedForPerson(
+  clinic: Parameters<typeof isDepartmentClosedOn>[0],
+  departments: readonly Department[] | null | undefined,
   date: string,
-  closedWeekdays: number[] | undefined,
-  closedDates: readonly Pick<ClinicClosedDate, 'closedDate' | 'label' | 'departments' | 'removedAt'>[],
-  department: CareLocation | null
+  closedDates: readonly Pick<ClinicClosedDate, 'closedDate' | 'departments'>[]
 ): boolean {
-  const applicable = closedDates.filter(
-    (row) =>
-      !row.removedAt &&
-      (!row.departments || row.departments.length === 0 || department === null || row.departments.includes(department))
-  );
-  return isClosedDay(date, closedWeekdays, applicable).closed;
+  const list: readonly Department[] = departments && departments.length > 0 ? departments : ['clinic'];
+  return list.every((d) => isDepartmentClosedOn(clinic, d, date, closedDates));
 }
 
 /**
@@ -142,4 +145,67 @@ export function therapistWorkingOn(
   clinicHours: Parameters<typeof workingIntervals>[2]
 ): Interval[] {
   return workingIntervals(workingHours, date, clinicHours);
+}
+
+/** Working intervals of a support-staff member on a date: their shift for that weekday, else the clinic's open hours. */
+export function staffWorkingOn(
+  schedule: StaffShiftSchedule | null | undefined,
+  templates: readonly Pick<ShiftTemplate, 'id' | 'startMinute' | 'endMinute'>[],
+  date: string,
+  clinicHours: Parameters<typeof workingIntervals>[2]
+): Interval[] {
+  const key = WEEKDAY_NUM_TO_STAFF_KEY[localDateTime(date, '00:00').getDay()];
+  const entry = schedule?.[key];
+  if (!entry) return clinicIntervals(clinicHours, date);
+  if (entry.kind === 'off') return [];
+  if (entry.kind === 'custom') {
+    return entry.endMinute > entry.startMinute ? [{ start: entry.startMinute, end: entry.endMinute }] : [];
+  }
+  const tpl = templates.find((t) => t.id === entry.templateId);
+  return tpl && tpl.endMinute > tpl.startMinute ? [{ start: tpl.startMinute, end: tpl.endMinute }] : clinicIntervals(clinicHours, date);
+}
+
+export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'cancelled';
+
+/** A leave request as the server returns it (server-only, never stored on a device). */
+export interface LeaveRequest {
+  id: string;
+  clinicId: string;
+  therapistId: string | null;
+  staffId: string | null;
+  leaveType: LeaveType;
+  startDate: string;
+  endDate: string;
+  days: number;
+  dayList: LeaveDay[];
+  reason: string | null;
+  status: LeaveStatus;
+  requestedBy: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
+  pending: 'Waiting for approval',
+  approved: 'Approved',
+  rejected: 'Not approved',
+  withdrawn: 'Withdrawn',
+  cancelled: 'Cancelled',
+};
+
+/** "21 Dec" or "21–23 Dec" (same month) or "30 Dec – 2 Jan". */
+export function leaveRangeLabel(start: string, end: string): string {
+  const s = localDateTime(start, '00:00');
+  const e = localDateTime(end, '00:00');
+  const d = (x: Date, withMonth: boolean) => x.toLocaleDateString('en-IN', withMonth ? { day: 'numeric', month: 'short' } : { day: 'numeric' });
+  if (start === end) return d(s, true);
+  if (s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear()) return `${d(s, false)}–${d(e, true)}`;
+  return `${d(s, true)} – ${d(e, true)}`;
+}
+
+/** "2 days", "1 day", "½ day (morning)". */
+export function leaveDaysLabel(days: number, part?: LeavePart): string {
+  if (days === 0.5) return part === 'pm' ? '½ day (afternoon)' : part === 'am' ? '½ day (morning)' : '½ day';
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
 }

@@ -52,6 +52,8 @@ const InsurerPacketPage = lazy(() =>
     default: m.InsurerPacketPage,
   }))
 );
+const MyLeavePage = lazy(() => import('@/features/leave/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
+const TeamLeavePage = lazy(() => import('@/features/leave/TeamLeavePage').then((m) => ({ default: m.TeamLeavePage })));
 const MyPayPage = lazy(() => import('@/features/me/MyPayPage').then((m) => ({ default: m.MyPayPage })));
 const PayslipPrintPage = lazy(() =>
   import('@/features/reports/PayslipPrintPage').then((m) => ({ default: m.PayslipPrintPage }))
@@ -141,6 +143,10 @@ const myPayRoute = createRoute({
   path: '/my-pay',
   component: MyPayPage,
 });
+
+// Leave: a person's own requests, and the admin/manager view of everyone's.
+const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-leave', component: MyLeavePage });
+const teamLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/team-leave', component: TeamLeavePage });
 
 const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -689,6 +695,8 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   workspaceRoute,
   myPayRoute,
+  myLeaveRoute,
+  teamLeaveRoute,
   ledgerRoute,
   archiveRedirectRoute,
   newVisitRoute,

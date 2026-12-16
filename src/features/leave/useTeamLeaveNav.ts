@@ -1,0 +1,46 @@
+import { useEffect, useState } from 'react';
+import { useEntitlements } from '@/app/useEntitlements';
+import { leaveService } from '@/services/leaveService';
+import type { Clinic } from '@/domain/types';
+
+const REFRESH_MS = 5 * 60 * 1000;
+
+/**
+ * Whether the Team & Leave item shows (an admin or manager, HR on for the clinic) and how many leave requests wait for a
+ * decision. The count is a server read, refreshed on a slow timer and when the window regains focus; offline or on an
+ * error it reads 0 rather than a stale number.
+ */
+export function useTeamLeaveNav(clinic: Clinic | undefined, role: string): { show: boolean; pending: number } {
+  const entitlements = useEntitlements(clinic?.id ?? '');
+  const show = Boolean(clinic) && (role === 'admin' || role === 'manager') && Boolean(clinic?.hrEnabled) && entitlements.can('hr');
+  const [pending, setPending] = useState(0);
+  const clinicId = clinic?.id;
+
+  useEffect(() => {
+    if (!show || !clinicId) {
+      setPending(0);
+      return;
+    }
+    let cancelled = false;
+    const refresh = () => {
+      leaveService
+        .pendingCount(clinicId)
+        .then((n) => {
+          if (!cancelled) setPending(n);
+        })
+        .catch(() => {
+          if (!cancelled) setPending(0);
+        });
+    };
+    refresh();
+    const timer = setInterval(refresh, REFRESH_MS);
+    window.addEventListener('focus', refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [show, clinicId]);
+
+  return { show, pending };
+}

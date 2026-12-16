@@ -1,0 +1,123 @@
+import { getSupabase } from '@/lib/supabase';
+import { rowToDomain } from '@/repositories/rowMapping';
+import type { LeaveDay, LeaveRequest, LeaveType } from '@/domain/leave';
+import type { UUID } from '@/domain/types';
+
+/**
+ * Leave requests are server-only (never on a device) and every write is an online RPC. The caller counts the days with
+ * the shared domain helper (leaveDaysFor) and sends them as `days`; the server checks them against the dates.
+ */
+function supabaseOrThrow() {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('Supabase is not configured');
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('This needs a connection — reconnect and try again.');
+  }
+  return supabase;
+}
+
+export interface LeaveInput {
+  type: LeaveType;
+  start: string;
+  end: string;
+  days: LeaveDay[];
+  reason?: string | null;
+}
+
+function mapRow(row: Record<string, unknown>): LeaveRequest {
+  const r = rowToDomain<LeaveRequest>(row);
+  return { ...r, days: Number(r.days), dayList: Array.isArray(r.dayList) ? r.dayList : [] };
+}
+
+export const leaveService = {
+  /** Requests the caller may read: their own, or every one for an admin / manager (row-level security decides). */
+  async list(clinicId: UUID): Promise<LeaveRequest[]> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase
+      .from('leave_requests')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .order('start_date', { ascending: false })
+      .limit(500);
+    if (error) throw new Error(`Could not load leave: ${error.message}`);
+    return (data ?? []).map((r) => mapRow(r as Record<string, unknown>));
+  },
+
+  /** Number of requests waiting for a decision (the badge). Admin / manager only. */
+  async pendingCount(clinicId: UUID): Promise<number> {
+    const supabase = supabaseOrThrow();
+    const { count, error } = await supabase
+      .from('leave_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('clinic_id', clinicId)
+      .eq('status', 'pending');
+    if (error) throw new Error(`Could not load leave: ${error.message}`);
+    return count ?? 0;
+  },
+
+  async request(clinicId: UUID, input: LeaveInput): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('request_leave', {
+      p_clinic: clinicId,
+      p_type: input.type,
+      p_start: input.start,
+      p_end: input.end,
+      p_days: input.days,
+      p_reason: input.reason?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return data as UUID;
+  },
+
+  /** An admin or manager records leave for anyone (a treating therapist or a support-staff member). */
+  async log(clinicId: UUID, who: { therapistId?: UUID; staffId?: UUID }, input: LeaveInput): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('log_leave', {
+      p_clinic: clinicId,
+      p_therapist: who.therapistId ?? null,
+      p_staff: who.staffId ?? null,
+      p_type: input.type,
+      p_start: input.start,
+      p_end: input.end,
+      p_days: input.days,
+      p_reason: input.reason?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return data as UUID;
+  },
+
+  async edit(requestId: UUID, input: LeaveInput): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('edit_leave', {
+      p_request: requestId,
+      p_type: input.type,
+      p_start: input.start,
+      p_end: input.end,
+      p_days: input.days,
+      p_reason: input.reason?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async decide(requestId: UUID, approve: boolean, note?: string): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('decide_leave', { p_request: requestId, p_approve: approve, p_note: note?.trim() || null });
+    if (error) throw new Error(error.message);
+  },
+
+  async withdraw(requestId: UUID): Promise<void> {
+    await endLeave(requestId, 'withdraw');
+  },
+  async cancel(requestId: UUID): Promise<void> {
+    await endLeave(requestId, 'cancel');
+  },
+  async shorten(requestId: UUID, newLastDay: string): Promise<void> {
+    await endLeave(requestId, 'shorten', newLastDay);
+  },
+};
+
+async function endLeave(requestId: UUID, action: 'withdraw' | 'cancel' | 'shorten', newEnd?: string): Promise<void> {
+  const supabase = supabaseOrThrow();
+  const { error } = await supabase.rpc('end_leave', { p_request: requestId, p_action: action, p_new_end: newEnd ?? null });
+  if (error) throw new Error(error.message);
+}

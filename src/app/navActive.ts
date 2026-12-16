@@ -1,4 +1,4 @@
-export type MainNavPath = '/workspace' | '/schedule' | '/ledger' | '/insights' | '/hep' | '/settings';
+export type MainNavPath = '/workspace' | '/schedule' | '/ledger' | '/insights' | '/hep' | '/settings' | '/team-leave';
 export type PhoneTabPath = '/workspace' | '/schedule' | '/ledger' | '/more';
 
 function under(pathname: string, prefix: string): boolean {
@@ -20,7 +20,7 @@ export function activePhoneTab(pathname: string): PhoneTabPath | null {
   if (under(pathname, '/workspace')) return '/workspace';
   if (under(pathname, '/schedule')) return '/schedule';
   if (under(pathname, '/ledger') || under(pathname, '/patients')) return '/ledger';
-  if (['/more', '/settings', '/setup', '/insights', '/hep'].some((p) => under(pathname, p))) return '/more';
+  if (['/more', '/settings', '/setup', '/insights', '/hep', '/team-leave', '/my-leave'].some((p) => under(pathname, p))) return '/more';
   return null;
 }
 
@@ -31,6 +31,8 @@ const PAGE_TITLES: [string, string][] = [
   ['/patients', 'Patients'],
   ['/insights', 'Numbers'],
   ['/hep', 'HEP'],
+  ['/team-leave', 'Team & Leave'],
+  ['/my-leave', 'My leave'],
   ['/settings', 'Settings'],
   ['/setup', 'Setup'],
   ['/visits/new', 'New visit'],

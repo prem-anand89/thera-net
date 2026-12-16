@@ -13,6 +13,7 @@ import { useMyTherapist } from '@/features/me/useMyTherapist';
 import { MyPayMenuItem } from '@/features/me/MyPayMenuItem';
 import { useMySchedule } from '@/features/me/useMySchedule';
 import { useClinic } from './clinicContext';
+import { usePermissions } from './usePermissions';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
 import { IconBell, IconCalendar, IconSettings, IconUser } from '@/components/NavIcons';
@@ -86,6 +87,7 @@ export function AccountMenu({
   const name = displayName ?? fallbackName;
   const roleLabel = role !== 'unknown' ? CLINIC_ROLE_LABELS[role] : '';
   const myTherapist = useMyTherapist(clinicId);
+  const { hrOn } = usePermissions();
   const mySchedule = useMySchedule(
     myTherapist?.id ?? '',
     clinicId,
@@ -250,6 +252,12 @@ export function AccountMenu({
                 </button>
               )}
               {myTherapist && <MyPayMenuItem clinicId={clinicId} className={rowCls} iconClassName={rowIcon} onNavigate={closeMenu} />}
+              {myTherapist && hrOn && (
+                <Link to="/my-leave" role="menuitem" className={rowCls} onClick={closeMenu}>
+                  <IconCalendar className={rowIcon} />
+                  My leave
+                </Link>
+              )}
               <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setNotificationsOpen)}>
                 <IconBell className={rowIcon} />
                 Notifications

@@ -38,10 +38,12 @@ import {
   IconLedger,
   IconReports,
   IconHep,
+  IconPatients,
   IconCalendar,
   IconMore,
 } from '@/components/NavIcons';
 import { AccountMenu } from './AccountMenu';
+import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
 import { ClinicSwitcher } from './ClinicSwitcher';
 import { ForeignPendingScreen } from './ForeignPendingScreen';
 import { purgeAllButOutbox } from './unsyncedWork';
@@ -71,15 +73,18 @@ export const NAV = [
   { to: '/ledger', label: 'Ledger', Icon: IconLedger },
   { to: '/insights', label: 'Numbers', Icon: IconReports },
   { to: '/hep', label: 'HEP', Icon: IconHep },
+  { to: '/team-leave', label: 'Team', Icon: IconPatients },
 ] as const;
 
 /** Filter header nav items by user role / permissions. */
-export function filterNavItems(role: string, treatsPatients = false) {
+export function filterNavItems(role: string, treatsPatients = false, showTeam = false) {
   return NAV.filter(
     (item) =>
       (item.to !== '/schedule' || role !== 'unknown') &&
       (item.to !== '/insights' || role === 'admin' || role === 'front_desk' || role === 'manager') &&
-      (item.to !== '/hep' || role === 'admin' || role === 'therapist' || (role === 'manager' && treatsPatients))
+      (item.to !== '/hep' || role === 'admin' || role === 'therapist' || (role === 'manager' && treatsPatients)) &&
+      // Team & Leave: an admin or manager, only when HR is on (the caller works that out).
+      (item.to !== '/team-leave' || showTeam)
   );
 }
 
@@ -156,7 +161,8 @@ export function Shell() {
   const newVisitFrom = (['/workspace', '/schedule', '/ledger', '/patients'] as const).find((p) =>
     pathname.startsWith(p)
   );
-  const nav = useMemo(() => filterNavItems(role, Boolean(myTherapistId)), [role, myTherapistId]);
+  const teamLeave = useTeamLeaveNav(clinic ?? undefined, role);
+  const nav = useMemo(() => filterNavItems(role, Boolean(myTherapistId), teamLeave.show), [role, myTherapistId, teamLeave.show]);
   const hepAvailable = hepAvailableForClinic(clinic);
   const hepPainDot = useHepPainDot(
     clinic?.id,
@@ -432,6 +438,7 @@ export function Shell() {
                   nav={nav}
                   pathname={pathname}
                   pendingRequestsCount={pendingRequestsCount}
+                  teamLeavePending={teamLeave.pending}
                   hepPainDot={hepPainDot}
                   hepComingSoon={!hepAvailable}
                 />
@@ -554,12 +561,14 @@ export function DesktopNav({
   nav,
   pathname,
   pendingRequestsCount,
+  teamLeavePending = 0,
   hepPainDot,
   hepComingSoon = false,
 }: {
   nav: ReadonlyArray<(typeof NAV)[number]>;
   pathname: string;
   pendingRequestsCount: number;
+  teamLeavePending?: number;
   hepPainDot: boolean;
   hepComingSoon?: boolean;
 }) {
@@ -603,6 +612,11 @@ export function DesktopNav({
             {item.to === '/schedule' && pendingRequestsCount > 0 && (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white">
                 {pendingRequestsCount}
+              </span>
+            )}
+            {item.to === '/team-leave' && teamLeavePending > 0 && (
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white">
+                {teamLeavePending}
               </span>
             )}
             {showHepDot && (

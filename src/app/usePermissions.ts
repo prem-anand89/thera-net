@@ -9,6 +9,8 @@ export interface Permissions {
   isManager: boolean;
   /** HR & Expenses module access: Admin or Manager on Clinic+ with `clinics.hr_enabled` on. */
   canManageHr: boolean;
+  /** HR is on for this clinic (Clinic+ plan and `clinics.hr_enabled`), whoever is looking: leave requests, My leave. */
+  hrOn: boolean;
   /** Monthly P&L Operating net card & CSV on Expenses & P&L: Admin-only (Managers record & list expenses only). */
   canViewPnl: boolean;
   /** Editing therapist pay plans (`therapist_pay_rules`): Admin-only. */
@@ -112,6 +114,7 @@ export function computePermissions(input: {
     isAdmin: input.isAdmin,
     isManager: input.isManager,
     canManageHr,
+    hrOn: hrEnabled,
     canViewPnl: input.isAdmin && hrEnabled,
     canEditPayPlans: input.isAdmin,
     canLockPayMonth: input.isAdmin,

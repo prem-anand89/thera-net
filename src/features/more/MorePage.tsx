@@ -14,7 +14,7 @@ import { useHepPainDot } from '@/features/hep/hepSignals';
  */
 export function MorePage() {
   const clinic = useClinic();
-  const { canEditSettings, canUseExercises, canViewClinicalNotes, isAdmin, role } = usePermissions();
+  const { canEditSettings, canUseExercises, canViewClinicalNotes, canManageHr, isAdmin, role } = usePermissions();
   // Same gate as the desktop nav's Numbers item in Shell.tsx.
   const showReports = isAdmin || role === 'front_desk' || role === 'manager';
   const canSeeHepRow = role === 'admin' || role === 'therapist' || (role === 'manager' && canViewClinicalNotes);
@@ -28,6 +28,7 @@ export function MorePage() {
         {showReports && <MoreItem to="/insights" label="Numbers" icon={<IconReports />} />}
         {canUseExercises && <MoreItem to="/hep" label="HEP" icon={<IconHep />} dot={hepPainDot} />}
         {canSeeHepRow && !canUseExercises && <MoreComingSoonItem label="HEP" icon={<IconHep />} />}
+        {canManageHr && <MoreItem to="/team-leave" label="Team & Leave" icon={<IconPatients />} />}
         {canEditSettings && <MoreItem to="/settings" label="Settings" icon={<IconSettings />} />}
       </ul>
     </div>
@@ -46,7 +47,7 @@ function MoreComingSoonItem({ label, icon }: { label: string; icon: ReactNode })
   );
 }
 
-function MoreItem({ to, label, icon, dot = false }: { to: '/insights' | '/settings' | '/patients' | '/hep'; label: string; icon: ReactNode; dot?: boolean }) {
+function MoreItem({ to, label, icon, dot = false }: { to: '/insights' | '/settings' | '/patients' | '/hep' | '/team-leave'; label: string; icon: ReactNode; dot?: boolean }) {
   return (
     <li>
       <Link

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { CareLocation } from './types';
+import type { Department } from './departments';
 import {
-  closedForDepartment,
+  closedForPerson,
   datesBetween,
   isScheduledWorkday,
   leaveBlockedIntervals,
   leaveDayTotal,
   leaveDaysFor,
   leaveTypeLabel,
+  staffWorkingOn,
   subtractLeave,
 } from './leave';
 
@@ -85,18 +86,24 @@ describe('subtractLeave', () => {
   });
 });
 
-describe('closedForDepartment', () => {
+describe('closedForPerson', () => {
+  const clinic = {
+    bookingStartHour: 9, bookingEndHour: 17, operatingHours: null, closedWeekdays: [0], slotDurationMinutes: 30,
+    startStepMinutes: 15, departmentHours: null,
+  } as never;
   const closures = [
-    { closedDate: '2026-12-25', label: 'Christmas', departments: null, removedAt: null },
-    { closedDate: '2026-12-30', label: 'Ward audit', departments: ['ward'] as CareLocation[], removedAt: null },
-    { closedDate: '2026-12-31', label: 'Removed', departments: null, removedAt: '2026-12-01' },
+    { closedDate: '2026-12-25', departments: null },
+    { closedDate: '2026-12-30', departments: ['ward'] as Department[] },
   ];
-  it('uses closures that apply to the department, and weekly closed days', () => {
-    expect(closedForDepartment('2026-12-25', [], closures, 'clinic' as CareLocation)).toBe(true);
-    expect(closedForDepartment('2026-12-30', [], closures, 'clinic' as CareLocation)).toBe(false);
-    expect(closedForDepartment('2026-12-30', [], closures, 'ward' as CareLocation)).toBe(true);
-    expect(closedForDepartment('2026-12-31', [], closures, 'clinic' as CareLocation)).toBe(false);
-    expect(closedForDepartment('2026-12-27', [0], closures, 'clinic' as CareLocation)).toBe(true);
+  it('uses the closed weekdays and the holidays that apply to the person’s department', () => {
+    expect(closedForPerson(clinic, ['clinic'], '2026-12-25', closures)).toBe(true);
+    expect(closedForPerson(clinic, ['clinic'], '2026-12-30', closures)).toBe(false);
+    expect(closedForPerson(clinic, ['ward'], '2026-12-30', closures)).toBe(true);
+    expect(closedForPerson(clinic, null, '2026-12-27', closures)).toBe(true);
+  });
+  it('a person in two departments is closed only when both are', () => {
+    expect(closedForPerson(clinic, ['clinic', 'ward'], '2026-12-30', closures)).toBe(false);
+    expect(closedForPerson(clinic, ['clinic', 'ward'], '2026-12-25', closures)).toBe(true);
   });
 });
 
@@ -105,5 +112,23 @@ describe('leaveTypeLabel', () => {
     expect(leaveTypeLabel('casual', true)).toBe('Casual leave (CL)');
     expect(leaveTypeLabel('casual', false)).toBe('Personal leave');
     expect(leaveTypeLabel('earned', false)).toBe('Annual leave');
+  });
+});
+
+describe('staffWorkingOn', () => {
+  const hours = { startHour: 9, endHour: 17, operating: null };
+  const templates = [{ id: 'tpl', startMinute: 480, endMinute: 960 }];
+  // 2026-12-21 Monday, 2026-12-22 Tuesday, 2026-12-23 Wednesday, 2026-12-24 Thursday
+  const schedule = {
+    mon: { kind: 'off' as const },
+    tue: { kind: 'custom' as const, startMinute: 600, endMinute: 900 },
+    wed: { kind: 'template' as const, templateId: 'tpl' },
+  };
+  it('reads the shift for that weekday, else the clinic hours', () => {
+    expect(staffWorkingOn(schedule, templates, '2026-12-21', hours)).toEqual([]);
+    expect(staffWorkingOn(schedule, templates, '2026-12-22', hours)).toEqual([{ start: 600, end: 900 }]);
+    expect(staffWorkingOn(schedule, templates, '2026-12-23', hours)).toEqual([{ start: 480, end: 960 }]);
+    expect(staffWorkingOn(schedule, templates, '2026-12-24', hours)).toEqual([{ start: 540, end: 1020 }]);
+    expect(staffWorkingOn(null, templates, '2026-12-24', hours)).toEqual([{ start: 540, end: 1020 }]);
   });
 });
