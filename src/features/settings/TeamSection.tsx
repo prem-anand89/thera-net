@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { atSeatCap as seatCapReached } from '@/domain/seatCap';
-import { repos, therapistService } from '@/services';
+import { clinicStaffService, repos, therapistService } from '@/services';
 import { colorClashes, nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
@@ -29,7 +29,7 @@ import { SupportStaffSection, type LinkableStaffMember } from './SupportStaffSec
 import { toFriendlyMessage } from '@/lib/errors';
 import { Accent, ACCENT_VARS } from './settingsShared';
 import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
-import { isUnlinked } from './teamLinking';
+import { isUnlinked, ONE_ROSTER_MESSAGE, onSupportRoster } from './teamLinking';
 import { QuickSetupSheet } from './QuickSetupSheet';
 import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
 
@@ -393,6 +393,20 @@ export function TeamMemberCard({
     // The plan can fill up while this form is open: a box that now shows locked must not still send what was typed.
     const inviteEmail = loginsLocked ? '' : emailDraft.trim();
     try {
+      // One roster row per person: a login on the support-staff roster does not also join the therapist roster. The
+      // therapist row is written through the sync queue, so this is checked here, before anything is saved.
+      if (member && treatsDraft && (!therapist || therapist.active === false)) {
+        let staff: Awaited<ReturnType<typeof clinicStaffService.list>> = [];
+        try {
+          staff = await clinicStaffService.list(clinicId);
+        } catch {
+          // No support roster to read (HR off on this plan, or no access): nothing to clash with.
+        }
+        if (onSupportRoster(staff, member.userId)) {
+          setError(ONE_ROSTER_MESSAGE);
+          return;
+        }
+      }
       if (isUnlinkedTherapist && inviteEmail) {
         const supabase = getSupabase();
         if (!supabase) throw new Error('No Supabase connection');
@@ -1705,7 +1719,10 @@ export function Therapists() {
       (rawTherapists ?? []).filter((t) => t.active !== false && t.userId).map((t) => t.userId!)
     );
     return (members ?? [])
-      .filter((m) => (m.role === 'front_desk' || m.role === 'manager') && !activeTherapistUserIds.has(m.userId))
+      .filter(
+        // Admins too: an employed admin who does not treat patients is tracked through a support-staff row.
+        (m) => (m.role === 'front_desk' || m.role === 'manager' || m.role === 'admin') && !activeTherapistUserIds.has(m.userId)
+      )
       .map((m) => ({
         userId: m.userId,
         label: m.displayName || m.email,

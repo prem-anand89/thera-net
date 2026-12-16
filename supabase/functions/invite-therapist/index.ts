@@ -142,6 +142,20 @@ async function linkTherapistRosterRow(
     .maybeSingle();
   if (alreadyLinked) return null;
 
+  // One roster row per person: someone on the active support-staff roster does not also join the therapist roster
+  // (leave and attendance would count them twice). The login is still created; only the roster row is skipped.
+  const { data: staffRows } = await serviceClient
+    .from('clinic_staff')
+    .select('id')
+    .eq('clinic_id', clinicId)
+    .eq('user_id', userId)
+    .eq('active', true)
+    .eq('deleted', false)
+    .limit(1);
+  if (staffRows && staffRows.length > 0) {
+    return 'They are on the support staff roster, so they were not added to the therapist roster. Remove them from Support staff first, then turn on "Treats patients" for them in Settings → Team.';
+  }
+
   const { data: unlinkedRows } = await serviceClient
     .from('therapists')
     .select('id')
