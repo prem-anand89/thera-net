@@ -37,6 +37,7 @@ import { useFollowUpData } from '@/features/followUp/useFollowUpData';
 import { RequestDeclinedStrip, type DeclinedRequest } from '@/components/schedule/RequestDeclinedStrip';
 import { AddToWaitlistSheet } from '@/components/schedule/AddToWaitlistSheet';
 import { CheckInSheet } from '@/components/schedule/CheckInSheet';
+import { matchesTherapistFilter } from '@/components/schedule/todayPartition';
 import { useDeskPresent } from '@/app/useDeskPresent';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
@@ -373,8 +374,7 @@ export function WorkspacePage() {
     return (workspaceAppointments ?? [])
       .filter(
         (a) =>
-          appointmentStartsOnDate(a, todayStr) &&
-          (!filterTherapistId || a.therapistId === filterTherapistId)
+          appointmentStartsOnDate(a, todayStr) && matchesTherapistFilter(a, filterTherapistId)
       )
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
   }, [workspaceAppointments, viewTherapistId]);
@@ -388,7 +388,7 @@ export function WorkspacePage() {
       const day = toLocalDateStr(new Date(a.scheduledAt));
       return (
         a.status === 'arrived' && !a.visitId && day < todayStr && day >= weekAgo &&
-        (!filterTherapistId || a.therapistId === filterTherapistId)
+        matchesTherapistFilter(a, filterTherapistId)
       );
     });
     return [...olderOpen, ...expectedToday];
@@ -994,7 +994,7 @@ export function WorkspacePage() {
           a.visitId &&
           todayVisitIds.has(a.visitId) &&
           toLocalDateStr(new Date(a.scheduledAt)) < toLocalDateStr(new Date()) &&
-          (!filterAppointmentsTherapistId || a.therapistId === filterAppointmentsTherapistId)
+          matchesTherapistFilter(a, filterAppointmentsTherapistId)
       ),
       ...todayAppointments,
     ];
