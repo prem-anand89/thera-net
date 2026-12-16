@@ -16,6 +16,7 @@ import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { usePermissions } from '@/app/usePermissions';
 import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService, patientService, repos } from '@/services';
+import { startWalkInSynced } from '@/services/walkInStart';
 import type { Appointment, Patient, UUID } from '@/domain/types';
 import { patientAge } from '@/domain/athleteProfile';
 
@@ -144,7 +145,8 @@ export function StartVisitSheet({
           await bookingService.markAppointmentArrived(appointment.id);
         }
       } else {
-        appointmentId = await bookingService.startWalkIn({
+        // A patient just created on this device is pushed to the server first (see startWalkInSynced).
+        appointmentId = await startWalkInSynced({
           clinicId: clinic.id,
           therapistId,
           patientName: patient.name,

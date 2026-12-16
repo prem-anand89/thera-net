@@ -53,6 +53,7 @@ vi.mock('@/components/BookSlotSheet', () => ({
   BookSlotSheet: () => null,
 }));
 
+vi.mock('@/components/schedule/CheckInSheet', () => ({ CheckInSheet: () => null }));
 vi.mock('@/components/StartVisitSheet', () => ({
   StartVisitSheet: () => null,
 }));

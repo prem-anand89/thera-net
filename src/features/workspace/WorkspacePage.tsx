@@ -36,6 +36,8 @@ import { ReviewsPanel, type BookFollowUp } from '@/features/followUp/ReviewsPane
 import { useFollowUpData } from '@/features/followUp/useFollowUpData';
 import { RequestDeclinedStrip, type DeclinedRequest } from '@/components/schedule/RequestDeclinedStrip';
 import { AddToWaitlistSheet } from '@/components/schedule/AddToWaitlistSheet';
+import { CheckInSheet } from '@/components/schedule/CheckInSheet';
+import { useDeskPresent } from '@/app/useDeskPresent';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
 import { lastTenDigits } from '@/domain/phoneDigits';
@@ -449,6 +451,8 @@ export function WorkspacePage() {
   );
   const awaitingOpening = useAwaitingOpening(pendingRequests);
   const [addAwaitingOpen, setAddAwaitingOpen] = useState(false);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+  const deskPresent = useDeskPresent();
   // Booking from the "a time opened" strip: the sheet opens on that time, not the person's own wish.
   const [openedSlot, setOpenedSlot] = useState<OpenedSlot | null>(null);
   const [confirmingRequest, setConfirmingRequest] = useState<AppointmentRequest | null>(null);
@@ -1129,6 +1133,12 @@ export function WorkspacePage() {
           }
         }}
       />
+      <CheckInSheet
+        open={checkInOpen}
+        clinicId={clinic.id}
+        therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
+        onClose={() => setCheckInOpen(false)}
+      />
       <AddToWaitlistSheet
         open={addAwaitingOpen}
         clinicId={clinic.id}
@@ -1355,9 +1365,16 @@ export function WorkspacePage() {
           action={
             // The Schedule tab is in the main navigation, so there is no second link to it here.
             canManageBookings ? (
-              <button type="button" className={`shrink-0 ${pillAccent}`} onClick={() => setAddAwaitingOpen(true)}>
-                + Awaiting
-              </button>
+              <span className="flex shrink-0 items-center gap-2">
+                {deskPresent && (
+                  <button type="button" className={pillAccent} onClick={() => setCheckInOpen(true)}>
+                    + Check in
+                  </button>
+                )}
+                <button type="button" className={pillAccent} onClick={() => setAddAwaitingOpen(true)}>
+                  + Awaiting
+                </button>
+              </span>
             ) : undefined
           }
         >
