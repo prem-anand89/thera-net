@@ -1374,7 +1374,13 @@ export function WorkspacePage() {
 
       {department === 'clinic' && (
         <SectionCard
-          title="Appointments / Walk-ins"
+          title={
+            // Phones (mostly therapists) get the short form; tablets and desktops (the front desk) the full one.
+            <>
+              <span className="sm:hidden">Appointments</span>
+              <span className="hidden sm:inline">Appointments / Walk-ins</span>
+            </>
+          }
           badge={
             clinicAppointmentsLeft > 0 ? (
               <Pill tone="teal">{clinicAppointmentsLeft} left</Pill>

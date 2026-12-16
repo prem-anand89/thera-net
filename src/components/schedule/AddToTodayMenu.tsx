@@ -21,8 +21,16 @@ export function AddToTodayMenu({ onCheckIn, onAwaiting }: { onCheckIn: () => voi
   };
   return (
     <div className="relative ml-auto shrink-0">
-      <button type="button" className={pillAccent} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        + Add to queue ▾
+      <button
+        type="button"
+        className={pillAccent}
+        aria-label="Add to queue"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="sm:hidden">+ Add ▾</span>
+        <span className="hidden sm:inline">+ Add to queue ▾</span>
       </button>
       {open && (
         <>
