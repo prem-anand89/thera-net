@@ -249,10 +249,12 @@ export const bookingService = {
   },
 
   /** Starts a walk-in: an arrived appointment now, no visit yet (service and
-   *  payment come later via New Visit). No overlap check — they're here. */
+   *  payment come later via New Visit). No overlap check — they're here.
+   *  `therapistId: null` is "Any therapist" (admin, front desk and managers only; the server refuses it for a
+   *  therapist). Calling again for the same person today returns the walk-in already waiting. */
   async startWalkIn(input: {
     clinicId: UUID;
-    therapistId: UUID;
+    therapistId: UUID | null;
     patientName: string;
     patientPhone: string | null;
     patientId: UUID | null;
