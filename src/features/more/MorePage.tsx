@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { IconHep, IconPatients, IconReports, IconSettings } from '@/components/NavIcons';
+import { IconCalendar, IconHep, IconPatients, IconReports, IconSettings } from '@/components/NavIcons';
 import { IconChevronRight } from '@/components/StatIcons';
 import { Pill } from '@/components/ui';
 import { useHepPainDot } from '@/features/hep/hepSignals';
@@ -28,7 +28,7 @@ export function MorePage() {
         {showReports && <MoreItem to="/insights" label="Numbers" icon={<IconReports />} />}
         {canUseExercises && <MoreItem to="/hep" label="HEP" icon={<IconHep />} dot={hepPainDot} />}
         {canSeeHepRow && !canUseExercises && <MoreComingSoonItem label="HEP" icon={<IconHep />} />}
-        {canManageHr && <MoreItem to="/team-leave" label="Team & Leave" icon={<IconPatients />} />}
+        {canManageHr && <MoreItem to="/team-leave" label="Leave" icon={<IconCalendar />} />}
         {canEditSettings && <MoreItem to="/settings" label="Settings" icon={<IconSettings />} />}
       </ul>
     </div>

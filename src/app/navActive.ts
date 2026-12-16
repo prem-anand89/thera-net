@@ -31,7 +31,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/patients', 'Patients'],
   ['/insights', 'Numbers'],
   ['/hep', 'HEP'],
-  ['/team-leave', 'Team & Leave'],
+  ['/team-leave', 'Team leave'],
   ['/my-leave', 'My leave'],
   ['/settings', 'Settings'],
   ['/setup', 'Setup'],

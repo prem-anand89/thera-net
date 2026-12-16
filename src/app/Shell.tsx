@@ -38,7 +38,6 @@ import {
   IconLedger,
   IconReports,
   IconHep,
-  IconPatients,
   IconCalendar,
   IconMore,
 } from '@/components/NavIcons';
@@ -73,7 +72,7 @@ export const NAV = [
   { to: '/ledger', label: 'Ledger', Icon: IconLedger },
   { to: '/insights', label: 'Numbers', Icon: IconReports },
   { to: '/hep', label: 'HEP', Icon: IconHep },
-  { to: '/team-leave', label: 'Team', Icon: IconPatients },
+  { to: '/team-leave', label: 'Leave', Icon: IconCalendar },
 ] as const;
 
 /** Filter header nav items by user role / permissions. */
