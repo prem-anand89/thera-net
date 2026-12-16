@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { visitPermissions } from './visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from './visitPermissions';
 
 const base = { isAdmin: false, isFrontDesk: false, myTherapistId: 'me', visitTherapistId: 'me', invoiced: false };
 
@@ -25,5 +25,30 @@ describe('visitPermissions', () => {
   });
   it('an unlinked login is never "own"', () => {
     expect(visitPermissions({ ...base, myTherapistId: undefined, visitTherapistId: '' }).canModify).toBe(false);
+  });
+});
+
+describe('canRemoveMistakenLog', () => {
+  const ok = {
+    userId: 'u1',
+    createdBy: 'u1',
+    visitDate: '2026-12-16',
+    today: '2026-12-16',
+    invoiced: false,
+    collectedPaise: 0,
+    hasCompletedNote: false,
+  };
+  it('allows the creator, same day, nothing recorded yet', () => {
+    expect(canRemoveMistakenLog(ok)).toBe(true);
+  });
+  it.each([
+    ['someone else logged it', { createdBy: 'u2' }],
+    ['not signed in', { userId: null }],
+    ['another day', { visitDate: '2026-12-15' }],
+    ['invoiced', { invoiced: true }],
+    ['a payment is recorded', { collectedPaise: 100 }],
+    ['a note is completed', { hasCompletedNote: true }],
+  ])('refuses when %s', (_label, patch) => {
+    expect(canRemoveMistakenLog({ ...ok, ...patch })).toBe(false);
   });
 });

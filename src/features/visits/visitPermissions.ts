@@ -19,3 +19,27 @@ export function visitPermissions(args: {
     isOwn,
   };
 }
+
+/**
+ * The person who logged a visit may remove it again, but only the same day, before any invoice, payment or
+ * completed clinical note. Mirrors the server rule (guard_visit_soft_delete), which is the real boundary.
+ */
+export function canRemoveMistakenLog(args: {
+  userId: string | null | undefined;
+  createdBy: string | null | undefined;
+  visitDate: string;
+  /** The clinic's today (yyyy-mm-dd), from clinicToday(). */
+  today: string;
+  invoiced: boolean;
+  collectedPaise: number;
+  hasCompletedNote: boolean;
+}): boolean {
+  return (
+    Boolean(args.userId) &&
+    args.createdBy === args.userId &&
+    args.visitDate === args.today &&
+    !args.invoiced &&
+    args.collectedPaise <= 0 &&
+    !args.hasCompletedNote
+  );
+}

@@ -28,5 +28,8 @@ export async function confirmAndDeleteVisit(visitId: string): Promise<void> {
     await repos.visits.softDelete(visitId);
   } catch (e) {
     notify.error(toFriendlyMessage(e));
+    return;
   }
+  // The server frees the visit's appointment; push now so a booked or walk-in patient returns at once.
+  void import('@/sync/engine').then((m) => m.syncEngine.schedule(0)).catch(() => undefined);
 }

@@ -35,7 +35,8 @@ import type { TreatmentUsageRow } from '@/services/dashboardService';
 import { Field, inputCls, btnPrimary, btnSecondary, MultiToggle, ErrorNote } from '@/components/ui';
 import { askConfirm } from '@/lib/notify';
 import { useDialogBehavior } from '@/components/dialogBehavior';
-import { visitPermissions } from './visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from './visitPermissions';
+import { clinicToday } from '@/domain/clinicRegion';
 import { confirmAndDeleteVisit } from './confirmDeleteVisit';
 import {
   BillAdjustmentFields,
@@ -140,6 +141,14 @@ export function EditVisitModal({
   const itemsRaw = useLiveQuery(() => repos.visitItems.listByVisitIds([visitId]), [visitId]);
   const payments = useLiveQuery(() => repos.payments.listByVisit(visitId), [visitId]);
   const credits = useLiveQuery(() => repos.visitCredits.listByVisitIds([visitId]), [visitId]);
+  const patientNotes = useLiveQuery(
+    // Only the person who logged the visit can use "Remove mistaken log", so only they need the notes.
+    () =>
+      visit?.patientId && visit.createdBy && visit.createdBy === session?.user?.id
+        ? repos.consultationNotes.listByPatient(clinic.id, visit.patientId)
+        : [],
+    [clinic.id, visit?.patientId, visit?.createdBy, session?.user?.id]
+  );
   const treatments = useLiveQuery(
     () => (visit ? repos.treatmentCatalog.list(visit.clinicId) : undefined),
     [visit?.clinicId]
@@ -293,6 +302,17 @@ export function EditVisitModal({
     visitTherapistId: visit.therapistId,
     invoiced: Boolean(visit.invoiceId),
   });
+  const canRemoveOwn =
+    !perms.canDelete &&
+    canRemoveMistakenLog({
+      userId: session?.user?.id,
+      createdBy: visit.createdBy,
+      visitDate: visit.visitDate,
+      today: clinicToday(clinic),
+      invoiced: Boolean(visit.invoiceId),
+      collectedPaise: (payments ?? []).reduce((sum, p) => sum + p.amountPaise, 0),
+      hasCompletedNote: (patientNotes ?? []).some((n) => n.visitId === visit.id && n.status === 'completed'),
+    });
 
   // A saved row keeps the price it was saved at; a new or changed row takes today's catalog price.
   const rowPrice = (r: DraftLine) => {
@@ -730,7 +750,7 @@ export function EditVisitModal({
           )}
 
           {/* Quiet delete visit link (only if user has delete permissions) */}
-          {perms.canDelete && (
+          {(perms.canDelete || canRemoveOwn) && (
             <div className="pt-3 border-t border-[var(--border)] text-center">
               <button
                 type="button"
@@ -738,7 +758,7 @@ export function EditVisitModal({
                 onClick={() => void handleDelete()}
                 disabled={busy}
               >
-                Delete this visit
+                {perms.canDelete ? 'Delete this visit' : 'Remove mistaken log'}
               </button>
             </div>
           )}

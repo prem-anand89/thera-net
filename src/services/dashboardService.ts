@@ -305,6 +305,8 @@ export interface TodayVisitRow {
   needsNote: boolean;
   /** Set once this visit's note is completed. */
   consultationNoteId: UUID | null;
+  /** Who logged the visit (auth user), for the same-day "remove mistaken log" rule. */
+  createdBy?: UUID | null;
   /** Sum of direct `payments` rows against this visit — see
    *  `VisitCardData.collectedPaise` in `VisitCard.tsx`. */
   collectedPaise: Paise;
@@ -1270,6 +1272,7 @@ export function createDashboardService(repos: Repos) {
             condition: v.condition,
             phone: patient?.phone ?? null,
             therapistId: v.therapistId,
+            createdBy: v.createdBy ?? null,
             therapistName: therapistNameById.get(v.therapistId) ?? '—',
             location: v.location ?? null,
             admissionId: v.admissionId ?? null,

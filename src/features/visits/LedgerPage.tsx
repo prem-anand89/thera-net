@@ -8,6 +8,8 @@ import { toLocalDateStr } from '@/domain/schedule';
 import { db } from '@/lib/db';
 import { syncStatus } from '@/sync/status';
 import { useClinic } from '@/app/clinicContext';
+import { useSession } from '@/app/useSession';
+import { clinicToday } from '@/domain/clinicRegion';
 import { useDepartment } from '@/app/DepartmentContext';
 import { useVisitColumnPrefs } from '@/app/useVisitColumnPrefs';
 import { inDepartment } from '@/domain/departments';
@@ -46,7 +48,7 @@ import { useDueLandingScope } from './useDueLandingScope';
 import { EditVisitModal } from './EditVisitModal';
 import { ResponsiveVisitList, VisitColumnPicker, type VisitCardData } from '@/components/VisitCard';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
-import { visitPermissions } from './visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from './visitPermissions';
 import { splitDisplay, useVisitDetails, type VisitDetails } from './visitDetails';
 import { useAssistedVisits } from './assistedVisits';
 import type { AssistedVisitDisplay } from './AssistedVisitList';
@@ -142,7 +144,8 @@ export function visitToCardData(
   partnerPaymentByVisitId?: Map<UUID, number>,
   inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
   _offersChoice = false,
-  isManager = false
+  isManager = false,
+  mistake?: { userId: string | null; today: string }
 ): VisitCardData {
   const p = patientById.get(v.patientId);
   const editedBy =
@@ -166,6 +169,19 @@ export function visitToCardData(
     visitTherapistId: v.therapistId,
     invoiced: Boolean(v.invoiceId),
   });
+  const collectedHere = directPaymentByVisitId.get(v.id) ?? 0;
+  const canRemoveOwnLog =
+    !canDelete &&
+    Boolean(mistake) &&
+    canRemoveMistakenLog({
+      userId: mistake?.userId,
+      createdBy: v.createdBy,
+      visitDate: v.visitDate,
+      today: mistake?.today ?? '',
+      invoiced: Boolean(v.invoiceId),
+      collectedPaise: collectedHere,
+      hasCompletedNote: (consultationNotes ?? []).some((n) => n.visitId === v.id && n.status === 'completed'),
+    });
   const split = splitDisplay(details, v);
   const needsNote = v.clinicalStatus === 'pending';
   const linkedNote = noteForVisit(consultationNotes ?? [], v.id, v.patientId, needsNote);
@@ -214,7 +230,7 @@ export function visitToCardData(
     sharedPct: split.legacySplit ? (v.sharedPct ?? null) : null,
     sharedTherapistName:
       split.legacySplit && v.sharedTherapistId ? (therapistName.get(v.sharedTherapistId) ?? null) : null,
-    canDelete,
+    canDelete: canDelete || canRemoveOwnLog,
     needsNote,
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
@@ -294,6 +310,7 @@ function DueToggle({
 
 export function LedgerPage() {
   const clinic = useClinic();
+  const { session } = useSession();
   const { canBill, invoicingOnPlan, invoiceRoleOk, canCollectPayment, isAdmin, canViewClinicalNotes, canViewPayouts, entitlementsLoading } =
     usePermissions();
   // Past invoices of a plan that no longer issues them: findable, read-only. Only when there are some to find.
@@ -678,7 +695,8 @@ export function LedgerPage() {
           partnerPaymentByVisitId,
           inpatientVisitBillingMode(v, clinic),
           offersLocationChoice(clinic),
-          isManager
+          isManager,
+          { userId: session?.user?.id ?? null, today: clinicToday(clinic) }
         )
       ),
     [
@@ -698,6 +716,7 @@ export function LedgerPage() {
       isAdmin,
       isFrontDesk,
       isManager,
+      session?.user?.id,
       myTherapistId,
       canViewClinicalNotes,
       invoicedSiblingGroupIds,

@@ -69,7 +69,7 @@ import {
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
-import { visitPermissions } from '@/features/visits/visitPermissions';
+import { canRemoveMistakenLog, visitPermissions } from '@/features/visits/visitPermissions';
 import { splitDisplay, useVisitDetails, type VisitDetails } from '@/features/visits/visitDetails';
 import { useAssistedVisits } from '@/features/visits/assistedVisits';
 import type { AssistedVisitDisplay } from '@/features/visits/AssistedVisitList';
@@ -165,7 +165,8 @@ export function todayRowToCardData(
   details?: VisitDetails,
   inpatientBilling?: 'stay_bill' | 'partner_billed' | null,
   _offersChoice = false,
-  isManager = false
+  isManager = false,
+  mistake?: { userId: string | null; today: string }
 ): VisitCardData {
   const { canModify, canDelete } = visitPermissions({
     isAdmin,
@@ -221,7 +222,18 @@ export function todayRowToCardData(
       ? row.sharedTherapistName
       : null,
     // Delete stays admin / the visit's own therapist (front desk can correct a visit, not delete it).
-    canDelete,
+    canDelete:
+      canDelete ||
+      (Boolean(mistake) &&
+        canRemoveMistakenLog({
+          userId: mistake?.userId,
+          createdBy: row.createdBy,
+          visitDate: mistake?.today ?? '',
+          today: mistake?.today ?? '',
+          invoiced: Boolean(row.invoiceId),
+          collectedPaise: row.collectedPaise,
+          hasCompletedNote: Boolean(row.consultationNoteId),
+        })),
     needsNote: row.needsNote,
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
@@ -955,7 +967,8 @@ export function WorkspacePage() {
             todayDetails.get(row.visitId),
             inpatientVisitBillingMode({ location: row.location, admissionId: row.admissionId }, clinic),
             offersLocationChoice(clinic),
-            scope.isManager
+            scope.isManager,
+            { userId: session?.user?.id ?? null, today: clinicTodayStr }
           )
         )
         : [],
@@ -966,6 +979,8 @@ export function WorkspacePage() {
       scope.isAdmin,
       scope.isFrontDesk,
       scope.isManager,
+      session?.user?.id,
+      clinicTodayStr,
       scope.myTherapistId,
       canViewClinicalNotes,
       canShareRevenue,
