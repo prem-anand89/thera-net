@@ -418,7 +418,10 @@ export function patientAttendance(
     const at = new Date(a.scheduledAt);
     if (at >= now || at < since) continue;
     if (a.status === 'no_show') result.noShows += 1;
-    else if (a.status === 'cancelled') result.cancelled += 1;
+    // A walk-in removed from the queue is not a cancelled booking; it does not count against the patient.
+    else if (a.status === 'cancelled') {
+      if (a.source !== 'walk_in') result.cancelled += 1;
+    }
     else if (a.status === 'arrived' || a.visitId) result.attended += 1;
   }
   return result;

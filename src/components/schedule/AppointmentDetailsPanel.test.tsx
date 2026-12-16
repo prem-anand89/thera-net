@@ -343,6 +343,27 @@ describe('AppointmentDetailsPanel cancel', () => {
     await waitFor(() => expect(cancelAppointment).toHaveBeenCalled());
     expect(onCancelled).not.toHaveBeenCalled();
   });
+
+  it('removes a walk-in from the queue: its own wording, and no freed time offered', async () => {
+    cancelAppointment.mockResolvedValue(undefined);
+    const onCancelled = vi.fn();
+    render(
+      <AppointmentDetailsPanel appointment={appt({ source: 'walk_in', status: 'arrived' })} therapistName="Bm" therapistColor="#a6552f" therapistPhone={null} slotMinutes={30} canManage onClose={() => {}} onReschedule={() => {}} onCancelled={onCancelled} />
+    );
+    expect(screen.queryByText('Cancel appointment')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Remove from queue'));
+    const dialog = screen.getByRole('dialog', { name: /from today's queue\?/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(cancelAppointment).toHaveBeenCalledWith('a1'));
+    expect(onCancelled).not.toHaveBeenCalled();
+  });
+
+  it('offers no messages for a removed walk-in', () => {
+    render(
+      <AppointmentDetailsPanel appointment={appt({ source: 'walk_in', status: 'cancelled', patientPhone: '9876543210' })} therapistName="Bm" therapistColor="#a6552f" therapistPhone="9123456780" slotMinutes={30} canManage onClose={() => {}} onReschedule={() => {}} />
+    );
+    expect(screen.queryByText('Let them know:')).not.toBeInTheDocument();
+  });
 });
 
 describe('AppointmentDetailsPanel arrived note button', () => {

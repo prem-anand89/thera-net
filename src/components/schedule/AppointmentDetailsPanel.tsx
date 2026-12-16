@@ -143,6 +143,10 @@ export function AppointmentDetailsPanel({
       : null;
   const open = !appointment.visitId && appointment.status !== 'cancelled' && appointment.status !== 'no_show';
   const arrived = appointment.status === 'arrived';
+  // A walk-in never held a booked slot: it is removed from the queue, not cancelled, and nobody needs a message.
+  const walkIn = appointment.source === 'walk_in';
+  // cancel_appointment takes a booked appointment before arrival, or a walk-in (always arrived) with no visit yet.
+  const removable = active || (walkIn && arrived && !appointment.visitId);
   const timeRange = `${minutesLabel(start)}–${minutesLabel(start + minutes)}`;
   const messageInput = {
     patientName: appointment.patientName,
@@ -299,7 +303,7 @@ export function AppointmentDetailsPanel({
             {arrived && (
               <div className="flex items-center justify-between gap-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--amber-strong)]">
                 <span>Complete visit to add service and payment.</span>
-                {/* A walk-in was never booked, so there is nothing to go back to; it can be cancelled instead. */}
+                {/* A walk-in was never booked, so there is nothing to go back to; it is removed from the queue instead. */}
                 {appointment.source !== 'walk_in' && (
                   <button
                     type="button"
@@ -430,7 +434,7 @@ export function AppointmentDetailsPanel({
           </div>
         )}
 
-        {appointment.status === 'cancelled' && canManage && (
+        {appointment.status === 'cancelled' && canManage && !walkIn && (
           <div className="mt-4 rounded-lg bg-[var(--paper)] p-3">
             <p className="text-sm text-[var(--ink)]">Let them know:</p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -452,9 +456,9 @@ export function AppointmentDetailsPanel({
           <button type="button" className="min-h-11 text-[var(--muted)] hover:text-[var(--ink)]" onClick={copyDetails}>
             {copied ? 'Copied' : 'Copy details'}
           </button>
-          {active && canManage && (
+          {removable && canManage && (
             <button type="button" disabled={busy} className="min-h-11 font-medium text-[var(--rust)] hover:underline disabled:opacity-50" onClick={() => setConfirmCancel(true)}>
-              Cancel appointment
+              {walkIn ? 'Remove from queue' : 'Cancel appointment'}
             </button>
           )}
         </div>
@@ -464,8 +468,11 @@ export function AppointmentDetailsPanel({
       </aside>
       <ConfirmDialog
         open={confirmCancel}
-        title="Cancel this appointment?"
+        title={walkIn ? `Remove ${appointment.patientName} from today's queue?` : 'Cancel this appointment?'}
         message={
+          walkIn ? (
+            'If they come back later, add them again with Add to queue.'
+          ) : (
           <>
             {appointment.patientName} · {dateLabel}, {minutesLabel(start)}. The time becomes free again.
             {onCancelSeries && (
@@ -481,8 +488,9 @@ export function AppointmentDetailsPanel({
               </button>
             )}
           </>
+          )
         }
-        confirmLabel="Cancel appointment"
+        confirmLabel={walkIn ? 'Remove' : 'Cancel appointment'}
         cancelLabel="Keep"
         destructive
         onCancel={() => setConfirmCancel(false)}
@@ -490,7 +498,8 @@ export function AppointmentDetailsPanel({
           setConfirmCancel(false);
           void run(async () => {
             await bookingService.cancelAppointment(appointment.id);
-            onCancelled?.(appointment);
+            // Only a booked slot frees time to offer to someone awaiting.
+            if (!walkIn) onCancelled?.(appointment);
           });
         }}
       />

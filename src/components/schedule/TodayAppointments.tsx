@@ -607,7 +607,7 @@ export function TodayAppointments({
                         Restore
                       </button>
                     ) : null,
-                    'Cancelled',
+                    a.source === 'walk_in' ? 'Removed' : 'Cancelled',
                     Boolean(onRestoreCancelled)
                   )
                 )}

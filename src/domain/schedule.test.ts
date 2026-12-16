@@ -294,6 +294,11 @@ describe('patient history helpers', () => {
     expect(patientAttendance(rows, { patientId: 'p1' }, now, { excludeId: 'a1' }).noShows).toBe(0);
   });
 
+  it('does not count a walk-in removed from the queue as a cancellation', () => {
+    const removed = appt({ id: 'w1', patientId: 'p1', status: 'cancelled', source: 'walk_in', scheduledAt: at('2026-09-15', '10:00') });
+    expect(patientAttendance([...rows, removed], { patientId: 'p1' }, now).cancelled).toBe(1);
+  });
+
   it('finds the patient’s next upcoming appointment', () => {
     expect(nextAppointmentFor(rows, { patientId: 'p1' }, now)?.id).toBe('a6');
     expect(nextAppointmentFor(rows, { patientId: 'p2' }, now)).toBeNull();
