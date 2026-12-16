@@ -11,6 +11,8 @@ vi.mock('@/components/usePatientDirectory', () => ({
     patients: [{ id: 'p1', name: 'Asha Rao', phone: '9876543210', mrno: 'A-1' }],
   }),
 }));
+// Without Supabase config (as in CI) the real helper turns every error into its offline text; show the message as given.
+vi.mock('@/lib/errors', () => ({ toFriendlyMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)) }));
 vi.mock('@/features/patients/AddPatientSheet', () => ({
   AddPatientSheet: ({ open, onCreated }: { open: boolean; onCreated: (p: unknown) => void }) =>
     open ? (
