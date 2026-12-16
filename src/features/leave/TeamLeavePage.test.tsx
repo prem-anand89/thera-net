@@ -40,40 +40,66 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TeamLeavePage', () => {
-  it('hides the waiting section when nothing waits and says nobody is away', async () => {
+  it('says so when nothing waits and no leave is coming up', async () => {
     list.mockResolvedValue([]);
     render(<TeamLeavePage />);
-    await screen.findByText('Nobody is away today');
-    expect(screen.queryByText(/Waiting for approval/)).toBeNull();
+    await screen.findByText('Nothing waiting and no leave coming up.');
+    expect(screen.queryByText('Pending')).toBeNull();
   });
 
-  it('shows the type and the reason on separate lines', async () => {
+  it('shows the short type and the reason separately', async () => {
     list.mockResolvedValue([base]);
     render(<TeamLeavePage />);
-    await screen.findByText('Casual leave (CL)');
-    expect(screen.getByText('Reason: Sick')).toBeTruthy();
+    // Table (tablet up) and card (phone) both render in tests.
+    expect((await screen.findAllByText('Casual (CL)')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Sick').length).toBeGreaterThan(0);
+  });
+
+  it('puts a waiting request first, then who is away today, then later leave', async () => {
+    list.mockResolvedValue([
+      { ...base, id: 'later', therapistId: 't2', status: 'approved', startDate: '2026-12-28', endDate: '2026-12-28', dayList: [{ date: '2026-12-28', part: 'full' }] },
+      { ...base, id: 'today', therapistId: 't2', status: 'approved', startDate: '2026-12-17', endDate: '2026-12-17', dayList: [{ date: '2026-12-17', part: 'full' }] },
+      { ...base, id: 'wait', startDate: '2027-01-12', endDate: '2027-01-12', dayList: [{ date: '2027-01-12', part: 'full' }] },
+    ]);
+    render(<TeamLeavePage />);
+    await screen.findAllByText('Away today');
+    const table = screen.getByRole('table');
+    const statuses = [...table.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '');
+    expect(statuses[0]).toContain('Pending');
+    expect(statuses[1]).toContain('Away today');
+    expect(statuses[2]).toContain('Coming up');
   });
 
   it('declines with an optional note', async () => {
     list.mockResolvedValue([base]);
     render(<TeamLeavePage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
-    fireEvent.change(screen.getByLabelText(/A note for Asha/), { target: { value: 'Clinic is short that week' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Decline leave' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Decline' }))[0]);
+    fireEvent.change(screen.getAllByLabelText(/A note for Asha/)[0], { target: { value: 'Clinic is short that week' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Decline leave' })[0]);
     await waitFor(() => expect(decide).toHaveBeenCalledWith('r1', false, 'Clinic is short that week'));
   });
 
   it('warns when someone else is already away on those days', async () => {
     list.mockResolvedValue([base, { ...base, id: 'r2', therapistId: 't2', status: 'approved', reason: null }]);
     render(<TeamLeavePage />);
-    await screen.findByText(/Also away on these days: Ben/);
+    expect((await screen.findAllByText(/Also away: Ben/)).length).toBeGreaterThan(0);
   });
 
   it('counts the booked appointments to move on an approved leave', async () => {
     list.mockResolvedValue([{ ...base, status: 'approved' }]);
     appointments.mockReturnValue([{ id: 'a1', therapistId: 't1', status: 'confirmed', visitId: null, patientName: 'Pat', patientPhone: null, scheduledAt: '2026-12-21T10:00:00+05:30' }]);
     render(<TeamLeavePage />);
-    fireEvent.click(await screen.findByRole('button', { name: '1 to move' }));
-    expect(screen.getByText(/These stay booked until you move them/)).toBeTruthy();
+    fireEvent.click((await screen.findAllByRole('button', { name: '1 to move' }))[0]);
+    expect(screen.getAllByText(/These stay booked until you move them/).length).toBeGreaterThan(0);
+  });
+
+  it('opens the row menu as a floating list (not clipped by the table) with Shorten and Cancel', async () => {
+    list.mockResolvedValue([{ ...base, status: 'approved', endDate: '2026-12-22', dayList: [{ date: '2026-12-21', part: 'full' }, { date: '2026-12-22', part: 'full' }] }]);
+    render(<TeamLeavePage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
+    const menu = screen.getByRole('menu');
+    expect(menu.className).toContain('fixed');
+    expect(screen.getByRole('menuitem', { name: 'Shorten leave' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Cancel leave' })).toBeTruthy();
   });
 });

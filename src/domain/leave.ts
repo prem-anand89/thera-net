@@ -34,6 +34,14 @@ export function leaveTypeLabel(type: LeaveType, india: boolean): string {
   return (india ? LABELS_INDIA : LABELS_OTHER)[type];
 }
 
+const SHORT_INDIA: Record<LeaveType, string> = { casual: 'Casual (CL)', sick: 'Sick (SL)', earned: 'Earned (EL)', comp_off: 'Comp-off', unpaid: 'Unpaid' };
+const SHORT_OTHER: Record<LeaveType, string> = { casual: 'Personal', sick: 'Sick', earned: 'Annual', comp_off: 'Comp-off', unpaid: 'Unpaid' };
+
+/** The short type for tables and cards ("Casual (CL)"); the sheet keeps the full name. Same country rule as leaveTypeLabel. */
+export function leaveTypeShortLabel(type: LeaveType, india: boolean): string {
+  return (india ? SHORT_INDIA : SHORT_OTHER)[type];
+}
+
 /** The days between two dates, inclusive (yyyy-mm-dd). Empty when end is before start. */
 export function datesBetween(start: string, end: string): string[] {
   const out: string[] = [];

@@ -8,6 +8,7 @@ import {
   leaveDayTotal,
   leaveDaysFor,
   leaveTypeLabel,
+  leaveTypeShortLabel,
   staffWorkingOn,
   subtractLeave,
 } from './leave';
@@ -130,5 +131,14 @@ describe('staffWorkingOn', () => {
     expect(staffWorkingOn(schedule, templates, '2026-12-23', hours)).toEqual([{ start: 480, end: 960 }]);
     expect(staffWorkingOn(schedule, templates, '2026-12-24', hours)).toEqual([{ start: 540, end: 1020 }]);
     expect(staffWorkingOn(null, templates, '2026-12-24', hours)).toEqual([{ start: 540, end: 1020 }]);
+  });
+});
+
+describe('leaveTypeShortLabel', () => {
+  it('keeps the CL / SL / EL abbreviations for +91 clinics and plain words elsewhere', () => {
+    expect(leaveTypeShortLabel('casual', true)).toBe('Casual (CL)');
+    expect(leaveTypeShortLabel('earned', true)).toBe('Earned (EL)');
+    expect(leaveTypeShortLabel('casual', false)).toBe('Personal');
+    expect(leaveTypeShortLabel('earned', false)).toBe('Annual');
   });
 });
