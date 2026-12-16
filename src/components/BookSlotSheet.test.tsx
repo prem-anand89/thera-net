@@ -63,6 +63,7 @@ vi.mock('@/services', () => ({
     visits: { list: () => [] },
     admissions: { listOpen: () => data.admissions },
     clinicClosedDates: { listByClinic: () => data.closed },
+    therapistLeaveDays: { listByClinic: () => [] },
     catalog: { list: () => data.catalog },
   },
   bookingService: {

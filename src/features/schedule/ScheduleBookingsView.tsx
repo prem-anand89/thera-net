@@ -2,6 +2,7 @@ import { notify } from '@/lib/notify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { BookSlotSheet, type BookedSlot } from '@/components/BookSlotSheet';
 import { BookedStrip } from '@/components/schedule/BookedStrip';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
@@ -288,6 +289,8 @@ export function ScheduleBookingsView({
     [canManageAll, clinic.id]
   );
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
+  const leaveFor = useLeaveLookup(clinic.id);
+  const leaveNote = (parts: readonly string[]) => (parts.includes('full') ? 'On leave' : parts.length > 0 ? 'Part-day leave' : null);
   const deptClosedDates = useMemo(
     () => (closedDates ?? []).filter((c) => closedDateAppliesTo(c, department)),
     [closedDates, department]
@@ -310,8 +313,8 @@ export function ScheduleBookingsView({
   );
   const rosterById = useMemo(() => new Map(roster.map((t) => [t.id, t])), [roster]);
   const workingFor = useCallback(
-    (therapistId: string, day: string) => workingIntervals(rosterById.get(therapistId)?.workingHours, day, hours),
-    [rosterById, hours]
+    (therapistId: string, day: string) => workingIntervals(rosterById.get(therapistId)?.workingHours, day, hours, leaveFor(therapistId, day)),
+    [rosterById, hours, leaveFor]
   );
   const colorFor = useCallback(
     (appointment: Appointment) =>
@@ -1301,6 +1304,7 @@ export function ScheduleBookingsView({
                     onBook={({ time, therapistId }) => handleStartBooking({ date, time, therapistId })}
                     summaryFor={summaryFor}
                     workingFor={(therapistId) => workingFor(therapistId, date)}
+                    leaveNoteFor={(therapistId) => leaveNote(leaveFor(therapistId, date))}
                     drag={dragOptions}
                     ghosts={requestGhosts}
                     closuresFor={closuresFor}
@@ -1406,6 +1410,7 @@ export function ScheduleBookingsView({
                     onBook={({ time, therapistId }) => handleStartBooking({ date, time, therapistId })}
                     summaryFor={summaryFor}
                     workingFor={(therapistId) => workingFor(therapistId, date)}
+                    leaveNoteFor={(therapistId) => leaveNote(leaveFor(therapistId, date))}
                     drag={dragOptions}
                     ghosts={requestGhosts}
                     closuresFor={closuresFor}

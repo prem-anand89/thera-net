@@ -78,7 +78,7 @@ export const bookingService = {
     return (data as { id: UUID; name: string }[] | null) ?? [];
   },
 
-  async getBookingAvailability(slug: string, startDate: string, endDate: string): Promise<{ closedWeekdays: number[], closedDates: { date: string, label: string }[], appointments: { scheduled_at: string, therapist_id: UUID, duration_minutes?: number }[], therapistHours?: Record<string, WorkingHours> }> {
+  async getBookingAvailability(slug: string, startDate: string, endDate: string): Promise<{ closedWeekdays: number[], closedDates: { date: string, label: string }[], appointments: { scheduled_at: string, therapist_id: UUID, duration_minutes?: number }[], therapistHours?: Record<string, WorkingHours>, therapistLeave?: { therapistId: string, date: string, part: 'full' | 'am' | 'pm' }[] }> {
     const supabase = getSupabase();
     if (!supabase) throw new Error('Supabase is not configured');
     const { data, error } = await supabase.rpc('get_booking_availability', {

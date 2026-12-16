@@ -1,11 +1,13 @@
 import { isDepartmentClosedOn } from './departmentHours';
 import type { Department } from './departments';
 import { WEEKDAY_NUM_TO_STAFF_KEY, type StaffShiftSchedule } from './clinicStaff';
-import { clinicIntervals, localDateTime, toLocalDateStr, workingIntervals, type Interval } from './schedule';
+import { clinicIntervals, leaveBlockedIntervals, localDateTime, subtractLeave, toLocalDateStr, workingIntervals, type Interval, type LeavePart } from './schedule';
 import type { ClinicClosedDate, ShiftTemplate, WorkingHours } from './types';
 
+export { leaveBlockedIntervals, subtractLeave };
+export type { LeavePart };
+
 /** Which part of a day a leave day covers. A half day is the first (am) or second (pm) half of that day's REAL hours. */
-export type LeavePart = 'full' | 'am' | 'pm';
 export type LeaveDay = { date: string; part: LeavePart };
 
 /** Leave types as stored (labels follow the clinic's country, see leaveTypeLabel). */
@@ -92,52 +94,6 @@ export function leaveDayTotal(days: readonly LeaveDay[]): number {
   return days.reduce((sum, d) => sum + (d.part === 'full' ? 1 : 0.5), 0);
 }
 
-/**
- * The stretches of `hours` (that day's working intervals) a leave part blocks. A full day blocks everything. am takes the
- * first half of the day's working MINUTES (breaks are not counted), pm the rest, so a split shift never blocks the wrong
- * times. Call it with the same hours the caller already uses (public booking: the therapist's hours; Schedule: shift
- * assignments).
- */
-export function leaveBlockedIntervals(hours: readonly Interval[], part: LeavePart): Interval[] {
-  const sorted = [...hours].filter((i) => i.end > i.start).sort((a, b) => a.start - b.start);
-  if (part === 'full') return sorted;
-  const total = sorted.reduce((sum, i) => sum + (i.end - i.start), 0);
-  const half = total / 2;
-  const out: Interval[] = [];
-  let used = 0;
-  for (const i of sorted) {
-    const len = i.end - i.start;
-    const firstHalfPart = Math.max(0, Math.min(len, half - used));
-    if (part === 'am' && firstHalfPart > 0) out.push({ start: i.start, end: i.start + firstHalfPart });
-    if (part === 'pm' && firstHalfPart < len) out.push({ start: i.start + firstHalfPart, end: i.end });
-    used += len;
-  }
-  return out;
-}
-
-/** What is left of working `hours` after approved leave parts on that day (used by Schedule and the booking page). */
-export function subtractLeave(hours: readonly Interval[], parts: readonly LeavePart[]): Interval[] {
-  if (parts.length === 0) return [...hours];
-  if (parts.includes('full')) return [];
-  let remaining = [...hours].sort((a, b) => a.start - b.start);
-  for (const part of parts) {
-    const blocked = leaveBlockedIntervals(hours, part);
-    remaining = remaining.flatMap((r) => {
-      let pieces: Interval[] = [r];
-      for (const b of blocked) {
-        pieces = pieces.flatMap((p) => {
-          if (b.end <= p.start || b.start >= p.end) return [p];
-          const left = b.start > p.start ? [{ start: p.start, end: b.start }] : [];
-          const right = b.end < p.end ? [{ start: b.end, end: p.end }] : [];
-          return [...left, ...right];
-        });
-      }
-      return pieces;
-    });
-  }
-  return remaining;
-}
-
 /** Working intervals of a therapist on a date, for counting leave (their own hours, else the clinic's). */
 export function therapistWorkingOn(
   workingHours: WorkingHours | null | undefined,
@@ -208,4 +164,25 @@ export function leaveRangeLabel(start: string, end: string): string {
 export function leaveDaysLabel(days: number, part?: LeavePart): string {
   if (days === 0.5) return part === 'pm' ? '½ day (afternoon)' : part === 'am' ? '½ day (morning)' : '½ day';
   return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+/** Approved leave of one therapist on one date, as the booking pages and the Schedule read it (no type, no reason). */
+export interface LeaveDayRow {
+  therapistId: string;
+  date: string;
+  part: LeavePart;
+}
+
+/** Looks up what approved leave covers for a therapist on a date; [] when there is none. Pending leave is never in the rows. */
+export type LeaveLookup = (therapistId: string | null | undefined, date: string) => LeavePart[];
+
+export function leaveLookup(rows: readonly LeaveDayRow[] | null | undefined): LeaveLookup {
+  const byKey = new Map<string, LeavePart[]>();
+  for (const r of rows ?? []) {
+    const key = `${r.therapistId}|${r.date}`;
+    const list = byKey.get(key);
+    if (list) list.push(r.part);
+    else byKey.set(key, [r.part]);
+  }
+  return (therapistId, date) => (therapistId ? byKey.get(`${therapistId}|${date}`) ?? [] : []);
 }

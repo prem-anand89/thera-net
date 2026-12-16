@@ -366,17 +366,20 @@ export function isPublicSlotTaken(
   preferredTherapistId: string | null,
   /** Therapists with custom hours; others use the clinic's hours. */
   therapistHours: Record<string, WorkingHours> = {},
-  clinicHours?: ClinicHoursInput
+  clinicHours?: ClinicHoursInput,
+  /** Approved leave: a therapist on leave takes no online bookings in the part of the day it covers. */
+  leaveFor?: (therapistId: string, date: string) => readonly LeavePart[]
 ): boolean {
   const start = slotMinutes;
   const end = slotMinutes + lengthMinutes;
   // The clinic closes in the middle of the day: no patient is offered a time that runs into the closure.
   if (clinicHours?.operating && !withinWorking(clinicIntervals(clinicHours, date), start, lengthMinutes)) return true;
-  const off = (therapistId: string | null) =>
-    therapistId !== null &&
-    clinicHours !== undefined &&
-    therapistHours[therapistId] !== undefined &&
-    !withinWorking(workingIntervals(therapistHours[therapistId], date, clinicHours), start, lengthMinutes);
+  const off = (therapistId: string | null) => {
+    if (therapistId === null || clinicHours === undefined) return false;
+    const leave = leaveFor?.(therapistId, date) ?? [];
+    if (therapistHours[therapistId] === undefined && leave.length === 0) return false;
+    return !withinWorking(workingIntervals(therapistHours[therapistId], date, clinicHours, leave), start, lengthMinutes);
+  };
   const busy = (therapistId: string | null) =>
     off(therapistId) ||
     booked.some((b) => {
@@ -536,6 +539,55 @@ export function closureOverlapping(intervals: Interval[], start: number, length:
   return clinicGaps(intervals).find((gap) => start < gap.end && start + length > gap.start) ?? null;
 }
 
+/** Which part of a day approved leave covers. */
+export type LeavePart = 'full' | 'am' | 'pm';
+
+/**
+ * The stretches of `hours` (that day's working intervals) a leave part blocks. A full day blocks everything. am takes the
+ * first half of the day's working MINUTES (breaks are not counted), pm the rest, so a split shift never blocks the wrong
+ * times. Call it with the same hours the caller already uses (public booking: the therapist's hours; Schedule: shift
+ * assignments).
+ */
+export function leaveBlockedIntervals(hours: readonly Interval[], part: LeavePart): Interval[] {
+  const sorted = [...hours].filter((i) => i.end > i.start).sort((a, b) => a.start - b.start);
+  if (part === 'full') return sorted;
+  const total = sorted.reduce((sum, i) => sum + (i.end - i.start), 0);
+  const half = total / 2;
+  const out: Interval[] = [];
+  let used = 0;
+  for (const i of sorted) {
+    const len = i.end - i.start;
+    const firstHalfPart = Math.max(0, Math.min(len, half - used));
+    if (part === 'am' && firstHalfPart > 0) out.push({ start: i.start, end: i.start + firstHalfPart });
+    if (part === 'pm' && firstHalfPart < len) out.push({ start: i.start + firstHalfPart, end: i.end });
+    used += len;
+  }
+  return out;
+}
+
+/** What is left of working `hours` after approved leave parts on that day (used by Schedule and the booking page). */
+export function subtractLeave(hours: readonly Interval[], parts: readonly LeavePart[]): Interval[] {
+  if (parts.length === 0) return [...hours];
+  if (parts.includes('full')) return [];
+  let remaining = [...hours].sort((a, b) => a.start - b.start);
+  for (const part of parts) {
+    const blocked = leaveBlockedIntervals(hours, part);
+    remaining = remaining.flatMap((r) => {
+      let pieces: Interval[] = [r];
+      for (const b of blocked) {
+        pieces = pieces.flatMap((p) => {
+          if (b.end <= p.start || b.start >= p.end) return [p];
+          const left = b.start > p.start ? [{ start: p.start, end: b.start }] : [];
+          const right = b.end < p.end ? [{ start: b.end, end: p.end }] : [];
+          return [...left, ...right];
+        });
+      }
+      return pieces;
+    });
+  }
+  return remaining;
+}
+
 /**
  * A therapist's working intervals on a date (minutes after midnight). No
  * custom hours = the clinic's open intervals (one block, or the split hours
@@ -545,8 +597,15 @@ export function closureOverlapping(intervals: Interval[], start: number, length:
 export function workingIntervals(
   workingHours: WorkingHours | null | undefined,
   date: string,
-  clinicHours: ClinicHoursInput
+  clinicHours: ClinicHoursInput,
+  /** Approved leave on this date (from leaveLookup): what it covers is taken out of the day. */
+  leaveParts?: readonly LeavePart[]
 ): Interval[] {
+  const base = baseWorkingIntervals(workingHours, date, clinicHours);
+  return leaveParts && leaveParts.length > 0 ? subtractLeave(base, leaveParts) : base;
+}
+
+function baseWorkingIntervals(workingHours: WorkingHours | null | undefined, date: string, clinicHours: ClinicHoursInput): Interval[] {
   if (!workingHours) return clinicIntervals(clinicHours, date);
   if (typeof workingHours !== 'object') return clinicIntervals(clinicHours, date);
   const weekday = String(localDateTime(date, '00:00').getDay()) as keyof WorkingHours;

@@ -3,6 +3,7 @@ import { askConfirm } from '@/lib/notify';
 import { useUnsavedWorkProbe } from '@/lib/unsavedWork';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { repos, bookingService, dashboardService } from '@/services';
 import { toFriendlyMessage } from '@/lib/errors';
 import { ErrorNote, Field, inputCls, btnPrimary, ConfirmDialog, pillSmAccent } from '@/components/ui';
@@ -199,6 +200,7 @@ export function BookSlotSheet({
   const [differentKey, setDifferentKey] = useState<string | null>(null);
   const differentConfirmed = similar.length > 0 && differentKey === similarKey;
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
+  const leaveFor = useLeaveLookup(clinic.id);
   const deptClosedDates = useMemo(
     () => (closedDates ?? []).filter((c) => closedDateAppliesTo(c, department)),
     [closedDates, department]
@@ -353,7 +355,7 @@ export function BookSlotSheet({
   const askedTimeTaken = askedMinutes !== null && occupied(minutesToTime(askedMinutes));
   const therapistRow = (deptTherapists ?? []).find((t) => t.id === therapistId);
   const therapistName = therapistRow?.name;
-  const workingNow = workingIntervals(therapistRow?.workingHours, selectedDate, clinicHoursIn);
+  const workingNow = workingIntervals(therapistRow?.workingHours, selectedDate, clinicHoursIn, leaveFor(therapistId, selectedDate));
   const clinicOpenNow = clinicIntervals(clinicHoursIn, selectedDate);
   const bufferHours = clinic.staffBookingBufferHours ?? 3;
   const slotWindow = bookableWindow({
@@ -413,7 +415,7 @@ export function BookSlotSheet({
       isClosed: (date) => isClosedDay(date, closedWeekdays, deptClosedDates).closed,
       ignoreAppointmentId: rescheduleAppointment?.id,
       workingFor: (id, date) =>
-        workingIntervals((deptTherapists ?? []).find((t) => t.id === id)?.workingHours, date, clinicHoursIn),
+        workingIntervals((deptTherapists ?? []).find((t) => t.id === id)?.workingHours, date, clinicHoursIn, leaveFor(id, date)),
     });
     if (!found) return setError('No free time in 3 weeks for this length.');
     setError(null);
@@ -449,7 +451,7 @@ export function BookSlotSheet({
     const window = bookableWindow({
       clinicHours: clinicHoursIn,
       bufferHours,
-      working: workingIntervals(row?.workingHours, date, clinicHoursIn),
+      working: workingIntervals(row?.workingHours, date, clinicHoursIn, leaveFor(who, date)),
     });
     return generateScheduleSlots(stepMinutes, window.startHour, window.endHour).some((slot) => slot.time === time);
   }
@@ -458,7 +460,7 @@ export function BookSlotSheet({
   };
 
   const isClosedDate = (date: string) => isClosedDay(date, closedWeekdays, deptClosedDates).closed;
-  const workingOn = (date: string) => workingIntervals(therapistRow?.workingHours, date, clinicHoursIn);
+  const workingOn = (date: string) => workingIntervals(therapistRow?.workingHours, date, clinicHoursIn, leaveFor(therapistId, date));
   const plannedRows =
     repeat && selectedTime && therapistId
       ? seriesDates({ startDate: selectedDate, weekdays: repeatDays, count: repeatCount, isClosed: isClosedDate }).map((date) => {

@@ -103,6 +103,7 @@ vi.mock('@/services', () => ({
     appointments: { listByClinic: () => mockAppointments },
     appointmentRequests: { listByClinic: () => [] },
     clinicClosedDates: { listByClinic: () => [] },
+    therapistLeaveDays: { listByClinic: () => [] },
     therapistShiftAssignments: { listByClinic: () => [] },
     shiftTemplates: { list: () => [] },
     patients: { list: () => mockPatients },

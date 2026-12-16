@@ -1,4 +1,5 @@
 import { addDays, clinicIntervals, workingIntervals, type ClinicHoursInput } from './schedule';
+import type { LeaveLookup } from './leave';
 import type { WorkingHours } from './types';
 
 export const CLINIC_TIMEZONE = 'Asia/Kolkata';
@@ -43,6 +44,8 @@ export interface GetDayStatusOptions {
   bookableTherapists: { id: string; name?: string }[];
   preferredTherapistId?: string | null;
   therapistHours?: Record<string, WorkingHours> | null;
+  /** Approved leave from the booking availability; a therapist on leave all day counts as off. */
+  therapistLeave?: LeaveLookup;
   clinicHours: ClinicHoursInput;
   slotDurationMinutes?: number;
   bookingWindowDays?: number;
@@ -62,6 +65,7 @@ export function getDayStatus(options: GetDayStatusOptions): PublicDayStatus {
     bookableTherapists,
     preferredTherapistId,
     therapistHours,
+    therapistLeave,
     clinicHours,
     slotDurationMinutes = 30,
     bookingWindowDays = 90,
@@ -78,16 +82,18 @@ export function getDayStatus(options: GetDayStatusOptions): PublicDayStatus {
   // the day is off regardless of whether it is today or a future date.
   if (preferredTherapistId) {
     const hours = therapistHours?.[preferredTherapistId];
-    if (hours && workingIntervals(hours, dateIso, clinicHours).length === 0) {
+    const leave = therapistLeave?.(preferredTherapistId, dateIso) ?? [];
+    if ((hours || leave.length > 0) && workingIntervals(hours, dateIso, clinicHours, leave).length === 0) {
       return 'therapistOff';
     }
   } else if (bookableTherapists.length > 0) {
     // Under "First available", off only if ALL bookable therapists are off
     const allOff = bookableTherapists.every((t) => {
       const hours = therapistHours?.[t.id] ?? null;
-      // A therapist without custom hours uses clinic hours, which are open
-      if (!hours) return false;
-      return workingIntervals(hours, dateIso, clinicHours).length === 0;
+      const leave = therapistLeave?.(t.id, dateIso) ?? [];
+      // A therapist without custom hours uses clinic hours, which are open (unless they are on leave)
+      if (!hours && leave.length === 0) return false;
+      return workingIntervals(hours, dateIso, clinicHours, leave).length === 0;
     });
     if (allOff) return 'therapistOff';
   }
@@ -103,8 +109,9 @@ export function getDayStatus(options: GetDayStatusOptions): PublicDayStatus {
     const candidates = relevantTherapists.length > 0 ? relevantTherapists : [{ id: '' }];
     for (const t of candidates) {
       const hours = t.id ? therapistHours?.[t.id] : null;
-      const intervals = hours
-        ? workingIntervals(hours, dateIso, clinicHours)
+      const leave = t.id ? therapistLeave?.(t.id, dateIso) ?? [] : [];
+      const intervals = hours || leave.length > 0
+        ? workingIntervals(hours, dateIso, clinicHours, leave)
         : clinicIntervals(clinicHours, dateIso);
       for (const interval of intervals) {
         if (interval.end > maxLatestSlot) maxLatestSlot = interval.end;

@@ -291,6 +291,7 @@ export function ResourceDayGrid({
   onBook,
   summaryFor,
   workingFor,
+  leaveNoteFor,
   drag,
   phone = false,
   pxPerMinute,
@@ -319,6 +320,8 @@ export function ResourceDayGrid({
   summaryFor: (therapistId: string) => LoadSummary;
   /** Working intervals for a therapist on this date; omit = booking hours. */
   workingFor?: (therapistId: string) => Interval[];
+  /** A short note for a column header when that therapist is on approved leave that day ("On leave"). */
+  leaveNoteFor?: (therapistId: string) => string | null;
   drag?: GridDragOptions;
   /** Phone presentation (see GridFrame). */
   phone?: boolean;
@@ -335,7 +338,7 @@ export function ResourceDayGrid({
       isColleague,
       working: therapist.id && workingFor ? workingFor(therapist.id) : undefined,
       key: therapist.id || 'unassigned',
-      label: therapist.name,
+      label: therapist.id && leaveNoteFor?.(therapist.id) ? `${therapist.name} · ${leaveNoteFor(therapist.id)}` : therapist.name,
       date,
       closed,
       ghosts: therapist.id ? ghosts?.filter((g) => g.date === date && g.therapistId === therapist.id) : undefined,

@@ -15,6 +15,7 @@ import {
   type PublicDayStatus,
 } from '@/domain/publicBookingDays';
 import { PoweredBy } from '@/components/BrandMark';
+import { leaveLookup, type LeaveDayRow } from '@/domain/leave';
 
 type AvailabilityData = {
   closedWeekdays: number[];
@@ -22,6 +23,8 @@ type AvailabilityData = {
   appointments: { scheduled_at: string; therapist_id: UUID; duration_minutes?: number }[];
   /** Therapists with custom working hours (others use the clinic's). */
   therapistHours?: Record<string, WorkingHours>;
+  /** Approved leave days of the active therapists (no type or reason). */
+  therapistLeave?: LeaveDayRow[];
 };
 
 // ─── Mini Calendar ────────────────────────────────────────────────────────────
@@ -382,6 +385,7 @@ export function BookingFormPage() {
   const therapistIds = useMemo(() => therapists.map((t) => t.id), [therapists]);
 
   // Pure domain day classification
+  const leaveFor = useMemo(() => leaveLookup(availability?.therapistLeave), [availability?.therapistLeave]);
   const dayStatusOf = useCallback(
     (date: string): PublicDayStatus =>
       getDayStatus({
@@ -393,10 +397,11 @@ export function BookingFormPage() {
         bookableTherapists: therapists,
         preferredTherapistId: preferredTherapistId || null,
         therapistHours: availability?.therapistHours ?? null,
+        therapistLeave: leaveFor,
         clinicHours,
         slotDurationMinutes: slotDuration,
       }),
-    [todayIso, currentMinuteOfDay, availability, therapists, preferredTherapistId, clinicHours, slotDuration]
+    [todayIso, currentMinuteOfDay, availability, leaveFor, therapists, preferredTherapistId, clinicHours, slotDuration]
   );
 
   // Memoized slot calculation for preferredDate
@@ -412,10 +417,11 @@ export function BookingFormPage() {
         therapistIds,
         preferredTherapistId || null,
         availability?.therapistHours ?? {},
-        clinicHours
+        clinicHours,
+        leaveFor
       );
     });
-  }, [preferredDate, allSlots, todayIso, currentMinuteOfDay, slotDuration, booked, therapistIds, preferredTherapistId, availability?.therapistHours, clinicHours]);
+  }, [preferredDate, allSlots, todayIso, currentMinuteOfDay, slotDuration, booked, therapistIds, preferredTherapistId, availability?.therapistHours, clinicHours, leaveFor]);
 
   const dayFull = preferredDate !== null && openSlots.length === 0;
 
@@ -452,12 +458,13 @@ export function BookingFormPage() {
               therapistIds,
               preferredTherapistId || null,
               availability?.therapistHours ?? {},
-              clinicHours
+              clinicHours,
+              leaveFor
             )
         );
       }) ?? null
     );
-  }, [preferredDate, openSlots.length, dayStatusOf, allSlots, slotDuration, booked, therapistIds, preferredTherapistId, availability?.therapistHours, clinicHours]);
+  }, [preferredDate, openSlots.length, dayStatusOf, allSlots, slotDuration, booked, therapistIds, preferredTherapistId, availability?.therapistHours, clinicHours, leaveFor]);
 
   const pickDate = (date: string) => {
     setPreferredDate(date);
