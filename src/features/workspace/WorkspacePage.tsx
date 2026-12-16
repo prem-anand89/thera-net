@@ -176,6 +176,22 @@ export function todayRowToCardData(
     visitTherapistId: row.therapistId,
     invoiced: Boolean(row.invoiceId),
   });
+  // The logger's same-day "Remove mistaken log" (server: guard_visit_soft_delete). Today's rows are the clinic's day.
+  // A logger who cannot update the visit at all (a therapist who logged a colleague's visit) is refused by RLS.
+  const canRemoveOwnLog =
+    !canDelete &&
+    canModify &&
+    Boolean(mistake) &&
+    canRemoveMistakenLog({
+      userId: mistake?.userId,
+      createdBy: row.createdBy,
+      // The list is the device's day; the rule is the clinic's day.
+      visitDate: row.visitDate ?? '',
+      today: mistake?.today ?? '',
+      invoiced: Boolean(row.invoiceId),
+      collectedPaise: row.collectedPaise,
+      hasCompletedNote: Boolean(row.consultationNoteId),
+    });
   const linkedNote = noteForVisit(
     consultationNotes ?? [],
     row.visitId,
@@ -222,18 +238,8 @@ export function todayRowToCardData(
       ? row.sharedTherapistName
       : null,
     // Delete stays admin / the visit's own therapist (front desk can correct a visit, not delete it).
-    canDelete:
-      canDelete ||
-      (Boolean(mistake) &&
-        canRemoveMistakenLog({
-          userId: mistake?.userId,
-          createdBy: row.createdBy,
-          visitDate: mistake?.today ?? '',
-          today: mistake?.today ?? '',
-          invoiced: Boolean(row.invoiceId),
-          collectedPaise: row.collectedPaise,
-          hasCompletedNote: Boolean(row.consultationNoteId),
-        })),
+    canDelete: canDelete || canRemoveOwnLog,
+    removeAsMistakenLog: canRemoveOwnLog,
     needsNote: row.needsNote,
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,

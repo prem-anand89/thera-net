@@ -304,6 +304,7 @@ export function EditVisitModal({
   });
   const canRemoveOwn =
     !perms.canDelete &&
+    perms.canModify &&
     canRemoveMistakenLog({
       userId: session?.user?.id,
       createdBy: visit.createdBy,
@@ -311,7 +312,9 @@ export function EditVisitModal({
       today: clinicToday(clinic),
       invoiced: Boolean(visit.invoiceId),
       collectedPaise: (payments ?? []).reduce((sum, p) => sum + p.amountPaise, 0),
-      hasCompletedNote: (patientNotes ?? []).some((n) => n.visitId === visit.id && n.status === 'completed'),
+      hasCompletedNote:
+        Boolean(visit.consultationNoteId) ||
+        (patientNotes ?? []).some((n) => n.visitId === visit.id && n.status === 'completed'),
     });
 
   // A saved row keeps the price it was saved at; a new or changed row takes today's catalog price.

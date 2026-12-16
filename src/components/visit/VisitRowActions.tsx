@@ -180,7 +180,7 @@ export function RowActionsMenu({
                   onDelete();
                 }}
               >
-                Delete
+                {data.removeAsMistakenLog ? 'Remove mistaken log' : 'Delete'}
               </button>
             )}
           </>

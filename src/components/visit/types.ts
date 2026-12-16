@@ -74,6 +74,8 @@ export interface VisitCardData {
   /** The visit's services (with assistants) and revenue shares, for the read-only details. */
   details?: { services: { name: string; assistantName: string | null }[]; shares: { therapistId?: string; name: string; amountPaise: number; color?: string }[] | null; hasShareRows?: boolean };
   canDelete: boolean;
+  /** Delete is allowed only as the logger's same-day "Remove mistaken log" (not as admin / own therapist). */
+  removeAsMistakenLog?: boolean;
   /** True when this visit is flagged for a clinical note that hasn't been completed yet. */
   needsNote?: boolean;
   /**

@@ -169,9 +169,11 @@ export function visitToCardData(
     visitTherapistId: v.therapistId,
     invoiced: Boolean(v.invoiceId),
   });
+  // A logger who cannot update the visit at all (a therapist who logged a colleague's visit) is refused by RLS.
   const collectedHere = directPaymentByVisitId.get(v.id) ?? 0;
   const canRemoveOwnLog =
     !canDelete &&
+    canModify &&
     Boolean(mistake) &&
     canRemoveMistakenLog({
       userId: mistake?.userId,
@@ -180,7 +182,10 @@ export function visitToCardData(
       today: mistake?.today ?? '',
       invoiced: Boolean(v.invoiceId),
       collectedPaise: collectedHere,
-      hasCompletedNote: (consultationNotes ?? []).some((n) => n.visitId === v.id && n.status === 'completed'),
+      // Front desk never receives notes; the visit's own link covers them.
+      hasCompletedNote:
+        Boolean(v.consultationNoteId) ||
+        (consultationNotes ?? []).some((n) => n.visitId === v.id && n.status === 'completed'),
     });
   const split = splitDisplay(details, v);
   const needsNote = v.clinicalStatus === 'pending';
@@ -231,6 +236,7 @@ export function visitToCardData(
     sharedTherapistName:
       split.legacySplit && v.sharedTherapistId ? (therapistName.get(v.sharedTherapistId) ?? null) : null,
     canDelete: canDelete || canRemoveOwnLog,
+    removeAsMistakenLog: canRemoveOwnLog,
     needsNote,
     canViewNotes: canViewClinicalNotes,
     consultationNoteId: linkedNote?.id ?? null,
