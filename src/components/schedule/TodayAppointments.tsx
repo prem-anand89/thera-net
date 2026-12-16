@@ -8,6 +8,8 @@ import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from '@/domain/appo
 import { Pill, TherapistPill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { useShowMore, ShowMoreFooter } from '@/components/ShowMore';
 import { partitionTodayAppointments } from './todayPartition';
+import type { ToCollectRow } from './toCollect';
+import { formatAmount } from '@/domain/money';
 import { AwaitingList } from './AwaitingList';
 import { appointmentFill } from './scheduleColors';
 import { PatientFlagPills } from './PatientFlagPills';
@@ -112,6 +114,8 @@ export function TodayAppointments({
   flagContext,
   mrnoFor,
   dueByVisitId,
+  toCollect,
+  onTakePayment,
   onMarkArrived,
   onUndoArrived,
   onUndoNoShow,
@@ -141,6 +145,9 @@ export function TodayAppointments({
   mrnoFor?: (patientId: string | null | undefined) => string | undefined;
   /** Today's logged visits: true = still owes money, false = settled. Finished rows show Due / Paid from it. */
   dueByVisitId?: Map<string, boolean>;
+  /** Counter collection (billing-staff clinics, viewers who can collect): today's outpatient dues, any therapist. Omit to hide the section. */
+  toCollect?: ToCollectRow[];
+  onTakePayment?: (row: ToCollectRow) => void;
   /** One-tap "Arrived" on an upcoming row (otherwise it takes row, panel, button). */
   onMarkArrived?: (appointment: Appointment) => void | Promise<unknown>;
   /** Reverses a mistaken "Arrived" (booked appointments only; a walk-in has nothing to go back to). */
@@ -334,7 +341,9 @@ export function TodayAppointments({
       <Pill tone={APPOINTMENT_STATUS_TONE[a.status]}>{APPOINTMENT_STATUS_LABEL[a.status]}</Pill>
     );
 
-  const dueCount = logged.filter((a) => dueByVisitId?.get(a.visitId!)).length;
+  const toCollectIds = useMemo(() => new Set((toCollect ?? []).map((r) => r.visitId)), [toCollect]);
+  // A due visit already listed under To collect isn't repeated as "Due" in Done.
+  const dueCount = logged.filter((a) => dueByVisitId?.get(a.visitId!) && !toCollectIds.has(a.visitId!)).length;
   const doneSummary = [
     logged.length > 0 ? `${logged.length} logged` : null,
     noShows.length > 0 ? `${noShows.length} no-show` : null,
@@ -348,6 +357,9 @@ export function TodayAppointments({
   /** What a finished row's right side is for: payment state on a logged visit (read-only), undo on a no-show. */
   const doneEnd = (a: Appointment): ReactNode => {
     if (a.visitId) {
+      if (toCollectIds.has(a.visitId)) {
+        return <span className="text-xs font-medium text-[var(--muted)]">In To collect</span>;
+      }
       if (dueByVisitId?.has(a.visitId)) {
         return dueByVisitId.get(a.visitId) ? (
           <span className="font-num text-xs font-semibold text-[var(--rust)]">Due</span>
@@ -400,10 +412,45 @@ export function TodayAppointments({
     </section>
   ) : null;
 
+  const toCollectSection =
+    toCollect && toCollect.length > 0 ? (
+      <section aria-label="To collect">
+        <h3 className={sectionHeading}>
+          To collect ({toCollect.length}) <span className="font-normal">· Logged visits still owing</span>
+        </h3>
+        <ul className={listCls}>
+          {toCollect.map((r) => (
+            <li key={r.visitId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-[var(--ink)]">{r.patientName}</span>
+                <span className="block truncate text-xs text-[var(--muted)]">
+                  Patient ID {r.mrno} · {r.therapistName}
+                </span>
+              </span>
+              <span className="font-num text-sm font-semibold text-[var(--rust)]">{formatAmount(r.duePaise)}</span>
+              {onTakePayment && (
+                <button
+                  type="button"
+                  className={pillSmPrimary}
+                  aria-label={`Take payment from ${r.patientName}`}
+                  onClick={() => onTakePayment(r)}
+                >
+                  Take payment
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
   if (appointments.length === 0) {
     // The card header says "none today" and offers the schedule link; with requests listed there is nothing more to say.
-    return hasRequests ? (
-      <div className="space-y-4">{requestsSection}</div>
+    return hasRequests || toCollectSection ? (
+      <div className="space-y-4">
+        {requestsSection}
+        {toCollectSection}
+      </div>
     ) : (
       <p className="text-sm text-[var(--muted)]">No appointments today</p>
     );
@@ -415,7 +462,9 @@ export function TodayAppointments({
 
       {inProgress.length > 0 && (
         <section aria-label="In progress">
-          <h3 className={sectionHeading}>In progress, add the service and payment</h3>
+          <h3 className={sectionHeading}>
+            In progress <span className="font-normal">· Arrived · add service</span>
+          </h3>
           <TabAppointmentTable>
             <AppointmentListHeader showTherapist={showTherapist} />
             <ul className={listCls}>
@@ -458,6 +507,8 @@ export function TodayAppointments({
           </TabAppointmentTable>
         </section>
       )}
+
+      {toCollectSection}
 
       {upcoming.length > 0 && (
         <section aria-label="Upcoming">

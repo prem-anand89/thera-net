@@ -16,6 +16,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 import { TodayAppointments } from './TodayAppointments';
+import type { ToCollectRow } from './toCollect';
 
 let n = 0;
 const appt = (time: string, over: Partial<Appointment> = {}): Appointment => ({
@@ -459,5 +460,39 @@ describe('TodayAppointments arrived-appointment note button', () => {
     show(appt('09:00', { status: 'arrived', patientId: 'pat' }));
     expect(screen.queryByRole('link', { name: /Assessment|Session note|Continue draft/ })).toBeNull();
     expect(screen.getByText('Complete visit')).toBeInTheDocument();
+  });
+});
+
+describe('TodayAppointments To collect', () => {
+  afterEach(cleanup);
+  const due: ToCollectRow = {
+    visitId: 'v9', patientId: 'p9', patientName: 'Counter Pat', mrno: 'A-9', therapistName: 'Dr B',
+    billPaise: 50000, collectedPaise: 0, partnerCollectedPaise: 0, duePaise: 50000, invoiceId: null,
+  };
+  const base = { slotMinutes: 30, nextUpId: null, colorFor: () => '#000', therapistNameFor: () => 'Dr A', showTherapist: true, onSelect: vi.fn() };
+
+  it('lists dues with Take payment, even with no appointments today', () => {
+    const onTakePayment = vi.fn();
+    render(<TodayAppointments {...base} appointments={[]} toCollect={[due]} onTakePayment={onTakePayment} />);
+    const region = screen.getByRole('region', { name: 'To collect' });
+    expect(within(region).getByText('Counter Pat')).toBeInTheDocument();
+    expect(within(region).getByText(/Patient ID A-9/)).toBeInTheDocument();
+    fireEvent.click(within(region).getByRole('button', { name: 'Take payment from Counter Pat' }));
+    expect(onTakePayment).toHaveBeenCalledWith(due);
+  });
+
+  it('shows no To collect section when the prop is omitted', () => {
+    render(<TodayAppointments {...base} appointments={[appt('09:00')]} />);
+    expect(screen.queryByRole('region', { name: 'To collect' })).not.toBeInTheDocument();
+  });
+
+  it('does not repeat a due visit as Due under Done', () => {
+    localStorage.setItem('theranet:today-done-open', 'open');
+    const logged = appt('09:00', { status: 'arrived', visitId: 'v9', patientName: 'Counter Pat' });
+    render(
+      <TodayAppointments {...base} appointments={[logged]} toCollect={[due]} dueByVisitId={new Map([['v9', true]])} />
+    );
+    expect(screen.getByText('In To collect')).toBeInTheDocument();
+    expect(screen.queryByText('Due')).not.toBeInTheDocument();
   });
 });

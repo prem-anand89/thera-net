@@ -43,7 +43,8 @@ import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
 import { noteTargetFor } from '@/domain/noteEntry';
-import { clinicTimezone } from '@/domain/clinicRegion';
+import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { buildToCollect, type ToCollectRow } from '@/components/schedule/toCollect';
 import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
 import { PendingNotesSheet } from './PendingNotesSheet';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -457,6 +458,7 @@ export function WorkspacePage() {
   const [decliningRequest, setDecliningRequest] = useState<AppointmentRequest | null>(null);
   const [invoicing, setInvoicing] = useState<InvoicingTarget | null>(null);
   const [takingPayment, setTakingPayment] = useState<VisitCardData | null>(null);
+  const [collectingRow, setCollectingRow] = useState<ToCollectRow | null>(null);
   const { prefs: visitColumnPrefs, setPref: setVisitColumnPref } = useVisitColumnPrefs();
   const [editPatientId, setEditPatientId] = useState<string | null>(null);
   const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
@@ -526,6 +528,18 @@ export function WorkspacePage() {
   const today = useLiveQuery(
     () => dashboardService.todayWorklist(clinic.id, new Date(), effectiveVisitsTherapistId),
     [clinic.id, effectiveVisitsTherapistId]
+  );
+  // Counter collection (billing-staff clinics, viewers who can collect): every therapist's dues, whatever the
+  // therapist filter says, dated by the clinic's own today.
+  const collectsAtCounter = clinic.invoicingAccess === 'billing_staff' && canCollectPayment;
+  const clinicTodayStr = clinicToday(clinic);
+  const clinicWideToday = useLiveQuery(
+    () => (collectsAtCounter ? dashboardService.todayWorklist(clinic.id, new Date(), undefined, clinicTodayStr) : undefined),
+    [clinic.id, collectsAtCounter, clinicTodayStr]
+  );
+  const toCollectRows = useMemo(
+    () => (collectsAtCounter && department === 'clinic' ? buildToCollect(clinicWideToday?.visits ?? []) : []),
+    [collectsAtCounter, department, clinicWideToday]
   );
   // Monthly counts scoped to match today's chosen view and active department.
   const monthlyNew = useLiveQuery(
@@ -1367,6 +1381,8 @@ export function WorkspacePage() {
             flagContext={flagContext}
             mrnoFor={mrnoFor}
             dueByVisitId={dueByVisitId}
+            toCollect={collectsAtCounter ? toCollectRows : undefined}
+            onTakePayment={setCollectingRow}
             onMarkArrived={
               canManageBookings || scope.myTherapistId
                 ? (a) => bookingService.markAppointmentArrived(a.id).catch((e) => notify.error(toFriendlyMessage(e)))
@@ -1846,6 +1862,20 @@ export function WorkspacePage() {
           mrno={takingPayment.mrno}
           patientId={takingPayment.patientId}
           onClose={() => setTakingPayment(null)}
+        />
+      )}
+
+      {collectingRow && (
+        <TakePaymentDialog
+          clinicId={clinic.id}
+          visitId={collectingRow.visitId}
+          invoiceId={collectingRow.invoiceId}
+          amountPaise={collectingRow.billPaise}
+          visitDate={clinicTodayStr}
+          patientLabel={collectingRow.patientName}
+          mrno={collectingRow.mrno}
+          patientId={collectingRow.patientId}
+          onClose={() => setCollectingRow(null)}
         />
       )}
 

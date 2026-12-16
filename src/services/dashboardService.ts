@@ -1219,9 +1219,11 @@ export function createDashboardService(repos: Repos) {
     async todayWorklist(
       clinicId: UUID,
       asOf = new Date(),
-      therapistId?: UUID
+      therapistId?: UUID,
+      /** The clinic's own date (`clinicToday`); overrides the device date taken from `asOf`. */
+      dateStr?: string
     ): Promise<TodayWorklist> {
-      const todayStr = toLocalDateStr(asOf);
+      const todayStr = dateStr ?? toLocalDateStr(asOf);
       const [visits, patients, therapists, catalog, invoicePayments, directPayments, invoices] =
         await Promise.all([
           repos.visits.list({ clinicId, from: todayStr, to: todayStr, therapistId }),
