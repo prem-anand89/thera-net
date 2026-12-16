@@ -3,7 +3,7 @@ import { useDialogBehavior } from '@/components/dialogBehavior';
 import { notify } from '@/lib/notify';
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ConfirmDialog, Pill } from '@/components/ui';
+import { ConfirmDialog, Pill, pillSmNeutral } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -312,31 +312,56 @@ export function AppointmentDetailsPanel({
                 )}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-2">
-              {arrived && <ArrivedNotePill appointment={appointment} context={arrivedNote} />}
-              {onStartNote && (
-                <button type="button" className={`${actionCls} flex-1 text-[var(--teal)]`} onClick={() => onStartNote(appointment)}>
-                  Add note
-                </button>
-              )}
-              <Link
-                to="/visits/new"
-                search={{
-                  appointmentId: appointment.id,
-                  prefillName: appointment.patientName,
-                  prefillPhone: appointment.patientPhone,
-                  ...(appointment.patientId ? { patientId: appointment.patientId } : {}),
-                  ...(returnTo ? { from: returnTo } : {}),
-                }}
-                className={
-                  arrived
-                    ? 'flex min-h-11 flex-1 items-center justify-center rounded-lg bg-[var(--teal)] px-3 text-sm font-medium text-white hover:bg-[var(--teal-strong)]'
-                    : `${actionCls} flex flex-1 items-center justify-center text-[var(--teal)]`
-                }
-              >
-                {arrived ? 'Complete visit' : 'Create visit'}
-              </Link>
-            </div>
+            {/* Arrived: Complete visit is the one big action; the note buttons sit under it as a quiet row of equal pills
+                (a 44px button beside 24px pills, all squeezed in one row, wrapped "Complete visit" onto two lines). */}
+            {arrived ? (
+              <div className="space-y-2">
+                <Link
+                  to="/visits/new"
+                  search={{
+                    appointmentId: appointment.id,
+                    prefillName: appointment.patientName,
+                    prefillPhone: appointment.patientPhone,
+                    ...(appointment.patientId ? { patientId: appointment.patientId } : {}),
+                    ...(returnTo ? { from: returnTo } : {}),
+                  }}
+                  className="flex min-h-11 w-full items-center justify-center rounded-lg bg-[var(--teal)] px-3 text-sm font-medium text-white hover:bg-[var(--teal-strong)]"
+                >
+                  Complete visit
+                </Link>
+                {(onStartNote || arrivedNote) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ArrivedNotePill appointment={appointment} context={arrivedNote} />
+                    {onStartNote && (
+                      <button type="button" className={pillSmNeutral} onClick={() => onStartNote(appointment)}>
+                        Add note
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {onStartNote && (
+                  <button type="button" className={`${actionCls} flex-1 text-[var(--teal)]`} onClick={() => onStartNote(appointment)}>
+                    Add note
+                  </button>
+                )}
+                <Link
+                  to="/visits/new"
+                  search={{
+                    appointmentId: appointment.id,
+                    prefillName: appointment.patientName,
+                    prefillPhone: appointment.patientPhone,
+                    ...(appointment.patientId ? { patientId: appointment.patientId } : {}),
+                    ...(returnTo ? { from: returnTo } : {}),
+                  }}
+                  className={`${actionCls} flex flex-1 items-center justify-center text-[var(--teal)]`}
+                >
+                  Create visit
+                </Link>
+              </div>
+            )}
           </div>
         )}
 
