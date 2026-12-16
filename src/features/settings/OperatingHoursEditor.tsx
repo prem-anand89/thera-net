@@ -283,9 +283,23 @@ export function OperatingHoursEditor({
   // The usual hours: the set most days share (the earliest such set on a tie).
   const usual = groups.reduce<(typeof groups)[number] | undefined>((best, g) => (!best || g.days.length > best.days.length ? g : best), undefined);
   const exceptions = groups.filter((g) => g !== usual);
-  // A new set of hours no day uses yet; it becomes a card of its own when a day is picked for it.
+  // A new hours card: pick days and/or edit times; applied once the times differ from the usual set.
   const [draft, setDraft] = useState<Shifts | null>(null);
+  const [draftDays, setDraftDays] = useState<number[]>([]);
   const range = barRange(draft ? [...groups, { shifts: draft }] : groups, bufferHours);
+
+  const applyDraft = (shifts: Shifts, days: readonly number[]) => {
+    if (days.length === 0) return;
+    if (sameShifts(shifts, usualShifts)) return;
+    assign(days, shifts);
+    setDraft(null);
+    setDraftDays([]);
+  };
+
+  const setDraftShifts = (next: Shifts) => {
+    setDraft(next);
+    applyDraft(next, draftDays);
+  };
 
   /** Stores a whole week's hours: one pattern when every open day matches, otherwise per day. */
   function commit(perDay: Record<number, Shifts>) {
@@ -332,7 +346,6 @@ export function OperatingHoursEditor({
   );
 
   const card = 'space-y-2.5 rounded-lg border border-[var(--border)] p-2.5';
-  const draftMatches = draft !== null && groups.some((g) => sameShifts(g.shifts, draft));
 
   return (
     <Field
@@ -383,20 +396,33 @@ export function OperatingHoursEditor({
           <div role="group" aria-label="New hours" className="space-y-2.5 rounded-lg border border-dashed border-[var(--teal)] p-2.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[var(--ink)]">Different hours</p>
-              <button type="button" className="min-h-8 rounded-md px-2 text-xs font-medium text-[var(--muted)] hover:bg-[var(--paper)]" onClick={() => setDraft(null)}>
+              <button
+                type="button"
+                className="min-h-8 rounded-md px-2 text-xs font-medium text-[var(--muted)] hover:bg-[var(--paper)]"
+                onClick={() => {
+                  setDraft(null);
+                  setDraftDays([]);
+                }}
+              >
                 Cancel
               </button>
             </div>
-            <ShiftsFields shifts={draft} idPrefix="oh-new" range={range} onChange={setDraft} />
-            <p className="text-xs text-[var(--muted)]">{draftMatches ? 'Change the times above, then pick the days that use them.' : 'Which days use these hours?'}</p>
+            <ShiftsFields shifts={draft} idPrefix="oh-new" range={range} onChange={setDraftShifts} />
+            <p className="text-xs text-[var(--muted)]">
+              {draftDays.length === 0
+                ? 'Pick the days below, then set the times (either order works).'
+                : sameShifts(draft, usualShifts)
+                  ? `Set times that differ from the usual hours for ${daysLabel(draftDays)}.`
+                  : `Applying to ${daysLabel(draftDays)}.`}
+            </p>
             {dayTiles(
-              [],
-              (day) => {
-                assign([day], draft);
-                setDraft(null);
+              draftDays,
+              (day, on) => {
+                const nextDays = on ? draftDays.filter((d) => d !== day) : [...draftDays, day];
+                setDraftDays(nextDays);
+                if (!on && !sameShifts(draft, usualShifts)) applyDraft(draft, nextDays);
               },
-              'Days with the new hours',
-              draftMatches
+              'Days with the new hours'
             )}
           </div>
         )}
@@ -405,7 +431,10 @@ export function OperatingHoursEditor({
           <button
             type="button"
             className="min-h-9 rounded-lg border border-dashed border-[var(--border)] px-3 text-xs font-medium text-[var(--teal)] hover:border-[var(--teal)]"
-            onClick={() => setDraft(usualShifts)}
+            onClick={() => {
+              setDraft(usualShifts);
+              setDraftDays([]);
+            }}
           >
             + Add different hours for some days
           </button>
