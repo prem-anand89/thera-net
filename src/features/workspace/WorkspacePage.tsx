@@ -67,6 +67,7 @@ import {
   useGoogleReviewEligibleRequestIds,
 } from '@/features/schedule/scheduleSignals';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
+import { AddToTodayMenu } from '@/components/schedule/AddToTodayMenu';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
 import { canRemoveMistakenLog, visitPermissions } from '@/features/visits/visitPermissions';
@@ -1373,7 +1374,7 @@ export function WorkspacePage() {
 
       {department === 'clinic' && (
         <SectionCard
-          title="Appointments"
+          title="Appointments / Walk-ins"
           badge={
             clinicAppointmentsLeft > 0 ? (
               <Pill tone="teal">{clinicAppointmentsLeft} left</Pill>
@@ -1386,16 +1387,13 @@ export function WorkspacePage() {
           action={
             // The Schedule tab is in the main navigation, so there is no second link to it here.
             canManageBookings ? (
-              <span className="flex shrink-0 items-center gap-2">
-                {deskPresent && (
-                  <button type="button" className={pillAccent} onClick={() => setCheckInOpen(true)}>
-                    + Check in
-                  </button>
-                )}
-                <button type="button" className={pillAccent} onClick={() => setAddAwaitingOpen(true)}>
+              deskPresent ? (
+                <AddToTodayMenu onCheckIn={() => setCheckInOpen(true)} onAwaiting={() => setAddAwaitingOpen(true)} />
+              ) : (
+                <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setAddAwaitingOpen(true)}>
                   + Awaiting
                 </button>
-              </span>
+              )
             ) : undefined
           }
         >

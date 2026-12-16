@@ -154,7 +154,7 @@ export function SectionCard({
 }) {
   return (
     <section id={id} className="scroll-mt-24 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
-      <div className={`mb-2.5 flex justify-between sm:mb-3 gap-2 ${subtitle ? 'items-start' : 'items-center'}`}>
+      <div className={`mb-2.5 flex flex-wrap justify-between sm:mb-3 gap-2 ${subtitle ? 'items-start' : 'items-center'}`}>
         <div>
           <div className="flex items-center gap-2">
             <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
