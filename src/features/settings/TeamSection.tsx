@@ -28,6 +28,7 @@ import { ShiftSheet } from './ShiftSheet';
 import { SupportStaffSection, type LinkableStaffMember } from './SupportStaffSection';
 import { toFriendlyMessage } from '@/lib/errors';
 import { Accent, ACCENT_VARS } from './settingsShared';
+import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
 import { isUnlinked } from './teamLinking';
 import { QuickSetupSheet } from './QuickSetupSheet';
 import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
@@ -246,6 +247,8 @@ export type TeamMemberCardProps = {
   loginsHint?: string;
   /** Clinic+ HR tier allows assigning the Manager role. */
   canAddManager?: boolean;
+  /** This member is the only desk login and the clinic is on billing-staff mode: warns before changing their role. */
+  lastDeskWarning?: boolean;
 };
 
 export function TeamMemberCard({
@@ -268,6 +271,7 @@ export function TeamMemberCard({
   loginsLocked = false,
   loginsHint = '',
   canAddManager = false,
+  lastDeskWarning = false,
 }: TeamMemberCardProps) {
   const { member, therapist } = person;
   const isUnlinkedTherapist = isUnlinked(person, membersLoaded);
@@ -811,6 +815,11 @@ export function TeamMemberCard({
                       {(canAddManager || role === 'manager') && <option value="manager">Manager</option>}
                       <option value="admin">Admin</option>
                     </select>
+                    {lastDeskWarning && rolePicked !== null && rolePicked !== role && roleDraft !== 'front_desk' && (
+                      <p role="status" className="mt-1 text-hint text-[var(--amber-strong)]">
+                        {LAST_DESK_WARNING}
+                      </p>
+                    )}
                   </Field>
                 )}
 
@@ -1106,7 +1115,7 @@ export function AddTeamMemberForm({
   canAddManager = false,
 }: {
   clinicId: string;
-  onAdded: (added: { name: string }) => void;
+  onAdded: (added: { name: string; role: ClinicRole }) => void;
   /** The plan's login seats are used up: only roster (no-login) therapists can still be added. */
   loginsLocked?: boolean;
   /** "Clinic includes 5 logins." style tail for the logins-used-up note. */
@@ -1190,7 +1199,7 @@ export function AddTeamMemberForm({
       setEmail('');
       setRole('therapist');
       setNeedsLogin(!loginsLocked);
-      onAdded({ name: addedName });
+      onAdded({ name: addedName, role });
     } catch (err) {
       setError(toFriendlyMessage(err));
     } finally {
@@ -1337,6 +1346,7 @@ export function Therapists() {
   const [deleteTarget, setDeleteTarget] = useState<Therapist | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<{ therapist: Therapist; upcoming: number } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [offerBillingStaff, setOfferBillingStaff] = useState(false);
   // After adding someone who treats patients, offer their hours and pay once their new row shows up (an invited
   // login's row arrives by sync). Only a row that did not exist before the add counts, so a namesake never matches.
   const [setupFor, setSetupFor] = useState<{ name: string; knownIds: Set<string> } | null>(null);
@@ -1552,6 +1562,10 @@ export function Therapists() {
     }
   }
 
+  const revokeIsLastDesk = Boolean(
+    revokeTarget && members && members.some((m) => m.userId === revokeTarget.userId && isLastDeskLogin(m, members, rawTherapists ?? []))
+  );
+
   function revokeMember(userId: string, email: string) {
     const target = members?.find((m) => m.userId === userId);
     const isLastAdmin =
@@ -1667,6 +1681,10 @@ export function Therapists() {
         templates={templates ?? []}
         clinic={clinic}
         canAddManager={entitlements.can('hr')}
+        lastDeskWarning={
+          clinic.invoicingAccess === 'billing_staff' &&
+          Boolean(p.member && members && isLastDeskLogin(p.member, members, rawTherapists ?? []))
+        }
       />
     );
   };
@@ -1816,8 +1834,16 @@ export function Therapists() {
                 rosterLocked={rosterAtLimit}
                 rosterHint={rosterHint}
                 canAddManager={entitlements.can('hr')}
-                onAdded={({ name }) => {
+                onAdded={({ name, role }) => {
                   setShowAddModal(false);
+                  // The clinic's first front desk login while everyone can still bill: offer billing-staff mode once.
+                  if (
+                    role === 'front_desk' &&
+                    clinic.invoicingAccess !== 'billing_staff' &&
+                    deskLoginCount(members ?? [], rawTherapists ?? []) === 0
+                  ) {
+                    setOfferBillingStaff(true);
+                  }
                   setSetupFor({ name, knownIds: new Set((rawTherapists ?? []).map((t) => t.id)) });
                   void refetchMembers();
                 }}
@@ -1863,11 +1889,33 @@ export function Therapists() {
         />
       )}
 
+      {offerBillingStaff && (
+        <ConfirmDialog
+          open={true}
+          title="Let the front desk collect payments?"
+          message="Today anyone who logs a visit can bill and collect. You can switch to: therapists log visits and the front desk collects, from a To collect list on the Workspace. You can change this later under Settings → Invoicing."
+          confirmLabel="Switch to front desk collects"
+          cancelLabel="Keep everyone"
+          onConfirm={() => {
+            setOfferBillingStaff(false);
+            void (async () => {
+              const current = await repos.clinics.get(clinic.id);
+              if (current) {
+                await repos.clinics.put({ ...current, invoicingAccess: 'billing_staff', updatedAt: new Date().toISOString() });
+              }
+            })().catch((e) => setMembersError(toFriendlyMessage(e)));
+          }}
+          onCancel={() => setOfferBillingStaff(false)}
+        />
+      )}
+
       {revokeTarget && (
         <ConfirmDialog
           open={true}
           title="Revoke login access"
-          message={`Revoke ${revokeTarget.email}'s access to this clinic?`}
+          message={`Revoke ${revokeTarget.email}'s access to this clinic?${
+            clinic.invoicingAccess === 'billing_staff' && revokeIsLastDesk ? ` ${LAST_DESK_WARNING}` : ''
+          }`}
           confirmLabel="Revoke"
           cancelLabel="Cancel"
           destructive

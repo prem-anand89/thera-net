@@ -60,7 +60,7 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
               <span className="inline-flex items-center gap-2">
                 <span>
                   Who can issue invoices
-                  <InfoTip text="Everyone: any team member can bill a visit. Front desk and admins only: therapists log visits and clinical notes; billing happens separately." />
+                  <InfoTip text="Everyone who logs visits: any team member can bill and collect. Only front desk, admins and managers: therapists log visits and clinical notes; the desk collects payment from the Workspace's To collect list." />
                 </span>
                 <SavedIndicator show={savedKey === 'invoicingAccess'} />
               </span>
@@ -73,8 +73,8 @@ export function BillingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
                 void saveFieldNow({ invoicingAccess: e.target.value as 'everyone' | 'billing_staff' }, 'invoicingAccess')
               }
             >
-              <option value="everyone">Everyone</option>
-              <option value="billing_staff">Front desk and admins only</option>
+              <option value="everyone">Everyone who logs visits</option>
+              <option value="billing_staff">Only front desk, admins and managers</option>
             </select>
           </Field>
         </div>
