@@ -98,6 +98,8 @@ import { VisitLoggedCard, type SavedVisitInfo } from './VisitLoggedCard';
 import { RepeatOnDates, type RepeatEntry } from './RepeatOnDates';
 import { visitPermissions } from './visitPermissions';
 import { EditVisitModal } from './EditVisitModal';
+import { AlreadyLoggedBanner } from './AlreadyLoggedBanner';
+import { clinicToday } from '@/domain/clinicRegion';
 import { visitDateHint } from './visitDateHint';
 import { defaultPaymentMethod, paymentMethodOptions, paymentReferenceField, readLastPaymentMethod, rememberPaymentMethod } from '@/domain/paymentMethods';
 import { patientAge } from '@/domain/athleteProfile';
@@ -707,6 +709,18 @@ export function NewVisitPage() {
     if (!rows.length) return null;
     return [...rows].sort((a, b) => b.visitDate.localeCompare(a.visitDate))[0];
   }, [patientVisits]);
+  // Visits already logged for this patient on the date being entered (only offered for the clinic's today).
+  const billingStaffOnly = clinic.invoicingAccess === 'billing_staff';
+  const [secondVisitOk, setSecondVisitOk] = useState<string | null>(null);
+  const [openingLoggedVisitId, setOpeningLoggedVisitId] = useState<string | null>(null);
+  const loggedToday = useMemo(
+    () =>
+      patient && visitDate === clinicToday(clinic)
+        ? (patientVisits ?? []).filter((v) => !v.deleted && v.visitDate === visitDate)
+        : [],
+    [patient, patientVisits, visitDate, clinic]
+  );
+  const showLoggedBanner = loggedToday.length > 0 && secondVisitOk !== patient?.id;
   const lastActiveTherapistId = useMemo(
     () => (lastVisit && therapistList.some((t) => t.id === lastVisit.therapistId) ? lastVisit.therapistId : undefined),
     [lastVisit, therapistList]
@@ -1735,6 +1749,18 @@ export function NewVisitPage() {
             )}
           </div>
 
+          {patient && showLoggedBanner && (
+            <AlreadyLoggedBanner
+              patientName={patient.name}
+              visits={loggedToday.map((v) => ({
+                id: v.id,
+                therapistName: allTherapists?.find((t) => t.id === v.therapistId)?.name ?? null,
+              }))}
+              onOpen={setOpeningLoggedVisitId}
+              onSecondVisit={() => setSecondVisitOk(patient.id)}
+            />
+          )}
+
           {patientBalance && patientBalance.duePaise > 0 && (
             <div
               role="status"
@@ -2337,7 +2363,9 @@ export function NewVisitPage() {
 
           {billPaise > 0 && !canCollectPayment && (
             <p className="text-xs text-[var(--muted)]">
-              This visit will be saved as unbilled — billing is handled separately at this clinic.
+              {billingStaffOnly
+                ? 'This visit will be saved without a payment. The front desk will collect it.'
+                : 'This visit will be saved as unbilled — billing is handled separately at this clinic.'}
             </p>
           )}
         </div>
@@ -2424,7 +2452,9 @@ export function NewVisitPage() {
               </p>
             ) : !canCollectPayment && billPaise > 0 ? (
               <p className="text-xs text-[var(--muted)]">
-                This visit will be saved as unbilled — billing is handled separately at this clinic.
+                {billingStaffOnly
+                ? 'This visit will be saved without a payment. The front desk will collect it.'
+                : 'This visit will be saved as unbilled — billing is handled separately at this clinic.'}
               </p>
             ) : (
               <p className="text-xs text-[var(--muted)]">
@@ -2659,6 +2689,17 @@ export function NewVisitPage() {
         returnTo={search.from}
         onClose={() => setStartNoteOpen(false)}
       />
+
+      {openingLoggedVisitId && (
+        <EditVisitModal
+          visitId={openingLoggedVisitId}
+          onClose={() => {
+            setOpeningLoggedVisitId(null);
+            syncEngine.schedule(0);
+          }}
+          setError={setError}
+        />
+      )}
 
       <ConfirmDialog
         open={repeatConfirmOpen}
