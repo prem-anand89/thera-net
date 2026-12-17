@@ -7,13 +7,12 @@ import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
 import { ShiftAssignmentsSection } from '@/features/settings/ShiftAssignmentsSection';
 import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection';
 import { Therapists, type TeamFilter } from '@/features/settings/TeamSection';
-import { TodayTab } from './TodayTab';
 import { TEAM_TAB_LABELS, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
 
 /**
- * Team: one page for the clinic's people. Tabs: Today and Leave (HR on), People (the roster, logins, support staff) and
- * Hours (shifts and requests; only when the clinic has more than one set of hours). Guarded by permission, typed URLs
+ * Team: one page for the clinic's people. Tabs: Leave (HR on), Shifts (the usual week and shift requests; only when the clinic has more than one set of hours) and
+ * Staff (the directory of people, logins and support staff). Guarded by permission, typed URLs
  * included: any admin may open it; a manager only with HR on; everyone else goes to the Workspace. Inviting, roles and
  * removing people stay admin-only: a manager sees the list and works with hours.
  */
@@ -43,7 +42,7 @@ export function TeamPage({
   if (!isAdmin && !canManageHr) return <Navigate to="/workspace" replace />;
 
   const tabs = teamTabsFor({ hr: canManageHr, hours: showHours });
-  const active = resolveTeamTab(tab, tabs);
+  const active = resolveTeamTab(tab, tabs, pending > 0);
   const badge = (t: TeamTab) => (t === 'leave' ? pending : t === 'hours' ? pendingShifts : undefined);
   return (
     <div className="space-y-4">
@@ -89,8 +88,7 @@ export function TeamPage({
           })}
         </div>
       )}
-      {active === 'today' && <TodayTab onOpenLeave={() => onTabChange('leave')} />}
-      {active === 'leave' && <TeamLeavePage />}
+            {active === 'leave' && <TeamLeavePage />}
       {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
       {active === 'hours' && (
         <>
