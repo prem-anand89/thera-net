@@ -180,7 +180,7 @@ function CardStepAction({
   }
   if (step.link?.kind === 'team') {
     return (
-      <Link to="/team" search={{ tab: step.link.tab }} className={cls}>
+      <Link to="/team" search={{ tab: step.link.tab, fromSetup: true }} className={cls}>
         {label}
       </Link>
     );

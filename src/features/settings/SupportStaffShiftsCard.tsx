@@ -50,9 +50,12 @@ function decodeDayShift(value: string): StaffDayShift | undefined {
 export function SupportStaffShiftsCard({
   templates,
   clinic,
+  onlyStaffId,
 }: {
   templates: ShiftTemplate[];
   clinic: Clinic;
+  /** The person page shows just this staff member's week (and no list of everyone). */
+  onlyStaffId?: string;
 }) {
   const { canManageHr } = usePermissions();
   const [staff, setStaff] = useState<ClinicStaff[] | null>(null);
@@ -81,7 +84,10 @@ export function SupportStaffShiftsCard({
   const activeTemplates = useMemo(() => templates.filter((t) => t.active), [templates]);
   const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates]);
   const closedDays = useMemo(() => new Set(clinic.closedWeekdays ?? []), [clinic.closedWeekdays]);
-  const activeStaff = useMemo(() => (staff ?? []).filter((s) => s.active && !s.deleted), [staff]);
+  const activeStaff = useMemo(
+    () => (staff ?? []).filter((s) => s.active && !s.deleted && (!onlyStaffId || s.id === onlyStaffId)),
+    [staff, onlyStaffId]
+  );
 
   if (!canManageHr) return null;
   if (staff !== null && activeStaff.length === 0 && !loadError) return null;
@@ -132,7 +138,7 @@ export function SupportStaffShiftsCard({
   return (
     <SectionCard
       id="settings-card-team-support-shifts"
-      title="Support & front-desk shifts"
+      title={onlyStaffId ? 'Shifts' : 'Support & front-desk shifts'}
       badge={
         <InfoTip
           align="left"

@@ -23,7 +23,7 @@ function StepAction({ link, label, primary }: { link: SetupStepLink; label: stri
   }
   if (link.kind === 'team') {
     return (
-      <Link to="/team" search={{ tab: link.tab }} className={className}>
+      <Link to="/team" search={{ tab: link.tab, fromSetup: true }} className={className}>
         {label}
       </Link>
     );

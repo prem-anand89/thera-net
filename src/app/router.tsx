@@ -54,6 +54,7 @@ const InsurerPacketPage = lazy(() =>
 );
 const MyLeavePage = lazy(() => import('@/features/leave/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
 const TeamPage = lazy(() => import('@/features/team/TeamPage').then((m) => ({ default: m.TeamPage })));
+const PersonRoutePage = lazy(() => import('@/features/team/PersonRoutePage').then((m) => ({ default: m.PersonRoutePage })));
 const MyPayPage = lazy(() => import('@/features/me/MyPayPage').then((m) => ({ default: m.MyPayPage })));
 const PayslipPrintPage = lazy(() =>
   import('@/features/reports/PayslipPrintPage').then((m) => ({ default: m.PayslipPrintPage }))
@@ -150,11 +151,57 @@ const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-l
 const teamRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/team',
-  validateSearch: (search: Record<string, unknown>): { tab?: string } => ({ tab: typeof search.tab === 'string' ? search.tab : undefined }),
+  validateSearch: (search: Record<string, unknown>): { tab?: string; filter?: string; fromSetup?: boolean } => ({
+    tab: typeof search.tab === 'string' ? search.tab : undefined,
+    filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
+    fromSetup: search.fromSetup === true || search.fromSetup === 'true' ? true : undefined,
+  }),
   component: function TeamRouteComponent() {
-    const { tab } = teamRoute.useSearch();
+    const { tab, filter, fromSetup } = teamRoute.useSearch();
     const navigate = teamRoute.useNavigate();
-    return <TeamPage tab={tab} onTabChange={(next) => void navigate({ search: { tab: next }, replace: true })} />;
+    return (
+      <TeamPage
+        tab={tab}
+        filter={filter}
+        fromSetup={fromSetup}
+        onTabChange={(next) => void navigate({ search: (prev) => ({ tab: next, ...(prev.fromSetup ? { fromSetup: true } : {}) }), replace: true })}
+        onFilterChange={(next) => void navigate({ search: (prev) => ({ ...prev, filter: next === 'all' ? undefined : next }), replace: true })}
+      />
+    );
+  },
+});
+// A person's page: three routes, by which roster the person is on (therapist, then staff, then login-only).
+const validatePersonSearch = (search: Record<string, unknown>): { filter?: string } => ({
+  filter: typeof search.filter === 'string' && search.filter ? search.filter : undefined,
+});
+const teamTherapistRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/therapists/$id',
+  validateSearch: validatePersonSearch,
+  component: function TeamTherapistRouteComponent() {
+    const { id } = teamTherapistRoute.useParams();
+    const { filter } = teamTherapistRoute.useSearch();
+    return <PersonRoutePage kind="therapist" id={id} filter={filter} />;
+  },
+});
+const teamStaffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/staff/$id',
+  validateSearch: validatePersonSearch,
+  component: function TeamStaffRouteComponent() {
+    const { id } = teamStaffRoute.useParams();
+    const { filter } = teamStaffRoute.useSearch();
+    return <PersonRoutePage kind="staff" id={id} filter={filter} />;
+  },
+});
+const teamLoginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team/logins/$userId',
+  validateSearch: validatePersonSearch,
+  component: function TeamLoginRouteComponent() {
+    const { userId } = teamLoginRoute.useParams();
+    const { filter } = teamLoginRoute.useSearch();
+    return <PersonRoutePage kind="login" id={userId} filter={filter} />;
   },
 });
 const teamLeaveRoute = createRoute({
@@ -718,6 +765,9 @@ const routeTree = rootRoute.addChildren([
   myPayRoute,
   myLeaveRoute,
   teamRoute,
+  teamTherapistRoute,
+  teamStaffRoute,
+  teamLoginRoute,
   teamLeaveRoute,
   ledgerRoute,
   archiveRedirectRoute,

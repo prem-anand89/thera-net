@@ -17,6 +17,7 @@ import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
 import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { LeaveSheet } from './LeaveSheet';
+import { PersonLink } from '@/features/team/people/PersonLink';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { useLeavePeople } from './useLeavePeople';
 import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
@@ -248,7 +249,7 @@ export function TeamLeavePage() {
                   return (
                     <Fragment key={r.id}>
                       <tr className="border-t border-[var(--border)]">
-                        <td className={`${td} font-medium`}>{nameOf(r)}</td>
+                        <td className={`${td} font-medium`}><PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink></td>
                         <td className={`${td} whitespace-nowrap`}>
                           {leaveRangeLabel(r.startDate, r.endDate)}
                           {clashNote(r)}
@@ -287,7 +288,7 @@ export function TeamLeavePage() {
               return (
                 <li key={r.id} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="min-w-0 text-sm font-semibold text-[var(--ink)]">{nameOf(r)}</p>
+                    <p className="min-w-0 text-sm font-semibold text-[var(--ink)]"><PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink></p>
                     {statusPill(r)}
                   </div>
                   <p className="mt-1 text-sm text-[var(--ink)]">

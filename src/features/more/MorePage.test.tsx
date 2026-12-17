@@ -9,6 +9,7 @@ let mockPerms = {
   canUseExercises: false,
   canViewClinicalNotes: false,
   isAdmin: false,
+  canManageHr: false,
   role: 'manager' as 'admin' | 'manager' | 'front_desk' | 'therapist',
 };
 
@@ -18,6 +19,8 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => mockPerms }));
 vi.mock('@/features/hep/hepSignals', () => ({ useHepPainDot: () => false }));
+let mockPending = 0;
+vi.mock('@/features/leave/useTeamLeaveNav', () => ({ useTeamLeaveNav: () => ({ show: true, pending: mockPending }) }));
 
 import { MorePage } from './MorePage';
 
@@ -30,6 +33,7 @@ describe('MorePage phone navigation', () => {
       canUseExercises: false,
       canViewClinicalNotes: false,
       isAdmin: false,
+      canManageHr: false,
       role: 'manager',
     };
     render(<MorePage />);
@@ -46,11 +50,30 @@ describe('MorePage phone navigation', () => {
       canUseExercises: true,
       canViewClinicalNotes: true,
       isAdmin: false,
+      canManageHr: false,
       role: 'manager',
     };
     render(<MorePage />);
     expect(screen.getByRole('link', { name: 'Numbers' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'HEP' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Team row with the waiting leave count to a manager with HR on, and to an admin without HR', () => {
+    mockPending = 3;
+    mockPerms = { canEditSettings: false, canUseExercises: false, canViewClinicalNotes: false, isAdmin: false, canManageHr: true, role: 'manager' };
+    const { unmount } = render(<MorePage />);
+    expect(screen.getByRole('link', { name: /Team/ })).toHaveTextContent('3');
+    unmount();
+    mockPending = 0;
+    mockPerms = { canEditSettings: true, canUseExercises: false, canViewClinicalNotes: false, isAdmin: true, canManageHr: false, role: 'admin' };
+    render(<MorePage />);
+    expect(screen.getByRole('link', { name: 'Team' })).toBeInTheDocument();
+  });
+
+  it('shows no Team row to a manager without HR', () => {
+    mockPerms = { canEditSettings: false, canUseExercises: false, canViewClinicalNotes: false, isAdmin: false, canManageHr: false, role: 'manager' };
+    render(<MorePage />);
+    expect(screen.queryByRole('link', { name: /Team/ })).not.toBeInTheDocument();
   });
 });

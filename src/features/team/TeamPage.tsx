@@ -1,11 +1,12 @@
-import { Navigate, useNavigate } from '@tanstack/react-router';
+import { Link, Navigate, useNavigate } from '@tanstack/react-router';
+import { SetupProgressBar } from '@/features/setup/SetupProgressBar';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { TeamLeavePage } from '@/features/leave/TeamLeavePage';
 import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
 import { ShiftAssignmentsSection } from '@/features/settings/ShiftAssignmentsSection';
 import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection';
-import { Therapists } from '@/features/settings/TeamSection';
+import { Therapists, type TeamFilter } from '@/features/settings/TeamSection';
 import { TodayTab } from './TodayTab';
 import { TEAM_TAB_LABELS, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
@@ -16,7 +17,21 @@ import { useTeamHours } from './useTeamHours';
  * included: any admin may open it; a manager only with HR on; everyone else goes to the Workspace. Inviting, roles and
  * removing people stay admin-only: a manager sees the list and works with hours.
  */
-export function TeamPage({ tab, onTabChange }: { tab?: string; onTabChange: (next: TeamTab) => void }) {
+export function TeamPage({
+  tab,
+  filter,
+  fromSetup,
+  onTabChange,
+  onFilterChange,
+}: {
+  tab?: string;
+  /** The People list filter, kept in the URL. */
+  filter?: string;
+  /** Opened from the setup checklist: shows the way back and the setup progress, as Settings does. */
+  fromSetup?: boolean;
+  onTabChange: (next: TeamTab) => void;
+  onFilterChange?: (next: TeamFilter) => void;
+}) {
   const clinic = useClinic();
   const navigate = useNavigate();
   const { canManageHr, isAdmin, role, entitlementsLoading } = usePermissions();
@@ -34,6 +49,17 @@ export function TeamPage({ tab, onTabChange }: { tab?: string; onTabChange: (nex
     <div className="space-y-4">
       {/* The header's Team item is the visible title, as on Ledger; the heading stays for screen readers. */}
       <h1 className="sr-only">Team</h1>
+      {fromSetup && (
+        <div className="flex justify-end">
+          <Link
+            to="/setup"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--teal-light)] px-3 py-1 text-sm font-medium text-[var(--teal-strong)] hover:bg-[var(--teal)]/20"
+          >
+            ← Back to setup
+          </Link>
+        </div>
+      )}
+      {fromSetup && <SetupProgressBar clinicId={clinic.id} />}
       {tabs.length > 1 && (
         // The same pill tabs as Ledger.
         <div role="tablist" aria-label="Team sections" className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
@@ -65,7 +91,7 @@ export function TeamPage({ tab, onTabChange }: { tab?: string; onTabChange: (nex
       )}
       {active === 'today' && <TodayTab onOpenLeave={() => onTabChange('leave')} />}
       {active === 'leave' && <TeamLeavePage />}
-      {active === 'people' && <Therapists canAdmin={isAdmin} />}
+      {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
       {active === 'hours' && (
         <>
           {/* Settings is admin-only, so a manager gets the clinic-hours line as plain text. */}

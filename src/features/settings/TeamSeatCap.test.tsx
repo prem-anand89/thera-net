@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { TeamMemberCard } from './TeamSection';
+import { TeamMemberCard } from './personEditorTestHarness';
 import type { Clinic, Therapist } from '@/domain/types';
 
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicTherapistPhotoUrl: () => null, publicLogoUrl: () => null }));

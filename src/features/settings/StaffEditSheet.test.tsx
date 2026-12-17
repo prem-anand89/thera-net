@@ -59,7 +59,7 @@ vi.mock('@/services', () => ({
   },
 }));
 
-import { SupportStaffSection } from './SupportStaffSection';
+import { StaffEditSheet } from './StaffEditSheet';
 import { SupportStaffShiftsCard } from './SupportStaffShiftsCard';
 
 afterEach(cleanup);
@@ -86,13 +86,10 @@ beforeEach(() => {
   removeStaff.mockReset().mockResolvedValue(undefined);
 });
 
-describe('SupportStaffSection & SupportStaffShiftsCard', () => {
-  it('renders support staff roster and warns when a new staff name matches an active therapist', async () => {
-    render(<SupportStaffSection linkableMembers={[]} />);
-    expect(await screen.findByText('Ramesh')).toBeInTheDocument();
-    expect(screen.getByText('Housekeeping')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '+ Add support staff' }));
+describe('StaffEditSheet & SupportStaffShiftsCard', () => {
+  it('warns when a new staff name matches an active therapist, and saves a new member', async () => {
+    const onSaved = vi.fn();
+    render(<StaffEditSheet editing="new" onClose={() => {}} onSaved={onSaved} />);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Dr. Kiran Balla' } });
     expect(screen.getByTestId('staff-therapist-clash')).toHaveTextContent(/paid in Numbers/i);
 
@@ -101,16 +98,29 @@ describe('SupportStaffSection & SupportStaffShiftsCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save staff' }));
 
     await waitFor(() => expect(saveStaff).toHaveBeenCalledTimes(1));
+    expect(saveStaff).toHaveBeenCalledWith('c1', expect.objectContaining({ name: 'Meena', roleKind: 'front_desk' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ removed: false }));
+  });
+
+  it('edits an existing member and keeps their shifts and login when a manager saves', async () => {
+    mockPerms = { isAdmin: false, canManageHr: true };
+    const staff = { ...mockStaffList[0], userId: 'u9' };
+    render(<StaffEditSheet editing={staff} onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.queryByLabelText('Linked clinic login (optional)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save staff' }));
+    await waitFor(() => expect(saveStaff).toHaveBeenCalledTimes(1));
     expect(saveStaff).toHaveBeenCalledWith(
       'c1',
-      expect.objectContaining({ name: 'Meena', roleKind: 'front_desk' })
+      expect.objectContaining({ id: 's1', userId: 'u9', shiftSchedule: staff.shiftSchedule })
     );
   });
 
-  it('hides SupportStaffSection when Clinic+ HR is off', () => {
-    mockPerms = { isAdmin: true, canManageHr: false };
-    const { container } = render(<SupportStaffSection linkableMembers={[]} />);
-    expect(container).toBeEmptyDOMElement();
+  it('shows only the asked person when the shifts card is given a staff id', async () => {
+    mockStaffList = [...mockStaffList, { ...mockStaffList[0], id: 's2', name: 'Meena' }];
+    render(<SupportStaffShiftsCard templates={mockTemplates} clinic={mockClinic} onlyStaffId="s2" />);
+    expect(await screen.findByText('Shifts')).toBeInTheDocument();
+    expect(screen.getAllByText('Meena').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Ramesh')).toBeNull();
   });
 
   it('renders Support & front-desk shifts in Working hours and saves template assignment', async () => {

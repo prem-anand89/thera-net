@@ -2,7 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { AddTeamMemberForm, TeamMemberCard } from './TeamSection';
+import { AddTeamMemberForm } from './TeamSection';
+import { TeamMemberCard } from './personEditorTestHarness';
 import type { Clinic, Therapist } from '@/domain/types';
 
 vi.mock('@/lib/supabase', () => ({
@@ -39,12 +40,6 @@ function renderCard(person: React.ComponentProps<typeof TeamMemberCard>['person'
 }
 
 describe('"Treats patients" wording', () => {
-  it('the member card badge says Treats patients', () => {
-    renderCard();
-    expect(screen.getByText('Treats patients')).toBeInTheDocument();
-    expect(screen.queryByText('Bookable')).toBeNull();
-  });
-
   it('a therapist has no Treats patients choice when edited: they always do', () => {
     renderCard();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));

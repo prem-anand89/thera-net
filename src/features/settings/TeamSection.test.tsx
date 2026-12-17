@@ -11,12 +11,12 @@ vi.mock('@/lib/supabase', () => ({ getSupabase: () => null, publicTherapistPhoto
 import {
   LockedInviteRow,
   showLockedInvite,
-  TeamMemberCard,
   isTeamPersonInactive,
   filterTeamList,
   groupTeamByRole,
   type TeamPerson,
 } from './TeamSection';
+import { TeamMemberCard } from './personEditorTestHarness';
 
 afterEach(() => {
   cleanup();
@@ -110,64 +110,6 @@ describe('Team filters, Inactive rule, grouping, and Edit modal portal', () => {
       ['Therapists', ['u-th']],
       ['Front desk', ['u-fd']],
     ]);
-  });
-
-  it('hides clinical roster fields on a front-desk card even when a historical inactive therapist row exists', () => {
-    render(
-      <TeamMemberCard
-        person={convertedFrontDesk}
-        membersLoaded
-        clinicId="c1"
-        isLastAdmin={false}
-        revoking={false}
-        resending={false}
-        onRevoke={vi.fn()}
-        onResend={vi.fn()}
-        onSaved={vi.fn()}
-        onDelete={vi.fn()}
-        onPhotoUpload={vi.fn()}
-        onDeactivate={vi.fn()}
-        assignments={[]}
-        templates={[]}
-        clinic={clinic}
-      />
-    );
-    expect(screen.queryByText(/Reg\. REG-1/)).toBeNull();
-    expect(screen.queryByText('Not on online booking')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit hours' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for BM' }));
-    expect(screen.queryByRole('menuitem', { name: 'Reactivate' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: 'Revoke access' })).toBeInTheDocument();
-  });
-
-  it('shows Invite pending (not Active) for an invited member who has not accepted yet', () => {
-    const invitedMember: TeamPerson = {
-      key: 'u-inv',
-      member: mkMember('u-inv', 'admin', 'Dheeraj Davis', 'invited'),
-      therapist: mkTherapist('t-inv', 'Dheeraj Davis', true, 'u-inv'),
-    };
-    render(
-      <TeamMemberCard
-        person={invitedMember}
-        membersLoaded
-        clinicId="c1"
-        isLastAdmin={false}
-        revoking={false}
-        resending={false}
-        onRevoke={vi.fn()}
-        onResend={vi.fn()}
-        onSaved={vi.fn()}
-        onDelete={vi.fn()}
-        onPhotoUpload={vi.fn()}
-        onDeactivate={vi.fn()}
-        assignments={[]}
-        templates={[]}
-        clinic={clinic}
-      />
-    );
-    expect(screen.getByText('Invited')).toBeInTheDocument();
-    expect(screen.getByText('Invite pending')).toBeInTheDocument();
-    expect(screen.queryByText(/^Active$/)).toBeNull();
   });
 
   it('portals the Edit modal of an inactive card directly under document.body (outside the card)', () => {

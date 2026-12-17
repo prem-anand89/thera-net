@@ -1,8 +1,9 @@
-import { notify } from '@/lib/notify';
+import { askConfirm } from '@/lib/notify';
 import { TherapistColorPicker } from '@/components/schedule/TherapistColorPicker';
 import { PhoneField } from '@/components/PhoneField';
 import { edgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { Link, Navigate, useNavigate } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { atSeatCap as seatCapReached } from '@/domain/seatCap';
@@ -17,227 +18,49 @@ import { rosterAddBlocked, rosterLimitMessage, rosterOverLimit, rosterUsed } fro
 import { getSupabase, publicLogoUrl, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { clearTherapistSignature } from '@/services/therapistSignatureService';
 import { resizeImageToBlob } from '@/lib/resizeImage';
-import { formatDateDM } from '@/domain/fiscalYear';
-import { toLocalDateStr } from '@/domain/schedule';
-import { type Clinic, type Therapist, type ShiftTemplate, type TherapistShiftAssignment } from '@/domain/types';
-import { memberOnboardingStatus, MEMBER_ONBOARDING_LABELS, type MemberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, ErrorNote, SectionCard, ConfirmDialog, InfoTip, filterChip } from '@/components/ui';
+import { type Clinic, type Therapist } from '@/domain/types';
+import { memberOnboardingStatus } from '@/domain/memberOnboarding';
+import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, ConfirmDialog, InfoTip, filterChip } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
-import { SupportStaffSection, type LinkableStaffMember } from './SupportStaffSection';
+import { StaffEditSheet, type LinkableStaffMember } from './StaffEditSheet';
+import { PeopleTable } from '@/features/team/people/PeopleTable';
+import { PersonView } from '@/features/team/people/PersonView';
+import { buildPeopleRows, findRow, personTarget, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
+import type { ClinicStaff } from '@/domain/clinicStaff';
 import { toFriendlyMessage } from '@/lib/errors';
-import { Accent, ACCENT_VARS } from './settingsShared';
+import { ACCENT_VARS } from './settingsShared';
 import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
 import { isUnlinked, ONE_ROSTER_MESSAGE, onSupportRoster } from './teamLinking';
+import {
+  buildTeamList,
+  filterTeamList,
+  groupTeamByRole,
+  isTeamPersonInactive,
+  teamPersonRoleGroup,
+  type ClinicMember,
+  type TeamFilter,
+  type TeamPerson,
+  type TeamRoleGroup,
+  type TeamRoleGroupKey,
+} from './teamModel';
+
+export { buildTeamList, filterTeamList, groupTeamByRole, isTeamPersonInactive, teamPersonRoleGroup };
+export type { TeamFilter, TeamPerson, TeamRoleGroup, TeamRoleGroupKey };
 import { QuickSetupSheet } from './QuickSetupSheet';
+import { ROLE_ACCENT, therapistInitials } from './teamBits';
 import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
 
-interface ClinicMember {
-  userId: string;
-  email: string;
-  role: string;
-  displayName: string | null;
-  departments?: Department[] | null;
-  status: MemberOnboardingStatus;
-  invitedAt: string | null;
-  lastSignInAt: string | null;
-  lastActiveAt: string | null;
-}
 
-/** Same accent per role everywhere a role shows up as a colored pill or
- *  avatar in Settings → Team — admin teal, therapist moss, front_desk amber. */
-const ROLE_ACCENT: Record<Exclude<ClinicRole, 'unknown'>, Accent> = {
-  admin: 'teal',
-  manager: 'teal',
-  therapist: 'moss',
-  front_desk: 'amber',
-};
-
-function RolePill({ role }: { role: Exclude<ClinicRole, 'unknown'> }) {
-  const { color, light } = ACCENT_VARS[ROLE_ACCENT[role]];
-  return (
-    <span
-      className="inline-block self-start rounded-full px-2.5 py-0.5 text-caption font-semibold"
-      style={{ background: light, color }}
-    >
-      {CLINIC_ROLE_LABELS[role]}
-    </span>
-  );
-}
-
-/** Slate (invited, nothing's happened yet) → amber (clicked the invite
- *  link, hasn't chosen a password) → moss (done). Caption dates from
- *  whichever timestamp actually moved for that state — invitedAt for the
- *  first, lastSignInAt (the moment the link was clicked) for the second —
- *  so the badge always answers "since when," not just "which state." */
-function OnboardingBadge({ member }: { member: ClinicMember }) {
-  const accent: Accent =
-    member.status === 'active' ? 'moss' : member.status === 'link_opened' ? 'amber' : 'slate';
-  const { color, light } = ACCENT_VARS[accent];
-  const dateSuffix =
-    member.status === 'invited' && member.invitedAt
-      ? ` ${formatDateDM(member.invitedAt)}`
-      : member.status === 'link_opened' && member.lastSignInAt
-        ? ` ${formatDateDM(member.lastSignInAt)}`
-        : '';
-  return (
-    <span
-      className="inline-block self-start rounded-full px-2.5 py-0.5 text-caption font-semibold"
-      style={{ background: light, color }}
-    >
-      {MEMBER_ONBOARDING_LABELS[member.status]}
-      {dateSuffix}
-    </span>
-  );
-}
-
-/** Same split-on-whitespace, first-two-initials logic already duplicated
- *  across the patient avatar spots (PatientsPage/PatientProfilePage/
- *  NoteEditorPage) — matched here rather than introducing a shared helper
- *  for a one-line computation. */
-function therapistInitials(name: string): string {
-  let text = name;
-  if (text.includes('@')) {
-    text = text.split('@')[0];
-  }
-  const parts = text.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-  return '';
-}
-
-export interface TeamPerson {
-  key: string;
-  member: ClinicMember | null;
-  therapist: Therapist | null;
-}
-
-export type TeamFilter = 'all' | 'admins' | 'managers' | 'therapists' | 'front_desk' | 'invited' | 'inactive' | 'unlinked';
-
-export type TeamRoleGroupKey = 'admin' | 'manager' | 'therapist' | 'front_desk';
-
-export interface TeamRoleGroup {
-  key: TeamRoleGroupKey;
-  label: string;
-  people: TeamPerson[];
-}
-
-/**
- * A person is Inactive only if they have no active non-treating login (admin / manager / front_desk)
- * AND their therapist roster row is inactive. A front-desk, manager, or admin login whose historical
- * therapist row is inactive stays active in All and in their own role filter.
- */
-export function isTeamPersonInactive(person: TeamPerson): boolean {
-  const hasNonTreatingLogin = Boolean(
-    person.member && (person.member.role === 'front_desk' || person.member.role === 'admin' || person.member.role === 'manager')
-  );
-  if (hasNonTreatingLogin) return false;
-  return person.therapist?.active === false;
-}
-
-/** Role bucket for filters and All-view grouping: each person belongs to exactly one group. */
-export function teamPersonRoleGroup(person: TeamPerson): TeamRoleGroupKey {
-  if (person.member?.role === 'admin') return 'admin';
-  if (person.member?.role === 'manager') return 'manager';
-  if (person.member?.role === 'front_desk') return 'front_desk';
-  return 'therapist';
-}
-
-export function filterTeamList(
-  teamList: TeamPerson[],
-  filter: TeamFilter,
-  membersLoaded: boolean
-): TeamPerson[] {
-  if (filter === 'inactive') return teamList.filter(isTeamPersonInactive);
-  const active = teamList.filter((p) => !isTeamPersonInactive(p));
-  if (filter === 'admins') return active.filter((p) => teamPersonRoleGroup(p) === 'admin');
-  if (filter === 'managers') return active.filter((p) => teamPersonRoleGroup(p) === 'manager');
-  if (filter === 'therapists') return active.filter((p) => teamPersonRoleGroup(p) === 'therapist');
-  if (filter === 'front_desk') return active.filter((p) => teamPersonRoleGroup(p) === 'front_desk');
-  if (filter === 'invited') return active.filter((p) => Boolean(p.member && p.member.status !== 'active'));
-  if (filter === 'unlinked') return active.filter((p) => isUnlinked(p, membersLoaded));
-  return active;
-}
-
-const ROLE_GROUP_ORDER: { key: TeamRoleGroupKey; label: string }[] = [
-  { key: 'admin', label: 'Admins' },
-  { key: 'manager', label: 'Managers' },
-  { key: 'therapist', label: 'Therapists' },
-  { key: 'front_desk', label: 'Front desk' },
-];
-
-export function groupTeamByRole(people: TeamPerson[]): TeamRoleGroup[] {
-  const byGroup = new Map<TeamRoleGroupKey, TeamPerson[]>([
-    ['admin', []],
-    ['manager', []],
-    ['therapist', []],
-    ['front_desk', []],
-  ]);
-  for (const p of people) {
-    byGroup.get(teamPersonRoleGroup(p))!.push(p);
-  }
-  const byName = (a: TeamPerson, b: TeamPerson) => {
-    const nameA = (a.member?.displayName || a.therapist?.name || a.member?.email || '').toLowerCase();
-    const nameB = (b.member?.displayName || b.therapist?.name || b.member?.email || '').toLowerCase();
-    return nameA.localeCompare(nameB);
-  };
-  return ROLE_GROUP_ORDER
-    .map(({ key, label }) => ({ key, label, people: [...byGroup.get(key)!].sort(byName) }))
-    .filter((g) => g.people.length > 0);
-}
-
-export function buildTeamList(members: ClinicMember[] | null, therapists: Therapist[] | null): TeamPerson[] {
-  const map = new Map<string, TeamPerson>();
-
-  if (members) {
-    for (const m of members) {
-      map.set(m.userId, { key: m.userId, member: m, therapist: null });
-    }
-  }
-
-  if (therapists) {
-    for (const t of therapists) {
-      if (t.userId && map.has(t.userId)) {
-        map.get(t.userId)!.therapist = t;
-      } else {
-        const key = t.userId ? t.userId : `t-${t.id}`;
-        if (!map.has(key)) {
-          map.set(key, { key, member: null, therapist: t });
-        } else {
-          map.get(key)!.therapist = t;
-        }
-      }
-    }
-  }
-
-  return Array.from(map.values()).sort((a, b) => {
-    const nameA = (a.member?.displayName || a.therapist?.name || a.member?.email || '').toLowerCase();
-    const nameB = (b.member?.displayName || b.therapist?.name || b.member?.email || '').toLowerCase();
-    return nameA.localeCompare(nameB);
-  });
-}
-
-export type TeamMemberCardProps = {
+export type PersonEditorProps = {
   /** False until the member list has loaded: a therapist with a login must not read as unlinked in the meantime. */
   membersLoaded: boolean;
   person: TeamPerson;
   clinicId: string;
   isLastAdmin: boolean;
-  revoking: boolean;
-  resending: boolean;
-  onRevoke: () => void;
-  onResend: () => void;
   onSaved: () => void;
-  onDelete: () => void;
   onPhotoUpload: (file: File) => void;
-  onDeactivate: () => void;
-  assignments: TherapistShiftAssignment[];
-  templates: ShiftTemplate[];
   clinic: Clinic;
   /** Team members with no login the plan includes; null = no limit. Switching one back on is refused past it. */
   rosterLimit?: number | null;
@@ -249,48 +72,40 @@ export type TeamMemberCardProps = {
   canAddManager?: boolean;
   /** This member is the only desk login and the clinic is on billing-staff mode: warns before changing their role. */
   lastDeskWarning?: boolean;
-  /** Admins only: edit the person, resend or revoke an invite, deactivate, delete. A manager sees the card and edits hours. */
-  canAdmin?: boolean;
 };
 
-export function TeamMemberCard({
+/** What the person page can ask the editor to open. */
+export interface PersonEditorHandle {
+  openEdit: () => void;
+  openHours: () => void;
+}
+
+/**
+ * The windows that change a team member: the edit form (name, role, login, registration, hours basics, departments,
+ * photo, signature) and the working-hours sheet. It draws no card; the person page opens them through the handle.
+ */
+export const PersonEditor = forwardRef<PersonEditorHandle, PersonEditorProps>(function PersonEditor({
   person,
   membersLoaded,
   clinicId,
   isLastAdmin,
-  revoking,
-  resending,
-  onRevoke,
-  onResend,
   onSaved,
-  onDelete,
   onPhotoUpload,
-  onDeactivate,
-  assignments,
-  templates,
   clinic,
   rosterLimit = null,
   loginsLocked = false,
   loginsHint = '',
   canAddManager = false,
   lastDeskWarning = false,
-  canAdmin = true,
-}: TeamMemberCardProps) {
+}, ref) {
   const { member, therapist } = person;
   const isUnlinkedTherapist = isUnlinked(person, membersLoaded);
   const displayName = member?.displayName || therapist?.name || member?.email || 'Unknown';
   const role = member ? ((member.role as Exclude<ClinicRole, 'unknown'>) ?? 'therapist') : 'therapist';
   const { color, light } = ACCENT_VARS[ROLE_ACCENT[role] ?? 'slate'];
 
-  const scheduleDesc = therapist
-    ? describeSchedule(therapist, assignments, templates, clinic)
-    : null;
-
   const [editing, setEditing] = useState(false);
   const [showHoursFlow, setShowHoursFlow] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [linkedCount, setLinkedCount] = useState<number | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!editing) return;
@@ -303,40 +118,6 @@ export function TeamMemberCard({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [editing]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
-
-  useEffect(() => {
-    if (!menuOpen || !isUnlinkedTherapist || !therapist || typeof indexedDB === 'undefined') return;
-    let cancelled = false;
-    void countTherapistLinkedRecords(repos, clinicId, therapist.id)
-      .then((n) => {
-        if (!cancelled) setLinkedCount(n);
-      })
-      .catch(() => {
-        if (!cancelled) setLinkedCount(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [menuOpen, isUnlinkedTherapist, therapist, clinicId]);
 
   const clinicDepts = clinicDepartments(clinic);
   const showDepartments = clinicDepts.length > 1;
@@ -505,9 +286,9 @@ export function TeamMemberCard({
 
   const renderPhoto = (sizeClass: string) => (
     <label
-      className={`block shrink-0 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--paper)] ${canAdmin ? 'cursor-pointer' : ''} ${sizeClass}`}
-      title={canAdmin ? (therapist ? "Change photo" : "No photo available") : undefined}
-      onClick={(e) => { if (!therapist || !canAdmin) e.preventDefault(); }}
+      className={`block shrink-0 cursor-pointer overflow-hidden rounded-full border border-[var(--border)] bg-[var(--paper)] ${sizeClass}`}
+      title={therapist ? "Change photo" : "No photo available"}
+      onClick={(e) => { if (!therapist) e.preventDefault(); }}
     >
       {therapist?.photoPath ? (
         <img
@@ -523,7 +304,7 @@ export function TeamMemberCard({
           {therapistInitials(displayName)}
         </span>
       )}
-      {therapist && canAdmin && (
+      {therapist && (
         <input
           type="file"
           accept="image/*"
@@ -540,243 +321,26 @@ export function TeamMemberCard({
 
 
 
-  const personInactive = isTeamPersonInactive(person);
-  const pendingInvite = Boolean(!personInactive && member && member.status !== 'active');
-  const isBookable = !!therapist && role !== 'front_desk' && therapist.active !== false;
-  const showClinicalRoster = Boolean(
-    therapist && role !== 'front_desk' && !((role === 'admin' || role === 'manager') && therapist.active === false)
-  );
-  const isActiveToday = Boolean(
-    member?.lastActiveAt && toLocalDateStr(new Date(member.lastActiveAt)) === toLocalDateStr(new Date())
-  );
-  const hasMenuActions = canAdmin && (showClinicalRoster || Boolean(member) || isUnlinkedTherapist);
+  /** The form opens with every field set from the person, so a draft left from an earlier open never leaks in. */
+  function openEdit() {
+    setNameDraft(displayName);
+    setRolePicked(null);
+    setRegDraft(therapist?.registrationNo ?? '');
+    setQualDraft(therapist?.qualification ?? '');
+    setDesigDraft(therapist?.designation ?? '');
+    setPhoneDraft(therapist?.phone ?? '');
+    setJoinedDateDraft(therapist?.joinedDate ?? '');
+    setError(null);
+    setColorDraft(therapist?.color ?? '');
+    setBookableDraft(therapist ? therapist.active !== false : role !== 'front_desk');
+    setPublicBookableDraft(therapist ? therapist.publicBookable !== false : true);
+    setDeptDraft((member?.departments ?? therapist?.careLocations ?? []) as Department[]);
+    setEditing(true);
+  }
+  useImperativeHandle(ref, () => ({ openEdit, openHours: () => setShowHoursFlow(true) }));
 
   return (
-    <div className={`flex h-full flex-col gap-3 rounded-2xl border ${personInactive ? 'border-dashed border-[var(--border)] bg-[var(--paper)] opacity-80' : 'border-[var(--border)] bg-[var(--surface)] shadow-sm'} p-4 transition-all`}>
-      {/* Header section */}
-      <div className="flex items-start gap-3">
-        <div className="shrink-0">{renderPhoto('h-10 w-10')}</div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h3 className="truncate font-display text-base font-semibold text-[var(--ink)]">{displayName}</h3>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {member && <RolePill role={role} />}
-              {member && member.status !== 'active' && <OnboardingBadge member={member} />}
-              {isBookable && (
-                <span className="inline-block rounded-full bg-[var(--sky-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--sky)]">
-                  Treats patients
-                </span>
-              )}
-              {showClinicalRoster && therapist && therapist.publicBookable === false && (
-                <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]" title="Not offered on the public online-booking page">
-                  Not on online booking
-                </span>
-              )}
-              {isUnlinkedTherapist && (
-                <span className="inline-block rounded-full bg-[var(--amber-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--amber-strong)]">
-                  No login
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-start gap-1.5 mt-1.5 text-xs text-[var(--muted)]">
-            <div
-              className={`mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full ${
-                personInactive
-                  ? 'bg-[var(--muted)]'
-                  : pendingInvite
-                    ? 'bg-[var(--amber-strong)]'
-                    : 'bg-[var(--moss-strong)]'
-              }`}
-            />
-            <span className="leading-tight">
-              {personInactive
-                ? 'Inactive roster'
-                : pendingInvite
-                  ? member!.status === 'link_opened'
-                    ? 'Setting up login'
-                    : 'Invite pending'
-                  : isActiveToday
-                    ? 'Active today'
-                    : 'Active'}
-              {member?.lastSignInAt && ` · Last seen ${new Date(member.lastSignInAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="space-y-2.5 text-xs text-[var(--ink)] mt-2">
-        {member && (
-          <div className="flex items-center gap-2.5">
-            <svg className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-            </svg>
-            <span className="truncate">{member.email}</span>
-          </div>
-        )}
-
-        {showClinicalRoster && therapist && (
-          <>
-            <div className="flex items-center gap-2.5">
-              <svg className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-              </svg>
-              <span className="truncate">
-                {therapist.registrationNo ? `Reg. ${therapist.registrationNo}` : 'No registration no.'}
-              </span>
-            </div>
-
-            {scheduleDesc && (
-              <div className="flex items-center gap-2.5" title={scheduleDesc.headline}>
-                <svg className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span className="truncate">{scheduleDesc.summary}</span>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-
-      <div className="flex-1" />
-
-      {isLastAdmin && (
-        <p className="text-hint text-[var(--muted)]">Last admin — can't be revoked or demoted.</p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3 pt-3 mt-1 border-t border-[var(--border)]">
-        {canAdmin && (
-        <button
-          type="button"
-          className="text-xs font-medium text-[var(--teal)] hover:underline"
-          onClick={(e) => {
-            e.stopPropagation();
-            setNameDraft(displayName);
-            setRolePicked(null);
-            setRegDraft(therapist?.registrationNo ?? '');
-            setQualDraft(therapist?.qualification ?? '');
-            setDesigDraft(therapist?.designation ?? '');
-            setPhoneDraft(therapist?.phone ?? '');
-            setJoinedDateDraft(therapist?.joinedDate ?? '');
-            setError(null);
-            setColorDraft(therapist?.color ?? '');
-            setBookableDraft(therapist ? therapist.active !== false : role !== 'front_desk');
-            setPublicBookableDraft(therapist ? therapist.publicBookable !== false : true);
-            setDeptDraft((member?.departments ?? therapist?.careLocations ?? []) as Department[]);
-            setEditing(true);
-          }}
-        >
-          Edit
-        </button>
-        )}
-
-        {showClinicalRoster && therapist && (
-          <button
-            type="button"
-            className="text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowHoursFlow(true);
-            }}
-          >
-            Edit hours
-          </button>
-        )}
-
-        {canAdmin && member && member.status !== 'active' && (
-          <button
-            type="button"
-            disabled={resending}
-            className="text-xs font-medium text-[var(--teal)] hover:underline"
-            onClick={(e) => { e.stopPropagation(); onResend(); }}
-          >
-            {resending ? 'Sending…' : 'Resend invite'}
-          </button>
-        )}
-
-        {hasMenuActions && (
-          <div ref={menuRef} className="relative ml-auto">
-            <button
-              type="button"
-              aria-label={`More actions for ${displayName}`}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-sm font-semibold text-[var(--muted)] hover:border-[var(--border)] hover:bg-[var(--paper)] hover:text-[var(--ink)]"
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuOpen((o) => !o);
-              }}
-            >
-              ⋯
-            </button>
-            {menuOpen && (
-              <div
-                role="menu"
-                aria-label={`Actions for ${displayName}`}
-                className="absolute right-0 bottom-full z-30 mb-1.5 min-w-[200px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] py-1 shadow-lg"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {showClinicalRoster && therapist && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`flex min-h-11 w-full items-center px-3.5 text-left text-xs font-medium hover:bg-[var(--paper)] ${therapist.active !== false ? 'text-[var(--rust)]' : 'text-[var(--teal)]'}`}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onDeactivate();
-                    }}
-                  >
-                    {therapist.active !== false ? 'Deactivate' : 'Reactivate'}
-                  </button>
-                )}
-
-                {member && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`flex min-h-11 w-full items-center px-3.5 text-left text-xs font-medium hover:bg-[var(--paper)] ${isLastAdmin ? 'text-[var(--muted)] opacity-70' : 'text-[var(--rust)]'}`}
-                    disabled={revoking}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      if (isLastAdmin) {
-                        notify.error('This clinic must keep at least one admin — make someone else admin first to unlock this button.');
-                        return;
-                      }
-                      onRevoke();
-                    }}
-                  >
-                    {revoking ? 'Revoking…' : 'Revoke access'}
-                  </button>
-                )}
-
-                {isUnlinkedTherapist && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={linkedCount !== null && linkedCount > 0}
-                    className="flex min-h-11 w-full flex-col justify-center px-3.5 py-2 text-left text-xs font-medium text-[var(--rust)] hover:bg-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)] disabled:hover:bg-transparent"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onDelete();
-                    }}
-                  >
-                    <span>Delete record</span>
-                    {linkedCount !== null && linkedCount > 0 && (
-                      <span className="mt-0.5 text-[11px] font-normal text-[var(--muted)]">
-                        {linkedCount} linked record{linkedCount === 1 ? '' : 's'} — deactivate instead
-                      </span>
-                    )}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
+    <>
       {/* Modal Portal */}
       {editing && createPortal(
         <div
@@ -1071,10 +635,9 @@ export function TeamMemberCard({
           onSaved={() => onSaved()}
         />
       )}
-
-    </div>
+    </>
   );
-}
+});
 
 /** Two therapists showing in one color are hard to tell apart on the schedule: say so and fix it in one tap. */
 function ColorClashNotice({ therapists }: { therapists: Therapist[] }) {
@@ -1349,7 +912,23 @@ export function LockedInviteRow({ clinicName, tierLabel, clinicId }: { clinicNam
 }
 
 /** The team list. `canAdmin` (admins) adds members, invites, edits and removes; a manager sees the list and edits hours. */
-export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
+export function Therapists({
+  canAdmin = true,
+  canManageHr = false,
+  filter: filterProp,
+  onFilterChange,
+  person,
+}: {
+  canAdmin?: boolean;
+  /** Admins and managers with HR on: the support-staff roster is read and shown as rows. */
+  canManageHr?: boolean;
+  /** The list filter, kept in the URL so Back from a person's page returns to it. */
+  filter?: string;
+  onFilterChange?: (next: TeamFilter) => void;
+  /** Set on a person's page: show that person instead of the list. */
+  person?: { kind: PersonKind; id: string };
+} = {}) {
+  const navigate = useNavigate();
   const clinic = useClinic();
   const entitlements = useEntitlements(clinic.id);
   const rawTherapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
@@ -1382,7 +961,22 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
   }, [setupFor, rawTherapists]);
 
   // Filter states
-  const [filter, setFilter] = useState<TeamFilter>('all');
+  const [localFilter, setLocalFilter] = useState<TeamFilter>('all');
+  const filter: TeamFilter = (filterProp as TeamFilter | undefined) ?? localFilter;
+  const setFilter = onFilterChange ?? setLocalFilter;
+  const [staff, setStaff] = useState<ClinicStaff[] | null>(canManageHr ? null : []);
+  const [staffSheet, setStaffSheet] = useState<ClinicStaff | 'new' | null>(null);
+  const reloadStaff = useCallback(async () => {
+    if (!canManageHr) return;
+    try {
+      setStaff(await clinicStaffService.list(clinic.id));
+    } catch {
+      setStaff([]);
+    }
+  }, [canManageHr, clinic.id]);
+  useEffect(() => {
+    void reloadStaff();
+  }, [reloadStaff]);
 
   useEffect(() => {
     if (!showAddModal) return;
@@ -1475,10 +1069,6 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
   );
 
   const unlinkedCount = filterCounts.unlinked;
-  const groupedAll = useMemo(
-    () => (filter === 'all' ? groupTeamByRole(filteredTeam) : null),
-    [filter, filteredTeam]
-  );
 
   const atSeatCap = members !== null && seatCapReached(entitlements, members.length);
 
@@ -1517,6 +1107,7 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
     try {
       await therapistService.hardDelete(deleteTarget.id);
       setDeleteTarget(null);
+      if (person) void navigate({ to: '/team', search: { tab: 'people' }, replace: true });
     } catch (e) {
       setRosterError(toFriendlyMessage(e));
     }
@@ -1628,6 +1219,7 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
       }
 
       setMembers((prev) => prev?.filter((m) => m.userId !== userId) ?? null);
+      if (person) void navigate({ to: '/team', search: { tab: 'people' }, replace: true });
     } catch (e) {
       setMembersError(toFriendlyMessage(e));
     } finally {
@@ -1662,54 +1254,47 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
     }
   }
 
-  const renderCard = (p: TeamPerson) => {
-    const isLastAdmin =
-      p.member?.role === 'admin' &&
-      (members?.filter((x) => x.role === 'admin').length ?? 0) <= 1;
-    const therapistAssignments = (assignments ?? []).filter(
-      (a) => a.therapistId === p.therapist?.id
+  const rowsAll = useMemo(() => buildPeopleRows(teamList, staff ?? [], membersLoaded), [teamList, staff, membersLoaded]);
+  // Support staff with no login of their own count under All (active) and Inactive; they have no role or invite status.
+  const staffOnly = rowsAll.filter((r) => !r.person);
+  const countFor = (k: TeamFilter) =>
+    filterCounts[k] +
+    (k === 'all' ? staffOnly.filter((r) => r.staff?.active).length : k === 'inactive' ? staffOnly.filter((r) => r.staff?.active === false).length : 0);
+  const rows = useMemo(() => {
+    const keep = new Set(filteredTeam.map((p) => p.key));
+    return rowsAll.filter((r) =>
+      r.person ? keep.has(r.person.key) : filter === 'all' ? r.staff?.active : filter === 'inactive' ? r.staff?.active === false : false
     );
+  }, [rowsAll, filteredTeam, filter]);
 
-    return (
-      <TeamMemberCard
-        key={p.key}
-        person={p}
-        membersLoaded={membersLoaded}
-        clinicId={clinic.id}
-        isLastAdmin={isLastAdmin}
-        revoking={revokeInProgress === p.member?.userId}
-        resending={resendInProgress === p.member?.userId}
-        onRevoke={() => {
-          if (p.member) revokeMember(p.member.userId, p.member.email);
-        }}
-        onResend={() => {
-          if (p.member) void resendInvite(p.member.userId);
-        }}
-        onSaved={() => void refetchMembers()}
-        loginsLocked={Boolean(atSeatCap)}
-        loginsHint={loginsHint}
-        canAdmin={canAdmin}
-        onDelete={() => {
-          if (p.therapist) void startDeleteTherapist(p.therapist);
-        }}
-        onPhotoUpload={(file) => {
-          if (p.therapist) void uploadPhoto(p.therapist, file);
-        }}
-        onDeactivate={() => {
-          if (p.therapist) void requestToggleActive(p.therapist);
-        }}
-        assignments={therapistAssignments}
-        rosterLimit={rosterLimit}
-        templates={templates ?? []}
-        clinic={clinic}
-        canAddManager={entitlements.can('hr')}
-        lastDeskWarning={
-          clinic.invoicingAccess === 'billing_staff' &&
-          Boolean(p.member && members && isLastDeskLogin(p.member, members, rawTherapists ?? []))
-        }
-      />
-    );
+  const hoursFor = (row: PeopleRow): string => {
+    if (row.person?.therapist && row.kind === 'therapist') {
+      return describeSchedule(
+        row.person.therapist,
+        (assignments ?? []).filter((x) => x.therapistId === row.person?.therapist?.id),
+        templates ?? [],
+        clinic
+      ).summary;
+    }
+    if (row.staff) {
+      const days = Object.keys(row.staff.shiftSchedule ?? {}).length;
+      return days > 0 ? `${days} day${days === 1 ? '' : 's'} a week` : '—';
+    }
+    return '—';
   };
+  const photoFor = (row: PeopleRow): string | null =>
+    row.person?.therapist?.photoPath ? publicTherapistPhotoUrl(row.person.therapist.photoPath) : null;
+
+  const pendingInvites = (members ?? []).filter((m) => m.status !== 'active');
+  async function resendAllInvites() {
+    const ok = await askConfirm({
+      title: `Resend ${pendingInvites.length} invite${pendingInvites.length === 1 ? '' : 's'}?`,
+      message: 'Each person who has not signed in yet gets a fresh invite email.',
+      confirmLabel: 'Resend',
+    });
+    if (!ok) return;
+    for (const m of pendingInvites) await resendInvite(m.userId);
+  }
 
   const visibleFilters: { key: TeamFilter; label: string }[] = [
     { key: 'all', label: 'All' },
@@ -1738,97 +1323,8 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
       }));
   }, [members, rawTherapists]);
 
-  return (
+  const dialogs = (
     <>
-    <SectionCard
-      id="settings-card-team-therapists"
-      title="Team members"
-      action={
-        canAdmin ? (
-          <button
-            type="button"
-            className={btnPrimary}
-            onClick={() => setShowAddModal(true)}
-          >
-            + Add member
-          </button>
-        ) : undefined
-      }
-    >
-      {canAdmin && rosterOver && rosterLimit !== null && (
-        <p role="alert" className="mb-4 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]" data-testid="roster-over-limit">
-          Your plan includes {rosterLimit} team member{rosterLimit === 1 ? '' : 's'} without a login; {rosterUsed(rawTherapists ?? [])} are active. Choose who stays active
-          {nextForRoster ? `, or upgrade to ${PLAN_TIER_LABELS[nextForRoster]} (${TIER_LIMITS[nextForRoster].rosterWithoutLogin})` : ''}. Visits and existing staff keep working.
-        </p>
-      )}
-      {canAdmin && showLockedInvite(entitlements) && (
-        <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
-      )}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
-        <div className="flex flex-wrap gap-2">
-          {visibleFilters.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-              className={filterChip(filter === key)}
-            >
-              {label}
-              <span className={`ml-1.5 font-num text-caption ${key === 'unlinked' ? 'rounded-full bg-[var(--rust)] px-1.5 py-0.5 text-white' : 'opacity-75'}`}>
-                {key === 'unlinked' ? filterCounts[key] : `(${filterCounts[key]})`}
-              </span>
-            </button>
-          ))}
-        </div>
-        <p className="text-xs text-[var(--muted)]">
-          {filteredTeam.length} member{filteredTeam.length === 1 ? '' : 's'}
-        </p>
-      </div>
-
-      {/* Held until the member list and the plan have both loaded, so the message can't change a moment later. */}
-      {canAdmin && unlinkedCount > 0 && members !== null && !entitlements.loading && (
-        <div className="mb-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--ink)]" data-testid="unlinked-banner">
-          {atSeatCap ? (
-            <>
-              {unlinkedCount} therapist{unlinkedCount === 1 ? ' is' : 's are'} on the schedule without a login. Your plan&apos;s logins are all in use
-              {loginsHint ? `; ${loginsHint}` : ''}, so they can&apos;t be invited yet.
-            </>
-          ) : (
-            <>
-              {unlinkedCount} therapist{unlinkedCount === 1 ? '' : 's'} not linked to a login. Open them below and add their email to invite them, so their Workspace isn’t empty.
-            </>
-          )}
-        </div>
-      )}
-
-      {canAdmin && <ColorClashNotice therapists={rawTherapists ?? []} />}
-
-      {groupedAll ? (
-        <div className="space-y-6 mb-4">
-          {groupedAll.map((group) => (
-            <div key={group.key}>
-              <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-                {group.label} <span className="font-num font-normal">({group.people.length})</span>
-              </h3>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 items-start">
-                {group.people.map(renderCard)}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 mb-4 items-start">
-          {filteredTeam.map(renderCard)}
-        </div>
-      )}
-
-      {filteredTeam.length === 0 && (
-        <p className="mb-4 text-sm text-[var(--muted)]">No team members found for this filter.</p>
-      )}
-
-      <ErrorNote message={membersError || rosterError} />
-
       {showAddModal && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/40 p-4 backdrop-blur-sm"
@@ -1950,8 +1446,166 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
           onCancel={() => setRevokeTarget(null)}
         />
       )}
-    </SectionCard>
-    <SupportStaffSection linkableMembers={linkableSupportMembers} />
     </>
+  );
+
+  const staffSheetEl = staffSheet !== null && (
+    <StaffEditSheet
+      editing={staffSheet}
+      linkableMembers={linkableSupportMembers}
+      onClose={() => setStaffSheet(null)}
+      onSaved={({ removed }) => {
+        setStaffSheet(null);
+        void reloadStaff();
+        if (removed && person) void navigate({ to: '/team', search: { tab: 'people' }, replace: true });
+      }}
+    />
+  );
+
+  // A person's page: the same data and handlers as the list, one person at a time.
+  if (person) {
+    if (!membersLoaded || rawTherapists === undefined || staff === null) {
+      return <p className="text-sm text-[var(--muted)]">Loading…</p>;
+    }
+    const row = findRow(rowsAll, person.kind, person.id);
+    if (!row) {
+      return (
+        <div className="space-y-2" data-testid="person-not-found">
+          <p className="text-sm text-[var(--ink)]">We couldn&apos;t find that person.</p>
+          <Link to="/team" search={{ tab: 'people' }} className="text-sm font-medium text-[var(--teal)] hover:underline">
+            ‹ Back to People
+          </Link>
+        </div>
+      );
+    }
+    if (row.kind !== person.kind) return <Navigate {...personTarget(row)} search={{ filter: filterProp }} replace />;
+    const rowTherapist = row.person?.therapist ?? null;
+    const rowMember = row.person?.member ?? null;
+    const lastAdmin = rowMember?.role === 'admin' && (members?.filter((x) => x.role === 'admin').length ?? 0) <= 1;
+    return (
+      <>
+        <PersonView
+          row={row}
+          filter={filterProp}
+          canAdmin={canAdmin}
+          isLastAdmin={Boolean(lastAdmin)}
+          membersLoaded={membersLoaded}
+          templates={templates ?? []}
+          assignments={assignments ?? []}
+          editorProps={{
+            clinicId: clinic.id,
+            clinic,
+            onSaved: () => void refetchMembers(),
+            onPhotoUpload: (file) => {
+              if (rowTherapist) void uploadPhoto(rowTherapist, file);
+            },
+            rosterLimit,
+            loginsLocked: Boolean(atSeatCap),
+            loginsHint,
+            canAddManager: entitlements.can('hr'),
+            lastDeskWarning:
+              clinic.invoicingAccess === 'billing_staff' &&
+              Boolean(rowMember && members && isLastDeskLogin(rowMember, members, rawTherapists ?? [])),
+          }}
+          actions={{
+            onRevoke: () => rowMember && revokeMember(rowMember.userId, rowMember.email),
+            onResend: () => rowMember && void resendInvite(rowMember.userId),
+            onDeactivateTherapist: () => rowTherapist && void requestToggleActive(rowTherapist),
+            onDeleteTherapist: () => rowTherapist && void startDeleteTherapist(rowTherapist),
+            revoking: revokeInProgress === rowMember?.userId,
+            resending: resendInProgress === rowMember?.userId,
+            onEditStaff: (st) => setStaffSheet(st),
+            onStaffChanged: () => void reloadStaff(),
+          }}
+        />
+        <ErrorNote message={membersError || rosterError} />
+        {dialogs}
+        {staffSheetEl}
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-3" data-testid="team-people">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {canManageHr && (
+          <button type="button" className={btnSecondary} onClick={() => setStaffSheet('new')}>
+            + Add support staff
+          </button>
+        )}
+        {canAdmin && (
+          <button type="button" className={btnPrimary} onClick={() => setShowAddModal(true)}>
+            + Add member
+          </button>
+        )}
+      </div>
+
+      {canAdmin && rosterOver && rosterLimit !== null && (
+        <p role="alert" className="mb-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]" data-testid="roster-over-limit">
+          Your plan includes {rosterLimit} team member{rosterLimit === 1 ? '' : 's'} without a login; {rosterUsed(rawTherapists ?? [])} are active. Choose who stays active
+          {nextForRoster ? `, or upgrade to ${PLAN_TIER_LABELS[nextForRoster]} (${TIER_LIMITS[nextForRoster].rosterWithoutLogin})` : ''}. Visits and existing staff keep working.
+        </p>
+      )}
+      {canAdmin && showLockedInvite(entitlements) && (
+        <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
+      )}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {visibleFilters.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+              className={filterChip(filter === key)}
+            >
+              {label}
+              <span className={`ml-1.5 font-num text-caption ${key === 'unlinked' ? 'rounded-full bg-[var(--rust)] px-1.5 py-0.5 text-white' : 'opacity-75'}`}>
+                {key === 'unlinked' ? filterCounts[key] : `(${countFor(key)})`}
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-[var(--muted)]">
+          {rows.length} {rows.length === 1 ? 'person' : 'people'}
+        </p>
+      </div>
+
+      {/* Held until the member list and the plan have both loaded, so the message can't change a moment later. */}
+      {canAdmin && unlinkedCount > 0 && members !== null && !entitlements.loading && (
+        <div className="mb-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--ink)]" data-testid="unlinked-banner">
+          {atSeatCap ? (
+            <>
+              {unlinkedCount} therapist{unlinkedCount === 1 ? ' is' : 's are'} on the schedule without a login. Your plan&apos;s logins are all in use
+              {loginsHint ? `; ${loginsHint}` : ''}, so they can&apos;t be invited yet.
+            </>
+          ) : (
+            <>
+              {unlinkedCount} therapist{unlinkedCount === 1 ? '' : 's'} not linked to a login. Open them below and add their email to invite them, so their Workspace isn’t empty.
+            </>
+          )}
+        </div>
+      )}
+
+      {canAdmin && <ColorClashNotice therapists={rawTherapists ?? []} />}
+
+      {canAdmin && pendingInvites.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]" data-testid="pending-invites">
+          {pendingInvites.length} invite{pendingInvites.length === 1 ? '' : 's'} not accepted yet.
+          <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => void resendAllInvites()}>
+            Resend all
+          </button>
+        </p>
+      )}
+
+      {rows.length > 0 && <PeopleTable rows={rows} filter={filter} hoursFor={hoursFor} photoFor={photoFor} />}
+
+      {rows.length === 0 && <p className="text-sm text-[var(--muted)]">No team members found for this filter.</p>}
+
+      <ErrorNote message={membersError || rosterError} />
+
+      {dialogs}
+      {staffSheetEl}
+    </div>
   );
 }

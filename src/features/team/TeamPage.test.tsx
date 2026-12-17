@@ -55,7 +55,7 @@ describe('TeamPage', () => {
   it('shows Today first with who is away and how many leave requests wait', async () => {
     list.mockResolvedValue([approved({}), approved({ id: 'h', therapistId: 't2', dayList: [{ date: '2026-12-17', part: 'am' }] }), approved({ id: 'p', status: 'pending' })]);
     render(<TeamPage onTabChange={() => {}} />);
-    expect(await screen.findByText('Away today: Asha, Ben (morning)')).toBeTruthy();
+    expect(await screen.findByText((_, el) => el?.tagName === 'LI' && el.textContent === 'Away today: Asha, Ben (morning)')).toBeTruthy();
     expect(screen.getByRole('button', { name: /1 leave request is waiting for you/ })).toBeTruthy();
   });
 

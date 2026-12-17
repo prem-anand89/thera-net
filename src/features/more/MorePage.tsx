@@ -6,6 +6,7 @@ import { IconHep, IconPatients, IconReports, IconSettings, IconTeam } from '@/co
 import { IconChevronRight } from '@/components/StatIcons';
 import { Pill } from '@/components/ui';
 import { useHepPainDot } from '@/features/hep/hepSignals';
+import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
 
 /**
  * Phone-only hub for the pages the bottom bar has no room for (Workspace,
@@ -19,6 +20,8 @@ export function MorePage() {
   const showReports = isAdmin || role === 'front_desk' || role === 'manager';
   const canSeeHepRow = role === 'admin' || role === 'therapist' || (role === 'manager' && canViewClinicalNotes);
   const hepPainDot = useHepPainDot(clinic.id, canUseExercises);
+  // The same count as the header's Team item: leave requests waiting (never shift requests).
+  const { pending: teamPending } = useTeamLeaveNav(clinic, role);
 
   return (
     <div className="space-y-4">
@@ -28,7 +31,7 @@ export function MorePage() {
         {showReports && <MoreItem to="/insights" label="Numbers" icon={<IconReports />} />}
         {canUseExercises && <MoreItem to="/hep" label="HEP" icon={<IconHep />} dot={hepPainDot} />}
         {canSeeHepRow && !canUseExercises && <MoreComingSoonItem label="HEP" icon={<IconHep />} />}
-        {(canManageHr || isAdmin) && <MoreItem to="/team" label="Team" icon={<IconTeam />} />}
+        {(canManageHr || isAdmin) && <MoreItem to="/team" label="Team" icon={<IconTeam />} count={teamPending} />}
         {canEditSettings && <MoreItem to="/settings" label="Settings" icon={<IconSettings />} />}
       </ul>
     </div>
@@ -47,7 +50,7 @@ function MoreComingSoonItem({ label, icon }: { label: string; icon: ReactNode })
   );
 }
 
-function MoreItem({ to, label, icon, dot = false }: { to: '/insights' | '/settings' | '/patients' | '/hep' | '/team'; label: string; icon: ReactNode; dot?: boolean }) {
+function MoreItem({ to, label, icon, dot = false, count = 0 }: { to: '/insights' | '/settings' | '/patients' | '/hep' | '/team'; label: string; icon: ReactNode; dot?: boolean; count?: number }) {
   return (
     <li>
       <Link
@@ -62,6 +65,12 @@ function MoreItem({ to, label, icon, dot = false }: { to: '/insights' | '/settin
           <>
             <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-[var(--rust)]" />
             <span className="sr-only">, pain report waiting</span>
+          </>
+        )}
+        {count > 0 && (
+          <>
+            <span aria-hidden="true" className="font-num min-w-[1.25rem] rounded-full bg-[var(--rust)] px-1.5 text-center text-caption font-semibold text-white">{count}</span>
+            <span className="sr-only">, {count} waiting</span>
           </>
         )}
         <IconChevronRight className="h-4 w-4 text-[var(--muted)]" />

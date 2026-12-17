@@ -5,12 +5,13 @@ import type { LeaveRequest } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
 import { ErrorNote } from '@/components/ui';
+import { PersonLink } from './people/PersonLink';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 
-/** "Dheeraj" or "Dheeraj (morning)" for a half day. */
-function awayLabel(name: string, part: 'full' | 'am' | 'pm'): string {
-  return part === 'am' ? `${name} (morning)` : part === 'pm' ? `${name} (afternoon)` : name;
+/** " (morning)" or " (afternoon)" after the name of someone away for half a day; nothing for a full day. */
+function partSuffix(part: 'full' | 'am' | 'pm'): string {
+  return part === 'am' ? ' (morning)' : part === 'pm' ? ' (afternoon)' : '';
 }
 
 /**
@@ -58,7 +59,7 @@ export function TodayTab({ onOpenLeave }: { onOpenLeave: () => void }) {
 
   const away = (rows ?? [])
     .filter((r) => r.status === 'approved')
-    .flatMap((r) => r.dayList.filter((d) => d.date === today).map((d) => awayLabel(names(r), d.part)));
+    .flatMap((r) => r.dayList.filter((d) => d.date === today).map((d) => ({ req: r, part: d.part })));
   const waiting = (rows ?? []).filter((r) => r.status === 'pending').length;
 
   return (
@@ -68,7 +69,22 @@ export function TodayTab({ onOpenLeave }: { onOpenLeave: () => void }) {
         <p className="text-sm text-[var(--muted)]">Loading…</p>
       ) : (
         <ul className="space-y-2 text-sm text-[var(--ink)]">
-          <li>{away.length === 0 ? 'Nobody is away today.' : `Away today: ${away.join(', ')}`}</li>
+          <li>
+            {away.length === 0
+              ? 'Nobody is away today.'
+              : (
+                <>
+                  Away today:{' '}
+                  {away.map(({ req, part }, i) => (
+                    <span key={`${req.id}-${i}`}>
+                      {i > 0 && ', '}
+                      <PersonLink therapistId={req.therapistId} staffId={req.staffId}>{names(req)}</PersonLink>
+                      {partSuffix(part)}
+                    </span>
+                  ))}
+                </>
+              )}
+          </li>
           <li>
             {waiting === 0 ? (
               'No leave requests are waiting.'
