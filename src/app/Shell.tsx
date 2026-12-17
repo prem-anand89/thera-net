@@ -163,6 +163,10 @@ export function Shell() {
   );
   const teamLeave = useTeamLeaveNav(clinic ?? undefined, role);
   const nav = useMemo(() => filterNavItems(role, Boolean(myTherapistId), teamLeave.show || role === 'admin'), [role, myTherapistId, teamLeave.show]);
+  // The bell and the sync badge share a fixed-width slot below desktop (the badge overlays the bell when it has
+  // something to say); a role with no bell needs no reserved slot, so no blank space is left in the header.
+  const hasBell =
+    role === 'admin' || role === 'front_desk' || role === 'manager' || (role === 'therapist' && Boolean(myTherapistId));
   const hepAvailable = hepAvailableForClinic(clinic);
   const hepPainDot = useHepPainDot(
     clinic?.id,
@@ -457,7 +461,7 @@ export function Shell() {
                   {/* Phones and tablets: the bell and the sync badge share one fixed-width slot. While the badge has a
                       message it overlays the bell (which goes invisible but keeps its space), so the account avatar
                       never moves; desktop has room for the badge to grow in-flow instead. */}
-                  <div className="relative flex shrink-0 items-center justify-end max-desktop:w-[5.5rem]">
+                  <div className={`relative flex shrink-0 items-center justify-end ${hasBell ? 'max-desktop:w-[5.5rem]' : ''}`}>
                     <span className="flex items-center max-desktop:group-has-[[data-sync-expanded=true]]/hdr:invisible">
                       {(role === 'admin' || role === 'front_desk' || role === 'manager') && (
                         <NotificationBell

@@ -28,6 +28,19 @@ describe('SyncBadge truthfulness', () => {
     expect(screen.getByRole('button', { name: 'Sync: Synced' })).toBeInTheDocument();
   });
 
+  it('stays a dot (does not widen) while syncing or with changes pending, so the header never moves', () => {
+    act(() => syncStatus.set({ syncing: true, pending: 3 }));
+    render(<SyncBadge />);
+    const btn = screen.getByRole('button', { name: 'Sync: Syncing…' });
+    expect(btn).toHaveAttribute('data-sync-expanded', 'false');
+  });
+
+  it('widens with text when offline or after a failure', () => {
+    act(() => syncStatus.set({ online: false }));
+    render(<SyncBadge />);
+    expect(screen.getByRole('button', { name: 'Sync: Offline' })).toHaveAttribute('data-sync-expanded', 'true');
+  });
+
   it('does not say Synced when the last sync is over 30 minutes old', () => {
     act(() => syncStatus.set({ lastSuccessAt: Date.now() - 45 * 60_000 }));
     render(<SyncBadge />);

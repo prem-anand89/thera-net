@@ -112,20 +112,12 @@ export function SyncBadge() {
                 ? 'Not synced recently'
                 : 'Synced';
 
-  // "Quiet" = the boring, common case (online, nothing queued, nothing
-  // failed) — the one state where collapsing to just the dot costs
-  // nothing, since there's genuinely nothing to say. Anything else
-  // (offline, syncing, pending, failed) is the badge's whole reason to
-  // exist, so it stays expanded everywhere, phone included, rather than
-  // making someone tap a dot to discover their changes aren't syncing.
-  const quiet =
-    status.online &&
-    !status.syncing &&
-    failed.length === 0 &&
-    pending === 0 &&
-    !status.error &&
-    !stale;
-  // Whenever the badge has something to say (including a routine "Syncing…") it widens. Below desktop: it overlays
+  // "Quiet" = nothing is wrong: online, nothing failed, no error, not stale. That includes the routine "Syncing…" and
+  // "N pending" moments, which come and go every few seconds - the pulsing dot (and the tap-open panel) says it, and
+  // the badge does not change width, so nothing in the header moves. Text only appears when something needs a look:
+  // offline, a failed sync, an error, or not synced recently.
+  const quiet = status.online && failed.length === 0 && !status.error && !stale;
+  // When something needs a look the badge widens. Below desktop: it overlays
   // the bell slot (see `data-sync-expanded` in Shell) so the account avatar stays put; desktop grows in the row.
   const expanded = !quiet;
 
