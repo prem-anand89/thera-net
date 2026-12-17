@@ -424,8 +424,10 @@ export function Shell() {
                    (tab: to desktop:) only the active item, the rest are
                    icons with tooltips + aria-labels (all five labels plus
                    the clinic pill don't fit 744–999px); icons only below.
-                3. SyncBadge is just a dot while there's nothing to say, and
-                   expands with text at every width when there is.
+                3. SyncBadge is just a dot while there's nothing to say. When
+                   it has a message it shows text at every width, but below
+                   desktop: it overlays the bell slot so the account avatar
+                   does not shift; from desktop: it can grow in the row.
                 4. The account trigger's name shows from desktop: only; the
                    dropdown repeats it anyway. */}
             <div className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 desktop:px-6">
@@ -452,11 +454,11 @@ export function Shell() {
                 />
                 <DepartmentSwitch />
                 <div className="flex shrink-0 items-center gap-1 tab:gap-2">
-                  {/* Phones: the bell and the sync badge share one fixed-width slot. While the badge has a message it
-                      overlays the bell (which goes invisible but keeps its space), so the clinic, department and
-                      account items never move. */}
-                  <div className="relative flex shrink-0 items-center justify-end max-sm:w-[5.5rem]">
-                    <span className="flex items-center max-sm:group-has-[[data-sync-expanded=true]]/hdr:invisible">
+                  {/* Phones and tablets: the bell and the sync badge share one fixed-width slot. While the badge has a
+                      message it overlays the bell (which goes invisible but keeps its space), so the account avatar
+                      never moves; desktop has room for the badge to grow in-flow instead. */}
+                  <div className="relative flex shrink-0 items-center justify-end max-desktop:w-[5.5rem]">
+                    <span className="flex items-center max-desktop:group-has-[[data-sync-expanded=true]]/hdr:invisible">
                       {(role === 'admin' || role === 'front_desk' || role === 'manager') && (
                         <NotificationBell
                           clinicId={clinic.id}

@@ -4561,7 +4561,10 @@ A top-level page doesn't repeat its name as a big heading when a visible nav ite
      every iPad-portrait width. The moment there's something to report
      (offline, syncing, pending, failed) it expands at every width, phone
      included — a state a person is actively waiting to resolve shouldn't
-     need a tap on a bare dot to read. `SyncStatusBanners` separately
+     need a tap on a bare dot to read. Below `desktop:` an expanded badge
+     is absolutely positioned over the fixed bell/sync slot so the account
+     avatar does not shift; from `desktop:` it grows in the row instead.
+     `SyncStatusBanners` separately
      covers offline/failure states with a full-width banner regardless of
      breakpoint or badge state.
   4. The account trigger's display name is `desktop:`-only (was `sm:`) —
