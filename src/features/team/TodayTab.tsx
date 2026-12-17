@@ -64,7 +64,7 @@ export function TodayTab({ onOpenLeave }: { onOpenLeave: () => void }) {
   return (
     <section aria-label="Today" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
       {error && <ErrorNote message={error} />}
-      {rows === undefined ? (
+      {rows === undefined || people === undefined ? (
         <p className="text-sm text-[var(--muted)]">Loading…</p>
       ) : (
         <ul className="space-y-2 text-sm text-[var(--ink)]">
