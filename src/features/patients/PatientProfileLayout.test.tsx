@@ -236,7 +236,7 @@ describe('Patient profile header card', () => {
     expect(h.queryByText(/^Advance /)).toBeNull();
   });
 
-  it('renders Call, WhatsApp, Edit icons, Book, + Advance, note button and New visit in clinical order', () => {
+  it('renders Call, WhatsApp, Edit icons, Book, + Advance, note button and Log visit in clinical order', () => {
     render(<PatientProfilePage />);
     const h = within(header());
     expect(h.getByRole('link', { name: 'Call Kavita Sharma' })).toHaveAttribute('href', 'tel:9876543210');
@@ -245,7 +245,7 @@ describe('Patient profile header card', () => {
     expect(h.getByRole('button', { name: 'Book' })).toBeInTheDocument();
     expect(h.getByRole('button', { name: '+ Advance' })).toBeInTheDocument();
     const newAssessment = h.getByRole('link', { name: 'New assessment' });
-    const newVisit = h.getByRole('link', { name: 'New visit' });
+    const newVisit = h.getByRole('link', { name: 'Log visit' });
     expect(newAssessment).toHaveAttribute('href', '/patients/$patientId/notes/new');
     expect(newVisit).toHaveAttribute('href', '/visits/new');
     expect(newAssessment.compareDocumentPosition(newVisit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -331,7 +331,7 @@ describe('Patient profile header card', () => {
     unmount();
   });
 
-  it('for front desk, hides the note button and puts New visit (outlined) before Book appointment (solid)', () => {
+  it('for front desk, hides the note button and puts Log visit (outlined) before Book appointment (solid)', () => {
     perms.canViewClinicalNotes = false;
     perms.isAdmin = false;
     scopeState.isAdmin = false;
@@ -340,9 +340,9 @@ describe('Patient profile header card', () => {
     const h = within(header());
     expect(h.queryByRole('link', { name: /New assessment|Continue draft|Re-assessment|Start re-assessment/ })).toBeNull();
     const actions = h.getByTestId('patient-header-actions');
-    const newVisit = within(actions).getByRole('link', { name: 'New visit' });
+    const newVisit = within(actions).getByRole('link', { name: 'Log visit' });
     const bookAppt = within(actions).getByRole('button', { name: 'Book appointment' });
-    // New visit precedes Book appointment, and Book appointment is the solid primary button.
+    // Log visit precedes Book appointment, and Book appointment is the solid primary button.
     expect(newVisit.compareDocumentPosition(bookAppt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bookAppt.className).toContain('bg-[var(--teal)]');
     expect(newVisit.className).not.toContain('bg-[var(--teal)]');
@@ -719,10 +719,10 @@ describe('Review fixes: collect, paging, clinic time, ward, notes, header', () =
     expect(within(screen.getByTestId('status-col-stay')).getByRole('button', { name: 'Admit to ward' })).toBeInTheDocument();
   });
 
-  it('keeps the header action groups in reading order (note/New visit first, then Book/icons) at every width', () => {
+  it('keeps the header action groups in reading order (note/Log visit first, then Book/icons) at every width', () => {
     render(<PatientProfilePage />);
     const actions = screen.getByTestId('patient-header-actions');
-    const newVisit = within(actions).getByRole('link', { name: 'New visit' });
+    const newVisit = within(actions).getByRole('link', { name: 'Log visit' });
     const edit = within(actions).getByRole('button', { name: 'Edit patient' });
     expect(newVisit.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(actions.innerHTML).not.toMatch(/(^|[\s"])(tab:|desktop:)?order-[12]/);

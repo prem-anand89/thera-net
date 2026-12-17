@@ -35,7 +35,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/my-leave', 'My leave'],
   ['/settings', 'Settings'],
   ['/setup', 'Setup'],
-  ['/visits/new', 'New visit'],
+  ['/visits/new', 'Log visit'],
   ['/more', 'More'],
 ];
 

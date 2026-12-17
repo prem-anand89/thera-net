@@ -157,7 +157,7 @@ export function Shell() {
   // aggregates stay off-limits to a plain therapist (decision 3), hidden
   // during 'unknown' role resolution too, not just for a confirmed
   // therapist, so the item never flashes visible before role settles.
-  // The phone bar's + (New visit) returns to the page it was tapped on.
+  // The phone bar's + (Log visit) returns to the page it was tapped on.
   const newVisitFrom = (['/workspace', '/schedule', '/ledger', '/patients'] as const).find((p) =>
     pathname.startsWith(p)
   );
@@ -529,13 +529,13 @@ export function Shell() {
               <Link
                 to="/visits/new"
                 search={newVisitFrom ? { from: newVisitFrom } : {}}
-                aria-label="New visit"
+                aria-label="Log visit"
                 className="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center py-1"
               >
                 <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--teal)] text-lg font-medium text-white">
                   +
                 </span>
-                <span className="sr-only">New visit</span>
+                <span className="sr-only">Log visit</span>
               </Link>
               <PhoneTab
                 to="/ledger"

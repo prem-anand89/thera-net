@@ -42,7 +42,7 @@ export function StartVisitSheet({
   appointment?: Appointment | null;
   /** Pre-select an existing patient (e.g. from New Visit). */
   initialPatientId?: UUID;
-  /** Where "Log visit now" → Done should return to (see New visit's `from`). */
+  /** Where "Log visit now" → Done should return to (see Log visit's `from`). */
   returnTo?: NewVisitBackTarget;
 }) {
   const clinic = useClinic();

@@ -6,7 +6,7 @@ export interface LoggedTodayVisit {
 }
 
 /**
- * Shown on New visit when the chosen patient already has a visit logged on the date being entered. Names who logged
+ * Shown on Log visit when the chosen patient already has a visit logged on the date being entered. Names who logged
  * it but never a time (a visit's created-at is when it synced, not when it happened). Open that visit goes to the
  * existing visit (add treatments, change the bill); the other button says the second visit is intended.
  */

@@ -45,8 +45,8 @@ test.describe('authenticated flow', () => {
     const patientName = `E2E Patient ${Date.now()}`;
 
     // Pull catalog while still online so therapist/service selects are populated.
-    await page.getByRole('link', { name: '+ New visit' }).click();
-    await expect(page.getByRole('heading', { name: 'New visit' })).toBeVisible();
+    await page.getByRole('link', { name: '+ Log visit' }).click();
+    await expect(page.getByRole('heading', { name: 'Log visit' })).toBeVisible();
     await page.getByLabel('Therapist *').click();
     await expect(page.getByRole('option', { name: 'Therapist One' })).toBeVisible({ timeout: 30_000 });
     await page.getByLabel('Service *').click();
