@@ -65,11 +65,12 @@ export interface PersonPageEnv {
 const DOT = { ok: 'bg-[var(--moss-strong)]', wait: 'bg-[var(--amber-strong)]', off: 'bg-[var(--muted)]', away: 'bg-[var(--amber-strong)]' } as const;
 const TONE_TEXT = { ok: 'text-[var(--moss-strong)]', wait: 'text-[var(--amber-strong)]', off: 'text-[var(--muted)]', away: 'text-[var(--amber-strong)]' } as const;
 
-function Stat({ value, label, dashed, tone }: { value: ReactNode; label: string; dashed?: boolean; tone?: string }) {
+/** One figure in the stat strip: the number small enough to sit beside its label, never a card of its own. */
+function Stat({ value, label, tone }: { value: ReactNode; label: string; tone?: string }) {
   return (
-    <div className={`rounded-2xl border p-4 ${dashed ? 'border-dashed border-[var(--border)] bg-[var(--paper)]' : 'border-[var(--border)] bg-[var(--surface)]'}`}>
-      <div className={`font-display text-2xl font-semibold ${tone ?? 'text-[var(--ink)]'}`}>{value}</div>
-      <div className="mt-0.5 text-sm text-[var(--muted)]">{label}</div>
+    <div className="min-w-0 flex-1 px-4 py-3">
+      <div className={`font-display text-xl font-semibold leading-tight ${tone ?? 'text-[var(--ink)]'}`}>{value}</div>
+      <div className="mt-0.5 text-xs text-[var(--muted)]">{label}</div>
     </div>
   );
 }
@@ -417,7 +418,7 @@ export function PersonView({
 
       {/* Stat strip */}
       {(therapist || staff) && leavePerson && (
-        <div className="grid grid-cols-2 gap-3 desktop:grid-cols-4">
+        <div className="flex divide-x divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
           <Stat value={hoursLabel(weekMinutes)} label="on the schedule this week" />
           {showLeave && <Stat value={`${leaveDaysThisYear} ${leaveDaysThisYear === 1 ? 'day' : 'days'}`} label="leave taken this year" />}
           {showLeave && (
@@ -496,17 +497,23 @@ export function PersonView({
               }
             >
               {editorProps.usedByStaff && editorProps.usedByStaff.length > 0 ? (
-                <ul className="space-y-1 text-sm text-[var(--ink)]">
+                <ul className="divide-y divide-[var(--border)]">
                   {editorProps.usedByStaff.map((p) => (
-                    <li key={p.id}>
-                      <PersonLink staffId={p.id}>{p.name}</PersonLink>
+                    <li key={p.id} className="flex items-center gap-3 py-2">
+                      <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--teal-light)] text-xs font-semibold text-[var(--teal)]">
+                        {therapistInitials(p.name)}
+                      </span>
+                      <span className="text-sm font-semibold text-[var(--ink)]">
+                        <PersonLink staffId={p.id}>{p.name}</PersonLink>
+                      </span>
+                      <span className="text-xs text-[var(--muted)]">Front desk</span>
                     </li>
                   ))}
                 </ul>
               ) : (
                 <p className="text-sm text-[var(--ink)]">Nobody is listed yet.</p>
               )}
-              <p className="mt-3 text-xs text-[var(--muted)]">
+              <p className="mt-3 rounded-xl bg-[var(--paper)] px-3 py-2.5 text-xs leading-relaxed text-[var(--muted)]">
                 This sign-in is the front desk itself, not a person. Each person at the desk has their own record under Staff, with their own hours, leave and pay.
               </p>
             </Card>

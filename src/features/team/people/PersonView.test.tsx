@@ -62,7 +62,7 @@ const rowOf = (over: Partial<PeopleRow>): PeopleRow => ({
   person: { key: 'u1', member, therapist }, staff: null, section: 'therapists', ...over,
 });
 
-const actions: PersonActions = { onRevoke: vi.fn(), onResend: vi.fn(), onDeactivateTherapist: vi.fn(), onDeleteTherapist: vi.fn(), revoking: false, resending: false, onEditStaff: vi.fn(), onStaffChanged: vi.fn() };
+const actions: PersonActions = { onAddDeskPerson: vi.fn(), onRevoke: vi.fn(), onResend: vi.fn(), onDeactivateTherapist: vi.fn(), onDeleteTherapist: vi.fn(), revoking: false, resending: false, onEditStaff: vi.fn(), onStaffChanged: vi.fn() };
 const editorProps = { clinicId: 'c1', clinic, onSaved: vi.fn(), onPhotoUpload: vi.fn() };
 
 const view = (row: PeopleRow, canAdmin: boolean) =>
@@ -82,7 +82,8 @@ describe('PersonView — shared desk login', () => {
   const deskRow = () => rowOf({ kind: 'login', id: 'u9', name: 'Front desk', roleLabel: 'Front desk', section: 'shared', person: { key: 'u9', member: { ...member, userId: 'u9', role: 'front_desk', status: 'active' as never, sharedDesk: true }, therapist: null }, status: 'Active', statusDetail: 'Active', tone: 'ok' });
   it('says who uses it, and shows no hours, leave or pay', () => {
     render(<PersonView row={deskRow()} canAdmin isLastAdmin={false} membersLoaded editorProps={{ ...editorProps, usedBy: ['Priya K', 'Ravi'], usedByStaff: [{ id: 's7', name: 'Priya K' }, { id: 's8', name: 'Ravi' }] }} actions={actions} templates={[]} assignments={[]} />);
-    expect(screen.getByRole('region', { name: 'Used by' })).toHaveTextContent('Priya KRavi');
+    expect(screen.getByRole('region', { name: 'Used by' })).toHaveTextContent(/Priya K.*Ravi/);
+    expect(screen.getByRole('button', { name: '+ Add desk person' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Priya K' })).toBeInTheDocument();
     expect(screen.getByText('Shared desk login', { selector: 'span' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
