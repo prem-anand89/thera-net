@@ -78,12 +78,13 @@ describe('Places you see patients', () => {
     const inpatientSwitch = sw('Inpatient');
     expect(inpatientSwitch).toBeDisabled();
     expect(inpatientSwitch).not.toBeChecked();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(2);
+    // Only Inpatient is still a beta; Home visit is open to every clinic.
+    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
     fireEvent.click(inpatientSwitch);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
-  it('disables the Home toggle with Coming soon for other clinics, but a clinic that already has it can turn it off', () => {
+  it('the Home toggle is available to every clinic, on or off', () => {
     clinicRef.current = { id: 'c3', name: 'BM Physio', careLocations: ['clinic', 'home'] };
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);
     expect(sw('Home visit')).toBeChecked();
@@ -91,7 +92,15 @@ describe('Places you see patients', () => {
     cleanup();
     clinicRef.current = { id: 'c4', name: 'Apex Physio' };
     render(<CareLocationsSection onDirtyChange={vi.fn()} />);
-    expect(sw('Home visit')).toBeDisabled();
+    expect(sw('Home visit')).toBeEnabled();
     expect(sw('Home visit')).not.toBeChecked();
+  });
+
+  it('turning Home visit on for a clinic that was never on the old test list saves Clinic and Home', async () => {
+    clinicRef.current = { id: 'c4', name: 'Apex Physio' };
+    render(<CareLocationsSection onDirtyChange={vi.fn()} />);
+    fireEvent.click(sw('Home visit'));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0][0].careLocations).toEqual(['clinic', 'home']);
   });
 });

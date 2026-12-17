@@ -87,8 +87,8 @@ describe('CreateClinicForm screen 1', () => {
     expect(screen.getByLabelText('Your name')).toBeInTheDocument();
     expect(screen.getByLabelText('I treat patients myself')).toBeChecked();
     expect(screen.getByLabelText('At a clinic or hospital')).toBeChecked();
-    expect(screen.getByLabelText('Home visits (coming soon)')).not.toBeChecked();
-    expect(screen.getByLabelText('Home visits (coming soon)')).toBeDisabled();
+    expect(screen.getByLabelText('Home visits')).not.toBeChecked();
+    expect(screen.getByLabelText('Home visits')).toBeEnabled();
     expect(screen.queryByLabelText(/address/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
@@ -369,11 +369,10 @@ describe('CreateClinicForm submit', () => {
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
   });
 
-  it('Home visits is switched off for any other clinic name, even if ticked first', async () => {
+  it('Home visits can be ticked for any clinic name and is sent with Clinic', async () => {
     render(<CreateClinicForm onSuccess={vi.fn()} />);
-    fireEvent.change(nameBox(), { target: { value: 'Beyond Mechanics' } });
     fireEvent.click(screen.getByLabelText('Home visits'));
     await priceOneAndNext('Apex Physio');
-    expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic'] });
+    expect(rpc.mock.calls[0][1]).toMatchObject({ p_care_locations: ['clinic', 'home'] });
   });
 });
