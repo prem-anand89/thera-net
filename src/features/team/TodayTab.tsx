@@ -4,7 +4,7 @@ import { clinicToday } from '@/domain/clinicRegion';
 import type { LeaveRequest } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
-import { ErrorNote, SectionCard } from '@/components/ui';
+import { ErrorNote } from '@/components/ui';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 
@@ -62,7 +62,7 @@ export function TodayTab({ onOpenLeave }: { onOpenLeave: () => void }) {
   const waiting = (rows ?? []).filter((r) => r.status === 'pending').length;
 
   return (
-    <SectionCard title="Today">
+    <section aria-label="Today" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
       {error && <ErrorNote message={error} />}
       {rows === undefined ? (
         <p className="text-sm text-[var(--muted)]">Loading…</p>
@@ -80,6 +80,6 @@ export function TodayTab({ onOpenLeave }: { onOpenLeave: () => void }) {
           </li>
         </ul>
       )}
-    </SectionCard>
+    </section>
   );
 }
