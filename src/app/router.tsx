@@ -197,7 +197,7 @@ const archiveRedirectRoute = createRoute({
   },
 });
 
-// Where New visit's Done / Cancel returns to. Without it, a visit opened for
+// Where Log visit's Done / Cancel returns to. Without it, a visit opened for
 // a known patient (an appointment's Complete visit) landed on that patient's
 // profile even when it was started from Workspace or Schedule.
 const NEW_VISIT_BACK_TARGETS = ['/workspace', '/schedule', '/ledger', '/patients'] as const;

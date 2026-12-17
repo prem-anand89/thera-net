@@ -33,7 +33,7 @@ const PAGE_TITLES: [string, string][] = [
   ['/hep', 'HEP'],
   ['/settings', 'Settings'],
   ['/setup', 'Setup'],
-  ['/visits/new', 'New visit'],
+  ['/visits/new', 'Log visit'],
   ['/more', 'More'],
 ];
 

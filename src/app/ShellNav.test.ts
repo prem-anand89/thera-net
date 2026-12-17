@@ -60,7 +60,7 @@ describe('shouldShowDesktopNav', () => {
 });
 
 describe('shouldShowPhoneAppHeader', () => {
-  it('hides the app header on phones only on the focused New visit page', () => {
+  it('hides the app header on phones only on the focused Log visit page', () => {
     expect(shouldShowPhoneAppHeader('/visits/new')).toBe(false);
     expect(shouldShowPhoneAppHeader('/workspace')).toBe(true);
     expect(shouldShowPhoneAppHeader('/visits')).toBe(true);

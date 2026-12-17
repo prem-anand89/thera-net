@@ -1296,7 +1296,7 @@ export function CareLocationsSection({ onDirtyChange }: { onDirtyChange: (dirty:
 type PaymentsFields = Pick<Clinic, 'upiVpa' | 'upiPayeeName' | 'upiQrPath' | 'upiQrEnabled'>;
 
 /**
- * How the clinic collects by UPI: show-QR switch, UPI ID, payee name, QR image. New visit and Take payment show a Scan to
+ * How the clinic collects by UPI: show-QR switch, UPI ID, payee name, QR image. Log visit and Take payment show a Scan to
  * pay sheet from it, and Lite can collect by UPI, so it is on every plan. (There is no default payment method setting:
  * payment screens start from "Collected by {partner}" when the partner collects, else the method this device used last,
  * else UPI. Who collects is set in Payments & billing → Partner revenue share.)

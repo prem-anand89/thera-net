@@ -258,7 +258,7 @@ export function NewVisitPage() {
 
   // "Done"/"Cancel" return to where the visit was started (`from`: Workspace,
   // Schedule, Ledger, Patients). Without one, a visit opened from a patient's
-  // own profile (its "New visit" button, which passes patientId) returns to
+  // own profile (its "Log visit" button, which passes patientId) returns to
   // that patient, and anything else to Workspace.
   function goBack() {
     if (search.from) {
@@ -482,10 +482,10 @@ export function NewVisitPage() {
     [search.repeatVisitId]
   );
 
-  // Patient Profile's "New visit" button and an Expected-today card linked
+  // Patient Profile's "Log visit" button and an Expected-today card linked
   // to a registered patient both arrive with ?patientId=… — skip search and
   // pre-select that patient directly, same as repeatVisit does below.
-  // "Log session" on the ward-rounds card passes ?admissionId=…; opening "+ New visit" while in the IP
+  // "Log session" on the ward-rounds card passes ?admissionId=…; opening "+ Log visit" while in the IP
   // department also auto-attaches the selected patient's open admission so an IP session is never saved
   // without its stay link.
   const admission = useLiveQuery(
@@ -1501,7 +1501,7 @@ export function NewVisitPage() {
                   {repeatResult.failed.length === 1 ? `${formatDateDMY(repeatResult.failed[0].date)} was not saved` : `${repeatResult.failed.length} days were not saved`}
                 </p>
                 <p className="text-xs">
-                  {repeatResult.failed[0].message} The visits above are saved. Log {repeatResult.failed.map((f) => formatDateDMY(f.date)).join(', ')} again from New visit.
+                  {repeatResult.failed[0].message} The visits above are saved. Log {repeatResult.failed.map((f) => formatDateDMY(f.date)).join(', ')} again from Log visit.
                 </p>
               </div>
             )}
@@ -2617,7 +2617,7 @@ export function NewVisitPage() {
           </button>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-2.5">
             <h1 className="font-display text-lg font-semibold text-[var(--ink)] sm:text-2xl">
-              New visit
+              Log visit
             </h1>
             <DepartmentPill department={visitDept} full />
           </div>

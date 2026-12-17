@@ -11,7 +11,7 @@ export function treatmentsDisplayText(
   return parts.join(' — ') || '—';
 }
 
-/** ID · age · sex under the name, matching New visit's Patient panel. */
+/** ID · age · sex under the name, matching Log visit's Patient panel. */
 export function patientIdentityLine(
   mrno: string,
   age?: number | null,
