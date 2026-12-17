@@ -953,6 +953,7 @@ export function Therapists({
             loginsLocked: Boolean(atSeatCap),
             loginsHint,
             canAddManager: entitlements.can('hr'),
+            usedBy: rowsAll.filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off').map((r) => r.name),
             lastDeskWarning:
               clinic.invoicingAccess === 'billing_staff' &&
               Boolean(rowMember && members && isLastDeskLogin(rowMember, members, rawTherapists ?? [])),

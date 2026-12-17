@@ -78,6 +78,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('PersonView — shared desk login', () => {
+  const deskRow = () => rowOf({ kind: 'login', id: 'u9', name: 'Front desk', roleLabel: 'Front desk', section: 'shared', person: { key: 'u9', member: { ...member, userId: 'u9', role: 'front_desk', status: 'active' as never, sharedDesk: true }, therapist: null }, status: 'Active', statusDetail: 'Active', tone: 'ok' });
+  it('says who uses it, and shows no hours, leave or pay', () => {
+    render(<PersonView row={deskRow()} canAdmin isLastAdmin={false} membersLoaded editorProps={{ ...editorProps, usedBy: ['Priya K', 'Ravi'] }} actions={actions} templates={[]} assignments={[]} />);
+    expect(screen.getByRole('region', { name: 'Used by' })).toHaveTextContent('Priya K, Ravi');
+    expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Leave' })).toBeNull();
+  });
+});
+
 describe('PersonView — therapist', () => {
   it('shows one status line (the account status while the login is not set up), the cards, this week and leave', async () => {
     view(rowOf({}), true);

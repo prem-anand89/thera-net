@@ -55,6 +55,19 @@ describe('TeamLeavePage', () => {
     expect(screen.getAllByText('Sick').length).toBeGreaterThan(0);
   });
 
+  it('marks a request the shared desk asked for, so the approver sees where it came from', async () => {
+    list.mockResolvedValue([{ ...base, askedAtDesk: true }]);
+    render(<TeamLeavePage />);
+    expect((await screen.findAllByText('Asked at the desk')).length).toBeGreaterThan(0);
+  });
+
+  it('shows nothing extra for a request made by the person', async () => {
+    list.mockResolvedValue([base]);
+    render(<TeamLeavePage />);
+    await screen.findAllByText('Casual (CL)');
+    expect(screen.queryByText('Asked at the desk')).toBeNull();
+  });
+
   it('puts a waiting request first, then who is away today, then later leave', async () => {
     list.mockResolvedValue([
       { ...base, id: 'later', therapistId: 't2', status: 'approved', startDate: '2026-12-28', endDate: '2026-12-28', dayList: [{ date: '2026-12-28', part: 'full' }] },

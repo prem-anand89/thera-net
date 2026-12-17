@@ -5,7 +5,7 @@ export type StaffRoleKind = (typeof STAFF_ROLE_KINDS)[number];
 
 export const STAFF_ROLE_LABELS: Record<StaffRoleKind, string> = {
   front_desk: 'Front desk',
-  manager: 'Operations manager',
+  manager: 'Operations',
   housekeeping: 'Housekeeping',
   attendant: 'Attendant',
   other: 'Other',

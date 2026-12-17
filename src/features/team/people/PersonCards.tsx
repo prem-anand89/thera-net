@@ -21,6 +21,7 @@ import {
   saveAccess,
   saveCalendar,
   saveProfile,
+  saveSharedDesk,
   treatsAfterSave,
   treatsBoxStart,
   type PersonSaveContext,
@@ -236,6 +237,7 @@ export function AccessCard({
   const [email, setEmail] = useState('');
   const [deptDraft, setDeptDraft] = useState<Department[]>(current);
   const [treats, setTreats] = useState(true);
+  const [shared, setShared] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const roleDraft = rolePicked ?? role;
@@ -246,6 +248,7 @@ export function AccessCard({
     setEmail('');
     setDeptDraft(current);
     setTreats(treatsBoxStart(person));
+    setShared(Boolean(member?.sharedDesk));
     setError(null);
     setEditing(true);
   }
@@ -255,6 +258,13 @@ export function AccessCard({
     try {
       const refused = await saveAccess(env.ctx, person, { rolePicked, inviteEmail: email, departments: deptDraft, treats });
       if (refused) return setError(refused);
+      if (member && roleDraft === 'front_desk' && shared !== Boolean(member.sharedDesk)) {
+        const sharedRefusal = await saveSharedDesk(env.clinic.id, member.userId, shared);
+        if (sharedRefusal) {
+          env.onSaved();
+          return setError(sharedRefusal);
+        }
+      }
       setEditing(false);
       env.onSaved();
     } catch (e) {
@@ -273,7 +283,7 @@ export function AccessCard({
           <Fact label="Role">{roleKnown ? CLINIC_ROLE_LABELS[role] : '…'}</Fact>
           <Fact label="Login">{member ? member.email : 'No login yet'}</Fact>
           {showDepartments && <Fact label="Works in">{worksIn}</Fact>}
-          <Fact label="Treats patients">{treatsNow ? 'Yes' : 'No'}</Fact>
+          {member?.sharedDesk ? <Fact label="Shared desk login">Yes · not a person</Fact> : <Fact label="Treats patients">{treatsNow ? 'Yes' : 'No'}</Fact>}
         </dl>
       ) : (
         <div className="space-y-3">
@@ -341,6 +351,15 @@ export function AccessCard({
                 <p className="text-hint leading-tight text-[var(--muted)]">Appears in the schedule and can be chosen on visits.</p>
               </div>
               <input id="person-treats" type="checkbox" checked={treats} onChange={(e) => setTreats(e.target.checked)} className="h-4 w-4 cursor-pointer rounded accent-[var(--teal)]" />
+            </div>
+          )}
+          {member && roleDraft === 'front_desk' && (
+            <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3">
+              <div className="pr-2">
+                <label htmlFor="person-shared-desk" className="cursor-pointer text-xs font-semibold text-[var(--ink)]">Shared desk login</label>
+                <p className="text-hint leading-tight text-[var(--muted)]">One sign-in the whole desk uses: an account, not a person. Each person at the desk has their own staff record for hours and leave.</p>
+              </div>
+              <input id="person-shared-desk" type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="h-4 w-4 cursor-pointer rounded accent-[var(--teal)]" />
             </div>
           )}
           <ErrorNote message={error} />

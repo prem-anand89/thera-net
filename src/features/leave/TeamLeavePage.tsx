@@ -249,7 +249,10 @@ export function TeamLeavePage() {
                   return (
                     <Fragment key={r.id}>
                       <tr className="border-t border-[var(--border)]">
-                        <td className={`${td} font-medium`}><PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink></td>
+                        <td className={`${td} font-medium`}>
+                          <PersonLink therapistId={r.therapistId} staffId={r.staffId}>{nameOf(r)}</PersonLink>
+                          {r.askedAtDesk && <span className="block text-xs font-normal text-[var(--muted)]">Asked at the desk</span>}
+                        </td>
                         <td className={`${td} whitespace-nowrap`}>
                           {leaveRangeLabel(r.startDate, r.endDate)}
                           {clashNote(r)}
@@ -295,6 +298,7 @@ export function TeamLeavePage() {
                     {leaveRangeLabel(r.startDate, r.endDate)} · {daysText(r)}
                   </p>
                   {clashNote(r)}
+                  {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
                   <p className="text-xs text-[var(--muted)]">
                     {leaveTypeShortLabel(r.leaveType, india)}
                     {r.reason ? ` · ${r.reason}` : ''}

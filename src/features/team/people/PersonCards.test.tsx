@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   puts: [] as Record<string, unknown>[],
   memberUpdates: [] as Record<string, unknown>[],
   client: null as unknown,
+  rpcs: [] as { name: string; args: Record<string, unknown> }[],
 }));
 const clearSig = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
@@ -52,7 +53,12 @@ beforeEach(() => {
   h.puts = [];
   h.memberUpdates = [];
   clearSig.mockClear();
+  h.rpcs = [];
   h.client = {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      h.rpcs.push({ name, args });
+      return { error: null };
+    },
     from: () => ({
       update: (row: Record<string, unknown>) => {
         h.memberUpdates.push(row);
@@ -190,6 +196,30 @@ describe('Access card: login and Treats patients', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     // An admin with no roster row starts as treating patients; ticking the box off and cancelling leaves that as it was.
     expect(screen.getByText('Treats patients').nextSibling).toHaveTextContent('Yes');
+  });
+});
+
+describe('Access card: shared desk login', () => {
+  it('a front desk login can be marked as the shared desk; the server call carries the user and the switch', async () => {
+    render(access(person(member('front_desk', { userId: 'u9' }), null), env(clinic)));
+    edit();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Shared desk login' }));
+    save();
+    await waitFor(() => expect(h.rpcs).toEqual([{ name: 'set_member_shared_desk', args: { p_clinic: 'c1', p_user: 'u9', p_on: true } }]));
+  });
+
+  it('is not offered for any other role, and an unchanged switch calls nothing', async () => {
+    const { unmount } = render(access(person(member('admin'), therapist()), env(clinic)));
+    edit();
+    expect(screen.queryByRole('checkbox', { name: 'Shared desk login' })).toBeNull();
+    unmount();
+    render(access(person(member('front_desk', { userId: 'u9', sharedDesk: true }), null), env(clinic)));
+    expect(screen.getByText('Yes · not a person')).toBeInTheDocument();
+    edit();
+    expect(screen.getByRole('checkbox', { name: 'Shared desk login' })).toBeChecked();
+    save();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+    expect(h.rpcs).toEqual([]);
   });
 });
 

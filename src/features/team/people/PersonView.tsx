@@ -53,6 +53,8 @@ export interface PersonPageEnv {
   canAddManager?: boolean;
   lastDeskWarning?: boolean;
   rosterLimit?: number | null;
+  /** Names of the front desk people who use the shared desk login (shown on that login's page). */
+  usedBy?: string[];
 }
 
 const DOT = { ok: 'bg-[var(--moss-strong)]', wait: 'bg-[var(--amber-strong)]', off: 'bg-[var(--muted)]', away: 'bg-[var(--amber-strong)]' } as const;
@@ -476,6 +478,16 @@ export function PersonView({
         </div>
 
         <div className="space-y-4">
+          {row.section === 'shared' && (
+            <Card title="Used by">
+              <p className="text-sm text-[var(--ink)]">
+                {editorProps.usedBy && editorProps.usedBy.length > 0 ? editorProps.usedBy.join(', ') : 'Nobody is listed yet.'}
+              </p>
+              <p className="mt-2 text-xs text-[var(--muted)]">
+                This sign-in is the front desk itself, not a person. Add each person at the desk under Staff, as Front desk or support, so they have their own hours, leave and pay.
+              </p>
+            </Card>
+          )}
           {staff && !therapist && canManageHr && <SupportStaffShiftsCard templates={templates} clinic={clinic} onlyStaffId={staff.id} />}
 
           {showLeave && (
