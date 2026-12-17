@@ -178,6 +178,13 @@ function CardStepAction({
       </Link>
     );
   }
+  if (step.link?.kind === 'team') {
+    return (
+      <Link to="/team" search={{ tab: step.link.tab }} className={cls}>
+        {label}
+      </Link>
+    );
+  }
   if (step.link?.kind === 'settings') {
     return (
       <Link
@@ -185,7 +192,6 @@ function CardStepAction({
         search={{
           tab: step.link.tab,
           card: step.link.card,
-          teamView: step.link.teamView,
           fromSetup: true,
         }}
         className={cls}

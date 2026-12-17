@@ -8,7 +8,7 @@ export function NoTherapistsNotice({ canManage }: { canManage: boolean }) {
       <p className="font-display text-lg font-semibold text-[var(--ink)]">No therapists yet</p>
       <p className="text-sm text-[var(--muted)]">Bookings are made for a therapist. Add one to start using the schedule.</p>
       {canManage && (
-        <Link to="/settings" search={{ tab: 'team', teamView: 'members' }} className={btnPrimary}>
+        <Link to="/team" search={{ tab: 'people' }} className={btnPrimary}>
           Add a therapist
         </Link>
       )}

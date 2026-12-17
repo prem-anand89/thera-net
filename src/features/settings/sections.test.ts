@@ -9,8 +9,8 @@ import {
 } from './sections';
 
 describe('parseSettingsSearch', () => {
-  it('accepts the seven current tabs', () => {
-    for (const tab of ['general', 'notes', 'team', 'services', 'booking', 'billing', 'account']) {
+  it('accepts the six current tabs', () => {
+    for (const tab of ['general', 'notes', 'services', 'booking', 'billing', 'account']) {
       expect(parseSettingsSearch({ tab })).toEqual({ tab });
     }
   });
@@ -50,16 +50,17 @@ describe('parseSettingsSearch', () => {
     expect(parseSettingsSearch({ tab: 'general', card: 'after-visit', fromSetup: true })).toEqual({ ...landing, fromSetup: true });
   });
 
-  it('opens the Team tab on the view asked for, falling back to members', () => {
-    expect(parseSettingsSearch({ tab: 'team', teamView: 'shifts' })).toEqual({ tab: 'team', teamView: 'shifts' });
-    expect(parseSettingsSearch({ tab: 'team', teamView: 'members' })).toEqual({ tab: 'team', teamView: 'members' });
-    expect(parseSettingsSearch({ tab: 'team', teamView: 'nope' })).toEqual({ tab: 'team' });
+  it('turns an old ?tab=team link into the Team page tab it became (the route redirects)', () => {
+    expect(parseSettingsSearch({ tab: 'team', teamView: 'shifts' })).toEqual({ team: 'hours' });
+    expect(parseSettingsSearch({ tab: 'team', teamView: 'members' })).toEqual({ team: 'people' });
+    expect(parseSettingsSearch({ tab: 'team', teamView: 'nope' })).toEqual({ team: 'people' });
+    expect(parseSettingsSearch({ tab: 'team' })).toEqual({ team: 'people' });
     expect(parseSettingsSearch({ tab: 'billing', teamView: 'shifts' })).toEqual({ tab: 'billing' });
   });
 
-  it('search opens the shifts view for shift cards', () => {
-    expect(matchSettingsCards('shift')[0]).toMatchObject({ tab: 'team', teamView: 'shifts' });
-    expect(matchSettingsCards('invite')[0]).toMatchObject({ tab: 'team', teamView: 'members' });
+  it('search sends shift cards to the Team page Hours tab and invites to People', () => {
+    expect(matchSettingsCards('shift')[0]).toMatchObject({ tab: 'team', teamTab: 'hours' });
+    expect(matchSettingsCards('invite')[0]).toMatchObject({ tab: 'team', teamTab: 'people' });
   });
 
   it('drops unknown tabs and catalog views on other tabs', () => {

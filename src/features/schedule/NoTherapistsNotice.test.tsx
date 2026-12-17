@@ -16,12 +16,12 @@ import { NoTherapistsNotice } from './NoTherapistsNotice';
 afterEach(cleanup);
 
 describe('NoTherapistsNotice', () => {
-  it('says No therapists yet with a link to Settings, Team for an admin', () => {
+  it('says No therapists yet with a link to the Team page for an admin', () => {
     render(<NoTherapistsNotice canManage />);
     expect(screen.getByText('No therapists yet')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'Add a therapist' });
-    expect(link).toHaveAttribute('href', '/settings');
-    expect(JSON.parse(link.getAttribute('data-search')!)).toMatchObject({ tab: 'team', teamView: 'members' });
+    expect(link).toHaveAttribute('href', '/team');
+    expect(JSON.parse(link.getAttribute('data-search')!)).toMatchObject({ tab: 'people' });
   });
 
   it('offers no link to someone who cannot manage the team', () => {

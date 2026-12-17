@@ -249,6 +249,8 @@ export type TeamMemberCardProps = {
   canAddManager?: boolean;
   /** This member is the only desk login and the clinic is on billing-staff mode: warns before changing their role. */
   lastDeskWarning?: boolean;
+  /** Admins only: edit the person, resend or revoke an invite, deactivate, delete. A manager sees the card and edits hours. */
+  canAdmin?: boolean;
 };
 
 export function TeamMemberCard({
@@ -272,6 +274,7 @@ export function TeamMemberCard({
   loginsHint = '',
   canAddManager = false,
   lastDeskWarning = false,
+  canAdmin = true,
 }: TeamMemberCardProps) {
   const { member, therapist } = person;
   const isUnlinkedTherapist = isUnlinked(person, membersLoaded);
@@ -546,7 +549,7 @@ export function TeamMemberCard({
   const isActiveToday = Boolean(
     member?.lastActiveAt && toLocalDateStr(new Date(member.lastActiveAt)) === toLocalDateStr(new Date())
   );
-  const hasMenuActions = showClinicalRoster || Boolean(member) || isUnlinkedTherapist;
+  const hasMenuActions = canAdmin && (showClinicalRoster || Boolean(member) || isUnlinkedTherapist);
 
   return (
     <div className={`flex h-full flex-col gap-3 rounded-2xl border ${personInactive ? 'border-dashed border-[var(--border)] bg-[var(--paper)] opacity-80' : 'border-[var(--border)] bg-[var(--surface)] shadow-sm'} p-4 transition-all`}>
@@ -645,6 +648,7 @@ export function TeamMemberCard({
       )}
 
       <div className="flex flex-wrap items-center gap-3 pt-3 mt-1 border-t border-[var(--border)]">
+        {canAdmin && (
         <button
           type="button"
           className="text-xs font-medium text-[var(--teal)] hover:underline"
@@ -667,6 +671,7 @@ export function TeamMemberCard({
         >
           Edit
         </button>
+        )}
 
         {showClinicalRoster && therapist && (
           <button
@@ -681,7 +686,7 @@ export function TeamMemberCard({
           </button>
         )}
 
-        {member && member.status !== 'active' && (
+        {canAdmin && member && member.status !== 'active' && (
           <button
             type="button"
             disabled={resending}
@@ -1342,7 +1347,8 @@ export function LockedInviteRow({ clinicName, tierLabel, clinicId }: { clinicNam
   );
 }
 
-export function Therapists() {
+/** The team list. `canAdmin` (admins) adds members, invites, edits and removes; a manager sees the list and edits hours. */
+export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
   const clinic = useClinic();
   const entitlements = useEntitlements(clinic.id);
   const rawTherapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
@@ -1681,6 +1687,7 @@ export function Therapists() {
         onSaved={() => void refetchMembers()}
         loginsLocked={Boolean(atSeatCap)}
         loginsHint={loginsHint}
+        canAdmin={canAdmin}
         onDelete={() => {
           if (p.therapist) void startDeleteTherapist(p.therapist);
         }}
@@ -1736,22 +1743,24 @@ export function Therapists() {
       id="settings-card-team-therapists"
       title="Team members"
       action={
-        <button
-          type="button"
-          className={btnPrimary}
-          onClick={() => setShowAddModal(true)}
-        >
-          + Add member
-        </button>
+        canAdmin ? (
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={() => setShowAddModal(true)}
+          >
+            + Add member
+          </button>
+        ) : undefined
       }
     >
-      {rosterOver && rosterLimit !== null && (
+      {canAdmin && rosterOver && rosterLimit !== null && (
         <p role="alert" className="mb-4 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]" data-testid="roster-over-limit">
           Your plan includes {rosterLimit} team member{rosterLimit === 1 ? '' : 's'} without a login; {rosterUsed(rawTherapists ?? [])} are active. Choose who stays active
           {nextForRoster ? `, or upgrade to ${PLAN_TIER_LABELS[nextForRoster]} (${TIER_LIMITS[nextForRoster].rosterWithoutLogin})` : ''}. Visits and existing staff keep working.
         </p>
       )}
-      {showLockedInvite(entitlements) && (
+      {canAdmin && showLockedInvite(entitlements) && (
         <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
       )}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
@@ -1777,7 +1786,7 @@ export function Therapists() {
       </div>
 
       {/* Held until the member list and the plan have both loaded, so the message can't change a moment later. */}
-      {unlinkedCount > 0 && members !== null && !entitlements.loading && (
+      {canAdmin && unlinkedCount > 0 && members !== null && !entitlements.loading && (
         <div className="mb-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--ink)]" data-testid="unlinked-banner">
           {atSeatCap ? (
             <>

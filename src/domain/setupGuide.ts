@@ -8,7 +8,7 @@
  * renaming either would make finished steps look unfinished again.
  */
 
-import type { SettingsCardKey, SettingsTab, TeamViewKey } from '@/features/settings/sections';
+import type { SettingsCardKey, SettingsTab } from '@/features/settings/sections';
 
 /** `db.meta` is one global table shared by every clinic on the device, so
  *  every key is scoped by clinic id. */
@@ -63,8 +63,9 @@ export type SetupStepLink =
       kind: 'settings';
       tab: SettingsTab;
       card?: SettingsCardKey;
-      teamView?: TeamViewKey;
     }
+  /** The Team page (People or Hours tab). */
+  | { kind: 'team'; tab: 'people' | 'hours' }
   | { kind: 'new-visit' };
 
 export type SetupGroup = 'essentials' | 'first-week' | 'optional';
@@ -177,7 +178,7 @@ export function buildSetupSteps(
       title: 'Your registration number',
       why: 'Printed on bills and notes.',
       sheet: 'registration',
-      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      link: { kind: 'team', tab: 'people' },
       action: 'Add',
       auto: (s) => Boolean(s.registrationReady),
     });
@@ -214,7 +215,7 @@ export function buildSetupSteps(
       group: 'essentials',
       title: 'Add the therapists who treat patients',
       why: 'Visits are credited to a therapist.',
-      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      link: { kind: 'team', tab: 'people' },
       action: 'Add therapist',
       auto: (s) => s.hasTherapist,
     });
@@ -226,7 +227,7 @@ export function buildSetupSteps(
       group: 'essentials',
       title: 'Invite your team',
       why: 'Team plans only',
-      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      link: { kind: 'team', tab: 'people' },
       action: 'Invite',
       auto: (s) => s.teamInvited,
     });
@@ -238,7 +239,7 @@ export function buildSetupSteps(
       group: 'essentials',
       title: 'Match each login to a therapist',
       why: 'An unlinked therapist sees an empty Workspace.',
-      link: { kind: 'settings', tab: 'team', teamView: 'members' },
+      link: { kind: 'team', tab: 'people' },
       action: 'Match logins',
       auto: (s) => s.therapistsLinked,
     });

@@ -10,7 +10,7 @@ import { SupportStaffShiftsCard } from './SupportStaffShiftsCard';
 
 export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHours?: () => void } = {}) {
   const clinic = useClinic();
-  const { isAdmin } = usePermissions();
+  const { isAdmin, canManageHr } = usePermissions();
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id, true), [clinic.id]);
   const assignments = useLiveQuery(
@@ -37,8 +37,8 @@ export function ShiftAssignmentsSection({ onOpenClinicHours }: { onOpenClinicHou
 
   return (
     <div id="settings-card-team-shifts" className="scroll-mt-4 space-y-4" data-testid="shift-assignments-section">
-      {/* 1. Pending Shift Requests Strip (Admin only; shows when pending requests exist) */}
-      {isAdmin && (
+      {/* 1. Pending Shift Requests Strip (admins, and managers with HR on; shows when pending requests exist) */}
+      {(isAdmin || canManageHr) && (
         <PendingShiftRequestsStrip
           requests={pendingRequests}
           therapists={activeTherapists}

@@ -21,13 +21,19 @@ function StepAction({ link, label, primary }: { link: SetupStepLink; label: stri
       </Link>
     );
   }
+  if (link.kind === 'team') {
+    return (
+      <Link to="/team" search={{ tab: link.tab }} className={className}>
+        {label}
+      </Link>
+    );
+  }
   return (
     <Link
       to="/settings"
       search={{
         tab: link.tab,
         card: link.card,
-        teamView: link.teamView,
         fromSetup: true,
       }}
       className={className}

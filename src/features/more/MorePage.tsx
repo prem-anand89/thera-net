@@ -28,7 +28,7 @@ export function MorePage() {
         {showReports && <MoreItem to="/insights" label="Numbers" icon={<IconReports />} />}
         {canUseExercises && <MoreItem to="/hep" label="HEP" icon={<IconHep />} dot={hepPainDot} />}
         {canSeeHepRow && !canUseExercises && <MoreComingSoonItem label="HEP" icon={<IconHep />} />}
-        {canManageHr && <MoreItem to="/team" label="Team" icon={<IconTeam />} />}
+        {(canManageHr || isAdmin) && <MoreItem to="/team" label="Team" icon={<IconTeam />} />}
         {canEditSettings && <MoreItem to="/settings" label="Settings" icon={<IconSettings />} />}
       </ul>
     </div>

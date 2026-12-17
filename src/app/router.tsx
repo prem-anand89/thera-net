@@ -146,7 +146,7 @@ const myPayRoute = createRoute({
 
 // Leave: a person's own requests, and the admin/manager view of everyone's.
 const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-leave', component: MyLeavePage });
-// Team: one page for the clinic's people (Phase A: Today and Leave). The old /team-leave link opens its Leave tab.
+// Team: one page for the clinic's people (Today, People, Hours, Leave). The old /team-leave link opens its Leave tab.
 const teamRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/team',
@@ -548,6 +548,10 @@ const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
   validateSearch: (search: Record<string, unknown>): SettingsSearch => parseSettingsSearch(search),
+  // Team moved to its own page: an old ?tab=team link opens the People or Hours tab.
+  beforeLoad: ({ search }) => {
+    if (search.team) throw redirect({ to: '/team', search: { tab: search.team } });
+  },
   component: SettingsPage,
 });
 

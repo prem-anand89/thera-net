@@ -3,21 +3,19 @@
  * SettingsPage renders from it, so the two can't drift apart. Kept free of
  * React so the route file can import it.
  */
-export const SETTINGS_TABS = ['general', 'notes', 'team', 'services', 'booking', 'billing', 'account'] as const;
+export const SETTINGS_TABS = ['general', 'notes', 'services', 'booking', 'billing', 'account'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** The two lists on the Services & treatments tab. (Referral sources moved to General: see `card` below.) */
 export const CATALOG_VIEWS = ['packages', 'treatments'] as const;
 export type CatalogViewKey = (typeof CATALOG_VIEWS)[number];
 
-/** The Team tab's two views: the people, and their shifts. */
-export const TEAM_VIEWS = ['members', 'shifts'] as const;
-export type TeamViewKey = (typeof TEAM_VIEWS)[number];
+/** The Team page tabs a Settings link can point at (old `?tab=team&teamView=members|shifts` links became People and Hours). */
+export type TeamPageTab = 'people' | 'hours';
 
 export const SETTINGS_TAB_META: Record<SettingsTab, { label: string; description: string }> = {
   general: { label: 'General', description: 'Clinic profile, places you see patients and region.' },
   notes: { label: 'Notes & referrals', description: 'What happens after a visit and how patients find you.' },
-  team: { label: 'Team', description: 'Therapists, invites and who can sign in.' },
   services: { label: 'Services & treatments', description: 'What patients pay for, and what you record doing in each session.' },
   booking: { label: 'Hours & booking', description: 'Clinic hours, daily agenda email, online booking page and department hours.' },
   billing: { label: 'Payments & billing', description: 'How patients pay, invoices and GST, and advanced billing.' },
@@ -49,8 +47,8 @@ export interface SettingsSearch {
   catalogView?: CatalogViewKey;
   /** Open the tab and scroll to this card: lands on the card with a highlight. */
   card?: SettingsCardKey;
-  /** Team only: which view opens. Absent means Team members. */
-  teamView?: TeamViewKey;
+  /** Set only for an old `?tab=team` link: the route sends it to the Team page's People or Hours tab. */
+  team?: TeamPageTab;
   fromSetup?: boolean;
 }
 
@@ -60,6 +58,9 @@ export function parseSettingsSearch(search: Record<string, unknown>): SettingsSe
     typeof search.catalogView === 'string' && (CATALOG_VIEWS as readonly string[]).includes(search.catalogView)
       ? (search.catalogView as CatalogViewKey)
       : undefined;
+
+  // Team moved out of Settings: an old link names the Team page tab it became.
+  if (rawTab === 'team') return { team: search.teamView === 'shifts' ? 'hours' : 'people' };
 
   const legacy = rawTab ? LEGACY_TABS[rawTab] : undefined;
   const tab = legacy
@@ -79,13 +80,7 @@ export function parseSettingsSearch(search: Record<string, unknown>): SettingsSe
   if (!tab) return search.fromSetup ? { fromSetup: true } : {};
 
   const catalogView = rawView ?? legacy?.catalogView;
-  const teamView =
-    typeof search.teamView === 'string' && (TEAM_VIEWS as readonly string[]).includes(search.teamView)
-      ? (search.teamView as TeamViewKey)
-      : undefined;
-
   if (catalogView && tab === 'services') return { tab, catalogView, fromSetup };
-  if (teamView && tab === 'team') return fromSetup ? { tab, teamView, fromSetup } : { tab, teamView };
   return fromSetup ? { tab, fromSetup } : { tab };
 }
 
@@ -93,11 +88,12 @@ export interface SettingsCard {
   /** DOM id of the card (`SectionCard id`), also the scroll target. */
   id: string;
   title: string;
-  tab: SettingsTab;
+  /** A Settings tab, or 'team' for a card that lives on the Team page (search sends you there). */
+  tab: SettingsTab | 'team';
   /** Services & treatments only: which list the card lives in. */
   catalogView?: CatalogViewKey;
-  /** Team only: which view the card lives in. */
-  teamView?: TeamViewKey;
+  /** Team cards only: which Team page tab the card lives on. */
+  teamTab?: TeamPageTab;
   /** Words an admin might type to find this card. */
   keywords: string[];
 }
@@ -108,8 +104,8 @@ export const SETTINGS_CARDS: SettingsCard[] = [
   { id: 'settings-card-region', title: 'Region (set automatically)', tab: 'general', keywords: ['region', 'time zone', 'timezone', 'country code', 'phone country', 'financial year', 'fiscal year'] },
   { id: 'settings-card-after-visit', title: 'After a visit', tab: 'notes', keywords: ['clinical notes', 'notes', 'clinical', 'soap', 'documentation', 'consultation', 'feedback', 'patient feedback', 'google review', 'review link', 'rating'] },
   { id: REFERRALS_CARD_ID, title: 'Referral sources', tab: 'notes', keywords: ['referral', 'referrals', 'referral sources', 'how patients found you', 'found you', 'referred by', 'source', 'doctor', 'word of mouth', 'walk-in'] },
-  { id: 'settings-card-team-therapists', title: 'Team members', tab: 'team', teamView: 'members', keywords: ['therapist', 'roster', 'invite', 'login', 'linked login', 'role', 'working hours', 'photo', 'staff'] },
-  { id: 'settings-card-team-shifts', title: 'Working hours', tab: 'team', teamView: 'shifts', keywords: ['shift', 'shift type', 'shift template', 'coverage', 'weekly shifts', 'own hours', 'roster', 'break', 'shift request', 'swap'] },
+  { id: 'settings-card-team-therapists', title: 'Team members', tab: 'team', teamTab: 'people', keywords: ['therapist', 'roster', 'invite', 'login', 'linked login', 'role', 'working hours', 'photo', 'staff'] },
+  { id: 'settings-card-team-shifts', title: 'Working hours', tab: 'team', teamTab: 'hours', keywords: ['shift', 'shift type', 'shift template', 'coverage', 'weekly shifts', 'own hours', 'roster', 'break', 'shift request', 'swap'] },
   { id: 'settings-card-services-packages', title: 'Services and prices', tab: 'services', catalogView: 'packages', keywords: ['services', 'service', 'prices', 'price', 'price list', 'package', 'session', 'catalog', 'group', 'fees'] },
   { id: 'settings-card-services-treatments', title: 'Treatments', tab: 'services', catalogView: 'treatments', keywords: ['treatments', 'treatment', 'manual therapy', 'exercise', 'taping', 'checklist', 'quick picks'] },
   { id: 'settings-card-booking-hours', title: 'Hours & closures', tab: 'booking', keywords: ['booking hours', 'hours', 'opening hours', 'open days', 'closed day', 'holiday', 'closure', 'split', 'lunch', 'break', 'different hours', 'staff can book outside', 'appointment duration'] },
@@ -128,11 +124,16 @@ export const SETTINGS_CARDS: SettingsCard[] = [
 ];
 
 /** Cards whose title, keywords or tab label contain the query, in page order. */
+/** The section name shown beside a search result. */
+export function cardTabLabel(card: SettingsCard): string {
+  return card.tab === 'team' ? 'Team page' : SETTINGS_TAB_META[card.tab].label;
+}
+
 export function matchSettingsCards(query: string): SettingsCard[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   return SETTINGS_CARDS.filter((card) => {
-    const haystack = [card.title, SETTINGS_TAB_META[card.tab].label, ...card.keywords].join(' ').toLowerCase();
+    const haystack = [card.title, cardTabLabel(card), ...card.keywords].join(' ').toLowerCase();
     return haystack.includes(q);
   });
 }

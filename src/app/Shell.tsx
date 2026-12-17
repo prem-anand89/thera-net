@@ -162,7 +162,7 @@ export function Shell() {
     pathname.startsWith(p)
   );
   const teamLeave = useTeamLeaveNav(clinic ?? undefined, role);
-  const nav = useMemo(() => filterNavItems(role, Boolean(myTherapistId), teamLeave.show), [role, myTherapistId, teamLeave.show]);
+  const nav = useMemo(() => filterNavItems(role, Boolean(myTherapistId), teamLeave.show || role === 'admin'), [role, myTherapistId, teamLeave.show]);
   const hepAvailable = hepAvailableForClinic(clinic);
   const hepPainDot = useHepPainDot(
     clinic?.id,

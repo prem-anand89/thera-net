@@ -176,6 +176,42 @@ describe('TeamMemberCard', () => {
   });
 });
 
+describe('TeamMemberCard — manager view (canAdmin off)', () => {
+  const therapist: Therapist = { id: 'th-m', clinicId: 'c1', name: 'Dr Mgr', active: true, updatedAt: '' };
+  const member = { userId: 'u1', email: 'm@x.test', role: 'therapist', displayName: 'Dr Mgr', departments: null, status: 'invited', invitedAt: null, lastSignInAt: null, lastActiveAt: null };
+  const props = {
+    membersLoaded: true,
+    clinicId: 'c1',
+    isLastAdmin: false,
+    revoking: false,
+    resending: false,
+    onRevoke: vi.fn(),
+    onResend: vi.fn(),
+    onSaved: vi.fn(),
+    onDelete: vi.fn(),
+    onPhotoUpload: vi.fn(),
+    onDeactivate: vi.fn(),
+    assignments: [],
+    templates: [],
+    clinic,
+  };
+
+  it('hides Edit, Resend invite and the actions menu, but keeps Edit hours', () => {
+    render(<TeamMemberCard {...props} canAdmin={false} person={{ key: 'p', therapist, member: member as never }} />);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Resend invite/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit hours' })).toBeInTheDocument();
+  });
+
+  it('shows them to an admin (the default)', () => {
+    render(<TeamMemberCard {...props} person={{ key: 'p', therapist, member: member as never }} />);
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Resend invite/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /More actions/ })).toBeInTheDocument();
+  });
+});
+
 describe('TeamMemberCard — unlinked state while the member list loads', () => {
   const render1 = (therapist: Therapist, membersLoaded: boolean) =>
     render(
