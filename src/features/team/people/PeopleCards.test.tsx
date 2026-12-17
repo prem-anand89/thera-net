@@ -10,7 +10,7 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-import { PeopleTable } from './PeopleTable';
+import { PeopleCards } from './PeopleCards';
 
 afterEach(cleanup);
 
@@ -21,28 +21,26 @@ const rows: PeopleRow[] = [
   { ...base, key: 'c', kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', status: 'Active', tone: 'ok' },
 ];
 
-describe('PeopleTable', () => {
-  const view = () => render(<PeopleTable rows={rows} filter="invited" hoursFor={(r) => (r.kind === 'therapist' ? 'Mon–Sat 9–4' : '—')} photoFor={() => null} />);
+describe('PeopleCards', () => {
+  const view = () => render(<PeopleCards rows={rows} filter="invited" hoursFor={(r) => (r.kind === 'therapist' ? 'Mon–Sat 9–4' : '—')} photoFor={() => null} />);
 
-  it('links each person to the right page and keeps the filter for Back', () => {
+  it('links each card to the right page and keeps the filter for Back', () => {
     view();
-    expect(screen.getAllByRole('link', { name: /Kiran Balla/ })[0]).toHaveAttribute('href', '/team/therapists/t1?filter=invited');
-    expect(screen.getAllByRole('link', { name: /Ramya Tati/ })[0]).toHaveAttribute('href', '/team/logins/u2?filter=invited');
-    expect(screen.getAllByRole('link', { name: /Ramesh/ })[0]).toHaveAttribute('href', '/team/staff/s1?filter=invited');
+    expect(screen.getByRole('link', { name: /Kiran Balla/ })).toHaveAttribute('href', '/team/therapists/t1?filter=invited');
+    expect(screen.getByRole('link', { name: /Ramya Tati/ })).toHaveAttribute('href', '/team/logins/u2?filter=invited');
+    expect(screen.getByRole('link', { name: /Ramesh/ })).toHaveAttribute('href', '/team/staff/s1?filter=invited');
   });
 
-  it('shows one status per person, the hours, and the "Doesn\'t treat patients" caption only on login rows', () => {
+  it('shows one status per person, the hours, and "Doesn\'t treat patients" only on login rows', () => {
     view();
-    expect(screen.getAllByText('Invited 8 Nov').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Invite pending')).toBeNull();
-    expect(screen.getAllByText('Mon–Sat 9–4').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Doesn.t treat patients/).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Treats patients')).toBeNull();
+    expect(screen.getAllByText(/Invited 8 Nov/)).toHaveLength(1);
+    expect(screen.getByText('Mon–Sat 9–4')).toBeInTheDocument();
+    expect(screen.getAllByText(/Doesn.t treat patients/)).toHaveLength(1);
   });
 
-  it('has a table for tablets and up and cards for phones', () => {
+  it('is one grid, no table', () => {
     const { container } = view();
-    expect(container.querySelector('table')).toBeTruthy();
-    expect(container.querySelector('ul')).toBeTruthy();
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelectorAll('li')).toHaveLength(3);
   });
 });

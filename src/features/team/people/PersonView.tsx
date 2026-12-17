@@ -60,8 +60,8 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
-      <dt className="shrink-0 text-xs text-[var(--muted)]">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-[var(--ink)]">{children}</dd>
+      <dt className="shrink-0 text-sm text-[var(--muted)]">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-medium text-[var(--ink)]">{children}</dd>
     </div>
   );
 }
@@ -196,6 +196,12 @@ export function PersonView({
   const hasAdminMenu = canAdmin && (Boolean(member) || row.kind === 'therapist');
   const departments = (member?.departments ?? therapist?.careLocations ?? null) as Department[] | null;
   const showDepartments = canAdmin;
+  // A login-only person's email and role live in "Login and role" for an admin, so Details would repeat them.
+  const loginOnlyAdminView = canAdmin && !therapist && !staff;
+  const departmentFact =
+    showDepartments && departments && departments.length > 0 ? (
+      <Fact label="Departments">{departments.map((d) => DEPARTMENT_LABELS[d] ?? d).join(', ')}</Fact>
+    ) : null;
 
   return (
     <div className="space-y-4">
@@ -217,13 +223,13 @@ export function PersonView({
           <p className="truncate font-display text-xl font-semibold text-[var(--ink)]" aria-hidden>{row.name}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             {role ? <RolePill role={role} /> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
-            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink)]">
+            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--ink)]">
               <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${DOT[row.tone]}`} />
               {row.statusDetail}
               {row.lastSeen ? ` · ${row.lastSeen}` : ''}
             </span>
           </div>
-          <p className="mt-1.5 truncate text-xs text-[var(--muted)]">
+          <p className="mt-1.5 truncate text-sm text-[var(--muted)]">
             {[member?.email, therapist?.phone ?? staff?.phone].filter(Boolean).join(' · ') || 'No email or phone on file'}
           </p>
           {isLastAdmin && <p className="mt-1 text-hint text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
@@ -279,6 +285,7 @@ export function PersonView({
       <div className="grid gap-4 desktop:grid-cols-2 desktop:items-start">
         <div className="space-y-4">
           {/* Details */}
+          {!loginOnlyAdminView && (
           <Section
             title="Details"
             action={
@@ -318,11 +325,10 @@ export function PersonView({
                   <Fact label="Role">{row.roleLabel}</Fact>
                 </>
               )}
-              {showDepartments && departments && departments.length > 0 && (
-                <Fact label="Departments">{departments.map((d) => DEPARTMENT_LABELS[d] ?? d).join(', ')}</Fact>
-              )}
+              {departmentFact}
             </dl>
           </Section>
+          )}
 
           {/* Login and role: admins, for a login or an unlinked therapist (to invite one) */}
           {canAdmin && (member || (therapist && !member)) && (
@@ -341,6 +347,7 @@ export function PersonView({
                 <Fact label="Login">{member ? member.email : 'No login yet'}</Fact>
                 {row.kind !== 'therapist' && member && <Fact label="Treats patients">No</Fact>}
                 {therapist && <Fact label="Treats patients">{therapist.active !== false ? 'Yes' : 'No'}</Fact>}
+                {loginOnlyAdminView && departmentFact}
               </dl>
             </Section>
           )}

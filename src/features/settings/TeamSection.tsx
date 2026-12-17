@@ -25,7 +25,7 @@ import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
 import { StaffEditSheet, type LinkableStaffMember } from './StaffEditSheet';
-import { PeopleTable } from '@/features/team/people/PeopleTable';
+import { PeopleCards } from '@/features/team/people/PeopleCards';
 import { PersonView } from '@/features/team/people/PersonView';
 import { buildPeopleRows, findRow, personTarget, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
 import type { ClinicStaff } from '@/domain/clinicStaff';
@@ -1600,7 +1600,7 @@ export function Therapists({
         </p>
       )}
 
-      {rows.length > 0 && <PeopleTable rows={rows} filter={filter} hoursFor={hoursFor} photoFor={photoFor} />}
+      {rows.length > 0 && <PeopleCards rows={rows} filter={filter} hoursFor={hoursFor} photoFor={photoFor} />}
 
       {rows.length === 0 && <p className="text-sm text-[var(--muted)]">No team members found for this filter.</p>}
 
