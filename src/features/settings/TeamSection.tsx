@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { atSeatCap as seatCapReached } from '@/domain/seatCap';
 import { clinicStaffService, repos, therapistService } from '@/services';
+import { saveSharedDesk } from '@/features/team/people/personSave';
 import { colorClashes, nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
@@ -18,7 +19,7 @@ import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { resizeImageToBlob } from '@/lib/resizeImage';
 import { type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, ConfirmDialog, filterChip, pillSmNeutral } from '@/components/ui';
+import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip, pillSmNeutral } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
@@ -96,6 +97,11 @@ function ColorClashNotice({ therapists }: { therapists: Therapist[] }) {
   );
 }
 
+/** What the "+ Add staff" menu can add through the login form (support staff open their own sheet). */
+export type AddKind = 'therapist' | 'leader' | 'desk';
+const ADD_TITLES: Record<AddKind, string> = { therapist: 'Add therapist', leader: 'Add admin or manager', desk: 'Add shared desk login' };
+const ADD_BUTTONS: Record<AddKind, string> = { therapist: 'Add therapist', leader: 'Add', desk: 'Add desk login' };
+
 export function AddTeamMemberForm({
   clinicId,
   onAdded,
@@ -104,9 +110,16 @@ export function AddTeamMemberForm({
   rosterLocked = false,
   rosterHint = '',
   canAddManager = false,
+  kind,
 }: {
   clinicId: string;
   onAdded: (added: { name: string; role: ClinicRole }) => void;
+  /**
+   * What the "+ Add staff" menu chose: a therapist (treats patients; login now or later), an admin or manager (always a
+   * login, can also be tracked for hours, leave and pay), or the shared desk login (an account, not a person). Omit for
+   * the general form.
+   */
+  kind?: AddKind;
   /** The plan's login seats are used up: only roster (no-login) therapists can still be added. */
   loginsLocked?: boolean;
   /** "Clinic includes 5 logins." style tail for the logins-used-up note. */
@@ -120,25 +133,27 @@ export function AddTeamMemberForm({
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<Exclude<ClinicRole, 'unknown'>>('therapist');
-  const [needsLogin, setNeedsLogin] = useState(!loginsLocked);
-  const [bookable, setBookable] = useState(true);
+  const [role, setRole] = useState<Exclude<ClinicRole, 'unknown'>>(kind === 'desk' ? 'front_desk' : kind === 'leader' ? 'admin' : 'therapist');
+  const [needsLogin, setNeedsLogin] = useState(kind === 'leader' || kind === 'desk' ? true : !loginsLocked);
+  const [bookable, setBookable] = useState(kind === 'leader' ? false : true);
+  const [track, setTrack] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Auto-toggle bookable based on role
   useEffect(() => {
+    if (kind === 'leader') return; // the Treats patients tick is the person's own choice
     if (role === 'therapist') {
       setBookable(true);
     } else {
       setBookable(false);
     }
-  }, [role]);
+  }, [role, kind]);
 
   // Admins and Managers choose whether they also treat patients; therapists always treat; someone added without a login treats.
   const effectiveBookable =
-    role === 'front_desk' ? false : (role === 'admin' || role === 'manager') && needsLogin ? bookable : true;
+    kind === 'desk' ? false : role === 'front_desk' ? false : (role === 'admin' || role === 'manager') && needsLogin ? bookable : true;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -170,6 +185,17 @@ export function AddTeamMemberForm({
         if (invokeError) throw new Error(await edgeFunctionErrorMessage(invokeError));
         const payload = result as { error?: string; success?: boolean } | null;
         if (payload?.error) throw new Error(payload.error);
+        if (kind === 'desk' || (kind === 'leader' && track)) {
+          // The invite does not return the new login's id: find it by email in the member list.
+          const { data: list } = await supabase.rpc('list_clinic_members_with_email', { p_clinic_id: clinicId });
+          const found = ((list ?? []) as { user_id: string; email: string }[]).find((m) => m.email.toLowerCase() === email.trim().toLowerCase());
+          if (found && kind === 'desk') {
+            const refusal = await saveSharedDesk(clinicId, found.user_id, true);
+            if (refusal) throw new Error(refusal);
+          } else if (found) {
+            await clinicStaffService.save(clinicId, { name: name.trim(), roleKind: 'manager', userId: found.user_id, active: true });
+          }
+        }
       } else if (effectiveBookable) {
         // Just a roster entry
         const existing = await repos.therapists.list(clinicId, true);
@@ -188,8 +214,9 @@ export function AddTeamMemberForm({
       const addedName = name.trim();
       setName('');
       setEmail('');
-      setRole('therapist');
-      setNeedsLogin(!loginsLocked);
+      setRole(kind === 'desk' ? 'front_desk' : kind === 'leader' ? 'admin' : 'therapist');
+      setNeedsLogin(kind === 'leader' || kind === 'desk' ? true : !loginsLocked);
+      setTrack(false);
       onAdded({ name: addedName, role });
     } catch (err) {
       setError(toFriendlyMessage(err));
@@ -200,12 +227,12 @@ export function AddTeamMemberForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
-      <h4 className="font-semibold text-sm text-[var(--ink)]">Add team member</h4>
+      <h4 className="font-semibold text-sm text-[var(--ink)]">{kind ? ADD_TITLES[kind] : 'Add team member'}</h4>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Field label="Name">
+        <Field label={kind === 'desk' ? 'Name for the desk' : 'Name'}>
           <input
             className={inputCls}
-            placeholder="Jane Doe"
+            placeholder={kind === 'desk' ? 'Front desk' : 'Jane Doe'}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -221,15 +248,15 @@ export function AddTeamMemberForm({
             />
           </Field>
         )}
-        {needsLogin && (
+        {needsLogin && (kind === undefined || kind === 'leader') && (
           <Field label="Role">
             <select
               className={inputCls}
               value={role}
               onChange={(e) => setRole(e.target.value as Exclude<ClinicRole, 'unknown'>)}
             >
-              <option value="therapist">Therapist</option>
-              <option value="front_desk">Front desk</option>
+              {kind === undefined && <option value="therapist">Therapist</option>}
+              {kind === undefined && <option value="front_desk">Front desk</option>}
               {canAddManager && <option value="manager">Manager</option>}
               <option value="admin">Admin</option>
             </select>
@@ -238,15 +265,23 @@ export function AddTeamMemberForm({
       </div>
 
       <div className="flex flex-col gap-2 mt-1 border-t border-[var(--border)] pt-3">
-        <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
-          <input
-            type="checkbox"
-            checked={needsLogin}
-            disabled={loginsLocked}
-            onChange={(e) => setNeedsLogin(e.target.checked)}
-          />
-          Needs login (can sign in to Theranet)
-        </label>
+        {kind === undefined || kind === 'therapist' ? (
+          <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
+            <input
+              type="checkbox"
+              checked={needsLogin}
+              disabled={loginsLocked}
+              onChange={(e) => setNeedsLogin(e.target.checked)}
+            />
+            {kind === 'therapist' ? 'Invite them to log in (they can sign in to Theranet)' : 'Needs login (can sign in to Theranet)'}
+          </label>
+        ) : (
+          <p className="text-xs text-[var(--muted)]">
+            {kind === 'desk'
+              ? 'One sign-in for the front desk. It is an account, not a person: each person at the desk gets their own staff record for hours and leave.'
+              : 'Admins and managers sign in, so an email is needed.'}
+          </p>
+        )}
         {loginsLocked && (
           <p className="-mt-1 ml-6 text-xs text-[var(--muted)]">
             Your plan's logins are all in use{loginsHint ? `; ${loginsHint}` : ''}. Logins already set up keep working{rosterLocked ? '.' : ', and you can still add a therapist to the schedule without a login.'}
@@ -257,7 +292,7 @@ export function AddTeamMemberForm({
             {rosterHint}
           </p>
         )}
-        {(role === 'admin' || role === 'manager') && needsLogin && (
+        {(role === 'admin' || role === 'manager') && needsLogin && kind !== 'desk' && (
           <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
             <input
               type="checkbox"
@@ -271,6 +306,15 @@ export function AddTeamMemberForm({
             </span>
           </label>
         )}
+        {kind === 'leader' && (
+          <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
+            <input type="checkbox" className="mt-0.5" checked={track} onChange={(e) => setTrack(e.target.checked)} />
+            <span>
+              Track their hours, leave and pay
+              <span className="block text-hint text-[var(--muted)]">Adds them to the support-staff list (Operations) so they have shifts, leave and a salary record. Leave unticked for an owner who needs none of that.</span>
+            </span>
+          </label>
+        )}
       </div>
 
       <div className="mt-2 flex items-center gap-3">
@@ -279,7 +323,7 @@ export function AddTeamMemberForm({
           className={btnPrimary}
           disabled={busy || (!needsLogin && (!effectiveBookable || rosterLocked))}
         >
-          {busy ? 'Adding…' : 'Add member'}
+          {busy ? 'Adding…' : kind ? ADD_BUTTONS[kind] : 'Add member'}
         </button>
       </div>
       <ErrorNote message={error} />
@@ -354,6 +398,8 @@ export function Therapists({
   const [deleteTarget, setDeleteTarget] = useState<Therapist | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<{ therapist: Therapist; upcoming: number } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addKind, setAddKind] = useState<AddKind | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [offerBillingStaff, setOfferBillingStaff] = useState(false);
   // After adding someone who treats patients, offer their hours and pay once their new row shows up (an invited
   // login's row arrives by sync). Only a row that did not exist before the add counts, so a namesake never matches.
@@ -738,12 +784,12 @@ export function Therapists({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Add team member"
+            aria-label={addKind ? ADD_TITLES[addKind] : 'Add team member'}
             className="dialog-panel relative flex w-full max-w-[520px] flex-col rounded-2xl bg-[var(--surface)] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5 sm:px-6">
-              <h2 className="font-display text-base font-semibold text-[var(--ink)]">Add team member</h2>
+              <h2 className="font-display text-base font-semibold text-[var(--ink)]">{addKind ? ADD_TITLES[addKind] : 'Add team member'}</h2>
               <button
                 type="button"
                 aria-label="Close"
@@ -762,6 +808,7 @@ export function Therapists({
                 rosterLocked={rosterAtLimit}
                 rosterHint={rosterHint}
                 canAddManager={entitlements.can('hr')}
+                kind={addKind ?? undefined}
                 onAdded={({ name, role }) => {
                   setShowAddModal(false);
                   // The clinic's first front desk login while everyone can still bill: offer billing-staff mode once.
@@ -930,16 +977,52 @@ export function Therapists({
 
   return (
     <div className="space-y-3" data-testid="team-people">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {canManageHr && (
-          <button type="button" className={btnSecondary} onClick={() => setStaffSheet('new')}>
-            + Add support staff
-          </button>
-        )}
-        {canAdmin && (
-          <button type="button" className={btnPrimary} onClick={() => setShowAddModal(true)}>
-            + Add member
-          </button>
+      <div className="relative flex flex-wrap items-center justify-end gap-2">
+        {canAdmin ? (
+          <>
+            <button type="button" className={btnPrimary} aria-haspopup="menu" aria-expanded={addMenuOpen} onClick={() => setAddMenuOpen((o) => !o)}>
+              + Add staff ▾
+            </button>
+            {addMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-30" aria-hidden onClick={() => setAddMenuOpen(false)} />
+                <div role="menu" aria-label="Add staff" className="absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
+                  {(
+                    [
+                      { key: 'therapist', title: 'Therapist', hint: 'Treats patients · invite to log in now or later' },
+                      ...(canManageHr ? [{ key: 'support', title: 'Front desk or support', hint: 'Has hours and leave · can also get a front desk login' }] : []),
+                      { key: 'leader', title: 'Admin or manager', hint: 'Runs the clinic · needs a login' },
+                      { key: 'desk', title: 'Shared desk login', hint: 'One sign-in for the desk, not a person' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="menuitem"
+                      className="block w-full rounded-xl px-3 py-2.5 text-left hover:bg-[var(--paper)]"
+                      onClick={() => {
+                        setAddMenuOpen(false);
+                        if (item.key === 'support') setStaffSheet('new');
+                        else {
+                          setAddKind(item.key as AddKind);
+                          setShowAddModal(true);
+                        }
+                      }}
+                    >
+                      <span className="block font-display text-sm font-semibold text-[var(--ink)]">{item.title}</span>
+                      <span className="block text-xs text-[var(--muted)]">{item.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          canManageHr && (
+            <button type="button" className={btnPrimary} onClick={() => setStaffSheet('new')}>
+              + Add support staff
+            </button>
+          )
         )}
       </div>
 
