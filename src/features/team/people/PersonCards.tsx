@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { TherapistColorPicker } from '@/components/schedule/TherapistColorPicker';
 import { THERAPIST_PALETTE, THERAPIST_PALETTE_NAMES, therapistColor } from '@/components/schedule/scheduleColors';
 import { PhoneField } from '@/components/PhoneField';
-import { Field, inputCls, ErrorNote, btnPrimary, pillSmNeutral } from '@/components/ui';
+import { Field, inputCls, ErrorNote, btnPrimary, linkChip, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { clinicStaffService, repos } from '@/services';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
 import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
@@ -64,7 +64,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 
 function AddLink({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="text-sm font-medium text-[var(--teal)] hover:underline">
+    <button type="button" onClick={onClick} className={linkChip}>
       {children}
     </button>
   );
@@ -435,7 +435,7 @@ export function SignatureBlock({ therapist, canRemove, onChanged }: { therapist:
             <button
               type="button"
               disabled={clearing}
-              className="text-xs font-medium text-[var(--rust)] hover:underline disabled:opacity-50"
+              className={pillSmDanger}
               onClick={() => {
                 setClearing(true);
                 setError(null);

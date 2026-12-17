@@ -4,7 +4,7 @@ import { clinicToday } from '@/domain/clinicRegion';
 import type { LeaveRequest } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
-import { ErrorNote } from '@/components/ui';
+import { ErrorNote, linkChip } from '@/components/ui';
 import { PersonLink } from './people/PersonLink';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
@@ -89,7 +89,7 @@ export function TodayTab({ onOpenLeave }: { onOpenLeave: () => void }) {
             {waiting === 0 ? (
               'No leave requests are waiting.'
             ) : (
-              <button type="button" className="font-medium text-[var(--teal)] underline underline-offset-2" onClick={onOpenLeave}>
+              <button type="button" className={linkChip} onClick={onOpenLeave}>
                 {waiting} leave {waiting === 1 ? 'request is' : 'requests are'} waiting for you
               </button>
             )}

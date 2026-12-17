@@ -10,7 +10,7 @@ import { therapistColor } from '@/components/schedule/scheduleColors';
 import { clinicToday, clinicCountryCode } from '@/domain/clinicRegion';
 import { LEAVE_STATUS_LABELS, leaveRangeLabel, leaveTypeShortLabel, type LeaveRequest } from '@/domain/leave';
 import type { Clinic, ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
-import { ErrorNote, btnSecondary, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { ErrorNote, btnSecondary, linkChip, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
@@ -464,7 +464,7 @@ export function PersonView({
               onSaved={actions.onStaffChanged}
               moreAction={
                 canAdmin ? (
-                  <button type="button" className="text-sm font-medium text-[var(--teal)] hover:underline" onClick={() => actions.onEditStaff(staff)}>
+                  <button type="button" className={linkChip} onClick={() => actions.onEditStaff(staff)}>
                     Link a login or remove from the roster…
                   </button>
                 ) : undefined
@@ -516,7 +516,7 @@ export function PersonView({
                       ))}
                     </ul>
                   )}
-                  <Link to="/team" search={{ tab: 'leave' }} className="mt-2 inline-block text-sm font-medium text-[var(--teal)] hover:underline">
+                  <Link to="/team" search={{ tab: 'leave' }} className={`mt-2 ${linkChip}`}>
                     All leave →
                   </Link>
                 </>
@@ -531,7 +531,7 @@ export function PersonView({
                 <Link
                   to="/insights"
                   search={{ tab: 'payouts', ...(therapist ? { therapist: therapist.id } : {}) }}
-                  className={`inline-block text-sm font-medium text-[var(--teal)] hover:underline ${therapist && treats ? 'mt-3 w-full border-t border-[var(--border)] pt-3' : ''}`}
+                  className={`${linkChip} ${therapist && treats ? 'mt-3' : ''}`}
                 >
                   Payouts in Numbers →
                 </Link>

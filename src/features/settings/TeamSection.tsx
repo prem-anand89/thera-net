@@ -18,7 +18,7 @@ import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { resizeImageToBlob } from '@/lib/resizeImage';
 import { type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, ConfirmDialog, filterChip } from '@/components/ui';
+import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, ConfirmDialog, filterChip, pillSmNeutral } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
@@ -988,7 +988,7 @@ export function Therapists({
         {canAdmin && pendingInvites.length > 0 && (
           <>
             {' · '}
-            <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => void resendAllInvites()}>
+            <button type="button" className={pillSmNeutral} onClick={() => void resendAllInvites()}>
               Resend
             </button>
           </>

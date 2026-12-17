@@ -6,6 +6,7 @@ import type { TodayLine } from './todayLine';
 import { RolePill, therapistInitials } from '@/features/settings/teamBits';
 import { therapistColor } from '@/components/schedule/scheduleColors';
 import type { ClinicRole } from '@/app/useClinicRole';
+import { linkChip, pillSmAccent, pillSmNeutral } from '@/components/ui';
 
 const DOT: Record<TodayLine['tone'], string> = {
   ok: 'bg-[var(--moss-strong)]',
@@ -48,7 +49,6 @@ const BADGE = <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0
 const FLAG = <path d="M4 22V4M4 4h13l-2 4 2 4H4" />;
 const PHONE = <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />;
 
-const ACTION = 'inline-flex h-11 items-center text-xs font-medium text-[var(--teal)] hover:underline disabled:opacity-50';
 
 export interface PeopleCardsProps {
   rows: PeopleRow[];
@@ -120,18 +120,18 @@ function PersonCard({ row, filter, hoursFor, photoFor, todayFor, upcomingFor, wa
             )}
           </span>
         </Link>
-        <div className="flex items-center gap-4 border-t border-[var(--border)] px-4">
+        <div className="flex h-11 items-center gap-2 border-t border-[var(--border)] px-4">
           {therapist && therapist.active !== false && onEditHours && (
-            <button type="button" className={ACTION} onClick={() => onEditHours(row)}>
+            <button type="button" className={pillSmAccent} onClick={() => onEditHours(row)}>
               Edit hours
             </button>
           )}
           {canResend && member && (
-            <button type="button" className={ACTION} disabled={resendingUserId === member.userId} onClick={() => onResend!(row)}>
+            <button type="button" className={pillSmNeutral} disabled={resendingUserId === member.userId} onClick={() => onResend!(row)}>
               {resendingUserId === member.userId ? 'Sending…' : 'Resend invite'}
             </button>
           )}
-          <Link {...target} search={{ filter }} className={`${ACTION} no-underline`}>
+          <Link {...target} search={{ filter }} className={`ml-auto ${linkChip}`}>
             Open profile ›
           </Link>
         </div>
