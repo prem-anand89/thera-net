@@ -962,7 +962,9 @@ export function Therapists({
 
   // Filter states
   const [localFilter, setLocalFilter] = useState<TeamFilter>('all');
-  const filter: TeamFilter = (filterProp as TeamFilter | undefined) ?? localFilter;
+  const TEAM_FILTERS: readonly TeamFilter[] = ['all', 'admins', 'managers', 'therapists', 'front_desk', 'invited', 'inactive', 'unlinked'];
+  // A typed or stale ?filter= that names no chip falls back to All.
+  const filter: TeamFilter = filterProp === undefined ? localFilter : TEAM_FILTERS.includes(filterProp as TeamFilter) ? (filterProp as TeamFilter) : 'all';
   const setFilter = onFilterChange ?? setLocalFilter;
   const [staff, setStaff] = useState<ClinicStaff[] | null>(canManageHr ? null : []);
   const [staffSheet, setStaffSheet] = useState<ClinicStaff | 'new' | null>(null);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Clinic, Therapist } from '@/domain/types';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import type { PeopleRow } from './peopleRows';
@@ -106,6 +106,12 @@ describe('PersonView — therapist', () => {
     expect(screen.queryByRole('region', { name: 'Leave' })).toBeNull();
   });
 
+  it('says an inactive therapist is off the schedule instead of loading forever', () => {
+    view(rowOf({ person: { key: 'u1', member, therapist: { ...therapist, active: false } } }), true);
+    expect(screen.getByText('Not on the schedule while inactive.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'This week' })).queryByText('Loading…')).toBeNull();
+  });
+
   it('marks approved leave on the week and names the next leave', async () => {
     leaveList.mockResolvedValue([{ id: 'r', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2099-01-02', endDate: '2099-01-03', days: 2, dayList: [], reason: null, status: 'approved', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '2026-12-01' }]);
     view(rowOf({}), true);
@@ -122,6 +128,17 @@ describe('PersonView — support staff and login-only', () => {
     cleanup();
     view(rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', person: null, staff: { ...staff, userId: 'me' }, status: 'Active', statusDetail: 'Active', tone: 'ok' }), false);
     expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull();
+  });
+
+  it('lets a manager edit a staff member, but not their own row', () => {
+    perms = { canManageHr: true, canViewTeamPay: false, isAdmin: false };
+    const staffRow = (st: ClinicStaff) => rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', person: null, staff: st, status: 'Active', statusDetail: 'Active', tone: 'ok' });
+    view(staffRow(staff), false);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(actions.onEditStaff).toHaveBeenCalledWith(staff);
+    cleanup();
+    view(staffRow({ ...staff, userId: 'me' }), false);
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('a login-only page has Login and role for an admin and no hours or shifts', () => {

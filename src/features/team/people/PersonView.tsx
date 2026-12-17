@@ -282,7 +282,7 @@ export function PersonView({
           <Section
             title="Details"
             action={
-              canAdmin ? (
+              canAdmin || (staff && !therapist && canManageHr && !isOwnStaffRow) ? (
                 <button type="button" className={pillSmNeutral} onClick={() => (staff && !therapist ? actions.onEditStaff(staff) : editor.current?.openEdit())}>
                   Edit
                 </button>
@@ -364,7 +364,9 @@ export function PersonView({
               }
             >
               {schedule && <p className="mb-2 text-xs text-[var(--muted)]">{schedule.summary}</p>}
-              {week.length === 0 ? (
+              {therapist.active === false ? (
+                <p className="text-xs text-[var(--muted)]">Not on the schedule while inactive.</p>
+              ) : week.length === 0 ? (
                 <p className="text-xs text-[var(--muted)]">Loading…</p>
               ) : (
                 <ul className="divide-y divide-[var(--border)]">
