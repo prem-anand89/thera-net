@@ -165,7 +165,8 @@ export function ReportsPage() {
 
       {/* Single slim toolbar row: non-wrapping horizontal tab strip on the left, active period control on the right */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex max-w-full flex-nowrap gap-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--paper)] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* The same pill tabs as Ledger and Team. */}
+        <div className="hide-scrollbar flex w-fit max-w-full flex-nowrap gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
           {(
             [
               { key: 'overview', label: 'Trends' },
@@ -187,10 +188,11 @@ export function ReportsPage() {
               <button
                 key={v.key}
                 type="button"
-                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium sm:px-3 ${
+                aria-pressed={view === v.key}
+                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${
                   view === v.key
-                    ? 'bg-[var(--teal)] text-white'
-                    : 'text-[var(--muted)] hover:bg-[var(--surface)]'
+                    ? 'bg-[var(--teal)] text-white shadow-sm'
+                    : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
                 }`}
                 onClick={() => setView(v.key)}
               >

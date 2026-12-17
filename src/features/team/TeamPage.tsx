@@ -1,5 +1,4 @@
 import { Navigate, useNavigate } from '@tanstack/react-router';
-import { Segmented } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { TeamLeavePage } from '@/features/leave/TeamLeavePage';
@@ -33,14 +32,36 @@ export function TeamPage({ tab, onTabChange }: { tab?: string; onTabChange: (nex
   const badge = (t: TeamTab) => (t === 'leave' ? pending : t === 'hours' ? pendingShifts : undefined);
   return (
     <div className="space-y-4">
-      <h1 className="font-display text-lg font-semibold text-[var(--ink)]">Team</h1>
+      {/* The header's Team item is the visible title, as on Ledger; the heading stays for screen readers. */}
+      <h1 className="sr-only">Team</h1>
       {tabs.length > 1 && (
-        <Segmented
-          label="Team sections"
-          options={tabs.map((t) => ({ value: t, label: TEAM_TAB_LABELS[t], badge: badge(t) }))}
-          value={active}
-          onChange={onTabChange}
-        />
+        // The same pill tabs as Ledger.
+        <div role="tablist" aria-label="Team sections" className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
+          {tabs.map((t) => {
+            const selected = active === t;
+            const count = badge(t) ?? 0;
+            return (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium transition-colors sm:px-4 sm:py-1.5 sm:text-sm ${selected
+                  ? 'bg-[var(--teal)] text-white shadow-sm'
+                  : 'text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]'
+                  }`}
+                onClick={() => onTabChange(t)}
+              >
+                {TEAM_TAB_LABELS[t]}
+                {count > 0 && (
+                  <span className={`font-num min-w-[1.25rem] rounded-full px-1.5 text-center text-caption font-semibold ${selected ? 'bg-white/25 text-white' : 'bg-[var(--rust)] text-white'}`}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       )}
       {active === 'today' && <TodayTab onOpenLeave={() => onTabChange('leave')} />}
       {active === 'leave' && <TeamLeavePage />}

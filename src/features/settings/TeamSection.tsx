@@ -559,7 +559,7 @@ export function TeamMemberCard({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h3 className="truncate text-base font-semibold text-[var(--ink)] tracking-tight">{displayName}</h3>
+            <h3 className="truncate font-display text-base font-semibold text-[var(--ink)]">{displayName}</h3>
 
             <div className="flex flex-wrap items-center gap-1.5">
               {member && <RolePill role={role} />}

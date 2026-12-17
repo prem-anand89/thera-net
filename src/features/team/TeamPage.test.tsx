@@ -71,7 +71,7 @@ describe('TeamPage', () => {
     render(<TeamPage onTabChange={onTabChange} />);
     fireEvent.click(await screen.findByRole('button', { name: /waiting for you/ }));
     expect(onTabChange).toHaveBeenCalledWith('leave');
-    fireEvent.click(screen.getByRole('radio', { name: /Leave/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Leave/ }));
     expect(onTabChange).toHaveBeenCalledTimes(2);
   });
 
@@ -89,15 +89,15 @@ describe('TeamPage', () => {
   it('shows the pending shift requests as a badge on the Hours tab', () => {
     hours.mockReturnValue({ showHours: true, pendingShifts: 3 });
     render(<TeamPage tab="hours" onTabChange={() => {}} />);
-    expect(screen.getByRole('radio', { name: /Hours/ }).textContent).toContain('3');
+    expect(screen.getByRole('tab', { name: /Hours/ }).textContent).toContain('3');
   });
 
   it('an admin without HR gets People (and Hours), no Today or Leave, and ?tab=leave opens People', () => {
     perms.mockReturnValue({ canManageHr: false, isAdmin: true, role: 'admin', entitlementsLoading: false });
     render(<TeamPage tab="leave" onTabChange={() => {}} />);
     expect(screen.getByText('PEOPLE (admin)')).toBeTruthy();
-    expect(screen.queryByRole('radio', { name: /Today|Leave/ })).toBeNull();
-    expect(screen.getByRole('radio', { name: /Hours/ })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Today|Leave/ })).toBeNull();
+    expect(screen.getByRole('tab', { name: /Hours/ })).toBeTruthy();
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
@@ -106,7 +106,7 @@ describe('TeamPage', () => {
     hours.mockReturnValue({ showHours: false, pendingShifts: 0 });
     render(<TeamPage onTabChange={() => {}} />);
     expect(screen.getByText('PEOPLE (admin)')).toBeTruthy();
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
   });
 
   it('a manager with HR on sees People read-only', () => {
