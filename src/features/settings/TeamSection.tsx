@@ -110,6 +110,7 @@ export function AddTeamMemberForm({
   rosterLocked = false,
   rosterHint = '',
   canAddManager = false,
+  canTrack = false,
   kind,
 }: {
   clinicId: string;
@@ -130,6 +131,8 @@ export function AddTeamMemberForm({
   rosterHint?: string;
   /** Clinic+ HR tier allows inviting a Manager. */
   canAddManager?: boolean;
+  /** HR is on, so an admin or manager can also get a support-staff record (hours, leave, pay). */
+  canTrack?: boolean;
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -137,6 +140,8 @@ export function AddTeamMemberForm({
   const [needsLogin, setNeedsLogin] = useState(kind === 'leader' || kind === 'desk' ? true : !loginsLocked);
   const [bookable, setBookable] = useState(kind === 'leader' ? false : true);
   const [track, setTrack] = useState(false);
+  /** The invite went out but a step after it did not: say so, and offer Done (sending again would re-invite). */
+  const [sentButIncomplete, setSentButIncomplete] = useState<{ name: string; role: ClinicRole; message: string } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,15 +190,26 @@ export function AddTeamMemberForm({
         if (invokeError) throw new Error(await edgeFunctionErrorMessage(invokeError));
         const payload = result as { error?: string; success?: boolean } | null;
         if (payload?.error) throw new Error(payload.error);
-        if (kind === 'desk' || (kind === 'leader' && track)) {
-          // The invite does not return the new login's id: find it by email in the member list.
-          const { data: list } = await supabase.rpc('list_clinic_members_with_email', { p_clinic_id: clinicId });
-          const found = ((list ?? []) as { user_id: string; email: string }[]).find((m) => m.email.toLowerCase() === email.trim().toLowerCase());
-          if (found && kind === 'desk') {
-            const refusal = await saveSharedDesk(clinicId, found.user_id, true);
-            if (refusal) throw new Error(refusal);
-          } else if (found) {
-            await clinicStaffService.save(clinicId, { name: name.trim(), roleKind: 'manager', userId: found.user_id, active: true });
+        if (kind === 'desk' || (kind === 'leader' && track && canTrack)) {
+          // The invite is out. A step after it can still fail; then say what is left rather than inviting again.
+          const fixHint =
+            kind === 'desk'
+              ? 'Turn on "Shared desk login" in the Access card on its page.'
+              : 'Add them under + Add staff, Front desk or support, and link their login there.';
+          let problem: string | null = null;
+          try {
+            // The invite does not return the new login's id: find it by email in the member list.
+            const { data: list } = await supabase.rpc('list_clinic_members_with_email', { p_clinic_id: clinicId });
+            const found = ((list ?? []) as { user_id: string; email: string }[]).find((m) => m.email.toLowerCase() === email.trim().toLowerCase());
+            if (!found) problem = 'the new login was not found yet.';
+            else if (kind === 'desk') problem = await saveSharedDesk(clinicId, found.user_id, true);
+            else await clinicStaffService.save(clinicId, { name: name.trim(), roleKind: 'manager', userId: found.user_id, active: true });
+          } catch (followErr) {
+            problem = toFriendlyMessage(followErr);
+          }
+          if (problem) {
+            setSentButIncomplete({ name: name.trim(), role, message: `The invite was sent, but ${problem.replace(/^./, (c) => c.toLowerCase())} ${fixHint}` });
+            return;
           }
         }
       } else if (effectiveBookable) {
@@ -223,6 +239,21 @@ export function AddTeamMemberForm({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (sentButIncomplete) {
+    return (
+      <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+        <p role="status" className="text-sm text-[var(--amber-strong)]" data-testid="sent-but-incomplete">
+          {sentButIncomplete.message}
+        </p>
+        <div>
+          <button type="button" className={btnPrimary} onClick={() => onAdded({ name: sentButIncomplete.name, role: sentButIncomplete.role })}>
+            Done
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -306,7 +337,7 @@ export function AddTeamMemberForm({
             </span>
           </label>
         )}
-        {kind === 'leader' && (
+        {kind === 'leader' && canTrack && (
           <label className="flex items-start gap-2 text-sm text-[var(--ink)]">
             <input type="checkbox" className="mt-0.5" checked={track} onChange={(e) => setTrack(e.target.checked)} />
             <span>
@@ -765,7 +796,8 @@ export function Therapists({
     return (members ?? [])
       .filter(
         // Admins too: an employed admin who does not treat patients is tracked through a support-staff row.
-        (m) => (m.role === 'front_desk' || m.role === 'manager' || m.role === 'admin') && !activeTherapistUserIds.has(m.userId)
+        // Never the shared desk login: it is an account, not a person.
+        (m) => (m.role === 'front_desk' || m.role === 'manager' || m.role === 'admin') && !m.sharedDesk && !activeTherapistUserIds.has(m.userId)
       )
       .map((m) => ({
         userId: m.userId,
@@ -808,6 +840,7 @@ export function Therapists({
                 rosterLocked={rosterAtLimit}
                 rosterHint={rosterHint}
                 canAddManager={entitlements.can('hr')}
+                canTrack={canManageHr}
                 kind={addKind ?? undefined}
                 onAdded={({ name, role }) => {
                   setShowAddModal(false);
