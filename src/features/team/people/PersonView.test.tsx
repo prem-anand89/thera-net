@@ -30,8 +30,9 @@ vi.mock('@/features/settings/SupportStaffShiftsCard', () => ({ SupportStaffShift
 vi.mock('@/features/settings/shiftUtils', () => ({ describeSchedule: () => ({ summary: 'Mon–Sat 9–4', headline: '' }), formatRange12h: (s: number, e: number) => `${s}-${e}` }));
 // The cards have their own tests; here they are stubs that show what the page gave them.
 vi.mock('./PersonCards', async () => {
-  const Card = ({ title, action, children }: { title: string; action?: import('react').ReactNode; children?: import('react').ReactNode }) => (
+  const Card = ({ title, note, action, children }: { title: string; note?: import('react').ReactNode; action?: import('react').ReactNode; children?: import('react').ReactNode }) => (
     <section aria-label={title}>
+      {note}
       {action}
       {children}
     </section>
@@ -92,6 +93,16 @@ describe('PersonView — shared desk login', () => {
 });
 
 describe('PersonView — therapist', () => {
+  it('puts the usual hours on the title row and shows a day that matches them as just its date', async () => {
+    view(rowOf({}), true);
+    await screen.findByText('No leave coming up.');
+    const week = screen.getByRole('region', { name: 'This week' });
+    expect(week).toHaveTextContent('Usual hours: Mon–Sat 9–4');
+    // Every day shares the usual hours, so no tile repeats them.
+    expect(week.querySelectorAll('li')).toHaveLength(7);
+    expect(week).not.toHaveTextContent('540-960');
+  });
+
   it('shows one status line (the account status while the login is not set up), the cards, this week and leave', async () => {
     view(rowOf({}), true);
     expect(screen.getAllByText(/Invited 8 Nov · not signed in yet/)).toHaveLength(1);

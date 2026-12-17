@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { TherapistColorPicker } from '@/components/schedule/TherapistColorPicker';
 import { THERAPIST_PALETTE, THERAPIST_PALETTE_NAMES, therapistColor } from '@/components/schedule/scheduleColors';
 import { PhoneField } from '@/components/PhoneField';
-import { Field, inputCls, ErrorNote, btnPrimary, linkChip, pillSmDanger, pillSmNeutral } from '@/components/ui';
+import { Field, inputCls, ErrorNote, btnPrimary, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { clinicStaffService, repos } from '@/services';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
 import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
@@ -39,9 +39,12 @@ export interface CardEnv {
 const SAVE_BTN = 'rounded-lg bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50';
 const CANCEL_BTN = 'px-3 py-2 text-sm font-medium text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-50';
 
-export function Card({ title, note, action, children }: { title: string; note?: ReactNode; action?: ReactNode; children: ReactNode }) {
+export function Card({ title, note, action, children, flat }: { title: string; note?: ReactNode; action?: ReactNode; children: ReactNode; flat?: boolean }) {
   return (
-    <section aria-label={title} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
+    <section
+      aria-label={title}
+      className={flat ? 'p-4 sm:p-5' : 'rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5'}
+    >
       <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-base font-semibold text-[var(--ink)]">
           {title}
@@ -65,7 +68,11 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
 
 function AddLink({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className={linkChip}>
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-dashed border-[var(--border)] px-2.5 py-1 text-[12.5px] font-medium text-[var(--muted)] transition-colors hover:border-[var(--teal)] hover:bg-[var(--teal-mist)] hover:text-[var(--teal-strong)] motion-reduce:transition-none"
+    >
       {children}
     </button>
   );
@@ -102,7 +109,7 @@ export function serviceLength(joined: string, today: string): string {
  * Name, registration, qualification, designation, phone, joined. Someone who does not treat patients has a name only
  * (their roster row, if any, is inactive and carries nothing printed on notes).
  */
-export function ProfileCard({ person, env, canEdit, today, openSignal = 0 }: { person: TeamPerson; env: CardEnv; canEdit: boolean; today: string; openSignal?: number }) {
+export function ProfileCard({ person, env, canEdit, today, openSignal = 0, flat }: { person: TeamPerson; env: CardEnv; canEdit: boolean; today: string; openSignal?: number; flat?: boolean }) {
   const { member, therapist } = person;
   const displayName = member?.displayName || therapist?.name || member?.email || 'Unknown';
   const clinical = Boolean(therapist) && currentRole(person) !== 'front_desk' && treatsAfterSave(currentRole(person), person, true);
@@ -150,7 +157,7 @@ export function ProfileCard({ person, env, canEdit, today, openSignal = 0 }: { p
     v ? v : canEdit ? <AddLink onClick={open}>+ Add {label}</AddLink> : <span className="font-normal text-[var(--muted)]">Not set</span>;
 
   return (
-    <Card title="Profile" action={canEdit && !editing ? <button type="button" className={pillSmNeutral} onClick={open}>Edit</button> : undefined}>
+    <Card flat={flat} title="Profile" action={canEdit && !editing ? <button type="button" className={pillSmNeutral} onClick={open}>Edit</button> : undefined}>
       {!editing ? (
         <dl className="divide-y divide-[var(--border)]">
           <Fact label="Name">{displayName}</Fact>
@@ -217,7 +224,9 @@ export function AccessCard({
   extras,
   isLastAdmin,
   footer,
+  flat,
 }: {
+  flat?: boolean;
   person: TeamPerson;
   env: CardEnv;
   extras: AccessExtras;
@@ -277,7 +286,7 @@ export function AccessCard({
   const worksIn = current.length === 0 || current.length === depts.length ? 'All departments' : current.map((d) => DEPARTMENT_LABELS[d] ?? d).join(', ');
 
   return (
-    <Card title="Access" note="admins only" action={!editing ? <button type="button" className={pillSmNeutral} onClick={open}>Edit</button> : undefined}>
+    <Card flat={flat} title="Access" note="admins only" action={!editing ? <button type="button" className={pillSmNeutral} onClick={open}>Edit</button> : undefined}>
       {!editing ? (
         <dl className="divide-y divide-[var(--border)]">
           <Fact label="Role">{roleKnown ? CLINIC_ROLE_LABELS[role] : '…'}</Fact>

@@ -177,6 +177,13 @@ export function PersonView({
         : [],
     [leavePerson, therapist, today, leaveLookup]
   );
+  // The hours most open days share; shown once in the card title row, so those days need no repeat.
+  const usualHours = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of week) if (!d.leave && d.hours !== 'Closed' && d.hours !== 'Off') counts.set(d.hours, (counts.get(d.hours) ?? 0) + 1);
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    return top && top[1] >= 3 ? top[0] : null;
+  }, [week]);
   const weekMinutes = useMemo(() => {
     if (!leavePerson) return 0;
     const start = new Date(`${today}T00:00:00`);
@@ -329,7 +336,7 @@ export function PersonView({
             <h1 className="mr-1 font-display text-2xl font-semibold text-[var(--ink)]">{row.name}</h1>
             {row.section === 'shared' ? (
               <span className="inline-block rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--teal)]">Shared desk login</span>
-            ) : role ? <RolePill role={role} /> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
+            ) : role ? <span className="inline-flex"><RolePill role={role} /></span> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
             {treats && (role === 'admin' || role === 'manager') && (
               <span className="inline-block rounded-full bg-[var(--sky-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--sky)]">Treats patients</span>
             )}
@@ -435,28 +442,32 @@ export function PersonView({
       {therapist && (
         <Card
           title="This week"
+          note={schedule ? `Usual hours: ${schedule.summary}` : undefined}
           action={
             <button type="button" className={pillSmNeutral} onClick={() => setHoursOpen(true)}>
               Edit hours
             </button>
           }
         >
-          {schedule && <p className="-mt-1 mb-3 text-xs text-[var(--muted)]">Usual hours: {schedule.summary}</p>}
           {therapist.active === false ? (
             <p className="text-xs text-[var(--muted)]">Not on the schedule while inactive.</p>
           ) : week.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">Loading…</p>
           ) : (
-            <ul className="grid grid-cols-2 gap-2 tab:grid-cols-4 desktop:grid-cols-7">
-              {week.map((d, i) => (
-                <li
-                  key={d.date}
-                  className={`flex flex-col gap-0.5 rounded-xl p-2.5 ${i === 0 ? 'bg-[var(--teal-light)] outline outline-2 outline-[var(--teal)]' : d.leave ? 'bg-[var(--amber-light)]' : d.hours === 'Closed' ? 'bg-[var(--paper)]' : 'border border-[var(--border)] bg-[var(--paper)]/40'}`}
-                >
-                  <span className="text-xs font-semibold text-[var(--muted)]">{d.label}</span>
-                  <span className={`text-sm font-medium ${d.leave ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{d.leave ?? d.hours}</span>
-                </li>
-              ))}
+            <ul className="flex flex-wrap gap-2">
+              {week.map((d, i) => {
+                // A day that matches the usual hours is just its date; only a day that differs says why.
+                const detail = d.leave ?? (d.hours === usualHours ? null : d.hours);
+                return (
+                  <li
+                    key={d.date}
+                    className={`flex min-h-10 items-center gap-2 rounded-xl px-3 py-1.5 text-sm ${i === 0 ? 'bg-[var(--teal-light)] outline outline-2 outline-[var(--teal)]' : d.leave ? 'bg-[var(--amber-light)]' : d.hours === 'Closed' ? 'bg-[var(--paper)]' : 'border border-[var(--border)] bg-[var(--paper)]/40'}`}
+                  >
+                    <span className="font-semibold text-[var(--ink)]">{d.label}</span>
+                    {detail && <span className={`font-medium ${d.leave ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{detail}</span>}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>
@@ -464,7 +475,14 @@ export function PersonView({
 
       <div className="grid gap-4 desktop:grid-cols-2 desktop:items-start">
         <div className="space-y-4">
-          {person && env && <ProfileCard person={person} env={env} canEdit={canAdmin} today={today} />}
+          {row.section === 'shared' && person && env && showAccess ? (
+            <div className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+              <ProfileCard flat person={person} env={env} canEdit={canAdmin} today={today} />
+              <AccessCard flat person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />
+            </div>
+          ) : (
+            person && env && <ProfileCard person={person} env={env} canEdit={canAdmin} today={today} />
+          )}
           {staff && !therapist && (
             <StaffProfileCard
               staff={staff}
@@ -481,7 +499,7 @@ export function PersonView({
               }
             />
           )}
-          {showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
+          {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>
 
         <div className="space-y-4">
