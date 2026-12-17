@@ -2,8 +2,8 @@ import { Link } from '@tanstack/react-router';
 import { IconChevronLeft } from '@/components/StatIcons';
 
 type BackLinkProps = {
-  to: '/ledger' | '/workspace' | '/schedule';
-  search?: { tab: 'patients' };
+  to: '/ledger' | '/workspace' | '/schedule' | '/team';
+  search?: { tab: 'patients' } | { tab: string; filter?: string };
   label: string;
 };
 
@@ -17,8 +17,15 @@ export function BackLink({ to, search, label }: BackLinkProps) {
       <span>{label}</span>
     </>
   );
+  if (to === '/team') {
+    return (
+      <Link to="/team" search={search as { tab: string; filter?: string } | undefined} className={cls} aria-label={`Back to ${label}`}>
+        {content}
+      </Link>
+    );
+  }
   return to === '/ledger' ? (
-    <Link to="/ledger" search={search} className={cls} aria-label={`Back to ${label}`}>
+    <Link to="/ledger" search={search as { tab: 'patients' } | undefined} className={cls} aria-label={`Back to ${label}`}>
       {content}
     </Link>
   ) : (

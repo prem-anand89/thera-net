@@ -1,9 +1,8 @@
 import { askConfirm } from '@/lib/notify';
-import { TherapistColorPicker } from '@/components/schedule/TherapistColorPicker';
-import { PhoneField } from '@/components/PhoneField';
+import { BackLink } from '@/components/BackLink';
 import { edgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate } from '@tanstack/react-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Navigate, useNavigate } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { atSeatCap as seatCapReached } from '@/domain/seatCap';
@@ -15,24 +14,23 @@ import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
 import { upgradeMailto } from '@/lib/support';
 import { PLAN_TIER_LABELS, TIER_LIMITS, loginsLabel, nextTierWithMore } from '@/domain/plans';
 import { rosterAddBlocked, rosterLimitMessage, rosterOverLimit, rosterUsed } from '@/domain/roster';
-import { getSupabase, publicLogoUrl, publicTherapistPhotoUrl } from '@/lib/supabase';
-import { clearTherapistSignature } from '@/services/therapistSignatureService';
+import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { resizeImageToBlob } from '@/lib/resizeImage';
-import { type Clinic, type Therapist } from '@/domain/types';
+import { type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, ConfirmDialog, InfoTip, filterChip } from '@/components/ui';
+import { Field, inputCls, btnPrimary, btnSecondary, ErrorNote, ConfirmDialog, filterChip } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
 import { StaffEditSheet, type LinkableStaffMember } from './StaffEditSheet';
-import { PeopleCards } from '@/features/team/people/PeopleCards';
+import { PeopleGroups, SupportStaffCards } from '@/features/team/people/PeopleCards';
+import { usePeopleToday } from '@/features/team/people/usePeopleToday';
 import { PersonView } from '@/features/team/people/PersonView';
 import { buildPeopleRows, findRow, personTarget, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { toFriendlyMessage } from '@/lib/errors';
-import { ACCENT_VARS } from './settingsShared';
+import type { Department } from '@/domain/departments';
 import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
-import { isUnlinked, ONE_ROSTER_MESSAGE, onSupportRoster } from './teamLinking';
 import {
   buildTeamList,
   filterTeamList,
@@ -49,595 +47,7 @@ import {
 export { buildTeamList, filterTeamList, groupTeamByRole, isTeamPersonInactive, teamPersonRoleGroup };
 export type { TeamFilter, TeamPerson, TeamRoleGroup, TeamRoleGroupKey };
 import { QuickSetupSheet } from './QuickSetupSheet';
-import { ROLE_ACCENT, therapistInitials } from './teamBits';
-import { clinicDepartments, DEPARTMENT_LABELS, DEPARTMENT_NAMES, type Department } from '@/domain/departments';
 
-
-export type PersonEditorProps = {
-  /** False until the member list has loaded: a therapist with a login must not read as unlinked in the meantime. */
-  membersLoaded: boolean;
-  person: TeamPerson;
-  clinicId: string;
-  isLastAdmin: boolean;
-  onSaved: () => void;
-  onPhotoUpload: (file: File) => void;
-  clinic: Clinic;
-  /** Team members with no login the plan includes; null = no limit. Switching one back on is refused past it. */
-  rosterLimit?: number | null;
-  /** Every login the plan includes is in use: a team member without a login can't be given one (an invite would be refused). */
-  loginsLocked?: boolean;
-  /** "Clinic includes 5 logins": which plan has room, shown with the locked email box. */
-  loginsHint?: string;
-  /** Clinic+ HR tier allows assigning the Manager role. */
-  canAddManager?: boolean;
-  /** This member is the only desk login and the clinic is on billing-staff mode: warns before changing their role. */
-  lastDeskWarning?: boolean;
-};
-
-/** What the person page can ask the editor to open. */
-export interface PersonEditorHandle {
-  openEdit: () => void;
-  openHours: () => void;
-}
-
-/**
- * The windows that change a team member: the edit form (name, role, login, registration, hours basics, departments,
- * photo, signature) and the working-hours sheet. It draws no card; the person page opens them through the handle.
- */
-export const PersonEditor = forwardRef<PersonEditorHandle, PersonEditorProps>(function PersonEditor({
-  person,
-  membersLoaded,
-  clinicId,
-  isLastAdmin,
-  onSaved,
-  onPhotoUpload,
-  clinic,
-  rosterLimit = null,
-  loginsLocked = false,
-  loginsHint = '',
-  canAddManager = false,
-  lastDeskWarning = false,
-}, ref) {
-  const { member, therapist } = person;
-  const isUnlinkedTherapist = isUnlinked(person, membersLoaded);
-  const displayName = member?.displayName || therapist?.name || member?.email || 'Unknown';
-  const role = member ? ((member.role as Exclude<ClinicRole, 'unknown'>) ?? 'therapist') : 'therapist';
-  const { color, light } = ACCENT_VARS[ROLE_ACCENT[role] ?? 'slate'];
-
-  const [editing, setEditing] = useState(false);
-  const [showHoursFlow, setShowHoursFlow] = useState(false);
-
-  useEffect(() => {
-    if (!editing) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setEditing(false);
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [editing]);
-
-  const clinicDepts = clinicDepartments(clinic);
-  const showDepartments = clinicDepts.length > 1;
-  const initialDepts = (member?.departments ?? therapist?.careLocations ?? []) as Department[];
-  const [deptDraft, setDeptDraft] = useState<Department[]>(initialDepts);
-  const [nameDraft, setNameDraft] = useState(displayName);
-  // The role the admin picked in the form, null until they pick one. Until then the form follows the real role, so a
-  // form opened before the member list arrives can never save a guess over someone's actual role.
-  const [rolePicked, setRolePicked] = useState<ClinicRole | null>(null);
-  const roleDraft = rolePicked ?? role;
-  // A linked therapist's role is unknown until the member list loads (or if it fails): the Role box waits for it.
-  const roleKnown = Boolean(member) || isUnlinkedTherapist;
-  const [emailDraft, setEmailDraft] = useState('');
-  const [regDraft, setRegDraft] = useState(therapist?.registrationNo ?? '');
-  const [qualDraft, setQualDraft] = useState(therapist?.qualification ?? '');
-  const [desigDraft, setDesigDraft] = useState(therapist?.designation ?? '');
-  const [clearingSig, setClearingSig] = useState(false);
-  const [phoneDraft, setPhoneDraft] = useState(therapist?.phone ?? '');
-  const [joinedDateDraft, setJoinedDateDraft] = useState(therapist?.joinedDate ?? '');
-  const [colorDraft, setColorDraft] = useState(therapist?.color ?? '');
-  // Colors other therapists already use, so the picker can mark them.
-  const clinicRoster = useLiveQuery(() => repos.therapists.list(clinic.id, true), [clinic.id]);
-  const colorsTakenByOthers = useMemo(
-    () =>
-      Object.fromEntries(
-        (clinicRoster ?? [])
-          .filter((t) => t.id !== therapist?.id && t.active !== false)
-          .map((t) => [therapistColor(t.id, t.color).toLowerCase(), t.name])
-      ),
-    [clinicRoster, therapist?.id]
-  );
-  const [publicBookableDraft, setPublicBookableDraft] = useState(therapist ? therapist.publicBookable !== false : true);
-  const [bookableDraft, setBookableDraft] = useState(
-    therapist ? therapist.active !== false : role !== 'front_desk' && role !== 'manager'
-  );
-  // Admins and Managers choose whether they also treat patients; therapists always treat, front desk never does.
-  const treatsDraft =
-    roleDraft === 'front_desk'
-      ? false
-      : roleDraft === 'admin' || roleDraft === 'manager'
-        ? bookableDraft
-        : role === 'therapist' && therapist
-          ? therapist.active !== false
-          : true;
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save() {
-    if (isLastAdmin && roleDraft !== 'admin') {
-      setError('This clinic must keep at least one admin — make someone else admin first.');
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    const resolvedDept =
-      deptDraft.length === 0 || deptDraft.length === clinicDepts.length ? null : deptDraft;
-    // The plan can fill up while this form is open: a box that now shows locked must not still send what was typed.
-    const inviteEmail = loginsLocked ? '' : emailDraft.trim();
-    try {
-      // One roster row per person: a login on the support-staff roster does not also join the therapist roster. The
-      // therapist row is written through the sync queue, so this is checked here, before anything is saved.
-      if (member && treatsDraft && (!therapist || therapist.active === false)) {
-        let staff: Awaited<ReturnType<typeof clinicStaffService.list>> = [];
-        try {
-          staff = await clinicStaffService.list(clinicId);
-        } catch {
-          // No support roster to read (HR off on this plan, or no access): nothing to clash with.
-        }
-        if (onSupportRoster(staff, member.userId)) {
-          setError(ONE_ROSTER_MESSAGE);
-          return;
-        }
-      }
-      if (isUnlinkedTherapist && inviteEmail) {
-        const supabase = getSupabase();
-        if (!supabase) throw new Error('No Supabase connection');
-        const { data: result, error: invokeError } = await supabase.functions.invoke(
-          'invite-therapist',
-          {
-            body: {
-              action: 'invite',
-              clinicId,
-              email: inviteEmail,
-              name: nameDraft.trim(),
-              role: roleDraft,
-              redirectOrigin: window.location.origin,
-            },
-          }
-        );
-        if (invokeError) throw new Error(await edgeFunctionErrorMessage(invokeError));
-        const payload = result as { error?: string; success?: boolean } | null;
-        if (payload?.error) throw new Error(payload.error);
-      } else if (member) {
-        const supabase = getSupabase();
-        if (!supabase) throw new Error('No Supabase connection');
-        const { error: updateError } = await supabase
-          .from('clinic_members')
-          .update({
-            display_name: nameDraft.trim() || null,
-            ...(showDepartments ? { departments: resolvedDept } : {}),
-            // Only touch role when the admin actually changed it; a stale
-            // draft must never silently demote/promote a member.
-            ...(rolePicked !== null && rolePicked !== role ? { role: rolePicked } : {}),
-          })
-          .eq('clinic_id', clinicId)
-          .eq('user_id', member.userId);
-        if (updateError) throw updateError;
-      }
-
-      const isNowFrontDesk = roleDraft === 'front_desk';
-      const shouldBeBookable = treatsDraft;
-
-      if (therapist) {
-        // Switching a team member without a login back on needs room in the plan. Refuse here, in plain words, so a
-        // write the server would reject never gets stuck in the sync queue. (Adding an email invites them to a login of
-        // their own, so they stop counting as a team member without one and this check does not apply.)
-        if (therapist.active === false && !therapist.userId && !inviteEmail && shouldBeBookable && rosterAddBlocked(clinicRoster ?? [], rosterLimit, therapist.id)) {
-          setError(rosterLimitMessage(rosterLimit!));
-          return;
-        }
-        await repos.therapists.put({
-          ...therapist,
-          name: nameDraft.trim() || therapist.name,
-          active: shouldBeBookable,
-          registrationNo: isNowFrontDesk ? null : regDraft.trim() || null,
-          qualification: isNowFrontDesk ? null : qualDraft.trim() || null,
-          designation: isNowFrontDesk ? null : desigDraft.trim() || null,
-          phone: phoneDraft.trim() || null,
-          ...(joinedDateDraft.trim() !== (therapist.joinedDate ?? '')
-            ? { joinedDate: joinedDateDraft.trim() || null }
-            : {}),
-          color: colorDraft.trim() || null,
-          publicBookable: shouldBeBookable ? publicBookableDraft : false,
-          ...(showDepartments ? { careLocations: resolvedDept } : {}),
-          updatedAt: new Date().toISOString(),
-        });
-      } else if (shouldBeBookable && member) {
-        const existing = await repos.therapists.list(clinicId, true);
-        const others = existing.filter((t) => t.active !== false);
-        await repos.therapists.put({
-          id: crypto.randomUUID(),
-          clinicId,
-          name: nameDraft.trim() || displayName || 'Therapist',
-          active: true,
-          userId: member.userId,
-          publicBookable: publicBookableDraft,
-          color: colorDraft.trim() || nextUnusedColor(others.map((t) => therapistColor(t.id, t.color))),
-          registrationNo: regDraft.trim() || null,
-          qualification: qualDraft.trim() || null,
-          designation: desigDraft.trim() || null,
-          phone: phoneDraft.trim() || null,
-          ...(joinedDateDraft.trim() ? { joinedDate: joinedDateDraft.trim() } : {}),
-          ...(showDepartments ? { careLocations: resolvedDept } : {}),
-          updatedAt: new Date().toISOString(),
-        });
-      }
-
-      setEditing(false);
-      onSaved();
-    } catch (e) {
-      setError(toFriendlyMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const renderPhoto = (sizeClass: string) => (
-    <label
-      className={`block shrink-0 cursor-pointer overflow-hidden rounded-full border border-[var(--border)] bg-[var(--paper)] ${sizeClass}`}
-      title={therapist ? "Change photo" : "No photo available"}
-      onClick={(e) => { if (!therapist) e.preventDefault(); }}
-    >
-      {therapist?.photoPath ? (
-        <img
-          src={publicTherapistPhotoUrl(therapist.photoPath) ?? ''}
-          alt=""
-          className="h-full w-full object-cover"
-        />
-      ) : (
-        <span
-          className="flex h-full w-full items-center justify-center font-display text-sm font-semibold text-white"
-          style={{ background: color, boxShadow: `0 0 0 3px ${light}` }}
-        >
-          {therapistInitials(displayName)}
-        </span>
-      )}
-      {therapist && (
-        <input
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) onPhotoUpload(file);
-            e.target.value = '';
-          }}
-        />
-      )}
-    </label>
-  );
-
-
-
-  /** The form opens with every field set from the person, so a draft left from an earlier open never leaks in. */
-  function openEdit() {
-    setNameDraft(displayName);
-    setRolePicked(null);
-    setRegDraft(therapist?.registrationNo ?? '');
-    setQualDraft(therapist?.qualification ?? '');
-    setDesigDraft(therapist?.designation ?? '');
-    setPhoneDraft(therapist?.phone ?? '');
-    setJoinedDateDraft(therapist?.joinedDate ?? '');
-    setError(null);
-    setColorDraft(therapist?.color ?? '');
-    setBookableDraft(therapist ? therapist.active !== false : role !== 'front_desk');
-    setPublicBookableDraft(therapist ? therapist.publicBookable !== false : true);
-    setDeptDraft((member?.departments ?? therapist?.careLocations ?? []) as Department[]);
-    setEditing(true);
-  }
-  useImperativeHandle(ref, () => ({ openEdit, openHours: () => setShowHoursFlow(true) }));
-
-  return (
-    <>
-      {/* Modal Portal */}
-      {editing && createPortal(
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink)]/40 p-4 backdrop-blur-sm"
-          onClick={() => !saving && setEditing(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Edit team member"
-            className="dialog-panel relative flex w-full max-w-[500px] flex-col rounded-2xl bg-[var(--surface)] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Scrolling body; the Save/Cancel footer below stays pinned so a
-                  short phone screen can always reach it. */}
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 sm:flex-row sm:gap-6 sm:p-6">
-              {/* Left Column: Avatar & Quick Info — a compact row on phones */}
-              <div className="flex items-center gap-3 sm:w-1/3 sm:flex-col sm:gap-2 sm:border-r sm:border-[var(--border)] sm:pr-4 sm:text-center">
-                {renderPhoto('h-14 w-14 shrink-0 sm:mb-2 sm:h-24 sm:w-24')}
-                <div className="min-w-0 sm:w-full">
-                  <div className="break-words font-semibold leading-tight text-[var(--ink)] sm:px-2">
-                    {nameDraft || 'New Member'}
-                  </div>
-                  <div className="text-xs text-[var(--muted)]">
-                    {!roleKnown ? null : roleDraft !== 'unknown' ? CLINIC_ROLE_LABELS[roleDraft] : 'Therapist'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Column: Form Fields */}
-              <div className="flex-1 flex flex-col gap-4">
-                <Field label={
-                  <>
-                    Name
-                    <InfoTip text="This clinic-wide name is printed on invoices and shown on schedules. The therapist's personal profile name is separate and only visible to them." />
-                  </>
-                }>
-                  <input
-                    className={inputCls}
-                    value={nameDraft}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    autoFocus
-                  />
-                </Field>
-
-                {roleKnown && (
-                  <Field label="Role">
-                    <select
-                      className={inputCls}
-                      value={roleDraft}
-                      onChange={(e) => setRolePicked(e.target.value as Exclude<ClinicRole, 'unknown'>)}
-                    >
-                      <option value="therapist">Therapist</option>
-                      <option value="front_desk">Front desk</option>
-                      {(canAddManager || role === 'manager') && <option value="manager">Manager</option>}
-                      <option value="admin">Admin</option>
-                    </select>
-                    {lastDeskWarning && rolePicked !== null && rolePicked !== role && roleDraft !== 'front_desk' && (
-                      <p role="status" className="mt-1 text-hint text-[var(--amber-strong)]">
-                        {LAST_DESK_WARNING}
-                      </p>
-                    )}
-                  </Field>
-                )}
-
-                {isUnlinkedTherapist && (
-                  <Field label="Email for login">
-                    <input
-                      type="email"
-                      aria-label="Email for login"
-                      className={inputCls}
-                      placeholder={loginsLocked ? 'No logins left on your plan' : 'Optional'}
-                      value={loginsLocked ? '' : emailDraft}
-                      disabled={loginsLocked}
-                      onChange={(e) => setEmailDraft(e.target.value)}
-                    />
-                    {loginsLocked && (
-                      <p className="mt-1 text-hint text-[var(--muted)]">
-                        Your plan&apos;s logins are all in use{loginsHint ? `; ${loginsHint}` : ''}. They stay on the schedule without a login.
-                      </p>
-                    )}
-                  </Field>
-                )}
-
-                {showDepartments && (
-                  // A group, not a Field: a Field wraps its children in one <label>, which would put each tick's own label
-                  // inside another label (invalid, and every box would be named by the whole group).
-                  <div role="group" aria-labelledby="member-departments-label">
-                    <span id="member-departments-label" className="mb-1 block text-label font-medium text-[var(--muted)]">
-                      {therapist ? 'Works in' : 'Places'}
-                    </span>
-                    <div className="flex flex-wrap gap-4 pt-1">
-                      {clinicDepts.map((d) => (
-                        <label key={d} className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink)] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={deptDraft.includes(d)}
-                            onChange={(e) => {
-                              setDeptDraft((prev) =>
-                                e.target.checked ? [...prev, d] : prev.filter((x) => x !== d)
-                              );
-                            }}
-                            className="h-4 w-4 rounded accent-[var(--teal)] cursor-pointer"
-                          />
-                          <span title={DEPARTMENT_NAMES[d]}>{DEPARTMENT_LABELS[d]}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <p className="mt-1 text-hint text-[var(--muted)]">
-                      {deptDraft.length === 0 || deptDraft.length === clinicDepts.length
-                        ? 'All departments (leave unticked or tick all)'
-                        : `Only ${deptDraft.map((d) => DEPARTMENT_LABELS[d]).join(', ')}`}
-                    </p>
-                  </div>
-                )}
-
-                {(roleDraft === 'admin' || roleDraft === 'manager') && (
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <div className="pr-2">
-                        <label htmlFor="member-bookable-toggle" className="text-xs font-semibold text-[var(--ink)] cursor-pointer">
-                          Treats patients
-                        </label>
-                        <p className="text-hint text-[var(--muted)] leading-tight">
-                          Appears in the schedule and can be chosen on visits.
-                        </p>
-                      </div>
-                      <input
-                        id="member-bookable-toggle"
-                        type="checkbox"
-                        checked={bookableDraft}
-                        onChange={(e) => setBookableDraft(e.target.checked)}
-                        className="h-4 w-4 rounded accent-[var(--teal)] cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {treatsDraft && (
-                  <>
-                    <Field label="Registration no.">
-                      <input
-                        className={inputCls}
-                        placeholder="Printed on notes and invoices"
-                        value={regDraft}
-                        onChange={(e) => setRegDraft(e.target.value)}
-                      />
-                    </Field>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <Field label="Qualification">
-                        <input
-                          className={inputCls}
-                          placeholder="e.g. MPT (Ortho)"
-                          value={qualDraft}
-                          onChange={(e) => setQualDraft(e.target.value)}
-                        />
-                      </Field>
-                      <Field label="Designation">
-                        <input
-                          className={inputCls}
-                          placeholder="e.g. Senior Physiotherapist"
-                          value={desigDraft}
-                          onChange={(e) => setDesigDraft(e.target.value)}
-                        />
-                      </Field>
-                    </div>
-                    {therapist && (
-                      <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3 space-y-2">
-                        <span className="block text-xs font-semibold text-[var(--ink)]">Signature</span>
-                        {therapist.signaturePath ? (
-                          <div className="flex flex-wrap items-center gap-3">
-                            {publicLogoUrl(therapist.signaturePath) ? (
-                              <img
-                                src={publicLogoUrl(therapist.signaturePath) ?? ''}
-                                alt={`${therapist.name} signature`}
-                                className="h-12 w-32 rounded border border-[var(--border)] bg-[var(--surface)] object-contain p-1"
-                              />
-                            ) : (
-                              <span className="text-xs text-[var(--muted)]">Signature on file</span>
-                            )}
-                            <button
-                              type="button"
-                              disabled={clearingSig}
-                              className="text-xs font-medium text-[var(--rust)] hover:underline disabled:opacity-50"
-                              onClick={() => {
-                                setClearingSig(true);
-                                setError(null);
-                                void clearTherapistSignature(therapist)
-                                  .then(() => onSaved())
-                                  .catch((e) => setError(e instanceof Error ? e.message : toFriendlyMessage(e)))
-                                  .finally(() => setClearingSig(false));
-                              }}
-                            >
-                              {clearingSig ? 'Removing…' : 'Remove signature'}
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="text-hint text-[var(--muted)]">
-                            No signature on file. Therapists upload their own signature under My account.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    <Field label="Phone" htmlFor="therapist-edit-phone">
-                      <PhoneField id="therapist-edit-phone" placeholder="WhatsApp number" value={phoneDraft} onChange={setPhoneDraft} />
-                    </Field>
-                    <Field label="Joining date (optional)" htmlFor="therapist-edit-joined">
-                      <input
-                        id="therapist-edit-joined"
-                        type="date"
-                        className={inputCls}
-                        value={joinedDateDraft}
-                        onChange={(e) => setJoinedDateDraft(e.target.value)}
-                      />
-                    </Field>
-                    <div>
-                      <span className="mb-1 block text-xs font-medium text-[var(--muted)]">Schedule color</span>
-                      <TherapistColorPicker
-                        value={colorDraft || therapistColor(therapist?.id ?? 'new', therapist?.color)}
-                        onChange={setColorDraft}
-                        takenBy={colorsTakenByOthers}
-                        name={nameDraft || displayName}
-                      />
-                      <button
-                        type="button"
-                        className="mt-1 min-h-11 text-xs text-[var(--muted)] hover:text-[var(--ink)]"
-                        onClick={() => setColorDraft('')}
-                      >
-                        Reset to default
-                      </button>
-                    </div>
-
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <div className="pr-2">
-                          <label htmlFor="public-bookable-toggle" className="text-xs font-semibold text-[var(--ink)] cursor-pointer">
-                            Show in online booking
-                          </label>
-                          <p className="text-hint text-[var(--muted)] leading-tight">
-                            Lets patients pick this therapist on your public booking page.
-                          </p>
-                        </div>
-                        <input
-                          id="public-bookable-toggle"
-                          type="checkbox"
-                          checked={publicBookableDraft}
-                          onChange={(e) => setPublicBookableDraft(e.target.checked)}
-                          className="h-4 w-4 rounded accent-[var(--teal)] cursor-pointer"
-                        />
-                      </div>
-                      {!publicBookableDraft && (
-                        <p className="text-hint text-[var(--muted)]">
-                          Hidden from patients only. They stay on your team, in the schedule, and in shift planning — front desk can still book them.
-                        </p>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                <ErrorNote message={error} />
-              </div>
-            </div>
-
-            <div className="flex shrink-0 justify-end gap-3 border-t border-[var(--border)] px-5 py-3 sm:px-6 sm:py-4">
-              <button
-                type="button"
-                className="px-2 text-sm font-medium text-[var(--muted)] hover:text-[var(--ink)]"
-                disabled={saving}
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="rounded-lg bg-[var(--teal)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--teal-strong)] disabled:opacity-50"
-                disabled={saving}
-                onClick={() => void save()}
-              >
-                {saving ? 'Saving…' : 'Save changes'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {showHoursFlow && therapist && roleDraft !== 'front_desk' && (
-        <ShiftSheet
-          open={showHoursFlow}
-          therapistId={therapist.id}
-          onClose={() => setShowHoursFlow(false)}
-          onSaved={() => onSaved()}
-        />
-      )}
-    </>
-  );
-});
 
 /** Two therapists showing in one color are hard to tell apart on the schedule: say so and fix it in one tap. */
 function ColorClashNotice({ therapists }: { therapists: Therapist[] }) {
@@ -1287,6 +697,8 @@ export function Therapists({
   const photoFor = (row: PeopleRow): string | null =>
     row.person?.therapist?.photoPath ? publicTherapistPhotoUrl(row.person.therapist.photoPath) : null;
 
+  const { todayFor, upcomingFor, waitingFor } = usePeopleToday(clinic, canManageHr);
+  const [hoursFor_, setHoursFor_] = useState<string | null>(null);
   const pendingInvites = (members ?? []).filter((m) => m.status !== 'active');
   async function resendAllInvites() {
     const ok = await askConfirm({
@@ -1297,6 +709,28 @@ export function Therapists({
     if (!ok) return;
     for (const m of pendingInvites) await resendInvite(m.userId);
   }
+
+  const todayTexts = rows.map((r) => todayFor(r));
+  const summaryParts = [
+    `${rows.length} ${rows.length === 1 ? 'person' : 'people'}`,
+    ...(canManageHr ? [`${todayTexts.filter((t) => t.text.startsWith('Working today')).length} working today`] : []),
+    ...(canManageHr && todayTexts.some((t) => t.tone === 'away') ? [`${todayTexts.filter((t) => t.tone === 'away').length} on leave`] : []),
+    ...(canAdmin && pendingInvites.length > 0 ? [`${pendingInvites.length} invite${pendingInvites.length === 1 ? '' : 's'} not accepted`] : []),
+  ];
+  const cardProps = {
+    rows,
+    filter,
+    hoursFor,
+    photoFor,
+    todayFor,
+    upcomingFor,
+    waitingFor,
+    onEditHours: (row: PeopleRow) => setHoursFor_(row.id),
+    onResend: (row: PeopleRow) => {
+      if (row.person?.member) void resendInvite(row.person.member.userId);
+    },
+    resendingUserId: resendInProgress,
+  };
 
   const visibleFilters: { key: TeamFilter; label: string }[] = [
     { key: 'all', label: 'All' },
@@ -1474,9 +908,7 @@ export function Therapists({
       return (
         <div className="space-y-2" data-testid="person-not-found">
           <p className="text-sm text-[var(--ink)]">We couldn&apos;t find that person.</p>
-          <Link to="/team" search={{ tab: 'people' }} className="text-sm font-medium text-[var(--teal)] hover:underline">
-            ‹ Back to People
-          </Link>
+          <BackLink to="/team" search={{ tab: 'people' }} label="Staff" />
         </div>
       );
     }
@@ -1551,6 +983,17 @@ export function Therapists({
       {canAdmin && showLockedInvite(entitlements) && (
         <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
       )}
+      <p className="mb-3 text-sm text-[var(--muted)]" data-testid="team-summary">
+        {summaryParts.join(' · ')}
+        {canAdmin && pendingInvites.length > 0 && (
+          <>
+            {' · '}
+            <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => void resendAllInvites()}>
+              Resend
+            </button>
+          </>
+        )}
+      </p>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {visibleFilters.map(({ key, label }) => (
@@ -1568,9 +1011,6 @@ export function Therapists({
             </button>
           ))}
         </div>
-        <p className="text-xs text-[var(--muted)]">
-          {rows.length} {rows.length === 1 ? 'person' : 'people'}
-        </p>
       </div>
 
       {/* Held until the member list and the plan have both loaded, so the message can't change a moment later. */}
@@ -1591,16 +1031,18 @@ export function Therapists({
 
       {canAdmin && <ColorClashNotice therapists={rawTherapists ?? []} />}
 
-      {canAdmin && pendingInvites.length > 0 && (
-        <p className="flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]" data-testid="pending-invites">
-          {pendingInvites.length} invite{pendingInvites.length === 1 ? '' : 's'} not accepted yet.
-          <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => void resendAllInvites()}>
-            Resend all
-          </button>
-        </p>
+      {rows.length > 0 && (
+        <div className="space-y-6">
+          <PeopleGroups {...cardProps} />
+          {rows.some((r) => r.order === 4) && (
+            <section aria-label="Support and operations staff" className="space-y-3">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Support &amp; operations staff</h2>
+              <SupportStaffCards {...cardProps} />
+            </section>
+          )}
+        </div>
       )}
-
-      {rows.length > 0 && <PeopleCards rows={rows} filter={filter} hoursFor={hoursFor} photoFor={photoFor} />}
+      {hoursFor_ && <ShiftSheet open therapistId={hoursFor_} onClose={() => setHoursFor_(null)} onSaved={() => setHoursFor_(null)} />}
 
       {rows.length === 0 && <p className="text-sm text-[var(--muted)]">No team members found for this filter.</p>}
 

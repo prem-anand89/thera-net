@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Clinic, Therapist } from '@/domain/types';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import type { PeopleRow } from './peopleRows';
@@ -9,7 +9,7 @@ import type { PeopleRow } from './peopleRows';
 const clinic = { id: 'c1', name: 'Clinic', bookingStartHour: 9, bookingEndHour: 17, closedWeekdays: [0], hrEnabled: true } as Clinic;
 let perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true };
 const leaveList = vi.fn();
-const editorOpen = vi.fn();
+const leaveDecide = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, search }: { children: React.ReactNode; to: string; search?: Record<string, string> }) => <a href={to + (search?.tab ? `?tab=${search.tab}` : '')}>{children}</a>,
@@ -19,7 +19,7 @@ vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
 vi.mock('@/lib/supabase', () => ({ publicTherapistPhotoUrl: () => null, getSupabase: () => null }));
 vi.mock('@/services', () => ({ clinicStaffService: { save: vi.fn(), list: vi.fn() } }));
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a) } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), decide: (...a: unknown[]) => leaveDecide(...a) } }));
 vi.mock('@/features/leave/useLeavePeople', () => ({
   useLeavePeople: () => [{ key: 't:t1', label: 'Asha', therapistId: 't1', userId: null, workingOn: () => [{ start: 540, end: 960 }], closedOn: () => false }],
 }));
@@ -27,16 +27,29 @@ vi.mock('@/features/leave/useLeaveLookup', () => ({ useLeaveLookup: () => () => 
 vi.mock('@/features/leave/LeaveSheet', () => ({ LeaveSheet: () => null }));
 vi.mock('@/features/settings/ShiftSheet', () => ({ ShiftSheet: () => <p>HOURS SHEET</p> }));
 vi.mock('@/features/settings/SupportStaffShiftsCard', () => ({ SupportStaffShiftsCard: ({ onlyStaffId }: { onlyStaffId?: string }) => <p>STAFF SHIFTS {onlyStaffId}</p> }));
-vi.mock('@/features/settings/TeamSection', async () => {
-  const React = await import('react');
+vi.mock('@/features/settings/shiftUtils', () => ({ describeSchedule: () => ({ summary: 'Mon–Sat 9–4', headline: '' }), formatRange12h: (s: number, e: number) => `${s}-${e}` }));
+// The cards have their own tests; here they are stubs that show what the page gave them.
+vi.mock('./PersonCards', async () => {
+  const Card = ({ title, action, children }: { title: string; action?: import('react').ReactNode; children?: import('react').ReactNode }) => (
+    <section aria-label={title}>
+      {action}
+      {children}
+    </section>
+  );
   return {
-    PersonEditor: React.forwardRef((_p: unknown, ref: React.Ref<{ openEdit: () => void; openHours: () => void }>) => {
-      React.useImperativeHandle(ref, () => ({ openEdit: () => editorOpen(), openHours: () => {} }));
-      return null;
-    }),
+    Card,
+    ProfileCard: ({ canEdit, openSignal }: { canEdit: boolean; openSignal: number }) => <p>PROFILE edit={String(canEdit)} signal={openSignal}</p>,
+    StaffProfileCard: ({ canEdit, moreAction }: { canEdit: boolean; moreAction?: import('react').ReactNode }) => (
+      <section>
+        <p>STAFF PROFILE edit={String(canEdit)}</p>
+        {moreAction}
+      </section>
+    ),
+    AccessCard: ({ footer }: { footer: import('react').ReactNode }) => <section aria-label="Access">ACCESS{footer}</section>,
+    CalendarCard: () => <p>CALENDAR</p>,
+    SignatureBlock: () => <p>SIGNATURE</p>,
   };
 });
-vi.mock('@/features/settings/shiftUtils', () => ({ describeSchedule: () => ({ summary: 'Mon–Sat 9–4', headline: '' }), formatRange12h: (s: number, e: number) => `${s}-${e}` }));
 
 import { PersonView, type PersonActions } from './PersonView';
 
@@ -55,106 +68,136 @@ const editorProps = { clinicId: 'c1', clinic, onSaved: vi.fn(), onPhotoUpload: v
 const view = (row: PeopleRow, canAdmin: boolean) =>
   render(<PersonView row={row} canAdmin={canAdmin} isLastAdmin={false} membersLoaded editorProps={editorProps} actions={actions} templates={[]} assignments={[]} />);
 
+const pendingLeave = { id: 'r1', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2099-01-02', endDate: '2099-01-03', days: 2, dayList: [], reason: 'Family', status: 'pending', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '2026-12-01' };
+
 beforeEach(() => {
   perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true };
   leaveList.mockReset().mockResolvedValue([]);
-  editorOpen.mockReset();
+  leaveDecide.mockReset().mockResolvedValue(undefined);
   Object.values(actions).forEach((f) => typeof f === 'function' && 'mockReset' in f && (f as ReturnType<typeof vi.fn>).mockReset());
 });
 afterEach(cleanup);
 
 describe('PersonView — therapist', () => {
-  it('shows one account status, the details, this week and leave', async () => {
+  it('shows one status line (the account status while the login is not set up), the cards, this week and leave', async () => {
     view(rowOf({}), true);
     expect(screen.getAllByText(/Invited 8 Nov · not signed in yet/)).toHaveLength(1);
-    expect(screen.getByText('L-22555')).toBeInTheDocument();
+    expect(screen.getByText('PROFILE edit=true signal=0')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Access' })).toBeInTheDocument();
+    expect(screen.getByText('CALENDAR')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'This week' })).toBeInTheDocument();
     expect(await screen.findByText('No leave coming up.')).toBeInTheDocument();
-    expect(screen.queryByText('On leave')).toBeNull();
   });
 
-  it('gives an admin Edit, Login and role, and the ⋯ menu with Resend, Deactivate and Revoke', () => {
+  it('says what they are doing today once the account is active', () => {
+    view(rowOf({ status: 'Active', statusDetail: 'Active', tone: 'ok', person: { key: 'u1', member: { ...member, status: 'active' as never }, therapist } }), true);
+    expect(screen.getByText(/Working today · 540-960/)).toBeInTheDocument();
+  });
+
+  it('puts the account actions at the foot of the Access card and only Resend / Delete in the ⋯ menu', () => {
     view(rowOf({}), true);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
-    expect(editorOpen).toHaveBeenCalled();
-    expect(screen.getByRole('region', { name: 'Login and role' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop treating patients' }));
+    expect(actions.onDeactivateTherapist).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke login' }));
+    expect(actions.onRevoke).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Asha' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resend invite' }));
     expect(actions.onResend).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Asha' }));
-    expect(screen.getByRole('menuitem', { name: 'Deactivate' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Revoke access' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke access' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Deactivate' })).toBeNull();
   });
 
-  it('gives a manager the page and Edit hours, but no Edit, Login and role, or ⋯ menu', () => {
+  it('gives a manager the page and Edit hours, but read-only profile and no Access, Calendar, ⋯ or camera', () => {
     perms = { canManageHr: true, canViewTeamPay: true, isAdmin: false };
     view(rowOf({}), false);
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Login and role' })).toBeNull();
+    expect(screen.getByText('PROFILE edit=false signal=0')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Access' })).toBeNull();
+    expect(screen.queryByText('CALENDAR')).toBeNull();
     expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change photo' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Edit hours' }));
     expect(screen.getByText('HOURS SHEET')).toBeInTheDocument();
   });
 
-  it('shows Pay in Numbers only when pay can be viewed, and the leave section only with HR on', async () => {
+  it('an admin can change the photo', () => {
     view(rowOf({}), true);
-    expect(screen.getByRole('link', { name: 'Pay in Numbers →' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Change photo' })).toBeInTheDocument();
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Photo file'), { target: { files: [file] } });
+    expect(editorProps.onPhotoUpload).toHaveBeenCalledWith(file);
+  });
+
+  it('shows Payouts in Numbers only when pay can be viewed, and the leave section only with HR on', async () => {
+    view(rowOf({}), true);
+    expect(screen.getByRole('link', { name: 'Payouts in Numbers →' })).toBeInTheDocument();
     cleanup();
     perms = { canManageHr: false, canViewTeamPay: false, isAdmin: true };
     view(rowOf({}), true);
-    expect(screen.queryByRole('link', { name: 'Pay in Numbers →' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Payouts in Numbers →' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Leave' })).toBeNull();
   });
 
   it('says an inactive therapist is off the schedule instead of loading forever', () => {
     view(rowOf({ person: { key: 'u1', member, therapist: { ...therapist, active: false } } }), true);
     expect(screen.getByText('Not on the schedule while inactive.')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'This week' })).queryByText('Loading…')).toBeNull();
   });
 
-  it('marks approved leave on the week and names the next leave', async () => {
-    leaveList.mockResolvedValue([{ id: 'r', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2099-01-02', endDate: '2099-01-03', days: 2, dayList: [], reason: null, status: 'approved', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '2026-12-01' }]);
+  it('names the next leave', async () => {
+    leaveList.mockResolvedValue([{ ...pendingLeave, status: 'approved' }]);
     view(rowOf({}), true);
     expect(await screen.findByText(/Next away:/)).toBeInTheDocument();
   });
 });
 
+describe('PersonView — Needs attention', () => {
+  it('lists a pending leave request with Approve and Decline, and decides it in place', async () => {
+    leaveList.mockResolvedValue([pendingLeave]);
+    view(rowOf({}), true);
+    const box = await screen.findByRole('region', { name: 'Needs attention' });
+    expect(box).toHaveTextContent('Leave request');
+    expect(box).toHaveTextContent('Family');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(leaveDecide).toHaveBeenCalledWith('r1', true));
+  });
+
+  it('is hidden when nothing is waiting, and offers "+ Add" for a missing designation that opens the Profile card', async () => {
+    view(rowOf({ person: { key: 'u1', member: { ...member, role: 'therapist' }, therapist: { ...therapist, designation: 'Senior' } } }), true);
+    await screen.findByText('No leave coming up.');
+    expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
+    cleanup();
+    view(rowOf({}), true);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add' }));
+    expect(screen.getByText('PROFILE edit=true signal=1')).toBeInTheDocument();
+  });
+});
+
 describe('PersonView — support staff and login-only', () => {
-  it('a staff page has their shifts and a Deactivate button for a manager, but not on their own row', async () => {
+  const staffRow = (st: ClinicStaff) => rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', person: null, staff: st, status: 'Active', statusDetail: 'Active', tone: 'ok' });
+
+  it('a staff page has their shifts, an editable profile and Deactivate for a manager, but not on their own row', async () => {
     perms = { canManageHr: true, canViewTeamPay: false, isAdmin: false };
-    view(rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', person: null, staff, status: 'Active', statusDetail: 'Active', tone: 'ok' }), false);
+    view(staffRow(staff), false);
     expect(screen.getByText('STAFF SHIFTS s1')).toBeInTheDocument();
+    expect(screen.getByText('STAFF PROFILE edit=true')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Deactivate' })).toBeInTheDocument();
     cleanup();
-    view(rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', person: null, staff: { ...staff, userId: 'me' }, status: 'Active', statusDetail: 'Active', tone: 'ok' }), false);
+    view(staffRow({ ...staff, userId: 'me' }), false);
+    expect(screen.getByText('STAFF PROFILE edit=false')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull();
   });
 
-  it('lets a manager edit a staff member, but not their own row', () => {
-    perms = { canManageHr: true, canViewTeamPay: false, isAdmin: false };
-    const staffRow = (st: ClinicStaff) => rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', roleLabel: 'Housekeeping', person: null, staff: st, status: 'Active', statusDetail: 'Active', tone: 'ok' });
-    view(staffRow(staff), false);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  it('an admin on a staff page can reach the link-a-login window', () => {
+    view(staffRow(staff), true);
+    fireEvent.click(screen.getByRole('button', { name: /Link a login or remove/ }));
     expect(actions.onEditStaff).toHaveBeenCalledWith(staff);
-    cleanup();
-    view(staffRow({ ...staff, userId: 'me' }), false);
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
-  it('a login-only page has Login and role for an admin and no hours or shifts', () => {
-    view(rowOf({ kind: 'login', id: 'u1', person: { key: 'u1', member: { ...member, role: 'admin' }, therapist: null }, roleLabel: 'Admin' }), true);
-    expect(screen.getByRole('region', { name: 'Login and role' })).toBeInTheDocument();
+  it('a login-only page has Access for an admin and no week, stats or shifts', () => {
+    view(rowOf({ kind: 'login', id: 'u1', person: { key: 'u1', member: { ...member, role: 'admin', status: 'active' as never }, therapist: null }, roleLabel: 'Admin', status: 'Active', statusDetail: 'Active', tone: 'ok' }), true);
+    expect(screen.getByRole('region', { name: 'Access' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
     expect(screen.queryByText(/STAFF SHIFTS/)).toBeNull();
-  });
-
-  it('shows departments to an admin only', () => {
-    const withDepts = rowOf({ kind: 'login', id: 'u1', person: { key: 'u1', member: { ...member, role: 'admin', departments: ['clinic'] }, therapist: null }, roleLabel: 'Admin' });
-    view(withDepts, true);
-    expect(screen.getByText('Departments')).toBeInTheDocument();
-    cleanup();
-    perms = { canManageHr: true, canViewTeamPay: false, isAdmin: false };
-    view(withDepts, false);
-    expect(screen.queryByText('Departments')).toBeNull();
+    expect(screen.queryByText('CALENDAR')).toBeNull();
   });
 });

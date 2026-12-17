@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { Clinic, Therapist } from '@/domain/types';
+import { cleanup, render, screen } from '@testing-library/react';
+import type { Therapist } from '@/domain/types';
 
 let mailto: string | null = null;
 vi.mock('@/lib/support', () => ({ upgradeMailto: () => mailto }));
@@ -16,7 +16,6 @@ import {
   groupTeamByRole,
   type TeamPerson,
 } from './TeamSection';
-import { TeamMemberCard } from './personEditorTestHarness';
 
 afterEach(() => {
   cleanup();
@@ -46,7 +45,6 @@ describe('locked invite row on one-login plans', () => {
   });
 });
 
-const clinic = { id: 'c1', name: 'Clinic', bookingStartHour: 9, bookingEndHour: 17, closedWeekdays: [0], slotDurationMinutes: 30 } as Clinic;
 
 const mkTherapist = (id: string, name: string, active = true, userId: string | null = null): Therapist => ({
   id,
@@ -71,7 +69,7 @@ const mkMember = (userId: string, role: string, displayName: string, status: 'ac
   lastActiveAt: null,
 });
 
-describe('Team filters, Inactive rule, grouping, and Edit modal portal', () => {
+describe('Team filters, Inactive rule and grouping', () => {
   const adminWhoTreats: TeamPerson = {
     key: 'u-admin',
     member: mkMember('u-admin', 'admin', 'Dr Prem'),
@@ -110,32 +108,5 @@ describe('Team filters, Inactive rule, grouping, and Edit modal portal', () => {
       ['Therapists', ['u-th']],
       ['Front desk', ['u-fd']],
     ]);
-  });
-
-  it('portals the Edit modal of an inactive card directly under document.body (outside the card)', () => {
-    const { container } = render(
-      <TeamMemberCard
-        person={inactiveTherapist}
-        membersLoaded
-        clinicId="c1"
-        isLastAdmin={false}
-        revoking={false}
-        resending={false}
-        onRevoke={vi.fn()}
-        onResend={vi.fn()}
-        onSaved={vi.fn()}
-        onDelete={vi.fn()}
-        onPhotoUpload={vi.fn()}
-        onDeactivate={vi.fn()}
-        assignments={[]}
-        templates={[]}
-        clinic={clinic}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    const dialog = screen.getByRole('dialog', { name: 'Edit team member' });
-    expect(dialog).toBeInTheDocument();
-    expect(container.contains(dialog)).toBe(false);
-    expect(document.body.contains(dialog)).toBe(true);
   });
 });

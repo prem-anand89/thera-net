@@ -1,7 +1,7 @@
 /** The sections of the Team page: Today and Leave (HR only), People, and Hours (when the clinic has more than one set of hours). */
 export type TeamTab = 'today' | 'people' | 'hours' | 'leave';
 
-export const TEAM_TAB_LABELS: Record<TeamTab, string> = { today: 'Today', people: 'People', hours: 'Hours', leave: 'Leave' };
+export const TEAM_TAB_LABELS: Record<TeamTab, string> = { today: 'Today', people: 'Staff', hours: 'Hours', leave: 'Leave' };
 
 /** The tabs a clinic has, in order. Today and Leave exist only when HR is on; Hours only when the clinic has real shifts to show. */
 export function teamTabsFor(input: { hr: boolean; hours: boolean }): TeamTab[] {

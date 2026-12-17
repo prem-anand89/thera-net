@@ -1,38 +1,35 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
+import { BackLink } from '@/components/BackLink';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
 import { useSession } from '@/app/useSession';
 import { clinicStaffService } from '@/services';
-import { staffRoleLabel, type ClinicStaff } from '@/domain/clinicStaff';
-import { clinicToday } from '@/domain/clinicRegion';
-import { clinicCountryCode } from '@/domain/clinicRegion';
-import { formatDateDMY } from '@/domain/fiscalYear';
-import {
-  LEAVE_STATUS_LABELS,
-  leaveRangeLabel,
-  leaveTypeShortLabel,
-  type LeaveRequest,
-} from '@/domain/leave';
-import type { ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
-import { ErrorNote, btnSecondary, pillSmNeutral } from '@/components/ui';
+import type { ClinicStaff } from '@/domain/clinicStaff';
+import { therapistColor } from '@/components/schedule/scheduleColors';
+import { clinicToday, clinicCountryCode } from '@/domain/clinicRegion';
+import { LEAVE_STATUS_LABELS, leaveRangeLabel, leaveTypeShortLabel, type LeaveRequest } from '@/domain/leave';
+import type { Clinic, ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
+import { ErrorNote, btnSecondary, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
+import { telHref } from '@/features/hep/programRows';
 import { LeaveSheet } from '@/features/leave/LeaveSheet';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { ShiftSheet } from '@/features/settings/ShiftSheet';
 import { SupportStaffShiftsCard } from '@/features/settings/SupportStaffShiftsCard';
-import { PersonEditor, type PersonEditorHandle, type PersonEditorProps } from '@/features/settings/TeamSection';
 import { describeSchedule } from '@/features/settings/shiftUtils';
 import { RolePill, therapistInitials } from '@/features/settings/teamBits';
-import { DEPARTMENT_LABELS, type Department } from '@/domain/departments';
 import type { PeopleRow } from './peopleRows';
 import { weekPreview } from './weekPreview';
+import { todayLine } from './todayLine';
+import { currentRole, treatsAfterSave } from './personSave';
+import { AccessCard, CalendarCard, Card, ProfileCard, SignatureBlock, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
 
-/** The things the page can do to a person; each is the same handler the old People card used. */
+/** The things the page can do to a person; each is the same handler the People list used. */
 export interface PersonActions {
   onRevoke: () => void;
   onResend: () => void;
@@ -40,38 +37,48 @@ export interface PersonActions {
   onDeleteTherapist: () => void;
   revoking: boolean;
   resending: boolean;
-  /** Opens the staff add/edit window (owned by the list so the table's "+ Add support staff" shares it). */
+  /** Opens the staff add/edit window (owned by the list so "+ Add support staff" shares it): link a login, remove. */
   onEditStaff: (staff: ClinicStaff) => void;
   onStaffChanged: () => void;
 }
 
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
+/** What the in-place cards need from the list: plan limits, hints, and how to tell the list to read again. */
+export interface PersonPageEnv {
+  clinicId: string;
+  clinic: Clinic;
+  onSaved: () => void;
+  onPhotoUpload: (file: File) => void;
+  loginsLocked?: boolean;
+  loginsHint?: string;
+  canAddManager?: boolean;
+  lastDeskWarning?: boolean;
+  rosterLimit?: number | null;
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+const DOT = { ok: 'bg-[var(--moss-strong)]', wait: 'bg-[var(--amber-strong)]', off: 'bg-[var(--muted)]', away: 'bg-[var(--amber-strong)]' } as const;
+const TONE_TEXT = { ok: 'text-[var(--moss-strong)]', wait: 'text-[var(--amber-strong)]', off: 'text-[var(--muted)]', away: 'text-[var(--amber-strong)]' } as const;
+
+function Stat({ value, label, dashed, tone }: { value: ReactNode; label: string; dashed?: boolean; tone?: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-1.5 text-sm">
-      <dt className="shrink-0 text-sm text-[var(--muted)]">{label}</dt>
-      <dd className="min-w-0 truncate text-right font-medium text-[var(--ink)]">{children}</dd>
+    <div className={`rounded-2xl border p-4 ${dashed ? 'border-dashed border-[var(--border)] bg-[var(--paper)]' : 'border-[var(--border)] bg-[var(--surface)]'}`}>
+      <div className={`font-display text-2xl font-semibold ${tone ?? 'text-[var(--ink)]'}`}>{value}</div>
+      <div className="mt-0.5 text-sm text-[var(--muted)]">{label}</div>
     </div>
   );
 }
 
-const DOT = { ok: 'bg-[var(--moss-strong)]', wait: 'bg-[var(--amber-strong)]', off: 'bg-[var(--muted)]' } as const;
+function hoursLabel(minutes: number): string {
+  return `${Math.round((minutes / 60) * 10) / 10} h`;
+}
+
+function localDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 /**
- * One person's page: who they are, their week, their leave, and (admins) their login. Sections depend on the kind of
- * person: a therapist, a support-staff member, or a login with neither roster row. Every window it opens is one the
- * People card used to open, so the rules (last admin, seat cap, roster limit) are unchanged.
+ * One person's page: who they are today, what needs deciding, their week and leave, and (admins) their access, each card
+ * edited in place. Sections depend on the kind of person: a therapist, a support-staff member, or a login with neither
+ * roster row. Saves go through `personSave` (the old edit pop-up's rules, split by card).
  */
 export function PersonView({
   row,
@@ -89,7 +96,7 @@ export function PersonView({
   canAdmin: boolean;
   isLastAdmin: boolean;
   membersLoaded: boolean;
-  editorProps: Omit<PersonEditorProps, 'person' | 'membersLoaded' | 'isLastAdmin'>;
+  editorProps: PersonPageEnv;
   actions: PersonActions;
   templates: ShiftTemplate[];
   assignments: TherapistShiftAssignment[];
@@ -97,7 +104,6 @@ export function PersonView({
   const clinic = useClinic();
   const { canManageHr, canViewTeamPay } = usePermissions();
   const { session } = useSession();
-  const editor = useRef<PersonEditorHandle>(null);
   const therapist = row.kind === 'therapist' ? row.person?.therapist ?? null : null;
   const staff = row.staff;
   const member = row.person?.member ?? null;
@@ -109,8 +115,11 @@ export function PersonView({
   const [menuOpen, setMenuOpen] = useState(false);
   const [leave, setLeave] = useState<LeaveRequest[] | null>(null);
   const [leaveError, setLeaveError] = useState<string | null>(null);
-  const [staffError, setStaffError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  const [profileSignal, setProfileSignal] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const india = clinicCountryCode(clinic) === '+91';
   const today = clinicToday(clinic);
   const leaveKey = therapist ? `t:${therapist.id}` : staff ? `s:${staff.id}` : null;
@@ -156,26 +165,54 @@ export function PersonView({
   const week = useMemo(
     () =>
       leavePerson && therapist
-        ? weekPreview({
-            today,
-            workingOn: leavePerson.workingOn,
-            closedOn: leavePerson.closedOn,
-            leaveOn: (date) => leaveLookup(therapist.id, date),
-          })
+        ? weekPreview({ today, workingOn: leavePerson.workingOn, closedOn: leavePerson.closedOn, leaveOn: (date) => leaveLookup(therapist.id, date) })
         : [],
     [leavePerson, therapist, today, leaveLookup]
   );
+  const weekMinutes = useMemo(() => {
+    if (!leavePerson) return 0;
+    const start = new Date(`${today}T00:00:00`);
+    let total = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const date = localDateStr(d);
+      if (leavePerson.closedOn(date)) continue;
+      total += leavePerson.workingOn(date).reduce((sum, iv) => sum + (iv.end - iv.start), 0);
+    }
+    return total;
+  }, [leavePerson, today]);
+
+  const todayText = todayLine({
+    row,
+    workingOn: leavePerson ? leavePerson.workingOn(today) : null,
+    closed: leavePerson ? leavePerson.closedOn(today) : false,
+    leave: therapist ? leaveLookup(therapist.id, today) : [],
+  });
 
   const schedule = therapist ? describeSchedule(therapist, assignments.filter((a) => a.therapistId === therapist.id), templates, clinic) : null;
   const photoUrl = therapist?.photoPath ? publicTherapistPhotoUrl(therapist.photoPath) : null;
   const role = member ? (member.role as Parameters<typeof RolePill>[0]['role']) : null;
+  const treats = Boolean(therapist) && person ? treatsAfterSave(currentRole(person), person, therapist?.active !== false) : false;
+  const colour = therapist ? therapistColor(therapist.id, therapist.color) : null;
+  const ring = colour ? { boxShadow: `0 0 0 3px var(--surface), 0 0 0 5px ${colour}` } : undefined;
+  const email = member?.email ?? null;
+  const phone = therapist?.phone ?? staff?.phone ?? null;
+  const tel = telHref(phone, clinicCountryCode(clinic));
+
+  const year = today.slice(0, 4);
+  const approvedThisYear = (leave ?? []).filter((r) => r.status === 'approved' && r.startDate.slice(0, 4) === year);
+  const leaveDaysThisYear = approvedThisYear.reduce((sum, r) => sum + r.days, 0);
+  const byType = new Map<LeaveRequest['leaveType'], number>();
+  for (const r of approvedThisYear) byType.set(r.leaveType, (byType.get(r.leaveType) ?? 0) + r.days);
   const upcoming = (leave ?? []).filter((r) => r.status === 'approved' && r.endDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
-  const recent = (leave ?? []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
+  const pending = (leave ?? []).filter((r) => r.status === 'pending');
+  const recent = (leave ?? []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
 
   const staffCanBeToggled = Boolean(staff) && (canAdmin || canManageHr) && !isOwnStaffRow;
   async function toggleStaffActive() {
     if (!staff) return;
-    setStaffError(null);
+    setPageError(null);
     try {
       await clinicStaffService.save(clinic.id, {
         id: staff.id,
@@ -189,52 +226,121 @@ export function PersonView({
       });
       actions.onStaffChanged();
     } catch (e) {
-      setStaffError(toFriendlyMessage(e));
+      setPageError(toFriendlyMessage(e));
+    }
+  }
+  async function decide(r: LeaveRequest, approve: boolean) {
+    setDeciding(r.id);
+    setPageError(null);
+    try {
+      await leaveService.decide(r.id, approve);
+      window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
+      await loadLeave();
+    } catch (e) {
+      setPageError(toFriendlyMessage(e));
+    } finally {
+      setDeciding(null);
     }
   }
 
-  const hasAdminMenu = canAdmin && (Boolean(member) || row.kind === 'therapist');
-  const departments = (member?.departments ?? therapist?.careLocations ?? null) as Department[] | null;
-  const showDepartments = canAdmin;
-  // A login-only person's email and role live in "Login and role" for an admin, so Details would repeat them.
-  const loginOnlyAdminView = canAdmin && !therapist && !staff;
-  const departmentFact =
-    showDepartments && departments && departments.length > 0 ? (
-      <Fact label="Departments">{departments.map((d) => DEPARTMENT_LABELS[d] ?? d).join(', ')}</Fact>
-    ) : null;
+  const hasAdminMenu = canAdmin && ((member && member.status !== 'active') || (!member && Boolean(therapist)));
+  const env: CardEnv | null = person
+    ? { clinic, ctx: { clinic, membersLoaded, isLastAdmin, loginsLocked: Boolean(editorProps.loginsLocked) }, onSaved: editorProps.onSaved }
+    : null;
+  const extras: AccessExtras = {
+    loginsHint: editorProps.loginsHint ?? '',
+    canAddManager: Boolean(editorProps.canAddManager),
+    lastDeskWarning: Boolean(editorProps.lastDeskWarning),
+  };
+  const showAccess = Boolean(env && person) && canAdmin && (Boolean(member) || Boolean(therapist));
+  const needsDesignation = canAdmin && treats && Boolean(therapist) && !therapist?.designation;
+  const showAttention = pending.length > 0 || needsDesignation;
+  const accountFooter = (
+    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+      <span className="min-w-[10rem] flex-1 text-xs text-[var(--muted)]">Visits, notes and invoices stay whatever you do here.</span>
+      {therapist && (role === 'therapist' || !member) && (
+        <button type="button" className={btnSecondary} onClick={actions.onDeactivateTherapist}>
+          {therapist.active !== false ? 'Stop treating patients' : 'Start treating patients'}
+        </button>
+      )}
+      {member && (
+        <button type="button" disabled={actions.revoking} className={`${btnSecondary} text-[var(--rust)]`} onClick={actions.onRevoke}>
+          {actions.revoking ? 'Revoking…' : 'Revoke login'}
+        </button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="space-y-4">
-      <h1 className="sr-only">{row.name}</h1>
-      <Link to="/team" search={{ tab: 'people', filter: filter || undefined }} className="inline-flex items-center gap-1 text-xs font-medium text-[var(--teal)] hover:underline">
-        ‹ People
-      </Link>
+    <div className="mx-auto max-w-[1120px] space-y-4">
+      <BackLink to="/team" search={{ tab: 'people', filter: filter || undefined }} label="Staff" />
 
       {/* Header */}
-      <section aria-label="Person" className="flex flex-wrap items-start gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
-        {photoUrl ? (
-          <img src={photoUrl} alt="" className="h-16 w-16 shrink-0 rounded-full border border-[var(--border)] object-cover" />
-        ) : (
-          <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[var(--teal-light)] font-display text-lg font-semibold text-[var(--teal-strong)]">
-            {therapistInitials(row.name)}
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-display text-xl font-semibold text-[var(--ink)]" aria-hidden>{row.name}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {role ? <RolePill role={role} /> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
-            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--ink)]">
-              <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${DOT[row.tone]}`} />
-              {row.statusDetail}
-              {row.lastSeen ? ` · ${row.lastSeen}` : ''}
+      <section aria-label="Person" className="flex flex-wrap items-center gap-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm sm:p-6">
+        <div className="relative shrink-0">
+          {photoUrl ? (
+            <img src={photoUrl} alt="" className="h-20 w-20 rounded-full border border-[var(--border)] object-cover" style={ring} />
+          ) : (
+            <span aria-hidden className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--teal-light)] font-display text-2xl font-semibold text-[var(--teal-strong)]" style={ring}>
+              {therapistInitials(row.name)}
             </span>
-          </div>
-          <p className="mt-1.5 truncate text-sm text-[var(--muted)]">
-            {[member?.email, therapist?.phone ?? staff?.phone].filter(Boolean).join(' · ') || 'No email or phone on file'}
-          </p>
-          {isLastAdmin && <p className="mt-1 text-hint text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
+          )}
+          {canAdmin && therapist && (
+            <>
+              <button
+                type="button"
+                aria-label="Change photo"
+                className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]"
+                onClick={() => photoInput.current?.click()}
+              >
+                <svg aria-hidden className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </button>
+              <input
+                ref={photoInput}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                aria-label="Photo file"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) editorProps.onPhotoUpload(file);
+                  e.target.value = '';
+                }}
+              />
+            </>
+          )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="min-w-[14rem] flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="mr-1 font-display text-2xl font-semibold text-[var(--ink)]">{row.name}</h1>
+            {role ? <RolePill role={role} /> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
+            {treats && (role === 'admin' || role === 'manager') && (
+              <span className="inline-block rounded-full bg-[var(--sky-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--sky)]">Treats patients</span>
+            )}
+          </div>
+          <p className={`flex items-center gap-2 text-sm font-medium ${TONE_TEXT[todayText.tone]}`}>
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${DOT[todayText.tone]}`} />
+            {todayText.text}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {email && (
+              <a href={`mailto:${email}`} className="inline-flex min-h-9 items-center rounded-full border border-[var(--border)] px-3 text-sm text-[var(--ink)] hover:bg-[var(--paper)]">
+                {email}
+              </a>
+            )}
+            {phone && (
+              <a href={tel ?? undefined} className="inline-flex min-h-9 items-center rounded-full border border-[var(--border)] px-3 text-sm text-[var(--ink)] hover:bg-[var(--paper)]">
+                {phone}
+              </a>
+            )}
+            {!email && !phone && <span className="text-sm text-[var(--muted)]">No email or phone on file</span>}
+          </div>
+          {isLastAdmin && <p className="text-hint text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
+        </div>
+        <div className="flex items-center gap-2 self-start">
           {staff && staffCanBeToggled && (
             <button type="button" className={btnSecondary} onClick={() => void toggleStaffActive()}>
               {staff.active ? 'Deactivate' : 'Reactivate'}
@@ -247,7 +353,7 @@ export function PersonView({
                 aria-label={`More actions for ${row.name}`}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-sm font-semibold text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] text-sm font-semibold text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)]"
                 onClick={() => setMenuOpen((o) => !o)}
               >
                 ⋯
@@ -257,16 +363,6 @@ export function PersonView({
                   {member && member.status !== 'active' && (
                     <button type="button" role="menuitem" disabled={actions.resending} className="flex min-h-11 w-full items-center px-3.5 text-left text-xs font-medium text-[var(--teal)] hover:bg-[var(--paper)]" onClick={() => { setMenuOpen(false); actions.onResend(); }}>
                       {actions.resending ? 'Sending…' : 'Resend invite'}
-                    </button>
-                  )}
-                  {therapist && (
-                    <button type="button" role="menuitem" className={`flex min-h-11 w-full items-center px-3.5 text-left text-xs font-medium hover:bg-[var(--paper)] ${therapist.active !== false ? 'text-[var(--rust)]' : 'text-[var(--teal)]'}`} onClick={() => { setMenuOpen(false); actions.onDeactivateTherapist(); }}>
-                      {therapist.active !== false ? 'Deactivate' : 'Reactivate'}
-                    </button>
-                  )}
-                  {member && (
-                    <button type="button" role="menuitem" disabled={actions.revoking} className="flex min-h-11 w-full items-center px-3.5 text-left text-xs font-medium text-[var(--rust)] hover:bg-[var(--paper)]" onClick={() => { setMenuOpen(false); actions.onRevoke(); }}>
-                      {actions.revoking ? 'Revoking…' : 'Revoke access'}
                     </button>
                   )}
                   {!member && therapist && (
@@ -280,122 +376,110 @@ export function PersonView({
           )}
         </div>
       </section>
-      <ErrorNote message={staffError} />
+      <ErrorNote message={pageError} />
+
+      {/* Needs attention: only when something is waiting */}
+      {showAttention && (
+        <section aria-label="Needs attention" className="rounded-2xl border border-[var(--amber)]/40 bg-[var(--amber-light)]/50 px-5 py-3">
+          <h2 className="mb-1 font-display text-sm font-semibold text-[var(--ink)]">Needs attention</h2>
+          <ul className="divide-y divide-[var(--border)]">
+            {pending.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span>
+                  Leave request · {leaveRangeLabel(r.startDate, r.endDate)} · {leaveTypeShortLabel(r.leaveType, india)}
+                  {r.reason ? <span className="text-[var(--muted)]"> · “{r.reason}”</span> : null}
+                </span>
+                <span className="flex gap-2">
+                  <button type="button" className={pillSmNeutral} disabled={deciding === r.id} onClick={() => void decide(r, false)}>
+                    Decline
+                  </button>
+                  <button type="button" className={pillSmPrimary} disabled={deciding === r.id} onClick={() => void decide(r, true)}>
+                    Approve
+                  </button>
+                </span>
+              </li>
+            ))}
+            {needsDesignation && (
+              <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span>No designation on file</span>
+                <button type="button" className={pillSmNeutral} onClick={() => setProfileSignal((n) => n + 1)}>
+                  + Add
+                </button>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+
+      {/* Stat strip */}
+      {(therapist || staff) && leavePerson && (
+        <div className="grid grid-cols-2 gap-3 desktop:grid-cols-4">
+          <Stat value={hoursLabel(weekMinutes)} label="on the schedule this week" />
+          {showLeave && <Stat value={`${leaveDaysThisYear} ${leaveDaysThisYear === 1 ? 'day' : 'days'}`} label="leave taken this year" />}
+          {showLeave && <Stat value={upcoming ? leaveRangeLabel(upcoming.startDate, upcoming.endDate) : 'None'} label="next away" tone={upcoming ? 'text-[var(--amber-strong)]' : undefined} />}
+          {therapist && <Stat value="—" label="utilisation (coming next)" dashed tone="text-[var(--muted)]" />}
+        </div>
+      )}
+
+      {/* This week */}
+      {therapist && (
+        <Card
+          title="This week"
+          action={
+            <button type="button" className={pillSmNeutral} onClick={() => setHoursOpen(true)}>
+              Edit hours
+            </button>
+          }
+        >
+          {schedule && <p className="-mt-1 mb-3 text-xs text-[var(--muted)]">Usual hours: {schedule.summary}</p>}
+          {therapist.active === false ? (
+            <p className="text-xs text-[var(--muted)]">Not on the schedule while inactive.</p>
+          ) : week.length === 0 ? (
+            <p className="text-xs text-[var(--muted)]">Loading…</p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-2 tab:grid-cols-4 desktop:grid-cols-7">
+              {week.map((d, i) => (
+                <li
+                  key={d.date}
+                  className={`flex flex-col gap-0.5 rounded-xl p-2.5 ${i === 0 ? 'bg-[var(--teal-light)] outline outline-2 outline-[var(--teal)]' : d.leave ? 'bg-[var(--amber-light)]' : d.hours === 'Closed' ? 'bg-[var(--paper)]' : 'border border-[var(--border)] bg-[var(--paper)]/40'}`}
+                >
+                  <span className="text-xs font-semibold text-[var(--muted)]">{d.label}</span>
+                  <span className={`text-sm font-medium ${d.leave ? 'text-[var(--amber-strong)]' : 'text-[var(--ink)]'}`}>{d.leave ?? d.hours}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <div className="grid gap-4 desktop:grid-cols-2 desktop:items-start">
         <div className="space-y-4">
-          {/* Details */}
-          {!loginOnlyAdminView && (
-          <Section
-            title="Details"
-            action={
-              canAdmin || (staff && !therapist && canManageHr && !isOwnStaffRow) ? (
-                <button type="button" className={pillSmNeutral} onClick={() => (staff && !therapist ? actions.onEditStaff(staff) : editor.current?.openEdit())}>
-                  Edit
-                </button>
-              ) : undefined
-            }
-          >
-            <dl className="divide-y divide-[var(--border)]">
-              {therapist && (
-                <>
-                  <Fact label="Registration">{therapist.registrationNo || 'Not set'}</Fact>
-                  <Fact label="Qualification">{therapist.qualification || 'Not set'}</Fact>
-                  <Fact label="Designation">{therapist.designation || 'Not set'}</Fact>
-                  <Fact label="Phone">{therapist.phone || 'Not set'}</Fact>
-                  <Fact label="Joined">{therapist.joinedDate ? formatDateDMY(therapist.joinedDate) : 'Not set'}</Fact>
-                  <Fact label="Colour">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span aria-hidden className="h-3 w-3 rounded-full border border-[var(--border)]" style={{ background: therapist.color ?? 'transparent' }} />
-                      {therapist.color ? 'Chosen' : 'Automatic'}
-                    </span>
-                  </Fact>
-                </>
-              )}
-              {staff && !therapist && (
-                <>
-                  <Fact label="Role">{staffRoleLabel(staff.roleKind)}</Fact>
-                  <Fact label="Phone">{staff.phone || 'Not set'}</Fact>
-                  <Fact label="Joined">{staff.joinedDate ? formatDateDMY(staff.joinedDate) : 'Not set'}</Fact>
-                </>
-              )}
-              {!therapist && !staff && (
-                <>
-                  <Fact label="Email">{member?.email ?? 'Not set'}</Fact>
-                  <Fact label="Role">{row.roleLabel}</Fact>
-                </>
-              )}
-              {departmentFact}
-            </dl>
-          </Section>
-          )}
-
-          {/* Login and role: admins, for a login or an unlinked therapist (to invite one) */}
-          {canAdmin && (member || (therapist && !member)) && (
-            <Section
-              title="Login and role"
-              action={
-                person ? (
-                  <button type="button" className={pillSmNeutral} onClick={() => editor.current?.openEdit()}>
-                    Edit
+          {person && env && <ProfileCard person={person} env={env} canEdit={canAdmin} today={today} openSignal={profileSignal} />}
+          {staff && !therapist && (
+            <StaffProfileCard
+              staff={staff}
+              clinicId={clinic.id}
+              canEdit={(canAdmin || canManageHr) && !isOwnStaffRow}
+              today={today}
+              onSaved={actions.onStaffChanged}
+              moreAction={
+                canAdmin ? (
+                  <button type="button" className="text-sm font-medium text-[var(--teal)] hover:underline" onClick={() => actions.onEditStaff(staff)}>
+                    Link a login or remove from the roster…
                   </button>
                 ) : undefined
               }
-            >
-              <dl className="divide-y divide-[var(--border)]">
-                <Fact label="Role">{row.roleLabel}</Fact>
-                <Fact label="Login">{member ? member.email : 'No login yet'}</Fact>
-                {row.kind !== 'therapist' && member && <Fact label="Treats patients">No</Fact>}
-                {therapist && <Fact label="Treats patients">{therapist.active !== false ? 'Yes' : 'No'}</Fact>}
-                {loginOnlyAdminView && departmentFact}
-              </dl>
-            </Section>
+            />
           )}
-
-          {staff && !therapist && staff.userId && !canAdmin && (
-            <Section title="Login">
-              <p className="text-sm text-[var(--muted)]">Has a login linked to this staff record.</p>
-            </Section>
-          )}
+          {showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
+          {canAdmin && therapist && therapist.active !== false && env && <CalendarCard therapist={therapist} name={row.name} env={env} />}
         </div>
 
         <div className="space-y-4">
-          {/* This week (therapist) */}
-          {therapist && (
-            <Section
-              title="This week"
-              action={
-                <button type="button" className={pillSmNeutral} onClick={() => setHoursOpen(true)}>
-                  Edit hours
-                </button>
-              }
-            >
-              {schedule && <p className="mb-2 text-xs text-[var(--muted)]">{schedule.summary}</p>}
-              {therapist.active === false ? (
-                <p className="text-xs text-[var(--muted)]">Not on the schedule while inactive.</p>
-              ) : week.length === 0 ? (
-                <p className="text-xs text-[var(--muted)]">Loading…</p>
-              ) : (
-                <ul className="divide-y divide-[var(--border)]">
-                  {week.map((d) => (
-                    <li key={d.date} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-sm">
-                      <span className="text-[var(--ink)]">{d.label}</span>
-                      <span className="text-xs text-[var(--muted)]">
-                        {d.leave ? <span className="font-medium text-[var(--amber-strong)]">{d.leave}</span> : d.hours}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-          )}
-
-          {/* Shifts (staff) */}
           {staff && !therapist && canManageHr && <SupportStaffShiftsCard templates={templates} clinic={clinic} onlyStaffId={staff.id} />}
 
-          {/* Leave */}
           {showLeave && (
-            <Section
+            <Card
               title="Leave"
               action={
                 leavePerson ? (
@@ -410,56 +494,54 @@ export function PersonView({
                 <p className="text-xs text-[var(--muted)]">Loading…</p>
               ) : (
                 <>
-                  <p className="text-sm text-[var(--ink)]">
-                    {upcoming ? `Next away: ${leaveRangeLabel(upcoming.startDate, upcoming.endDate)}` : 'No leave coming up.'}
-                  </p>
+                  <p className="text-sm text-[var(--ink)]">{upcoming ? `Next away: ${leaveRangeLabel(upcoming.startDate, upcoming.endDate)}` : 'No leave coming up.'}</p>
+                  {byType.size > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {[...byType.entries()].map(([type, days]) => (
+                        <span key={type} className="rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink)]">
+                          {leaveTypeShortLabel(type, india)} {days}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {recent.length > 0 && (
                     <ul className="mt-2 divide-y divide-[var(--border)]">
                       {recent.map((r) => (
-                        <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-xs">
+                        <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 py-2 text-sm">
                           <span className="text-[var(--ink)]">
                             {leaveRangeLabel(r.startDate, r.endDate)} · {leaveTypeShortLabel(r.leaveType, india)}
                           </span>
-                          <span className="text-[var(--muted)]">{LEAVE_STATUS_LABELS[r.status]}</span>
+                          <span className="text-xs text-[var(--muted)]">{LEAVE_STATUS_LABELS[r.status]}</span>
                         </li>
                       ))}
                     </ul>
                   )}
-                  <Link to="/team" search={{ tab: 'leave' }} className="mt-2 inline-block text-xs font-medium text-[var(--teal)] hover:underline">
+                  <Link to="/team" search={{ tab: 'leave' }} className="mt-2 inline-block text-sm font-medium text-[var(--teal)] hover:underline">
                     All leave →
                   </Link>
                 </>
               )}
-            </Section>
+            </Card>
           )}
 
-          {/* Pay */}
-          {canViewTeamPay && (therapist || staff) && (
-            <Section title="Pay">
-              <Link
-                to="/insights"
-                search={{ tab: 'payouts', ...(therapist ? { therapist: therapist.id } : {}) }}
-                className="text-sm font-medium text-[var(--teal)] hover:underline"
-              >
-                Pay in Numbers →
-              </Link>
-            </Section>
+          {((therapist && treats) || (canViewTeamPay && (therapist || staff))) && (
+            <Card title={therapist && treats && canViewTeamPay ? 'Signature & pay' : therapist && treats ? 'Signature' : 'Pay'}>
+              {therapist && treats && <SignatureBlock therapist={therapist} canRemove={canAdmin} onChanged={editorProps.onSaved} />}
+              {canViewTeamPay && (
+                <Link
+                  to="/insights"
+                  search={{ tab: 'payouts', ...(therapist ? { therapist: therapist.id } : {}) }}
+                  className={`inline-block text-sm font-medium text-[var(--teal)] hover:underline ${therapist && treats ? 'mt-3 w-full border-t border-[var(--border)] pt-3' : ''}`}
+                >
+                  Payouts in Numbers →
+                </Link>
+              )}
+            </Card>
           )}
         </div>
       </div>
 
-      {person && (
-        <PersonEditor
-          ref={editor}
-          person={person}
-          membersLoaded={membersLoaded}
-          isLastAdmin={isLastAdmin}
-          {...editorProps}
-        />
-      )}
-      {hoursOpen && therapist && (
-        <ShiftSheet open={hoursOpen} therapistId={therapist.id} onClose={() => setHoursOpen(false)} onSaved={editorProps.onSaved} />
-      )}
+      {hoursOpen && therapist && <ShiftSheet open={hoursOpen} therapistId={therapist.id} onClose={() => setHoursOpen(false)} onSaved={editorProps.onSaved} />}
       {logOpen && leavePerson && (
         <LeaveSheet open={logOpen} clinic={clinic} people={[leavePerson]} mode="log" onClose={() => setLogOpen(false)} onSaved={() => { setLogOpen(false); void loadLeave(); window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT)); }} />
       )}
