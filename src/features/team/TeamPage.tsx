@@ -6,7 +6,8 @@ import { TeamLeavePage } from '@/features/leave/TeamLeavePage';
 import { useTeamLeaveNav } from '@/features/leave/useTeamLeaveNav';
 import { ShiftAssignmentsSection } from '@/features/settings/ShiftAssignmentsSection';
 import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection';
-import { Therapists, type TeamFilter } from '@/features/settings/TeamSection';
+import { Therapists } from '@/features/settings/TeamSection';
+import type { PeopleFilter } from '@/features/team/people/peopleRows';
 import { TEAM_TAB_LABELS, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
 
@@ -29,7 +30,7 @@ export function TeamPage({
   /** Opened from the setup checklist: shows the way back and the setup progress, as Settings does. */
   fromSetup?: boolean;
   onTabChange: (next: TeamTab) => void;
-  onFilterChange?: (next: TeamFilter) => void;
+  onFilterChange?: (next: PeopleFilter) => void;
 }) {
   const clinic = useClinic();
   const navigate = useNavigate();

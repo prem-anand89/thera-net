@@ -59,7 +59,7 @@ const member = { userId: 'u1', email: 'a@x.test', role: 'therapist', displayName
 
 const rowOf = (over: Partial<PeopleRow>): PeopleRow => ({
   key: 'k', kind: 'therapist', id: 't1', name: 'Asha', email: 'a@x.test', roleLabel: 'Therapist', status: 'Invited 8 Nov', statusDetail: 'Invited 8 Nov · not signed in yet', tone: 'wait', lastSeen: null, doesNotTreat: false,
-  person: { key: 'u1', member, therapist }, staff: null, order: 2, ...over,
+  person: { key: 'u1', member, therapist }, staff: null, section: 'therapists', ...over,
 });
 
 const actions: PersonActions = { onRevoke: vi.fn(), onResend: vi.fn(), onDeactivateTherapist: vi.fn(), onDeleteTherapist: vi.fn(), revoking: false, resending: false, onEditStaff: vi.fn(), onStaffChanged: vi.fn() };

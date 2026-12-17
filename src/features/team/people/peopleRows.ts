@@ -2,7 +2,7 @@ import type { ClinicStaff } from '@/domain/clinicStaff';
 import { staffRoleLabel } from '@/domain/clinicStaff';
 import type { Therapist } from '@/domain/types';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
-import { isTeamPersonInactive, teamPersonRoleGroup, type TeamPerson } from '@/features/settings/teamModel';
+import { isTeamPersonInactive, type TeamPerson } from '@/features/settings/teamModel';
 import { isUnlinked } from '@/features/settings/teamLinking';
 
 /** Which page a person opens: the first of therapist, support staff, login (a login with neither roster row). */
@@ -30,9 +30,19 @@ export interface PeopleRow {
   doesNotTreat: boolean;
   person: TeamPerson | null;
   staff: ClinicStaff | null;
-  /** Sort bucket: admins, managers, therapists, front desk, then support staff. */
-  order: number;
+  /** The Staff tab section this person sits under. */
+  section: PeopleSection;
 }
+
+/** The Staff tab's sections, in order: people who treat, admins and managers who don't, front desk and support, shared desk logins. */
+export type PeopleSection = 'therapists' | 'leaders' | 'support' | 'shared';
+export const PEOPLE_SECTIONS: readonly PeopleSection[] = ['therapists', 'leaders', 'support', 'shared'];
+export const PEOPLE_SECTION_LABELS: Record<PeopleSection, string> = {
+  therapists: 'Therapists',
+  leaders: 'Admins & managers',
+  support: 'Front desk & support',
+  shared: 'Shared logins',
+};
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -66,7 +76,17 @@ export function accountStatus(person: TeamPerson, membersLoaded: boolean): { lab
   return { label: 'Active', detail: 'Active', tone: 'ok' };
 }
 
-const ORDER = { admin: 0, manager: 1, therapist: 2, front_desk: 3 } as const;
+/** A login that is the clinic's desk, not a person (a front desk login with the shared-desk switch on). */
+export function isSharedDeskLogin(person: TeamPerson | null): boolean {
+  return Boolean(person?.member && person.member.role === 'front_desk' && person.member.sharedDesk);
+}
+
+function sectionFor(person: TeamPerson, kind: PersonKind): PeopleSection {
+  if (isSharedDeskLogin(person)) return 'shared';
+  if (kind === 'therapist') return 'therapists';
+  const role = person.member?.role;
+  return role === 'admin' || role === 'manager' ? 'leaders' : 'support';
+}
 
 /**
  * One row per person: every login and therapist (`TeamPerson`) plus support staff. A staff row linked to a login merges
@@ -85,7 +105,6 @@ export function buildPeopleRows(people: readonly TeamPerson[], staff: readonly C
     const status = accountStatus(person, membersLoaded);
     const name = person.member?.displayName || person.therapist?.name || person.member?.email || 'Unknown';
     const role = person.member ? ((person.member.role as Exclude<ClinicRole, 'unknown'>) ?? 'therapist') : 'therapist';
-    const group = teamPersonRoleGroup(person);
     rows.push({
       key: person.key,
       kind,
@@ -100,7 +119,7 @@ export function buildPeopleRows(people: readonly TeamPerson[], staff: readonly C
       doesNotTreat: kind !== 'therapist',
       person,
       staff: linked,
-      order: ORDER[group] ?? 2,
+      section: sectionFor(person, kind),
     });
   }
 
@@ -120,11 +139,12 @@ export function buildPeopleRows(people: readonly TeamPerson[], staff: readonly C
       doesNotTreat: false,
       person: null,
       staff: s,
-      order: 4,
+      section: 'support',
     });
   }
 
-  return rows.sort((a, b) => a.order - b.order || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  const rank = (r: PeopleRow) => PEOPLE_SECTIONS.indexOf(r.section);
+  return rows.sort((a, b) => rank(a) - rank(b) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
 }
 
 /** Where a row opens, as a router target. */
@@ -142,4 +162,41 @@ export function findRow(rows: readonly PeopleRow[], kind: PersonKind, id: string
   return (
     rows.find((r) => r.person?.therapist?.id === id || r.staff?.id === id || r.person?.member?.userId === id || r.id === id) ?? null
   );
+}
+
+/** The Staff tab's filter chips. */
+export type PeopleFilter = 'all' | 'therapists' | 'leaders' | 'support' | 'shared' | 'invited' | 'inactive' | 'unlinked';
+export const PEOPLE_FILTERS: readonly PeopleFilter[] = ['all', 'therapists', 'leaders', 'support', 'shared', 'invited', 'inactive', 'unlinked'];
+
+/** Reads a `?filter=`: the old role chips map onto the new ones, anything unknown falls back to All. */
+export function parsePeopleFilter(raw: string | undefined): PeopleFilter {
+  if (raw === 'admins' || raw === 'managers') return 'leaders';
+  if (raw === 'front_desk') return 'support';
+  return (PEOPLE_FILTERS as readonly string[]).includes(raw ?? '') ? (raw as PeopleFilter) : 'all';
+}
+
+/** Whether a row shows under a filter. Everything but Inactive shows only people who are not inactive. */
+export function rowMatchesFilter(row: PeopleRow, filter: PeopleFilter, membersLoaded: boolean): boolean {
+  const inactive = row.tone === 'off' && row.status === 'Inactive';
+  if (filter === 'inactive') return inactive;
+  if (inactive) return false;
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'therapists':
+    case 'support':
+    case 'shared':
+      return row.section === filter;
+    case 'leaders':
+      return row.person?.member?.role === 'admin' || row.person?.member?.role === 'manager';
+    case 'invited':
+      return Boolean(row.person?.member && row.person.member.status !== 'active');
+    case 'unlinked':
+      return Boolean(row.person && isUnlinked(row.person, membersLoaded));
+  }
+}
+
+/** A therapist or login with no sign-in set up (the card offers "Invite to log in"). Needs a person row; support staff are never unlinked. */
+export function isUnlinkedRow(row: PeopleRow): boolean {
+  return Boolean(row.person && row.person.therapist && !row.person.member && row.tone === 'wait');
 }

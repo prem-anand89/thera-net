@@ -45,13 +45,13 @@ describe('buildPeopleRows', () => {
     { key: 'u2', member: member({ userId: 'u2', role: 'admin', displayName: 'Prem' }), therapist: null },
     { key: 'u3', member: member({ userId: 'u3', role: 'front_desk', displayName: 'BM' }), therapist: null },
   ];
-  it('is one row per person, staff linked to a login merge into it, the rest follow last', () => {
+  it('is one row per person in section order (treating, admins and managers, front desk and support); staff linked to a login merge into it', () => {
     const rows = buildPeopleRows(people, [staff({ id: 's9', userId: 'u3' }), staff()], true);
-    expect(rows.map((r) => [r.name, r.kind])).toEqual([
-      ['Prem', 'login'],
-      ['Asha', 'therapist'],
-      ['BM', 'staff'],
-      ['Ramesh', 'staff'],
+    expect(rows.map((r) => [r.name, r.kind, r.section])).toEqual([
+      ['Asha', 'therapist', 'therapists'],
+      ['Prem', 'login', 'leaders'],
+      ['BM', 'staff', 'support'],
+      ['Ramesh', 'staff', 'support'],
     ]);
     expect(rows.find((r) => r.name === 'BM')?.id).toBe('s9');
     expect(rows.find((r) => r.name === 'Ramesh')?.statusDetail).toBe('Active');

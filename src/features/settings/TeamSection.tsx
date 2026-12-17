@@ -23,29 +23,27 @@ import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
 import { StaffEditSheet, type LinkableStaffMember } from './StaffEditSheet';
-import { PeopleGroups, SupportStaffCards } from '@/features/team/people/PeopleCards';
-import { usePeopleToday } from '@/features/team/people/usePeopleToday';
+import { LeaveSheet } from '@/features/leave/LeaveSheet';
+import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
+import { useLeavePeople } from '@/features/leave/useLeavePeople';
+import { PeopleSections } from '@/features/team/people/PeopleCards';
 import { PersonView } from '@/features/team/people/PersonView';
-import { buildPeopleRows, findRow, personTarget, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
+import { buildPeopleRows, findRow, parsePeopleFilter, personTarget, rowMatchesFilter, type PeopleFilter, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { toFriendlyMessage } from '@/lib/errors';
 import type { Department } from '@/domain/departments';
 import { deskLoginCount, isLastDeskLogin, LAST_DESK_WARNING } from './deskLogins';
 import {
   buildTeamList,
-  filterTeamList,
-  groupTeamByRole,
   isTeamPersonInactive,
   teamPersonRoleGroup,
   type ClinicMember,
-  type TeamFilter,
   type TeamPerson,
-  type TeamRoleGroup,
   type TeamRoleGroupKey,
 } from './teamModel';
 
-export { buildTeamList, filterTeamList, groupTeamByRole, isTeamPersonInactive, teamPersonRoleGroup };
-export type { TeamFilter, TeamPerson, TeamRoleGroup, TeamRoleGroupKey };
+export { buildTeamList, isTeamPersonInactive, teamPersonRoleGroup };
+export type { TeamPerson, TeamRoleGroupKey };
 import { QuickSetupSheet } from './QuickSetupSheet';
 
 
@@ -334,7 +332,7 @@ export function Therapists({
   canManageHr?: boolean;
   /** The list filter, kept in the URL so Back from a person's page returns to it. */
   filter?: string;
-  onFilterChange?: (next: TeamFilter) => void;
+  onFilterChange?: (next: PeopleFilter) => void;
   /** Set on a person's page: show that person instead of the list. */
   person?: { kind: PersonKind; id: string };
 } = {}) {
@@ -371,10 +369,8 @@ export function Therapists({
   }, [setupFor, rawTherapists]);
 
   // Filter states
-  const [localFilter, setLocalFilter] = useState<TeamFilter>('all');
-  const TEAM_FILTERS: readonly TeamFilter[] = ['all', 'admins', 'managers', 'therapists', 'front_desk', 'invited', 'inactive', 'unlinked'];
-  // A typed or stale ?filter= that names no chip falls back to All.
-  const filter: TeamFilter = filterProp === undefined ? localFilter : TEAM_FILTERS.includes(filterProp as TeamFilter) ? (filterProp as TeamFilter) : 'all';
+  const [localFilter, setLocalFilter] = useState<PeopleFilter>('all');
+  const filter: PeopleFilter = filterProp === undefined ? localFilter : parsePeopleFilter(filterProp);
   const setFilter = onFilterChange ?? setLocalFilter;
   const [staff, setStaff] = useState<ClinicStaff[] | null>(canManageHr ? null : []);
   const [staffSheet, setStaffSheet] = useState<ClinicStaff | 'new' | null>(null);
@@ -460,27 +456,6 @@ export function Therapists({
   );
 
   const membersLoaded = members !== null;
-
-  const filteredTeam = useMemo(
-    () => filterTeamList(teamList, filter, membersLoaded),
-    [teamList, filter, membersLoaded]
-  );
-
-  const filterCounts = useMemo(
-    () => ({
-      all: filterTeamList(teamList, 'all', membersLoaded).length,
-      admins: filterTeamList(teamList, 'admins', membersLoaded).length,
-      managers: filterTeamList(teamList, 'managers', membersLoaded).length,
-      therapists: filterTeamList(teamList, 'therapists', membersLoaded).length,
-      front_desk: filterTeamList(teamList, 'front_desk', membersLoaded).length,
-      invited: filterTeamList(teamList, 'invited', membersLoaded).length,
-      inactive: filterTeamList(teamList, 'inactive', membersLoaded).length,
-      unlinked: filterTeamList(teamList, 'unlinked', membersLoaded).length,
-    }),
-    [teamList, membersLoaded]
-  );
-
-  const unlinkedCount = filterCounts.unlinked;
 
   const atSeatCap = members !== null && seatCapReached(entitlements, members.length);
 
@@ -667,17 +642,9 @@ export function Therapists({
   }
 
   const rowsAll = useMemo(() => buildPeopleRows(teamList, staff ?? [], membersLoaded), [teamList, staff, membersLoaded]);
-  // Support staff with no login of their own count under All (active) and Inactive; they have no role or invite status.
-  const staffOnly = rowsAll.filter((r) => !r.person);
-  const countFor = (k: TeamFilter) =>
-    filterCounts[k] +
-    (k === 'all' ? staffOnly.filter((r) => r.staff?.active).length : k === 'inactive' ? staffOnly.filter((r) => r.staff?.active === false).length : 0);
-  const rows = useMemo(() => {
-    const keep = new Set(filteredTeam.map((p) => p.key));
-    return rowsAll.filter((r) =>
-      r.person ? keep.has(r.person.key) : filter === 'all' ? r.staff?.active : filter === 'inactive' ? r.staff?.active === false : false
-    );
-  }, [rowsAll, filteredTeam, filter]);
+  const countFor = (k: PeopleFilter) => rowsAll.filter((r) => rowMatchesFilter(r, k, membersLoaded)).length;
+  const unlinkedCount = countFor('unlinked');
+  const rows = useMemo(() => rowsAll.filter((r) => rowMatchesFilter(r, filter, membersLoaded)), [rowsAll, filter, membersLoaded]);
 
   const hoursFor = (row: PeopleRow): string => {
     if (row.person?.therapist && row.kind === 'therapist') {
@@ -697,8 +664,9 @@ export function Therapists({
   const photoFor = (row: PeopleRow): string | null =>
     row.person?.therapist?.photoPath ? publicTherapistPhotoUrl(row.person.therapist.photoPath) : null;
 
-  const { todayFor, upcomingFor, waitingFor } = usePeopleToday(clinic, canManageHr);
   const [hoursFor_, setHoursFor_] = useState<string | null>(null);
+  const [leaveFor, setLeaveFor] = useState<PeopleRow | null>(null);
+  const leavePeople = useLeavePeople(clinic, canManageHr);
   const pendingInvites = (members ?? []).filter((m) => m.status !== 'active');
   async function resendAllInvites() {
     const ok = await askConfirm({
@@ -710,11 +678,11 @@ export function Therapists({
     for (const m of pendingInvites) await resendInvite(m.userId);
   }
 
-  const todayTexts = rows.map((r) => todayFor(r));
+  const sharedCount = rowsAll.filter((r) => r.section === 'shared' && r.tone !== 'off').length;
+  const peopleCount = rowsAll.filter((r) => r.section !== 'shared' && r.tone !== 'off').length;
   const summaryParts = [
-    `${rows.length} ${rows.length === 1 ? 'person' : 'people'}`,
-    ...(canManageHr ? [`${todayTexts.filter((t) => t.text.startsWith('Working today')).length} working today`] : []),
-    ...(canManageHr && todayTexts.some((t) => t.tone === 'away') ? [`${todayTexts.filter((t) => t.tone === 'away').length} on leave`] : []),
+    `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`,
+    ...(sharedCount > 0 ? [`${sharedCount} shared login${sharedCount === 1 ? '' : 's'}`] : []),
     ...(canAdmin && pendingInvites.length > 0 ? [`${pendingInvites.length} invite${pendingInvites.length === 1 ? '' : 's'} not accepted`] : []),
   ];
   const cardProps = {
@@ -722,22 +690,21 @@ export function Therapists({
     filter,
     hoursFor,
     photoFor,
-    todayFor,
-    upcomingFor,
-    waitingFor,
     onEditHours: (row: PeopleRow) => setHoursFor_(row.id),
+    onRecordLeave: canManageHr ? (row: PeopleRow) => setLeaveFor(row) : undefined,
+    usedBy: rowsAll.filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off').map((r) => r.name),
     onResend: (row: PeopleRow) => {
       if (row.person?.member) void resendInvite(row.person.member.userId);
     },
     resendingUserId: resendInProgress,
   };
 
-  const visibleFilters: { key: TeamFilter; label: string }[] = [
+  const visibleFilters: { key: PeopleFilter; label: string }[] = [
     { key: 'all', label: 'All' },
-    { key: 'admins', label: 'Admins' },
-    ...(filterCounts.managers > 0 ? [{ key: 'managers' as const, label: 'Managers' }] : []),
     { key: 'therapists', label: 'Therapists' },
-    { key: 'front_desk', label: 'Front desk' },
+    { key: 'leaders', label: 'Admins & managers' },
+    { key: 'support', label: 'Front desk & support' },
+    ...(countFor('shared') > 0 ? [{ key: 'shared' as const, label: 'Shared logins' }] : []),
     { key: 'invited', label: 'Invited' },
     { key: 'inactive', label: 'Inactive' },
     ...(unlinkedCount > 0 ? [{ key: 'unlinked' as const, label: 'Unlinked' }] : []),
@@ -1006,7 +973,7 @@ export function Therapists({
             >
               {label}
               <span className={`ml-1.5 font-num text-caption ${key === 'unlinked' ? 'rounded-full bg-[var(--rust)] px-1.5 py-0.5 text-white' : 'opacity-75'}`}>
-                {key === 'unlinked' ? filterCounts[key] : `(${countFor(key)})`}
+                {key === 'unlinked' ? unlinkedCount : `(${countFor(key)})`}
               </span>
             </button>
           ))}
@@ -1032,16 +999,24 @@ export function Therapists({
       {canAdmin && <ColorClashNotice therapists={rawTherapists ?? []} />}
 
       {rows.length > 0 && (
-        <div className="space-y-6">
-          <PeopleGroups {...cardProps} />
-          {rows.some((r) => r.order === 4) && (
-            <section aria-label="Support and operations staff" className="space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Support &amp; operations staff</h2>
-              <SupportStaffCards {...cardProps} />
-            </section>
-          )}
-        </div>
+        <PeopleSections {...cardProps} />
       )}
+      {leaveFor && leavePeople && (() => {
+        const lp = leavePeople.find((p) => (leaveFor.kind === 'therapist' ? p.therapistId === leaveFor.id : p.staffId === leaveFor.id));
+        return lp ? (
+          <LeaveSheet
+            open
+            clinic={clinic}
+            people={[lp]}
+            mode="log"
+            onClose={() => setLeaveFor(null)}
+            onSaved={() => {
+              setLeaveFor(null);
+              window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
+            }}
+          />
+        ) : null;
+      })()}
       {hoursFor_ && <ShiftSheet open therapistId={hoursFor_} onClose={() => setHoursFor_(null)} onSaved={() => setHoursFor_(null)} />}
 
       {rows.length === 0 && <p className="text-sm text-[var(--muted)]">No team members found for this filter.</p>}

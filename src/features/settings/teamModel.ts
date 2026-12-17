@@ -1,7 +1,6 @@
 import type { Therapist } from '@/domain/types';
 import type { MemberOnboardingStatus } from '@/domain/memberOnboarding';
 import type { Department } from '@/domain/departments';
-import { isUnlinked } from './teamLinking';
 
 /** A clinic login as the member list returns it. */
 export interface ClinicMember {
@@ -14,6 +13,8 @@ export interface ClinicMember {
   invitedAt: string | null;
   lastSignInAt: string | null;
   lastActiveAt: string | null;
+  /** A front desk login that is the clinic's shared desk, not a person (set by an admin). */
+  sharedDesk?: boolean;
 }
 
 export interface TeamPerson {
@@ -22,15 +23,7 @@ export interface TeamPerson {
   therapist: Therapist | null;
 }
 
-export type TeamFilter = 'all' | 'admins' | 'managers' | 'therapists' | 'front_desk' | 'invited' | 'inactive' | 'unlinked';
-
 export type TeamRoleGroupKey = 'admin' | 'manager' | 'therapist' | 'front_desk';
-
-export interface TeamRoleGroup {
-  key: TeamRoleGroupKey;
-  label: string;
-  people: TeamPerson[];
-}
 
 /**
  * A person is Inactive only if they have no active non-treating login (admin / manager / front_desk)
@@ -51,49 +44,6 @@ export function teamPersonRoleGroup(person: TeamPerson): TeamRoleGroupKey {
   if (person.member?.role === 'manager') return 'manager';
   if (person.member?.role === 'front_desk') return 'front_desk';
   return 'therapist';
-}
-
-export function filterTeamList(
-  teamList: TeamPerson[],
-  filter: TeamFilter,
-  membersLoaded: boolean
-): TeamPerson[] {
-  if (filter === 'inactive') return teamList.filter(isTeamPersonInactive);
-  const active = teamList.filter((p) => !isTeamPersonInactive(p));
-  if (filter === 'admins') return active.filter((p) => teamPersonRoleGroup(p) === 'admin');
-  if (filter === 'managers') return active.filter((p) => teamPersonRoleGroup(p) === 'manager');
-  if (filter === 'therapists') return active.filter((p) => teamPersonRoleGroup(p) === 'therapist');
-  if (filter === 'front_desk') return active.filter((p) => teamPersonRoleGroup(p) === 'front_desk');
-  if (filter === 'invited') return active.filter((p) => Boolean(p.member && p.member.status !== 'active'));
-  if (filter === 'unlinked') return active.filter((p) => isUnlinked(p, membersLoaded));
-  return active;
-}
-
-const ROLE_GROUP_ORDER: { key: TeamRoleGroupKey; label: string }[] = [
-  { key: 'admin', label: 'Admins' },
-  { key: 'manager', label: 'Managers' },
-  { key: 'therapist', label: 'Therapists' },
-  { key: 'front_desk', label: 'Front desk' },
-];
-
-export function groupTeamByRole(people: TeamPerson[]): TeamRoleGroup[] {
-  const byGroup = new Map<TeamRoleGroupKey, TeamPerson[]>([
-    ['admin', []],
-    ['manager', []],
-    ['therapist', []],
-    ['front_desk', []],
-  ]);
-  for (const p of people) {
-    byGroup.get(teamPersonRoleGroup(p))!.push(p);
-  }
-  const byName = (a: TeamPerson, b: TeamPerson) => {
-    const nameA = (a.member?.displayName || a.therapist?.name || a.member?.email || '').toLowerCase();
-    const nameB = (b.member?.displayName || b.therapist?.name || b.member?.email || '').toLowerCase();
-    return nameA.localeCompare(nameB);
-  };
-  return ROLE_GROUP_ORDER
-    .map(({ key, label }) => ({ key, label, people: [...byGroup.get(key)!].sort(byName) }))
-    .filter((g) => g.people.length > 0);
 }
 
 export function buildTeamList(members: ClinicMember[] | null, therapists: Therapist[] | null): TeamPerson[] {
