@@ -9,7 +9,7 @@ import { useHepPainDot } from '@/features/hep/hepSignals';
 
 /**
  * Phone-only hub for the pages the bottom bar has no room for (Workspace,
- * Schedule, New visit and Ledger take the bar). Booking requests aren't
+ * Schedule, Log visit and Ledger take the bar). Booking requests aren't
  * listed: the Schedule tab already carries their badge and inbox.
  */
 export function MorePage() {

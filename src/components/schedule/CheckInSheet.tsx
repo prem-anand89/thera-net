@@ -13,7 +13,7 @@ const ANY_THERAPIST = '';
  * "Check in" for someone who walked in with no appointment (Outpatient, front desk). Step 1 finds the patient by
  * name, phone or Patient ID, or adds a new one with the usual Add patient form (which creates the Patient ID);
  * step 2 picks the therapist, or Any therapist, and starts the walk-in: it lands under In progress as "Walk-in", and
- * New visit completes it. Needs a connection. A booked appointment keeps its own Arrived button.
+ * Log visit completes it. Needs a connection. A booked appointment keeps its own Arrived button.
  */
 export function CheckInSheet({
   open,

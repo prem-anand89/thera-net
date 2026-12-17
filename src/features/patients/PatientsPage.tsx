@@ -548,7 +548,7 @@ export function PatientsList() {
             q
               ? 'Check the spelling, or try the ID or phone number.'
               : (all ?? []).filter((p) => !p.deletedAt).length === 0
-                ? 'Patients are created from the New visit flow.'
+                ? 'Patients are created from the Log visit flow.'
                 : 'Widen the period to see everyone.'
           }
           actions={[

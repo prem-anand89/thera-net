@@ -32,8 +32,8 @@ function IconPencil({ className = 'h-4 w-4' }: { className?: string }) {
  * The patient profile's identity + actions header card: name with status pills (admitted, pain reported),
  * identity line (age · sex · phone · ID + walk-in), care line (condition · referral), optional home-care address,
  * and role-ordered action groups:
- * - Clinical (desktop): Row 1 note button + New visit (solid); Row 2 Book (tint) + + Advance (tint) + icons (+ optional Admit ⋯)
- * - Front desk (desktop): Row 1 New visit (outlined) + Book appointment (solid); Row 2 + Advance (tint) + icons (+ optional Admit ⋯)
+ * - Clinical (desktop): Row 1 note button + Log visit (solid); Row 2 Book (tint) + + Advance (tint) + icons (+ optional Admit ⋯)
+ * - Front desk (desktop): Row 1 Log visit (outlined) + Book appointment (solid); Row 2 + Advance (tint) + icons (+ optional Admit ⋯)
  */
 function formatSex(sex: Patient['sex']): string | null {
   if (!sex) return null;
@@ -250,7 +250,7 @@ export function PatientHeaderCard({
       search={{ patientId: patient.id }}
       className={`${btnPrimary} inline-flex items-center justify-center`}
     >
-      New visit
+      Log visit
     </Link>
   );
 
@@ -260,7 +260,7 @@ export function PatientHeaderCard({
       search={{ patientId: patient.id }}
       className={`${btnSecondary} inline-flex items-center justify-center`}
     >
-      New visit
+      Log visit
     </Link>
   );
 

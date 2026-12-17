@@ -125,8 +125,8 @@ export function SyncBadge() {
     pending === 0 &&
     !status.error &&
     !stale;
-  // Whenever the badge has something to say (including a routine "Syncing…") it widens; on a phone the header
-  // then hides its bell and logo (see `data-sync-expanded` in Shell) and brings them back once it is a dot again.
+  // Whenever the badge has something to say (including a routine "Syncing…") it widens. Below desktop: it overlays
+  // the bell slot (see `data-sync-expanded` in Shell) so the account avatar stays put; desktop grows in the row.
   const expanded = !quiet;
 
   return (
@@ -137,7 +137,7 @@ export function SyncBadge() {
         title={status.error ? `${status.error}. ${lastSynced}` : lastSynced}
         aria-label={`Sync: ${label}`}
         data-sync-expanded={expanded}
-        className={`flex min-h-11 items-center gap-2 rounded-full text-xs text-[var(--muted)] hover:bg-[var(--paper)] ${quiet ? 'min-w-9 justify-center px-1.5' : 'z-10 border border-[var(--border)] bg-[var(--surface)] px-3 py-1 max-sm:absolute max-sm:right-0 max-sm:top-1/2 max-sm:max-w-[8.5rem] max-sm:-translate-y-1/2 max-sm:gap-1.5 max-sm:px-2.5 sm:max-w-[8.5rem] tab:max-w-[9.5rem] desktop:max-w-none'}`}
+        className={`flex min-h-11 items-center gap-2 rounded-full text-xs text-[var(--muted)] hover:bg-[var(--paper)] ${quiet ? 'min-w-9 justify-center px-1.5' : 'z-10 border border-[var(--border)] bg-[var(--surface)] px-3 py-1 max-desktop:absolute max-desktop:right-0 max-desktop:top-1/2 max-desktop:max-w-[9.5rem] max-desktop:-translate-y-1/2 max-desktop:gap-1.5 max-desktop:px-2.5 desktop:static desktop:max-w-none desktop:translate-none'}`}
       >
         <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
         {/* Quiet: text shows tab:-and-up only, same room-sharing as the

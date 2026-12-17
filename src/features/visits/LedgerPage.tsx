@@ -887,8 +887,8 @@ export function LedgerPage() {
     <div className="space-y-4">
       {/* The nav tab already names the page, so the title is for screen
           readers only. Row 1: the Visits / Invoices / Daybook switch, a
-          patient filter chip when one is set, and New visit (from sm:; the
-          phone bar's + is New visit). */}
+          patient filter chip when one is set, and Log visit (from sm:; the
+          phone bar's + is Log visit). */}
       <h1 className="sr-only">Ledger</h1>
       <div className="flex flex-wrap items-center gap-2">
         <div ref={tabStripRef} role="tablist" aria-label="Ledger sections" className="hide-scrollbar flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 sm:gap-1 sm:p-1">
@@ -926,7 +926,7 @@ export function LedgerPage() {
         {recordsView === 'visits' && (
           <div className="ml-auto hidden items-center gap-2 sm:flex">
             <Link to="/visits/new" search={{ from: '/ledger' }} className={`${btnPrimary} inline-flex items-center`}>
-              + New visit
+              + Log visit
             </Link>
           </div>
         )}
@@ -1429,11 +1429,11 @@ export function LedgerPage() {
       {recordsView === 'visits' && visits?.length === 0 && displayedAssistedRows.length === 0 && (
         <EmptyState
           title={datePreset === 'all' ? 'No visits logged yet' : 'No visits in this date range'}
-          hint={datePreset === 'all' ? 'Log the first one with New visit.' : 'Widen the range, or log a visit.'}
+          hint={datePreset === 'all' ? 'Log the first one with Log visit.' : 'Widen the range, or log a visit.'}
           actions={emptyActions}
         >
           <Link to="/visits/new" search={{ from: '/ledger' }} className={pillPrimary}>
-            + New visit
+            + Log visit
           </Link>
         </EmptyState>
       )}

@@ -1218,7 +1218,7 @@ export function WorkspacePage() {
             )}
             <Link to="/visits/new" className={`${btnPrimary} hidden gap-1.5 text-center sm:inline-flex sm:items-center`}>
               <IconPlus className="h-4 w-4" />
-              New visit
+              Log visit
             </Link>
           </div>
         </div>
@@ -1512,7 +1512,7 @@ export function WorkspacePage() {
           <LoadingRows label="Loading today's visits" />
         ) : visitsInView.length === 0 && assistedTodayDisplay.length === 0 ? (
           <p className="text-sm text-[var(--muted)]">
-            No visits logged today — log one with &ldquo;+ New visit&rdquo;.
+            No visits logged today — log one with &ldquo;+ Log visit&rdquo;.
           </p>
         ) : (
           <>
