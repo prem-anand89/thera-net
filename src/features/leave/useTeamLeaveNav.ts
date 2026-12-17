@@ -5,8 +5,11 @@ import type { Clinic } from '@/domain/types';
 
 const REFRESH_MS = 5 * 60 * 1000;
 
+/** Fired by the Leave screens after a change, so the pending badge updates at once instead of at the next refresh. */
+export const LEAVE_CHANGED_EVENT = 'thera:leave-changed';
+
 /**
- * Whether the Team & Leave item shows (an admin or manager, HR on for the clinic) and how many leave requests wait for a
+ * Whether the Team item shows (an admin or manager, HR on for the clinic) and how many leave requests wait for a
  * decision. The count is a server read, refreshed on a slow timer and when the window regains focus; offline or on an
  * error it reads 0 rather than a stale number.
  */
@@ -35,10 +38,12 @@ export function useTeamLeaveNav(clinic: Clinic | undefined, role: string): { sho
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     window.addEventListener('focus', refresh);
+    window.addEventListener(LEAVE_CHANGED_EVENT, refresh);
     return () => {
       cancelled = true;
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener(LEAVE_CHANGED_EVENT, refresh);
     };
   }, [show, clinicId]);
 

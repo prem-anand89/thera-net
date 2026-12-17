@@ -19,6 +19,7 @@ import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral,
 import { LeaveSheet } from './LeaveSheet';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { useLeavePeople } from './useLeavePeople';
+import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
 /**
  * Team leave (admin and manager, when HR is on): one list (a table from tablet up, cards on phones) ordered by what needs
@@ -73,6 +74,7 @@ export function TeamLeavePage() {
     try {
       await fn();
       await load();
+      window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
     } catch (e) {
       setError(toFriendlyMessage(e));
     } finally {
@@ -214,10 +216,7 @@ export function TeamLeavePage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="font-display text-lg font-semibold text-[var(--ink)]">Leave</h1>
-          <p className="text-sm text-[var(--muted)]">Requests waiting on you first, then who is away today, then later dates.</p>
-        </div>
+        <p className="min-w-0 text-sm text-[var(--muted)]">Requests waiting on you first, then who is away today, then later dates.</p>
         <button type="button" className={btnPrimary} onClick={() => setLogOpen(true)} disabled={!people}>
           Record leave
         </button>

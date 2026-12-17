@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { IconCalendar, IconHep, IconPatients, IconReports, IconSettings } from '@/components/NavIcons';
+import { IconHep, IconPatients, IconReports, IconSettings, IconTeam } from '@/components/NavIcons';
 import { IconChevronRight } from '@/components/StatIcons';
 import { Pill } from '@/components/ui';
 import { useHepPainDot } from '@/features/hep/hepSignals';
@@ -28,7 +28,7 @@ export function MorePage() {
         {showReports && <MoreItem to="/insights" label="Numbers" icon={<IconReports />} />}
         {canUseExercises && <MoreItem to="/hep" label="HEP" icon={<IconHep />} dot={hepPainDot} />}
         {canSeeHepRow && !canUseExercises && <MoreComingSoonItem label="HEP" icon={<IconHep />} />}
-        {canManageHr && <MoreItem to="/team-leave" label="Leave" icon={<IconCalendar />} />}
+        {canManageHr && <MoreItem to="/team" label="Team" icon={<IconTeam />} />}
         {canEditSettings && <MoreItem to="/settings" label="Settings" icon={<IconSettings />} />}
       </ul>
     </div>
@@ -47,7 +47,7 @@ function MoreComingSoonItem({ label, icon }: { label: string; icon: ReactNode })
   );
 }
 
-function MoreItem({ to, label, icon, dot = false }: { to: '/insights' | '/settings' | '/patients' | '/hep' | '/team-leave'; label: string; icon: ReactNode; dot?: boolean }) {
+function MoreItem({ to, label, icon, dot = false }: { to: '/insights' | '/settings' | '/patients' | '/hep' | '/team'; label: string; icon: ReactNode; dot?: boolean }) {
   return (
     <li>
       <Link

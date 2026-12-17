@@ -213,3 +213,17 @@ export function IconHep({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** Team: three people, the middle one in front. Drawn apart from IconPatients (two people) so the two never read alike. */
+export function IconTeam({ className }: { className?: string }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" className={className}>
+      <circle cx="10" cy="6" r="2.5" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M5.8 16.5c.4-3.1 2.1-4.8 4.2-4.8s3.8 1.7 4.2 4.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="3.9" cy="8.2" r="1.6" stroke="currentColor" strokeWidth="1.4" />
+      <circle cx="16.1" cy="8.2" r="1.6" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M1.6 14.4c.3-1.9 1.3-3 2.6-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M18.4 14.4c-.3-1.9-1.3-3-2.6-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}

@@ -38,6 +38,7 @@ import {
   IconLedger,
   IconReports,
   IconHep,
+  IconTeam,
   IconCalendar,
   IconMore,
 } from '@/components/NavIcons';
@@ -72,7 +73,7 @@ export const NAV = [
   { to: '/ledger', label: 'Ledger', Icon: IconLedger },
   { to: '/insights', label: 'Numbers', Icon: IconReports },
   { to: '/hep', label: 'HEP', Icon: IconHep },
-  { to: '/team-leave', label: 'Leave', Icon: IconCalendar },
+  { to: '/team', label: 'Team', Icon: IconTeam },
 ] as const;
 
 /** Filter header nav items by user role / permissions. */
@@ -82,8 +83,8 @@ export function filterNavItems(role: string, treatsPatients = false, showTeam = 
       (item.to !== '/schedule' || role !== 'unknown') &&
       (item.to !== '/insights' || role === 'admin' || role === 'front_desk' || role === 'manager') &&
       (item.to !== '/hep' || role === 'admin' || role === 'therapist' || (role === 'manager' && treatsPatients)) &&
-      // Team & Leave: an admin or manager, only when HR is on (the caller works that out).
-      (item.to !== '/team-leave' || showTeam)
+      // Team: an admin or manager, only when HR is on until People and Hours move in (the caller works that out).
+      (item.to !== '/team' || showTeam)
   );
 }
 
@@ -613,7 +614,7 @@ export function DesktopNav({
                 {pendingRequestsCount}
               </span>
             )}
-            {item.to === '/team-leave' && teamLeavePending > 0 && (
+            {item.to === '/team' && teamLeavePending > 0 && (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white">
                 {teamLeavePending}
               </span>

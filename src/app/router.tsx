@@ -53,7 +53,7 @@ const InsurerPacketPage = lazy(() =>
   }))
 );
 const MyLeavePage = lazy(() => import('@/features/leave/MyLeavePage').then((m) => ({ default: m.MyLeavePage })));
-const TeamLeavePage = lazy(() => import('@/features/leave/TeamLeavePage').then((m) => ({ default: m.TeamLeavePage })));
+const TeamPage = lazy(() => import('@/features/team/TeamPage').then((m) => ({ default: m.TeamPage })));
 const MyPayPage = lazy(() => import('@/features/me/MyPayPage').then((m) => ({ default: m.MyPayPage })));
 const PayslipPrintPage = lazy(() =>
   import('@/features/reports/PayslipPrintPage').then((m) => ({ default: m.PayslipPrintPage }))
@@ -146,7 +146,24 @@ const myPayRoute = createRoute({
 
 // Leave: a person's own requests, and the admin/manager view of everyone's.
 const myLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/my-leave', component: MyLeavePage });
-const teamLeaveRoute = createRoute({ getParentRoute: () => rootRoute, path: '/team-leave', component: TeamLeavePage });
+// Team: one page for the clinic's people (Phase A: Today and Leave). The old /team-leave link opens its Leave tab.
+const teamRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team',
+  validateSearch: (search: Record<string, unknown>): { tab?: string } => ({ tab: typeof search.tab === 'string' ? search.tab : undefined }),
+  component: function TeamRouteComponent() {
+    const { tab } = teamRoute.useSearch();
+    const navigate = teamRoute.useNavigate();
+    return <TeamPage tab={tab} onTabChange={(next) => void navigate({ search: { tab: next }, replace: true })} />;
+  },
+});
+const teamLeaveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/team-leave',
+  beforeLoad: () => {
+    throw redirect({ to: '/team', search: { tab: 'leave' } });
+  },
+});
 
 const workspaceRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -696,6 +713,7 @@ const routeTree = rootRoute.addChildren([
   workspaceRoute,
   myPayRoute,
   myLeaveRoute,
+  teamRoute,
   teamLeaveRoute,
   ledgerRoute,
   archiveRedirectRoute,
