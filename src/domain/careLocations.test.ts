@@ -89,12 +89,11 @@ describe('offersBookingChoice', () => {
 });
 
 describe('homeCareAvailableForClinic', () => {
-  it('allows only the testing clinics, ignoring case and spaces', () => {
+  it('is available to every clinic', () => {
     expect(homeCareAvailableForClinic({ name: 'Beyond Mechanics' })).toBe(true);
-    expect(homeCareAvailableForClinic({ name: ' physio CLINIC ' })).toBe(true);
-    expect(homeCareAvailableForClinic({ name: 'BM Physio' })).toBe(false);
-    expect(homeCareAvailableForClinic({ name: 'Apex Physio' })).toBe(false);
-    expect(homeCareAvailableForClinic(null)).toBe(false);
+    expect(homeCareAvailableForClinic({ name: 'BM Physio' })).toBe(true);
+    expect(homeCareAvailableForClinic({ name: 'Apex Physio' })).toBe(true);
+    expect(homeCareAvailableForClinic(null)).toBe(true);
   });
 });
 

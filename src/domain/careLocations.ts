@@ -27,15 +27,12 @@ export function inpatientAvailableForClinic(clinic: { name?: string | null } | n
   return (clinic?.name ?? '').trim().toLowerCase() === 'physio clinic';
 }
 
-/** Clinics (by name) that may switch Home visit on while it is still being tested. */
-const HOME_CARE_TEST_CLINICS: readonly string[] = ['beyond mechanics', 'physio clinic'];
-
 /**
- * The Home visit switch is restricted to the clinics testing it, like Inpatient. A clinic outside the list that already
- * has Home on keeps working; it can only turn it off (see CareLocationsSection).
+ * Home visit is on for every clinic: the switch is available to all, and a clinic with Home on keeps it. (It was once
+ * limited to the clinics testing it by name; that gate is removed.)
  */
-export function homeCareAvailableForClinic(clinic: { name?: string | null } | null | undefined): boolean {
-  return HOME_CARE_TEST_CLINICS.includes((clinic?.name ?? '').trim().toLowerCase());
+export function homeCareAvailableForClinic(_clinic: { name?: string | null } | null | undefined): boolean {
+  return true;
 }
 
 /** More than one location: only then does the app show a location choice, badge, filter or breakdown. */
