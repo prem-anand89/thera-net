@@ -55,6 +55,31 @@ export const leaveService = {
     return count ?? 0;
   },
 
+  /** The shared desk asks for leave for someone without their own login (always waits for an approver). */
+  async requestFor(clinicId: UUID, person: { therapistId?: UUID; staffId?: UUID }, input: LeaveInput): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('request_leave_for', {
+      p_clinic: clinicId,
+      p_therapist: person.therapistId ?? null,
+      p_staff: person.staffId ?? null,
+      p_type: input.type,
+      p_start: input.start,
+      p_end: input.end,
+      p_days: input.days,
+      p_reason: input.reason?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return data as UUID;
+  },
+
+  /** Who the shared desk can ask for: active people on either roster with no login of their own. */
+  async deskPeople(clinicId: UUID): Promise<{ kind: 'therapist' | 'staff'; id: UUID; name: string }[]> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('desk_leave_people', { p_clinic: clinicId });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as { kind: 'therapist' | 'staff'; id: UUID; name: string }[];
+  },
+
   async request(clinicId: UUID, input: LeaveInput): Promise<UUID> {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase.rpc('request_leave', {

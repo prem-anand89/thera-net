@@ -149,6 +149,8 @@ export interface LeaveRequest {
   decidedAt: string | null;
   /** The optional note typed when it was not approved; the person it belongs to sees it. */
   decisionNote?: string | null;
+  /** Asked for at the clinic's shared desk login on this person's behalf (they have no login of their own). */
+  askedAtDesk?: boolean;
   createdAt: string;
 }
 

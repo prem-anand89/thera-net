@@ -428,9 +428,11 @@ export function Therapists({
           last_sign_in_at: string | null;
           require_password_setup: boolean | null;
           last_active_at: string | null;
+          shared_desk?: boolean | null;
         }[]
       ).map((m) => ({
         userId: m.user_id,
+        sharedDesk: m.shared_desk === true,
         email: m.email,
         role: m.role,
         displayName: m.display_name,

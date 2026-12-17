@@ -221,3 +221,17 @@ export async function saveCalendar(ctx: Pick<PersonSaveContext, 'clinic'>, thera
   });
   return null;
 }
+
+/**
+ * Marks a front desk login as the clinic's shared desk (an account, not a person) or back. Admins only; the server
+ * refuses a login that belongs to a person on the team (linked to a staff record or an active therapist row) and
+ * returns that refusal as text. Network errors throw.
+ */
+export async function saveSharedDesk(clinicId: string, userId: string, on: boolean): Promise<string | null> {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error('No Supabase connection');
+  const { error } = await supabase.rpc('set_member_shared_desk', { p_clinic: clinicId, p_user: userId, p_on: on });
+  if (!error) return null;
+  if (/belongs to a person|Only a front desk|not in this clinic|Not authorized/.test(error.message)) return error.message;
+  throw new Error(error.message);
+}
