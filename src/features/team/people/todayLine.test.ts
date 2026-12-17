@@ -24,4 +24,12 @@ describe('todayLine', () => {
     expect(todayLine({ row: ok, workingOn: [], closed: false, leave: [] }).text).toBe('Off today');
     expect(todayLine({ row: ok, workingOn: [{ start: 540, end: 780 }, { start: 840, end: 1020 }], closed: false, leave: [] }).text).toBe('Working today · 9:00 AM – 5:00 PM');
   });
+
+  it('a login not seen for days is grey, one seen today stays green', () => {
+    const row = { statusDetail: 'Active', tone: 'ok' as const, lastSeen: 'Last seen 11 Dec' };
+    const now = Date.parse('2026-12-18T10:00:00Z');
+    expect(todayLine({ row, workingOn: null, closed: false, leave: [], lastSeenAt: '2026-12-11T09:00:00Z', nowMs: now }).tone).toBe('off');
+    expect(todayLine({ row, workingOn: null, closed: false, leave: [], lastSeenAt: '2026-12-18T08:00:00Z', nowMs: now }).tone).toBe('ok');
+    expect(todayLine({ row, workingOn: null, closed: false, leave: [] }).tone).toBe('ok');
+  });
 });

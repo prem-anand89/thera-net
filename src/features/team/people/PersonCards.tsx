@@ -102,7 +102,7 @@ export function serviceLength(joined: string, today: string): string {
  * Name, registration, qualification, designation, phone, joined. Someone who does not treat patients has a name only
  * (their roster row, if any, is inactive and carries nothing printed on notes).
  */
-export function ProfileCard({ person, env, canEdit, today, openSignal }: { person: TeamPerson; env: CardEnv; canEdit: boolean; today: string; openSignal: number }) {
+export function ProfileCard({ person, env, canEdit, today, openSignal = 0 }: { person: TeamPerson; env: CardEnv; canEdit: boolean; today: string; openSignal?: number }) {
   const { member, therapist } = person;
   const displayName = member?.displayName || therapist?.name || member?.email || 'Unknown';
   const clinical = Boolean(therapist) && currentRole(person) !== 'front_desk' && treatsAfterSave(currentRole(person), person, true);
@@ -296,10 +296,10 @@ export function AccessCard({
                 <option value="admin">Admin</option>
               </select>
               {isLastAdmin && rolePicked !== null && rolePicked !== 'admin' && (
-                <p role="status" className="mt-1 text-hint text-[var(--amber-strong)]">This clinic must keep at least one admin.</p>
+                <p role="status" className="mt-1 text-xs text-[var(--amber-strong)]">This clinic must keep at least one admin.</p>
               )}
               {extras.lastDeskWarning && rolePicked !== null && rolePicked !== role && roleDraft !== 'front_desk' && (
-                <p role="status" className="mt-1 text-hint text-[var(--amber-strong)]">{LAST_DESK_WARNING}</p>
+                <p role="status" className="mt-1 text-xs text-[var(--amber-strong)]">{LAST_DESK_WARNING}</p>
               )}
             </Field>
           )}
@@ -315,7 +315,7 @@ export function AccessCard({
                 onChange={(e) => setEmail(e.target.value)}
               />
               {env.ctx.loginsLocked && (
-                <p className="mt-1 text-hint text-[var(--muted)]">
+                <p className="mt-1 text-xs text-[var(--muted)]">
                   Your plan&apos;s logins are all in use{extras.loginsHint ? `; ${extras.loginsHint}` : ''}. They stay on the schedule without a login.
                 </p>
               )}
@@ -339,7 +339,7 @@ export function AccessCard({
                   </label>
                 ))}
               </div>
-              <p className="mt-1 text-hint text-[var(--muted)]">
+              <p className="mt-1 text-xs text-[var(--muted)]">
                 {deptDraft.length === 0 || deptDraft.length === depts.length ? 'All departments (leave unticked or tick all)' : `Only ${deptDraft.map((d) => DEPARTMENT_LABELS[d]).join(', ')}`}
               </p>
             </div>
@@ -348,7 +348,7 @@ export function AccessCard({
             <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3">
               <div className="pr-2">
                 <label htmlFor="person-treats" className="cursor-pointer text-xs font-semibold text-[var(--ink)]">Treats patients</label>
-                <p className="text-hint leading-tight text-[var(--muted)]">Appears in the schedule and can be chosen on visits.</p>
+                <p className="text-xs leading-tight text-[var(--muted)]">Appears in the schedule and can be chosen on visits.</p>
               </div>
               <input id="person-treats" type="checkbox" checked={treats} onChange={(e) => setTreats(e.target.checked)} className="h-4 w-4 cursor-pointer rounded accent-[var(--teal)]" />
             </div>
@@ -357,7 +357,7 @@ export function AccessCard({
             <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--paper)]/60 p-3">
               <div className="pr-2">
                 <label htmlFor="person-shared-desk" className="cursor-pointer text-xs font-semibold text-[var(--ink)]">Shared desk login</label>
-                <p className="text-hint leading-tight text-[var(--muted)]">One sign-in the whole desk uses: an account, not a person. Each person at the desk has their own staff record for hours and leave.</p>
+                <p className="text-xs leading-tight text-[var(--muted)]">One sign-in the whole desk uses: an account, not a person. Each person at the desk has their own staff record for hours and leave.</p>
               </div>
               <input id="person-shared-desk" type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="h-4 w-4 cursor-pointer rounded accent-[var(--teal)]" />
             </div>
@@ -413,7 +413,7 @@ export function CalendarCard({ therapist, name, env }: { therapist: Therapist; n
           <div className="flex items-center justify-between">
             <div className="pr-2">
               <label htmlFor="person-public-bookable" className="cursor-pointer text-xs font-semibold text-[var(--ink)]">Show in online booking</label>
-              <p className="text-hint leading-tight text-[var(--muted)]">Lets patients pick this therapist on your public booking page.</p>
+              <p className="text-xs leading-tight text-[var(--muted)]">Lets patients pick this therapist on your public booking page.</p>
             </div>
             <input
               id="person-public-bookable"
@@ -425,7 +425,7 @@ export function CalendarCard({ therapist, name, env }: { therapist: Therapist; n
             />
           </div>
           {therapist.publicBookable === false && (
-            <p className="text-hint text-[var(--muted)]">Hidden from patients only. They stay on your team, in the schedule, and in shift planning — front desk can still book them.</p>
+            <p className="text-xs text-[var(--muted)]">Hidden from patients only. They stay on your team, in the schedule, and in shift planning — front desk can still book them.</p>
           )}
         </div>
         <ErrorNote message={error} />
@@ -469,7 +469,7 @@ export function SignatureBlock({ therapist, canRemove, onChanged }: { therapist:
           )}
         </div>
       ) : (
-        <p className="text-hint text-[var(--muted)]">No signature on file. Therapists upload their own signature under My account.</p>
+        <p className="text-xs text-[var(--muted)]">No signature on file. Therapists upload their own signature under My account.</p>
       )}
       <ErrorNote message={error} />
     </div>

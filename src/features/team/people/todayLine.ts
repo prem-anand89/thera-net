@@ -18,11 +18,19 @@ export function todayLine(input: {
   workingOn: Interval[] | null;
   closed: boolean;
   leave: readonly LeavePart[];
+  /** When the login last signed in; a login not seen for 3 days shows grey instead of green. Omit when unknown. */
+  lastSeenAt?: string | null;
+  /** Now, for tests. */
+  nowMs?: number;
 }): TodayLine {
   const { row, workingOn, closed, leave } = input;
   // An account that is not active yet (invited, setting up, no login) or is inactive says so before anything else.
   if (row.tone !== 'ok') return { text: row.statusDetail, tone: row.tone };
-  if (workingOn === null) return { text: row.lastSeen ?? 'Active', tone: 'ok' };
+  if (workingOn === null) {
+    const seen = input.lastSeenAt ? Date.parse(input.lastSeenAt) : NaN;
+    const stale = Number.isFinite(seen) && (input.nowMs ?? Date.now()) - seen > 3 * 24 * 60 * 60 * 1000;
+    return { text: row.lastSeen ?? 'Active', tone: stale ? 'off' : 'ok' };
+  }
   if (leave.includes('full') || (leave.includes('am') && leave.includes('pm'))) return { text: 'On leave today', tone: 'away' };
   if (leave.includes('am')) return { text: 'Morning off today', tone: 'away' };
   if (leave.includes('pm')) return { text: 'Afternoon off today', tone: 'away' };

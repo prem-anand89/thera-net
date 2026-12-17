@@ -23,6 +23,7 @@ import { ShiftSheet } from '@/features/settings/ShiftSheet';
 import { SupportStaffShiftsCard } from '@/features/settings/SupportStaffShiftsCard';
 import { describeSchedule } from '@/features/settings/shiftUtils';
 import { RolePill, therapistInitials } from '@/features/settings/teamBits';
+import { PersonLink } from './PersonLink';
 import type { PeopleRow } from './peopleRows';
 import { weekPreview } from './weekPreview';
 import { todayLine } from './todayLine';
@@ -39,6 +40,8 @@ export interface PersonActions {
   resending: boolean;
   /** Opens the staff add/edit window (owned by the list so "+ Add support staff" shares it): link a login, remove. */
   onEditStaff: (staff: ClinicStaff) => void;
+  /** Opens the add-support-staff window (the shared desk's "+ Add desk person"). Omit when the viewer cannot add staff. */
+  onAddDeskPerson?: () => void;
   onStaffChanged: () => void;
 }
 
@@ -55,6 +58,8 @@ export interface PersonPageEnv {
   rosterLimit?: number | null;
   /** Names of the front desk people who use the shared desk login (shown on that login's page). */
   usedBy?: string[];
+  /** The same people with their staff ids, so their names open their pages. */
+  usedByStaff?: { id: string; name: string }[];
 }
 
 const DOT = { ok: 'bg-[var(--moss-strong)]', wait: 'bg-[var(--amber-strong)]', off: 'bg-[var(--muted)]', away: 'bg-[var(--amber-strong)]' } as const;
@@ -119,7 +124,6 @@ export function PersonView({
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<string | null>(null);
-  const [profileSignal, setProfileSignal] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const india = clinicCountryCode(clinic) === '+91';
@@ -127,6 +131,7 @@ export function PersonView({
   const leaveKey = therapist ? `t:${therapist.id}` : staff ? `s:${staff.id}` : null;
   const leavePerson = leavePeople?.find((p) => p.key === leaveKey) ?? null;
   const isOwnStaffRow = Boolean(staff?.userId && staff.userId === session?.user?.id);
+  const isOwnLogin = Boolean(member?.userId && member.userId === session?.user?.id);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -190,6 +195,7 @@ export function PersonView({
     workingOn: leavePerson ? leavePerson.workingOn(today) : null,
     closed: leavePerson ? leavePerson.closedOn(today) : false,
     leave: therapist ? leaveLookup(therapist.id, today) : [],
+    lastSeenAt: member?.lastSignInAt ?? null,
   });
 
   const schedule = therapist ? describeSchedule(therapist, assignments.filter((a) => a.therapistId === therapist.id), templates, clinic) : null;
@@ -255,17 +261,19 @@ export function PersonView({
     lastDeskWarning: Boolean(editorProps.lastDeskWarning),
   };
   const showAccess = Boolean(env && person) && canAdmin && (Boolean(member) || Boolean(therapist));
-  const needsDesignation = canAdmin && treats && Boolean(therapist) && !therapist?.designation;
-  const showAttention = pending.length > 0 || needsDesignation;
+  // Only real waiting items belong in Needs attention; a missing optional field is shown in Profile, not as an alarm.
+  const showAttention = pending.length > 0;
   const accountFooter = (
     <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
-      <span className="min-w-[10rem] flex-1 text-xs text-[var(--muted)]">Visits, notes and invoices stay whatever you do here.</span>
+      <span className="min-w-[10rem] flex-1 text-xs text-[var(--muted)]">
+        {isOwnLogin ? 'You cannot revoke your own login here. Visits, notes and invoices are always kept.' : 'Visits, notes and invoices are always kept.'}
+      </span>
       {therapist && (role === 'therapist' || !member) && (
         <button type="button" className={btnSecondary} onClick={actions.onDeactivateTherapist}>
           {therapist.active !== false ? 'Stop treating patients' : 'Start treating patients'}
         </button>
       )}
-      {member && (
+      {member && !isOwnLogin && (
         <button type="button" disabled={actions.revoking} className={`${btnSecondary} text-[var(--rust)]`} onClick={actions.onRevoke}>
           {actions.revoking ? 'Revoking…' : 'Revoke login'}
         </button>
@@ -318,7 +326,9 @@ export function PersonView({
         <div className="min-w-[14rem] flex-1 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="mr-1 font-display text-2xl font-semibold text-[var(--ink)]">{row.name}</h1>
-            {role ? <RolePill role={role} /> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
+            {row.section === 'shared' ? (
+              <span className="inline-block rounded-full bg-[var(--teal-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--teal)]">Shared desk login</span>
+            ) : role ? <RolePill role={role} /> : <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>}
             {treats && (role === 'admin' || role === 'manager') && (
               <span className="inline-block rounded-full bg-[var(--sky-light)] px-2.5 py-0.5 text-caption font-semibold text-[var(--sky)]">Treats patients</span>
             )}
@@ -340,7 +350,7 @@ export function PersonView({
             )}
             {!email && !phone && <span className="text-sm text-[var(--muted)]">No email or phone on file</span>}
           </div>
-          {isLastAdmin && <p className="text-hint text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
+          {isLastAdmin && <p className="text-xs text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
         </div>
         <div className="flex items-center gap-2 self-start">
           {staff && staffCanBeToggled && (
@@ -401,14 +411,6 @@ export function PersonView({
                 </span>
               </li>
             ))}
-            {needsDesignation && (
-              <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                <span>No designation on file</span>
-                <button type="button" className={pillSmNeutral} onClick={() => setProfileSignal((n) => n + 1)}>
-                  + Add
-                </button>
-              </li>
-            )}
           </ul>
         </section>
       )}
@@ -418,8 +420,13 @@ export function PersonView({
         <div className="grid grid-cols-2 gap-3 desktop:grid-cols-4">
           <Stat value={hoursLabel(weekMinutes)} label="on the schedule this week" />
           {showLeave && <Stat value={`${leaveDaysThisYear} ${leaveDaysThisYear === 1 ? 'day' : 'days'}`} label="leave taken this year" />}
-          {showLeave && <Stat value={upcoming ? leaveRangeLabel(upcoming.startDate, upcoming.endDate) : 'None'} label="next away" tone={upcoming ? 'text-[var(--amber-strong)]' : undefined} />}
-          {therapist && <Stat value="—" label="utilisation (coming next)" dashed tone="text-[var(--muted)]" />}
+          {showLeave && (
+            <Stat
+              value={upcoming ? leaveRangeLabel(upcoming.startDate, upcoming.endDate) : '—'}
+              label={upcoming ? 'next away' : 'no leave planned'}
+              tone={upcoming ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}
+            />
+          )}
         </div>
       )}
 
@@ -456,7 +463,7 @@ export function PersonView({
 
       <div className="grid gap-4 desktop:grid-cols-2 desktop:items-start">
         <div className="space-y-4">
-          {person && env && <ProfileCard person={person} env={env} canEdit={canAdmin} today={today} openSignal={profileSignal} />}
+          {person && env && <ProfileCard person={person} env={env} canEdit={canAdmin} today={today} />}
           {staff && !therapist && (
             <StaffProfileCard
               staff={staff}
@@ -474,17 +481,33 @@ export function PersonView({
             />
           )}
           {showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
-          {canAdmin && therapist && therapist.active !== false && env && <CalendarCard therapist={therapist} name={row.name} env={env} />}
         </div>
 
         <div className="space-y-4">
           {row.section === 'shared' && (
-            <Card title="Used by">
-              <p className="text-sm text-[var(--ink)]">
-                {editorProps.usedBy && editorProps.usedBy.length > 0 ? editorProps.usedBy.join(', ') : 'Nobody is listed yet.'}
-              </p>
-              <p className="mt-2 text-xs text-[var(--muted)]">
-                This sign-in is the front desk itself, not a person. Add each person at the desk under Staff, as Front desk or support, so they have their own hours, leave and pay.
+            <Card
+              title="Used by"
+              action={
+                actions.onAddDeskPerson ? (
+                  <button type="button" className={pillSmNeutral} onClick={actions.onAddDeskPerson}>
+                    + Add desk person
+                  </button>
+                ) : undefined
+              }
+            >
+              {editorProps.usedByStaff && editorProps.usedByStaff.length > 0 ? (
+                <ul className="space-y-1 text-sm text-[var(--ink)]">
+                  {editorProps.usedByStaff.map((p) => (
+                    <li key={p.id}>
+                      <PersonLink staffId={p.id}>{p.name}</PersonLink>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--ink)]">Nobody is listed yet.</p>
+              )}
+              <p className="mt-3 text-xs text-[var(--muted)]">
+                This sign-in is the front desk itself, not a person. Each person at the desk has their own record under Staff, with their own hours, leave and pay.
               </p>
             </Card>
           )}
@@ -535,6 +558,8 @@ export function PersonView({
               )}
             </Card>
           )}
+
+          {canAdmin && therapist && therapist.active !== false && env && <CalendarCard therapist={therapist} name={row.name} env={env} />}
 
           {((therapist && treats) || (canViewTeamPay && (therapist || staff))) && (
             <Card title={therapist && treats && canViewTeamPay ? 'Signature & pay' : therapist && treats ? 'Signature' : 'Pay'}>

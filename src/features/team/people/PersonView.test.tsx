@@ -38,7 +38,7 @@ vi.mock('./PersonCards', async () => {
   );
   return {
     Card,
-    ProfileCard: ({ canEdit, openSignal }: { canEdit: boolean; openSignal: number }) => <p>PROFILE edit={String(canEdit)} signal={openSignal}</p>,
+    ProfileCard: ({ canEdit }: { canEdit: boolean }) => <p>PROFILE edit={String(canEdit)}</p>,
     StaffProfileCard: ({ canEdit, moreAction }: { canEdit: boolean; moreAction?: import('react').ReactNode }) => (
       <section>
         <p>STAFF PROFILE edit={String(canEdit)}</p>
@@ -81,8 +81,10 @@ afterEach(cleanup);
 describe('PersonView — shared desk login', () => {
   const deskRow = () => rowOf({ kind: 'login', id: 'u9', name: 'Front desk', roleLabel: 'Front desk', section: 'shared', person: { key: 'u9', member: { ...member, userId: 'u9', role: 'front_desk', status: 'active' as never, sharedDesk: true }, therapist: null }, status: 'Active', statusDetail: 'Active', tone: 'ok' });
   it('says who uses it, and shows no hours, leave or pay', () => {
-    render(<PersonView row={deskRow()} canAdmin isLastAdmin={false} membersLoaded editorProps={{ ...editorProps, usedBy: ['Priya K', 'Ravi'] }} actions={actions} templates={[]} assignments={[]} />);
-    expect(screen.getByRole('region', { name: 'Used by' })).toHaveTextContent('Priya K, Ravi');
+    render(<PersonView row={deskRow()} canAdmin isLastAdmin={false} membersLoaded editorProps={{ ...editorProps, usedBy: ['Priya K', 'Ravi'], usedByStaff: [{ id: 's7', name: 'Priya K' }, { id: 's8', name: 'Ravi' }] }} actions={actions} templates={[]} assignments={[]} />);
+    expect(screen.getByRole('region', { name: 'Used by' })).toHaveTextContent('Priya KRavi');
+    expect(screen.getByRole('link', { name: 'Priya K' })).toBeInTheDocument();
+    expect(screen.getByText('Shared desk login', { selector: 'span' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Leave' })).toBeNull();
   });
@@ -92,7 +94,7 @@ describe('PersonView — therapist', () => {
   it('shows one status line (the account status while the login is not set up), the cards, this week and leave', async () => {
     view(rowOf({}), true);
     expect(screen.getAllByText(/Invited 8 Nov · not signed in yet/)).toHaveLength(1);
-    expect(screen.getByText('PROFILE edit=true signal=0')).toBeInTheDocument();
+    expect(screen.getByText('PROFILE edit=true')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Access' })).toBeInTheDocument();
     expect(screen.getByText('CALENDAR')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'This week' })).toBeInTheDocument();
@@ -121,7 +123,7 @@ describe('PersonView — therapist', () => {
   it('gives a manager the page and Edit hours, but read-only profile and no Access, Calendar, ⋯ or camera', () => {
     perms = { canManageHr: true, canViewTeamPay: true, isAdmin: false };
     view(rowOf({}), false);
-    expect(screen.getByText('PROFILE edit=false signal=0')).toBeInTheDocument();
+    expect(screen.getByText('PROFILE edit=false')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Access' })).toBeNull();
     expect(screen.queryByText('CALENDAR')).toBeNull();
     expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
@@ -171,14 +173,19 @@ describe('PersonView — Needs attention', () => {
     await waitFor(() => expect(leaveDecide).toHaveBeenCalledWith('r1', true));
   });
 
-  it('is hidden when nothing is waiting, and offers "+ Add" for a missing designation that opens the Profile card', async () => {
-    view(rowOf({ person: { key: 'u1', member: { ...member, role: 'therapist' }, therapist: { ...therapist, designation: 'Senior' } } }), true);
+  it('is hidden when nothing is waiting; a missing designation is not an alarm', async () => {
+    view(rowOf({}), true);
     await screen.findByText('No leave coming up.');
     expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
-    cleanup();
-    view(rowOf({}), true);
-    fireEvent.click(await screen.findByRole('button', { name: '+ Add' }));
-    expect(screen.getByText('PROFILE edit=true signal=1')).toBeInTheDocument();
+    expect(screen.queryByText('No designation on file')).toBeNull();
+    expect(screen.queryByText(/utilisation/)).toBeNull();
+  });
+
+  it('keeps Revoke login off the viewer\'s own page', async () => {
+    view(rowOf({ person: { key: 'me', member: { ...member, userId: 'me', role: 'admin', status: 'active' as never }, therapist } }), true);
+    await screen.findByText('No leave coming up.');
+    expect(screen.queryByRole('button', { name: 'Revoke login' })).toBeNull();
+    expect(screen.getByText(/You cannot revoke your own login here/)).toBeInTheDocument();
   });
 });
 

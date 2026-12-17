@@ -427,6 +427,8 @@ export function Therapists({
   const [revokeTarget, setRevokeTarget] = useState<{ userId: string; email: string } | null>(null);
   const [resendInProgress, setResendInProgress] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Therapist | null>(null);
+  /** A delete the clinic's records refuse: the dialog explains and offers to stop treating patients instead. */
+  const [deleteBlocked, setDeleteBlocked] = useState<{ therapist: Therapist; linked: number } | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<{ therapist: Therapist; upcoming: number } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addKind, setAddKind] = useState<AddKind | null>(null);
@@ -556,9 +558,7 @@ export function Therapists({
     try {
       const linked = await countTherapistLinkedRecords(repos, clinic.id, t.id);
       if (linked > 0) {
-        setRosterError(
-          `${t.name} has ${linked} linked record(s) (visits, notes, or invoices), so they can't be permanently deleted — deactivate instead.`
-        );
+        setDeleteBlocked({ therapist: t, linked });
         return;
       }
       setDeleteTarget(t);
@@ -877,6 +877,26 @@ export function Therapists({
         />
       )}
 
+      {deleteBlocked && (
+        <ConfirmDialog
+          open={true}
+          title={`${deleteBlocked.therapist.name} can't be deleted`}
+          message={`${deleteBlocked.therapist.name} has ${deleteBlocked.linked} linked ${deleteBlocked.linked === 1 ? 'record' : 'records'} (visits, notes or invoices), and those are always kept.${
+            deleteBlocked.therapist.active !== false
+              ? ' You can stop treating patients instead: they leave the schedule and all their history stays.'
+              : ' They are already off the schedule, so there is nothing more to do.'
+          }`}
+          confirmLabel={deleteBlocked.therapist.active !== false ? 'Stop treating patients' : 'OK'}
+          cancelLabel={deleteBlocked.therapist.active !== false ? 'Keep as is' : 'Close'}
+          onConfirm={() => {
+            const t = deleteBlocked.therapist;
+            setDeleteBlocked(null);
+            if (t.active !== false) void requestToggleActive(t);
+          }}
+          onCancel={() => setDeleteBlocked(null)}
+        />
+      )}
+
       {deactivateTarget && (
         <ConfirmDialog
           open={true}
@@ -922,6 +942,10 @@ export function Therapists({
           open={true}
           title="Revoke login access"
           message={`Revoke ${revokeTarget.email}'s access to this clinic?${
+            members?.some((m) => m.userId === revokeTarget.userId && m.sharedDesk)
+              ? ' This is the shared desk login: the desk will be signed out on every device, and nobody can use it until you add a new one.'
+              : ''
+          }${
             clinic.invoicingAccess === 'billing_staff' && revokeIsLastDesk ? ` ${LAST_DESK_WARNING}` : ''
           }`}
           confirmLabel="Revoke"
@@ -967,6 +991,8 @@ export function Therapists({
     const lastAdmin = rowMember?.role === 'admin' && (members?.filter((x) => x.role === 'admin').length ?? 0) <= 1;
     return (
       <>
+        {/* Refusals (a delete that is not allowed, a revoke that is blocked) show at the top, where the click happened. */}
+        <ErrorNote message={membersError || rosterError} />
         <PersonView
           row={row}
           filter={filterProp}
@@ -987,6 +1013,9 @@ export function Therapists({
             loginsHint,
             canAddManager: entitlements.can('hr'),
             usedBy: rowsAll.filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off').map((r) => r.name),
+            usedByStaff: rowsAll
+              .filter((r) => r.kind === 'staff' && r.staff?.roleKind === 'front_desk' && !r.staff.userId && r.tone !== 'off')
+              .map((r) => ({ id: r.id, name: r.name })),
             lastDeskWarning:
               clinic.invoicingAccess === 'billing_staff' &&
               Boolean(rowMember && members && isLastDeskLogin(rowMember, members, rawTherapists ?? [])),
@@ -999,10 +1028,10 @@ export function Therapists({
             revoking: revokeInProgress === rowMember?.userId,
             resending: resendInProgress === rowMember?.userId,
             onEditStaff: (st) => setStaffSheet(st),
+            onAddDeskPerson: canManageHr ? () => setStaffSheet('new') : undefined,
             onStaffChanged: () => void reloadStaff(),
           }}
         />
-        <ErrorNote message={membersError || rosterError} />
         {dialogs}
         {staffSheetEl}
       </>
