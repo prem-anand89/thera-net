@@ -246,7 +246,7 @@ export function ScheduleBookingsView({
   const clinic = useClinic();
   const navigate = useNavigate();
   const scope = useWorkspaceScope();
-  const { canViewClinicalNotes } = usePermissions();
+  const { canViewClinicalNotes, canManageHr } = usePermissions();
   const search = useSearch({ from: '/schedule' }) as ScheduleSearch;
   const now = useNowMinutes();
   const today = now.today;
@@ -1247,7 +1247,7 @@ export function ScheduleBookingsView({
               </div>
             )}
 
-            {scope.role === 'admin' && pendingShiftRequestCount > 0 && (
+            {(scope.role === 'admin' || canManageHr) && pendingShiftRequestCount > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--teal-light)] px-3 py-2 text-sm text-[var(--teal-strong)]">
                 <span>
                   <strong>{pendingShiftRequestCount}</strong> shift request{pendingShiftRequestCount === 1 ? '' : 's'} pending.

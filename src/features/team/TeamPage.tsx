@@ -47,7 +47,8 @@ export function TeamPage({ tab, onTabChange }: { tab?: string; onTabChange: (nex
       {active === 'people' && <Therapists canAdmin={isAdmin} />}
       {active === 'hours' && (
         <>
-          <ShiftAssignmentsSection onOpenClinicHours={() => void navigate({ to: '/settings', search: { tab: 'booking' } })} />
+          {/* Settings is admin-only, so a manager gets the clinic-hours line as plain text. */}
+          <ShiftAssignmentsSection onOpenClinicHours={isAdmin ? () => void navigate({ to: '/settings', search: { tab: 'booking' } }) : undefined} />
           <ShiftTemplatesSection />
         </>
       )}

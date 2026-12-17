@@ -505,9 +505,9 @@ export function TeamMemberCard({
 
   const renderPhoto = (sizeClass: string) => (
     <label
-      className={`block shrink-0 cursor-pointer overflow-hidden rounded-full border border-[var(--border)] bg-[var(--paper)] ${sizeClass}`}
-      title={therapist ? "Change photo" : "No photo available"}
-      onClick={(e) => { if (!therapist) e.preventDefault(); }}
+      className={`block shrink-0 overflow-hidden rounded-full border border-[var(--border)] bg-[var(--paper)] ${canAdmin ? 'cursor-pointer' : ''} ${sizeClass}`}
+      title={canAdmin ? (therapist ? "Change photo" : "No photo available") : undefined}
+      onClick={(e) => { if (!therapist || !canAdmin) e.preventDefault(); }}
     >
       {therapist?.photoPath ? (
         <img
@@ -523,7 +523,7 @@ export function TeamMemberCard({
           {therapistInitials(displayName)}
         </span>
       )}
-      {therapist && (
+      {therapist && canAdmin && (
         <input
           type="file"
           accept="image/*"
@@ -1078,6 +1078,7 @@ export function TeamMemberCard({
 
 /** Two therapists showing in one color are hard to tell apart on the schedule: say so and fix it in one tap. */
 function ColorClashNotice({ therapists }: { therapists: Therapist[] }) {
+  // Admins only (the caller decides): fixing a clash writes the therapist row, which only an admin may change.
   const clashes = useMemo(() => colorClashes(therapists), [therapists]);
   const [busyId, setBusyId] = useState<string | null>(null);
   if (clashes.length === 0) return null;
@@ -1801,7 +1802,7 @@ export function Therapists({ canAdmin = true }: { canAdmin?: boolean } = {}) {
         </div>
       )}
 
-      <ColorClashNotice therapists={rawTherapists ?? []} />
+      {canAdmin && <ColorClashNotice therapists={rawTherapists ?? []} />}
 
       {groupedAll ? (
         <div className="space-y-6 mb-4">

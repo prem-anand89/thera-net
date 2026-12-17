@@ -202,6 +202,8 @@ describe('TeamMemberCard — manager view (canAdmin off)', () => {
     expect(screen.queryByRole('button', { name: /Resend invite/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Edit hours' })).toBeInTheDocument();
+    // The photo writes the therapist row, which only an admin may change.
+    expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
   it('shows them to an admin (the default)', () => {

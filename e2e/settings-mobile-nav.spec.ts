@@ -36,25 +36,25 @@ test.describe('settings mobile navigation', () => {
 
     const nav = page.getByRole('navigation', { name: 'Settings sections' });
     await expect(nav).toBeVisible();
-    for (const label of ['General', 'Team', 'Services', 'Booking', 'Billing', 'Account']) {
+    for (const label of ['General', 'Notes', 'Services', 'Hours', 'Payments', 'Account']) {
       await expect(nav.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
 
-    await nav.getByRole('button', { name: /^Billing/ }).click();
-    await expect(page.getByRole('heading', { name: 'Billing', exact: true })).toBeVisible();
+    await nav.getByRole('button', { name: /^Payments/ }).click();
+    await expect(page.getByRole('heading', { name: 'Payments & billing', exact: true })).toBeVisible();
     expect(page.url()).toContain('tab=billing');
 
-    await nav.getByRole('button', { name: /^Team/ }).click();
-    await expect(page.getByRole('heading', { name: 'Therapists & team' })).toBeVisible();
-    expect(page.url()).toContain('tab=team');
+    // Team left Settings: an old link opens the Team page.
+    await page.goto('/settings?tab=team&teamView=members');
+    await expect(page).toHaveURL(/\/team\?tab=people/);
   });
 
   test('old tab links land on the new section', async ({ page }) => {
     await login(page);
     await page.goto('/settings?tab=partner');
-    await expect(page.getByRole('heading', { name: 'Billing', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Payments & billing', exact: true })).toBeVisible();
     await page.goto('/settings?tab=patientComms');
-    await expect(page.getByRole('heading', { name: 'Booking', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Hours & booking', exact: true })).toBeVisible();
   });
 });
 
@@ -69,7 +69,7 @@ for (const viewport of [
 
     test('every tab fits the screen width', async ({ page }) => {
       await login(page);
-      for (const tab of ['general', 'team', 'services', 'booking', 'billing', 'account']) {
+      for (const tab of ['general', 'notes', 'services', 'booking', 'billing', 'account']) {
         await page.goto(`/settings?tab=${tab}`);
         await page.waitForLoadState('networkidle');
         const overflow = await page.evaluate(
