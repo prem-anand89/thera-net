@@ -172,6 +172,9 @@ export function ProfileCard({ person, env, canEdit, today, openSignal = 0, flat 
                   ? [formatDateDMY(therapist.joinedDate), serviceLength(therapist.joinedDate, today)].filter(Boolean).join(' · ')
                   : unset(null, 'joining date')}
               </Fact>
+              <Fact label="Signature">
+                <SignatureBlock therapist={therapist} canRemove={canEdit} onChanged={env.onSaved} />
+              </Fact>
             </>
           )}
         </dl>
@@ -453,9 +456,9 @@ export function SignatureBlock({ therapist, canRemove, onChanged }: { therapist:
   return (
     <div className="space-y-2">
       {therapist.signaturePath ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {url ? (
-            <img src={url} alt={`${therapist.name} signature`} className="h-12 w-32 rounded border border-[var(--border)] bg-[var(--surface)] object-contain p-1" />
+            <img src={url} alt={`${therapist.name} signature`} className="h-9 w-24 rounded border border-[var(--border)] bg-[var(--surface)] object-contain p-0.5" />
           ) : (
             <span className="text-xs text-[var(--muted)]">Signature on file</span>
           )}
@@ -478,7 +481,7 @@ export function SignatureBlock({ therapist, canRemove, onChanged }: { therapist:
           )}
         </div>
       ) : (
-        <p className="text-xs text-[var(--muted)]">No signature on file. Therapists upload their own signature under My account.</p>
+        <span className="font-normal text-[var(--muted)]">Not uploaded · they add it under My account</span>
       )}
       <ErrorNote message={error} />
     </div>

@@ -240,6 +240,17 @@ describe('Profile card', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('shows the signature as a row of the card: the thumbnail with Remove for an admin, or where it comes from', () => {
+    const t = therapist({ signaturePath: 'c1/t1-sig.png' });
+    const { unmount } = render(<ProfileCard person={person(member('therapist'), t)} env={env(clinic)} canEdit today={today} />);
+    expect(screen.getByText('Signature')).toBeInTheDocument();
+    expect(screen.getByAltText('Dr Linked signature')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove signature' })).toBeInTheDocument();
+    unmount();
+    render(<ProfileCard person={person(member('therapist'), therapist())} env={env(clinic)} canEdit={false} today={today} />);
+    expect(screen.getByText(/Not uploaded · they add it under My account/)).toBeInTheDocument();
+  });
+
   it('a manager (read only) sees the facts and no Edit button; empty fields read Not set', () => {
     render(<ProfileCard person={person(member('therapist'), therapist())} env={env(clinic)} canEdit={false} today={today} openSignal={0} />);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
@@ -303,6 +314,6 @@ describe('Signature', () => {
     expect(screen.queryByRole('button', { name: 'Remove signature' })).toBeNull();
     cleanup();
     render(<SignatureBlock therapist={therapist()} canRemove onChanged={vi.fn()} />);
-    expect(screen.getByText(/upload their own signature under My account/)).toBeInTheDocument();
+    expect(screen.getByText(/Not uploaded · they add it under My account/)).toBeInTheDocument();
   });
 });

@@ -48,7 +48,6 @@ vi.mock('./PersonCards', async () => {
     ),
     AccessCard: ({ footer }: { footer: import('react').ReactNode }) => <section aria-label="Access">ACCESS{footer}</section>,
     CalendarCard: () => <p>CALENDAR</p>,
-    SignatureBlock: () => <p>SIGNATURE</p>,
   };
 });
 

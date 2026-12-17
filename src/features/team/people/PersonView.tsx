@@ -28,7 +28,7 @@ import type { PeopleRow } from './peopleRows';
 import { weekPreview } from './weekPreview';
 import { todayLine } from './todayLine';
 import { currentRole, treatsAfterSave } from './personSave';
-import { AccessCard, CalendarCard, Card, ProfileCard, SignatureBlock, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
+import { AccessCard, CalendarCard, Card, ProfileCard, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
 
 /** The things the page can do to a person; each is the same handler the People list used. */
 export interface PersonActions {
@@ -586,18 +586,11 @@ export function PersonView({
 
           {canAdmin && therapist && therapist.active !== false && env && <CalendarCard therapist={therapist} name={row.name} env={env} />}
 
-          {((therapist && treats) || (canViewTeamPay && (therapist || staff))) && (
-            <Card title={therapist && treats && canViewTeamPay ? 'Signature & pay' : therapist && treats ? 'Signature' : 'Pay'}>
-              {therapist && treats && <SignatureBlock therapist={therapist} canRemove={canAdmin} onChanged={editorProps.onSaved} />}
-              {canViewTeamPay && (
-                <Link
-                  to="/insights"
-                  search={{ tab: 'payouts', ...(therapist ? { therapist: therapist.id } : {}) }}
-                  className={`${linkChip} ${therapist && treats ? 'mt-3' : ''}`}
-                >
-                  Payouts in Numbers →
-                </Link>
-              )}
+          {canViewTeamPay && (therapist || staff) && (
+            <Card title="Pay">
+              <Link to="/insights" search={{ tab: 'payouts', ...(therapist ? { therapist: therapist.id } : {}) }} className={linkChip}>
+                Payouts in Numbers →
+              </Link>
             </Card>
           )}
         </div>
