@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { useDeskPresence } from '@/app/DeskPresence';
@@ -74,9 +74,21 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
   const [newPin, setNewPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+
+  function clearSecrets() {
+    setDigits('');
+    setCode('');
+    setNewPin('');
+  }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setDigits('');
+      setCode('');
+      setNewPin('');
+      return;
+    }
     setStep('pick');
     setWho(null);
     setDigits('');
@@ -142,17 +154,27 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
     setError(null);
   }
 
-  async function run(work: () => Promise<void>, onFail?: () => void) {
+  function cancel() {
+    clearSecrets();
+    onClose();
+  }
+
+  /** One submit at a time: the flag is set synchronously, so the ✓ key and the 4th-digit auto-submit cannot both fire. */
+  async function run(work: () => Promise<void>, onFail?: () => void | Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
       await work();
+      clearSecrets();
       await refresh();
       onClose();
     } catch (e) {
       setError(e instanceof DeskError ? e.message : toFriendlyMessage(e));
-      onFail?.();
+      await onFail?.();
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -190,16 +212,28 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
       setStep('newPin');
       return;
     }
+    let pinSet = false;
     void run(
       async () => {
         await deskService.setPin(clinic.id, whoOf(who), code, pin);
+        pinSet = true;
         if (!openFor(who)) await deskService.signIn(clinic.id, whoOf(who), pin, shiftFor(who));
       },
-      () => {
-        setDigits('');
-        setNewPin('');
-        setCode('');
-        setStep('code');
+      async () => {
+        clearSecrets();
+        if (!pinSet) {
+          setStep('code');
+          return;
+        }
+        // The code is used up and the PIN exists: reload the people and let them sign in with the PIN.
+        try {
+          const rows = await deskService.people(clinic.id);
+          setPeople(rows);
+          setWho(rows.find((r) => r.kind === who.kind && r.id === who.id) ?? { ...who, hasPin: true });
+        } catch {
+          setWho({ ...who, hasPin: true });
+        }
+        setStep('pin');
       }
     );
   }
@@ -214,7 +248,7 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
     <SheetDialog
       open={open}
       title={title}
-      onClose={onClose}
+      onClose={cancel}
       busy={busy}
       error={error}
       footer={
@@ -224,7 +258,7 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
               Back
             </button>
           )}
-          <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>
+          <button type="button" className={btnSecondary} onClick={cancel} disabled={busy}>
             Cancel
           </button>
         </>

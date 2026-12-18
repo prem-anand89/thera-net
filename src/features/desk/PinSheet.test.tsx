@@ -93,4 +93,41 @@ describe('PinSheet', () => {
     expect(svc.setPin).toHaveBeenCalledWith('c1', { staffId: 's1' }, '123456', '2468');
     expect(svc.signIn).toHaveBeenCalledWith('c1', { staffId: 's1' }, '2468', expect.any(Object));
   });
+
+  it('submits once when the PIN is submitted twice in a row', async () => {
+    let release: (v: string) => void = () => {};
+    svc.signIn.mockReturnValue(new Promise<string>((r) => (release = r)));
+    render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    tap('1234');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(svc.signIn).toHaveBeenCalledTimes(1);
+    release('ses1');
+  });
+
+  it('clears the digits after a success and when Cancel is pressed', async () => {
+    svc.signIn.mockResolvedValue('ses1');
+    const { rerender } = render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    tap('12');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(<PinSheet open={false} frontDeskOnly={false} onClose={() => {}} />);
+    rerender(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    expect(screen.getByLabelText('0 of 4 digits entered')).toBeTruthy();
+  });
+
+  it('after setup succeeds but sign-in fails, goes to the PIN step with the error', async () => {
+    svc.people.mockResolvedValueOnce([person({ hasPin: false })]).mockResolvedValue([person({ hasPin: true })]);
+    svc.setPin.mockResolvedValue(undefined);
+    svc.signIn.mockRejectedValue(new DeskError('Could not sign in.'));
+    render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    tap('123456');
+    tap('2468');
+    tap('2468');
+    expect(await screen.findByText('Could not sign in.')).toBeTruthy();
+    expect(screen.getByText('Anita, enter your PIN')).toBeTruthy();
+  });
 });
