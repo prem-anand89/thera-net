@@ -7,6 +7,7 @@ import { ChangePasswordDialog } from '@/components/ChangePasswordDialog';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { InstallPrompt } from '@/features/notifications/InstallPrompt';
 import { useInstallState } from '@/features/notifications/useInstallState';
+import { DeskLeaveSheet } from '@/features/desk/DeskLeaveSheet';
 import { MyAccountSheet } from '@/features/me/MyAccountSheet';
 import { MyNotificationsSheet } from '@/features/me/MyNotificationsSheet';
 import { useMyTherapist } from '@/features/me/useMyTherapist';
@@ -88,7 +89,8 @@ export function AccountMenu({
   const name = displayName ?? fallbackName;
   const roleLabel = role !== 'unknown' ? CLINIC_ROLE_LABELS[role] : '';
   const myTherapist = useMyTherapist(clinicId);
-  const { hrOn } = usePermissions();
+  const { hrOn, isSharedDesk } = usePermissions();
+  const [deskLeaveOpen, setDeskLeaveOpen] = useState(false);
   // A support-staff login (no therapist row) still has leave of its own; read the record once, only when HR is on.
   const hasTherapist = Boolean(myTherapist);
   const [hasStaffRecord, setHasStaffRecord] = useState(false);
@@ -275,6 +277,12 @@ export function AccountMenu({
                   My leave
                 </Link>
               )}
+              {isSharedDesk && hrOn && (
+                <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setDeskLeaveOpen)}>
+                  <IconCalendar className={rowIcon} />
+                  Ask for leave for…
+                </button>
+              )}
               <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setNotificationsOpen)}>
                 <IconBell className={rowIcon} />
                 Notifications
@@ -328,6 +336,7 @@ export function AccountMenu({
           setChangingPassword(true);
         }}
       />
+      {isSharedDesk && hrOn && <DeskLeaveSheet open={deskLeaveOpen} onClose={() => setDeskLeaveOpen(false)} />}
       <MyNotificationsSheet
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}

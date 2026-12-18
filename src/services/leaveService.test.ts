@@ -1,0 +1,43 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const rpc = vi.fn();
+vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ rpc }) }));
+
+import { leaveService } from './leaveService';
+
+const input = { type: 'casual' as const, start: '2026-12-21', end: '2026-12-21', days: [{ date: '2026-12-21', part: 'full' as const }], reason: ' flu ' };
+
+beforeEach(() => {
+  rpc.mockReset();
+  Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('leaveService.requestFor', () => {
+  it('calls desk_request_leave with the PIN and returns the id', async () => {
+    rpc.mockResolvedValue({ data: { id: 'l1' }, error: null });
+    const id = await leaveService.requestFor('c1', { staffId: 's1' }, '1234', input);
+    expect(id).toBe('l1');
+    expect(rpc).toHaveBeenCalledWith('desk_request_leave', {
+      p_clinic: 'c1',
+      p_therapist: null,
+      p_staff: 's1',
+      p_pin: '1234',
+      p_type: 'casual',
+      p_start: '2026-12-21',
+      p_end: '2026-12-21',
+      p_days: input.days,
+      p_reason: 'flu',
+    });
+  });
+
+  it('throws a DeskError with the returned message (wrong PIN is returned, not raised)', async () => {
+    rpc.mockResolvedValue({ data: { error: 'Wrong PIN.' }, error: null });
+    await expect(leaveService.requestFor('c1', { therapistId: 't1' }, '0000', input)).rejects.toMatchObject({ name: 'DeskError', message: 'Wrong PIN.' });
+  });
+
+  it('throws on an rpc error', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'Not authorized.' } });
+    await expect(leaveService.requestFor('c1', { staffId: 's1' }, '1234', input)).rejects.toThrow('Not authorized.');
+  });
+});

@@ -1,4 +1,5 @@
 import { getSupabase } from '@/lib/supabase';
+import { DeskError } from './deskService';
 import { rowToDomain } from '@/repositories/rowMapping';
 import type { LeaveDay, LeaveRequest, LeaveType } from '@/domain/leave';
 import type { UUID } from '@/domain/types';
@@ -55,13 +56,17 @@ export const leaveService = {
     return count ?? 0;
   },
 
-  /** The shared desk asks for leave for someone without their own login (always waits for an approver). */
-  async requestFor(clinicId: UUID, person: { therapistId?: UUID; staffId?: UUID }, input: LeaveInput): Promise<UUID> {
+  /**
+   * The shared desk asks for leave for someone without their own login, confirmed by that person's PIN (always waits for
+   * an approver). A wrong PIN or a locked person comes back as `{ error }` and is thrown as a DeskError.
+   */
+  async requestFor(clinicId: UUID, person: { therapistId?: UUID; staffId?: UUID }, pin: string, input: LeaveInput): Promise<UUID> {
     const supabase = supabaseOrThrow();
-    const { data, error } = await supabase.rpc('request_leave_for', {
+    const { data, error } = await supabase.rpc('desk_request_leave', {
       p_clinic: clinicId,
       p_therapist: person.therapistId ?? null,
       p_staff: person.staffId ?? null,
+      p_pin: pin,
       p_type: input.type,
       p_start: input.start,
       p_end: input.end,
@@ -69,7 +74,10 @@ export const leaveService = {
       p_reason: input.reason?.trim() || null,
     });
     if (error) throw new Error(error.message);
-    return data as UUID;
+    const row = (data ?? {}) as { id?: UUID; error?: string };
+    if (typeof row.error === 'string' && row.error) throw new DeskError(row.error);
+    if (!row.id) throw new DeskError('Could not send the request.');
+    return row.id;
   },
 
   /** Who the shared desk can ask for: active people on either roster with no login of their own. */
