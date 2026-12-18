@@ -183,8 +183,8 @@ export function AccountMenu({
       >
         <Avatar name={name} photoUrl={photoUrl} size="sm" />
         {/* Phone & iPad portrait (< desktop): initials avatar alone so names like "Dr Prem Anand" never clip to "Dr".
-            Desktop & iPad landscape (desktop:): full name with shrink-0 and truncate. */}
-        <div className="hidden shrink-0 flex-col text-left desktop:flex desktop:max-w-[9rem]">
+            Wide screens (wide:, 1280px+): full name with shrink-0 and truncate. */}
+        <div className="hidden shrink-0 flex-col text-left wide:flex wide:max-w-[9rem]">
           <span className="truncate text-xs font-semibold leading-tight text-[var(--ink)]">
             {name}
           </span>

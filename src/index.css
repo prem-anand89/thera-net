@@ -22,6 +22,7 @@
 @theme {
   --breakpoint-tab: 46.5rem;
   --breakpoint-desktop: 62.5rem;
+  --breakpoint-wide: 80rem;
   /*
    * Small-text tiers, below `text-xs` (12px) so secondary text sits clearly under the main information.
    * Field labels 13px, hints and notes 11px, captions (chart ruler, legend, tiny badges) 10px.

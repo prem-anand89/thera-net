@@ -438,7 +438,7 @@ export function Shell() {
                    it has a message it shows text at every width, but below
                    desktop: it overlays the bell slot so the account avatar
                    does not shift; from desktop: it can grow in the row.
-                4. The account trigger's name shows from desktop: only; the
+                4. The account trigger's name shows from wide: (1280px) only; the
                    dropdown repeats it anyway. */}
             <div className="group/hdr flex w-full items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4 tab:gap-4 desktop:px-6">
               {/* The logo shows on every phone that has the room; it steps aside only below 340px. */}
@@ -602,7 +602,7 @@ export function DesktopNav({
             >
               <item.Icon className="shrink-0" />
               <span className="hidden desktop:inline">{item.label}</span>
-              <Pill tone="slate" className="hidden desktop:inline-flex">Coming soon</Pill>
+              <Pill tone="slate" className="hidden wide:inline-flex">Coming soon</Pill>
             </span>
           );
         }

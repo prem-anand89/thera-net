@@ -101,9 +101,9 @@ describe('AccountMenu rows by role', () => {
     // No separate truncated "Dr" span for tablet portrait
     const nameEl = screen.getByText('Dr Prem Anand');
     expect(nameEl.parentElement?.className).toContain('hidden');
-    expect(nameEl.parentElement?.className).toContain('desktop:flex');
+    expect(nameEl.parentElement?.className).toContain('wide:flex');
     expect(nameEl.parentElement?.className).toContain('shrink-0');
-    expect(nameEl.parentElement?.className).toContain('desktop:max-w-[9rem]');
+    expect(nameEl.parentElement?.className).toContain('wide:max-w-[9rem]');
     expect(nameEl.className).toContain('truncate');
     expect(screen.queryByText('Dr')).not.toBeInTheDocument();
   });

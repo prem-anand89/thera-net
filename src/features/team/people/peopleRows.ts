@@ -196,6 +196,17 @@ export function rowMatchesFilter(row: PeopleRow, filter: PeopleFilter, membersLo
   }
 }
 
+/** The Staff summary line: its number is the All chip's number, so the two never disagree. Shared logins are counted in it and named separately. */
+export function peopleSummaryParts(rows: PeopleRow[], membersLoaded: boolean, invitesNotAccepted: number): string[] {
+  const total = rows.filter((r) => rowMatchesFilter(r, 'all', membersLoaded)).length;
+  const shared = rows.filter((r) => rowMatchesFilter(r, 'shared', membersLoaded)).length;
+  return [
+    `${total} ${total === 1 ? 'person' : 'people'}`,
+    ...(shared > 0 ? [`${shared} shared login${shared === 1 ? '' : 's'}`] : []),
+    ...(invitesNotAccepted > 0 ? [`${invitesNotAccepted} invite${invitesNotAccepted === 1 ? '' : 's'} not accepted`] : []),
+  ];
+}
+
 /** A therapist or login with no sign-in set up (the card offers "Invite to log in"). Needs a person row; support staff are never unlinked. */
 export function isUnlinkedRow(row: PeopleRow): boolean {
   return Boolean(row.person && row.person.therapist && !row.person.member && row.tone === 'wait');

@@ -1,6 +1,6 @@
 import { BackLink } from '@/components/BackLink';
 import { edgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from '@tanstack/react-router';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -30,7 +30,7 @@ import { NeedsAttention } from '@/features/team/people/NeedsAttention';
 import { attentionItems, findColourClashes } from '@/features/team/people/attentionItems';
 import { PeopleSections } from '@/features/team/people/PeopleCards';
 import { PersonView } from '@/features/team/people/PersonView';
-import { buildPeopleRows, findRow, parsePeopleFilter, personTarget, rowMatchesFilter, type PeopleFilter, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
+import { buildPeopleRows, peopleSummaryParts, findRow, parsePeopleFilter, personTarget, rowMatchesFilter, type PeopleFilter, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { toFriendlyMessage } from '@/lib/errors';
 import type { Department } from '@/domain/departments';
@@ -403,6 +403,12 @@ export function Therapists({
   const [localFilter, setLocalFilter] = useState<PeopleFilter>('all');
   const filter: PeopleFilter = filterProp === undefined ? localFilter : parsePeopleFilter(filterProp);
   const setFilter = onFilterChange ?? setLocalFilter;
+  // One scrolling row of chips on phones: bring the selected one into view (also when it came from the URL).
+  const chipRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = chipRowRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [filter]);
   const [staff, setStaff] = useState<ClinicStaff[] | null>(canManageHr ? null : []);
   const [staffSheet, setStaffSheet] = useState<ClinicStaff | 'new' | null>(null);
   const reloadStaff = useCallback(async () => {
@@ -726,13 +732,7 @@ export function Therapists({
   const leavePeople = useLeavePeople(clinic, canManageHr);
   const pendingInvites = (members ?? []).filter((m) => m.status !== 'active');
 
-  const sharedCount = rowsAll.filter((r) => r.section === 'shared' && r.tone !== 'off').length;
-  const peopleCount = rowsAll.filter((r) => r.section !== 'shared' && r.tone !== 'off').length;
-  const summaryParts = [
-    `${peopleCount} ${peopleCount === 1 ? 'person' : 'people'}`,
-    ...(sharedCount > 0 ? [`${sharedCount} shared login${sharedCount === 1 ? '' : 's'}`] : []),
-    ...(canAdmin && pendingInvites.length > 0 ? [`${pendingInvites.length} invite${pendingInvites.length === 1 ? '' : 's'} not accepted`] : []),
-  ];
+  const summaryParts = peopleSummaryParts(rowsAll, membersLoaded, canAdmin ? pendingInvites.length : 0);
   const cardProps = {
     rows,
     filter,
@@ -1009,14 +1009,15 @@ export function Therapists({
 
   return (
     <div className="space-y-3" data-testid="team-people">
-      <div className="relative flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-[var(--muted)]" data-testid="team-summary">
+      <div className="relative flex items-center justify-between gap-2">
+        <p className="min-w-0 text-sm text-[var(--muted)]" data-testid="team-summary">
           {summaryParts.join(' · ')}
         </p>
         {canAdmin ? (
           <>
-            <button type="button" className={btnPrimary} aria-haspopup="menu" aria-expanded={addMenuOpen} onClick={() => setAddMenuOpen((o) => !o)}>
-              + Add staff ▾
+            <button type="button" className={`${btnPrimary} shrink-0`} aria-label="Add staff" aria-haspopup="menu" aria-expanded={addMenuOpen} onClick={() => setAddMenuOpen((o) => !o)}>
+              <span className="sm:hidden">+ Add ▾</span>
+              <span className="hidden sm:inline">+ Add staff ▾</span>
             </button>
             {addMenuOpen && (
               <>
@@ -1065,14 +1066,14 @@ export function Therapists({
         <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
       )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div ref={chipRowRef} className="-mx-4 flex flex-nowrap gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
           {visibleFilters.map(({ key, label }) => (
             <button
               key={key}
               type="button"
               aria-pressed={filter === key}
               onClick={() => setFilter(key)}
-              className={filterChip(filter === key)}
+              className={`${filterChip(filter === key)} shrink-0`}
             >
               {label}
               <span className={`ml-1.5 font-num text-caption ${key === 'unlinked' ? 'rounded-full bg-[var(--rust)] px-1.5 py-0.5 text-white' : 'opacity-75'}`}>

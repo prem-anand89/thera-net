@@ -14,7 +14,7 @@ import {
   isTeamPersonInactive,
   type TeamPerson,
 } from './TeamSection';
-import { buildPeopleRows, parsePeopleFilter, rowMatchesFilter, type PeopleFilter } from '@/features/team/people/peopleRows';
+import { buildPeopleRows, peopleSummaryParts, parsePeopleFilter, rowMatchesFilter, type PeopleFilter } from '@/features/team/people/peopleRows';
 
 afterEach(() => {
   cleanup();
@@ -126,5 +126,25 @@ describe('Team filters, Inactive rule and grouping', () => {
     expect(parsePeopleFilter('therapists')).toBe('therapists');
     expect(parsePeopleFilter('nope')).toBe('all');
     expect(parsePeopleFilter(undefined)).toBe('all');
+  });
+});
+
+describe('Staff summary line', () => {
+  it('uses the same number as the All chip, with the shared login named separately', () => {
+    const adminWhoTreats: TeamPerson = {
+      key: 'u-admin',
+      member: mkMember('u-admin', 'admin', 'Dr Prem'),
+      therapist: mkTherapist('t-admin', 'Dr Prem', true, 'u-admin'),
+    };
+    const therapist: TeamPerson = { key: 'u-th', member: mkMember('u-th', 'therapist', 'Dr Kiran'), therapist: mkTherapist('t-th', 'Dr Kiran', true, 'u-th') };
+    const frontDesk: TeamPerson = { key: 'u-fd', member: mkMember('u-fd', 'front_desk', 'BM'), therapist: null };
+    const desk: TeamPerson = { key: 'u-desk', member: { ...mkMember('u-desk', 'front_desk', 'Front desk'), sharedDesk: true }, therapist: null };
+    const rows = buildPeopleRows([adminWhoTreats, therapist, frontDesk, desk], [], true);
+    const allChip = rows.filter((r) => rowMatchesFilter(r, 'all', true)).length;
+    const parts = peopleSummaryParts(rows, true, 0);
+    expect(allChip).toBe(4);
+    expect(parts[0]).toBe(`${allChip} people`);
+    expect(parts[1]).toBe('1 shared login');
+    expect(peopleSummaryParts(rows, true, 2)[2]).toBe('2 invites not accepted');
   });
 });
