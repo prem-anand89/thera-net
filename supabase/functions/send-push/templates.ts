@@ -18,6 +18,9 @@ export type PushKind =
  */
 export type DeskPushKind = 'desk_pin_locked';
 
+/** Attendance alerts to one person; it has a Settings switch ('attendance' in PUSH_CATEGORY_BY_KIND). */
+export type AttendancePushKind = 'clock_out_reminder';
+
 export interface PushPayload {
   title: string;
   body: string;
@@ -273,6 +276,17 @@ export function buildDeskPinLockedPayload(d: { personName: string; pinId: string
     body: `${sanitizePatientName(d.personName)}'s desk PIN is locked after 5 wrong tries.`,
     tag: `desk-pin-${d.pinId}`,
     url: '/team',
+    renotify: true,
+  };
+}
+
+/** To the person still clocked in after their shift (or 9 hours on a day off). No patient data. */
+export function buildClockOutReminderPayload(d: { firstName: string; sessionId: string }): PushPayload {
+  return {
+    title: 'Still clocked in',
+    body: `${sanitizePatientName(d.firstName)}, you are still clocked in. Tap to clock out.`,
+    tag: `clock-out-${d.sessionId}`,
+    url: '/workspace',
     renotify: true,
   };
 }

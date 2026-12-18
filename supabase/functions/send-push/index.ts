@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
 import { encryptPayload, vapidAuthHeader } from '../_shared/webPush.ts';
-import { buildAppointmentPayload, buildBookingRequestPayload, buildDeskPinLockedPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildLeavePayload, buildPayslipPayload, type DeskPushKind, type PushKind, type PushPayload } from './templates.ts';
+import { buildAppointmentPayload, buildBookingRequestPayload, buildClockOutReminderPayload, buildDeskPinLockedPayload, buildHepPainPayload, buildOvernightRequestsPayload, buildPayload, buildLeavePayload, buildPayslipPayload, type AttendancePushKind, type DeskPushKind, type PushKind, type PushPayload } from './templates.ts';
 import { PUSH_CATEGORY_BY_KIND, withoutOptedOut, type PushCategory } from './preferences.ts';
 import { subscriptionsToRemove } from './delivery.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
@@ -22,7 +22,7 @@ const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 interface SendRequest {
-  kind: PushKind | DeskPushKind;
+  kind: PushKind | DeskPushKind | AttendancePushKind;
   clinic_id: string;
   row_id: string;
   previous_therapist_id?: string | null;
@@ -212,6 +212,29 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     // No login, still pending, or the person made the change themselves: nothing to send.
     if (!outcome || !personUserId || personUserId === r.decided_by) return NOTHING;
     return { userIds: [personUserId], sameDay: false, build: () => buildLeavePayload({ kind: 'leave_decision', outcome, ...details }) };
+  }
+
+  if (req.kind === 'clock_out_reminder') {
+    // row_id is the attendance session; only an open session reaches its own person's login.
+    const { data: a } = await admin
+      .from('attendance_sessions').select('id, therapist_id, staff_id, user_id, ended_at')
+      .eq('id', req.row_id).eq('clinic_id', req.clinic_id).maybeSingle();
+    if (!a || a.ended_at) return NOTHING;
+    let name: string | null = null;
+    let userId = (a.user_id as string | null) ?? null;
+    if (a.therapist_id) {
+      const { data: t } = await admin.from('therapists').select('name, user_id').eq('id', a.therapist_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      name = (t?.name as string | undefined) ?? null;
+      userId = userId ?? ((t?.user_id as string | null | undefined) ?? null);
+    } else if (a.staff_id) {
+      const { data: st } = await admin.from('clinic_staff').select('name, user_id').eq('id', a.staff_id).eq('clinic_id', req.clinic_id).maybeSingle();
+      name = (st?.name as string | undefined) ?? null;
+      userId = userId ?? ((st?.user_id as string | null | undefined) ?? null);
+    }
+    if (!name || !userId) return NOTHING;
+    const firstName = name.replace(/^dr\.?\s+/i, '').split(/\s+/)[0] || name;
+    // sameDay: it is about right now, so it is not held back by quiet hours.
+    return { userIds: [userId], sameDay: true, build: () => buildClockOutReminderPayload({ firstName, sessionId: a.id as string }) };
   }
 
   if (req.kind === 'desk_pin_locked') {
