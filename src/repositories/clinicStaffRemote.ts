@@ -21,6 +21,8 @@ function fail(error: { message: string } | null): never {
 
 export interface ClinicStaffRepo {
   list(clinicId: string): Promise<ClinicStaff[]>;
+  /** The caller's own staff row (admins/managers read the whole roster; this is for any login). Null when none. */
+  mine(clinicId: string): Promise<ClinicStaff | null>;
   put(staff: ClinicStaff): Promise<void>;
   updateShifts(id: string, shiftSchedule: StaffShiftSchedule): Promise<void>;
   remove(id: string): Promise<void>;
@@ -54,6 +56,21 @@ export const remoteClinicStaff: ClinicStaffRepo = {
         shiftSchedule: mapped.shiftSchedule ?? {},
       };
     });
+  },
+  async mine(clinicId) {
+    const { data, error } = await client().rpc('my_staff_record', { p_clinic: clinicId });
+    if (error) fail(error);
+    const row = (data as Record<string, unknown>[] | null)?.[0];
+    if (!row) return null;
+    const mapped = rowToDomain<ClinicStaff>(row);
+    return {
+      ...mapped,
+      phone: null,
+      joinedDate: null,
+      deleted: false,
+      updatedAt: '',
+      shiftSchedule: mapped.shiftSchedule ?? {},
+    };
   },
   async put(staff) {
     const { error } = await client().from('clinic_staff').upsert(domainToRow({ ...staff }));

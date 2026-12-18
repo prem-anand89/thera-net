@@ -23,20 +23,21 @@ export interface LeavePerson {
  * The people on the two rosters (treating therapists, support staff) with their working hours and closed days. The
  * support-staff roster is server-only and read only by an admin or manager (`canReadStaff`); it is left empty for anyone else.
  */
-export function useLeavePeople(clinic: Clinic, canReadStaff: boolean): LeavePerson[] | undefined {
+export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { includeOwnStaff?: boolean }): LeavePerson[] | undefined {
+  const includeOwnStaff = opts?.includeOwnStaff ?? false;
   const therapists = useLiveQuery(() => repos.therapists.list(clinic.id, false), [clinic.id]);
   const templates = useLiveQuery(() => repos.shiftTemplates.list(clinic.id), [clinic.id]);
   const closedDates = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
-  const [staff, setStaff] = useState<ClinicStaff[] | undefined>(canReadStaff ? undefined : []);
+  const [staff, setStaff] = useState<ClinicStaff[] | undefined>(canReadStaff || includeOwnStaff ? undefined : []);
 
   useEffect(() => {
-    if (!canReadStaff) {
+    if (!canReadStaff && !includeOwnStaff) {
       setStaff([]);
       return;
     }
     let cancelled = false;
-    clinicStaffService
-      .list(clinic.id)
+    // Someone who cannot read the roster still has their own staff record (a support-staff login).
+    (canReadStaff ? clinicStaffService.list(clinic.id) : clinicStaffService.mine(clinic.id).then((r) => (r ? [r] : [])))
       .then((rows) => {
         if (!cancelled) setStaff(rows);
       })
@@ -46,7 +47,7 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean): LeavePers
     return () => {
       cancelled = true;
     };
-  }, [clinic.id, canReadStaff]);
+  }, [clinic.id, canReadStaff, includeOwnStaff]);
 
   return useMemo(() => {
     if (!therapists || !templates || !closedDates || !staff) return undefined;

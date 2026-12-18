@@ -25,6 +25,15 @@ export function createClinicStaffService(repo: ClinicStaffRepo) {
   return {
     list: (clinicId: UUID) => repo.list(clinicId),
 
+    /** The signed-in login's own staff record, or null when there is none or it cannot be read (offline, HR off). */
+    async mine(clinicId: UUID): Promise<ClinicStaff | null> {
+      try {
+        return await repo.mine(clinicId);
+      } catch {
+        return null;
+      }
+    },
+
     async save(clinicId: UUID, input: SaveClinicStaffInput): Promise<ClinicStaff> {
       const name = input.name.trim();
       if (!name) throw new Error('Name is required.');

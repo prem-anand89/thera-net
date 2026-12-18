@@ -12,6 +12,7 @@ import { MyNotificationsSheet } from '@/features/me/MyNotificationsSheet';
 import { useMyTherapist } from '@/features/me/useMyTherapist';
 import { MyPayMenuItem } from '@/features/me/MyPayMenuItem';
 import { useMySchedule } from '@/features/me/useMySchedule';
+import { clinicStaffService } from '@/services';
 import { useClinic } from './clinicContext';
 import { usePermissions } from './usePermissions';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
@@ -88,6 +89,22 @@ export function AccountMenu({
   const roleLabel = role !== 'unknown' ? CLINIC_ROLE_LABELS[role] : '';
   const myTherapist = useMyTherapist(clinicId);
   const { hrOn } = usePermissions();
+  // A support-staff login (no therapist row) still has leave of its own; read the record once, only when HR is on.
+  const hasTherapist = Boolean(myTherapist);
+  const [hasStaffRecord, setHasStaffRecord] = useState(false);
+  useEffect(() => {
+    if (!hrOn || hasTherapist) {
+      setHasStaffRecord(false);
+      return;
+    }
+    let cancelled = false;
+    void clinicStaffService.mine(clinicId).then((r) => {
+      if (!cancelled) setHasStaffRecord(r !== null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hrOn, hasTherapist, clinicId]);
   const mySchedule = useMySchedule(
     myTherapist?.id ?? '',
     clinicId,
@@ -252,7 +269,7 @@ export function AccountMenu({
                 </button>
               )}
               {myTherapist && <MyPayMenuItem clinicId={clinicId} className={rowCls} iconClassName={rowIcon} onNavigate={closeMenu} />}
-              {myTherapist && hrOn && (
+              {(myTherapist || hasStaffRecord) && hrOn && (
                 <Link to="/my-leave" role="menuitem" className={rowCls} onClick={closeMenu}>
                   <IconCalendar className={rowIcon} />
                   My leave

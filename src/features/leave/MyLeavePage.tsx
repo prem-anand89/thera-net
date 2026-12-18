@@ -13,7 +13,7 @@ import { LeaveStatusPill } from './LeaveStatusPill';
 import { useLeavePeople } from './useLeavePeople';
 
 /**
- * "My leave": the signed-in therapist's own requests, with Ask for leave. A request waits for an admin or manager (an
+ * "My leave": the signed-in therapist's or support-staff member's own requests, with Ask for leave. A request waits for an admin or manager (an
  * admin's own is approved at once and logged). Needs a connection, like all leave data.
  */
 export function MyLeavePage() {
@@ -21,7 +21,7 @@ export function MyLeavePage() {
   const { session } = useSession();
   const { hrOn } = usePermissions();
   const india = clinicCountryCode(clinic) === '+91';
-  const people = useLeavePeople(clinic, false);
+  const people = useLeavePeople(clinic, false, { includeOwnStaff: true });
   const me = (people ?? []).filter((p) => p.userId && p.userId === session?.user?.id);
   const [rows, setRows] = useState<LeaveRequest[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -58,9 +58,9 @@ export function MyLeavePage() {
 
   if (!hrOn) return <p className="text-sm text-[var(--muted)]">Leave is not turned on for this clinic.</p>;
   if (people && me.length === 0) {
-    return <p className="text-sm text-[var(--muted)]">Leave requests are for people on the therapist roster. Ask an admin or manager to record leave for you.</p>;
+    return <p className="text-sm text-[var(--muted)]">Leave requests are for people on the therapist or support-staff roster. Ask an admin or manager to record leave for you.</p>;
   }
-  const mine = (rows ?? []).filter((r) => me.some((p) => p.therapistId && p.therapistId === r.therapistId));
+  const mine = (rows ?? []).filter((r) => me.some((p) => (p.therapistId && p.therapistId === r.therapistId) || (p.staffId && p.staffId === r.staffId)));
 
   return (
     <div className="space-y-4">
