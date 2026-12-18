@@ -33,6 +33,11 @@ vi.mock('@/lib/supabase', () => ({
 vi.mock('@/app/useSession', () => ({
   useSession: () => ({ session: { user: { id: 'u1', email: 'ritu@clinic.test' } } }),
 }));
+let teamPay = false;
+vi.mock('@/app/useEntitlements', () => ({ useEntitlements: () => ({ can: () => teamPay }) }));
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, onClick }: { children: React.ReactNode; to: string; onClick?: () => void }) => <a href={to} onClick={onClick}>{children}</a>,
+}));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 vi.mock('@/features/notifications/PushSettingsCard', () => ({ PushSettingsCard: () => <div>push card</div> }));
 
@@ -58,6 +63,7 @@ afterEach(() => {
   signOut.mockClear();
   uploadSig.mockClear();
   clearSig.mockClear();
+  teamPay = false;
 });
 
 describe('MyNotificationsSheet', () => {
@@ -194,5 +200,21 @@ describe('MyAccountSheet', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(clearSig).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' })));
+  });
+
+  it('shows a Payslips section only for a therapist on a plan with team pay', () => {
+    teamPay = true;
+    const { unmount } = render(<MyAccountSheet {...base} therapist={therapist} />);
+    expect(screen.getByRole('heading', { name: 'Payslips' })).toBeInTheDocument();
+    expect(screen.getByText("Ask for a month's payslip.")).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My payslips' })).toHaveAttribute('href', '/my-pay');
+    unmount();
+    render(<MyAccountSheet {...base} therapist={undefined} />);
+    expect(screen.queryByRole('heading', { name: 'Payslips' })).not.toBeInTheDocument();
+  });
+
+  it('hides Payslips when the plan has no team pay', () => {
+    render(<MyAccountSheet {...base} therapist={therapist} />);
+    expect(screen.queryByRole('heading', { name: 'Payslips' })).not.toBeInTheDocument();
   });
 });

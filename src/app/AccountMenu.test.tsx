@@ -17,11 +17,25 @@ vi.mock('./clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'City Cl
 vi.mock('./registerServiceWorker', () => ({ checkForUpdateAndReload: vi.fn() }));
 import { checkForUpdateAndReload } from './registerServiceWorker';
 vi.mock('@/features/me/useMyTherapist', () => ({ useMyTherapist: () => myTherapist }));
-vi.mock('@/features/me/MyPayMenuItem', () => ({ MyPayMenuItem: () => <a href="/my-pay" role="menuitem">My pay</a> }));
+let teamPay = false;
+vi.mock('./useEntitlements', () => ({ useEntitlements: () => ({ can: () => teamPay }) }));
+let perms = { hrOn: false, isSharedDesk: false };
+vi.mock('./usePermissions', () => ({ usePermissions: () => perms }));
+const clockIn = vi.fn();
+const clockOut = vi.fn();
+let selfClock: Record<string, unknown> = {};
+vi.mock('./SelfAttendance', () => ({
+  useSelfAttendance: () => ({
+    eligible: false, deskPinOnly: false, open: null, dayOff: false, lastToday: null, busy: false, error: null,
+    clockIn, clockOut, stillHere: vi.fn(), ...selfClock,
+  }),
+}));
+let setupState: unknown = undefined;
+vi.mock('@/services', () => ({ clinicStaffService: { mine: vi.fn().mockResolvedValue({ id: 's1' }) } }));
 vi.mock('@/features/me/useMySchedule', () => ({ useMySchedule: () => mySchedule }));
 vi.mock('@/features/setup/SetupProgressBar', () => ({ SetupProgressBar: () => null }));
 vi.mock('@/features/setup/useSetupProgress', () => ({
-  useSetupProgress: () => undefined,
+  useSetupProgress: () => setupState,
 }));
 vi.mock('@/features/notifications/useInstallState', () => ({
   useInstallState: () => ({ standalone: true, iosSafari: false, canPromptInstall: false, promptInstall: vi.fn() }),
@@ -57,6 +71,12 @@ afterEach(() => {
   cleanup();
   myTherapist = undefined;
   mySchedule = undefined;
+  teamPay = false;
+  perms = { hrOn: false, isSharedDesk: false };
+  selfClock = {};
+  setupState = undefined;
+  clockIn.mockClear();
+  clockOut.mockClear();
   localStorage.clear();
 });
 
@@ -102,12 +122,13 @@ describe('AccountMenu rows by role', () => {
     expect(trigger).toHaveTextContent('Admin');
   });
 
-  it('gives every role My account and Notifications, and no Settings in the menu', () => {
+  it('gives every role My account and Alert settings, and no Settings in the menu', () => {
     openMenu('front_desk');
     expect(screen.getByRole('menuitem', { name: /my account/i })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Alert settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Notifications' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'My working hours' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /hours/i })).not.toBeInTheDocument();
   });
 
   it('does not show Settings for an admin (moved to main header nav)', () => {
@@ -115,15 +136,15 @@ describe('AccountMenu rows by role', () => {
     expect(screen.queryByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
-  it('shows My working hours only for a linked therapist', () => {
+  it('shows the Hours tile only for a linked therapist', () => {
     myTherapist = { id: 't1', clinicId: 'c1', name: 'Ritu', active: true, userId: 'u1', updatedAt: '' };
     openMenu('therapist');
-    expect(screen.getByRole('menuitem', { name: /my working hours/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /hours/i })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Settings' })).not.toBeInTheDocument();
   });
 });
 
-describe('My working hours subtitle and dot', () => {
+describe('Hours tile subtitle and dot', () => {
   it('renders subtitle from schedule summary', () => {
     myTherapist = { id: 't1', clinicId: 'c1', name: 'Ritu', active: true, userId: 'u1', updatedAt: '' };
     mySchedule = {
@@ -168,7 +189,7 @@ describe('My working hours subtitle and dot', () => {
     expect(screen.getByTestId('hours-updated-dot')).toBeInTheDocument();
 
     // Click "My working hours" to open sheet
-    fireEvent.click(screen.getByRole('menuitem', { name: /my working hours/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /hours/i }));
     expect(localStorage.getItem('myHoursSeen:t1')).toBe('2026-10-13T10:00:00Z');
   });
 
@@ -190,8 +211,8 @@ describe('My working hours subtitle and dot', () => {
     });
 
     openMenu('therapist');
-    expect(screen.getByRole('menuitem', { name: /my working hours/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('menuitem', { name: /my working hours/i }));
+    expect(screen.getByRole('menuitem', { name: /hours/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /hours/i }));
 
     getItemSpy.mockRestore();
     setItemSpy.mockRestore();
@@ -218,5 +239,120 @@ describe('Clinic administration in AccountMenu', () => {
   it('hides Clinic settings for a non-admin', () => {
     openMenu('therapist');
     expect(screen.queryByRole('menuitem', { name: /clinic settings/i })).toBeNull();
+  });
+});
+
+const therapistRow = (): Therapist => ({ id: 't1', clinicId: 'c1', name: 'Ritu', active: true, userId: 'u1', updatedAt: '' });
+
+describe('Clock status line', () => {
+  it('is hidden when not eligible', () => {
+    openMenu('therapist');
+    expect(screen.queryByTestId('clock-status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
+  });
+
+  it('shows Not in yet with a Clock in pill that calls clockIn once', () => {
+    selfClock = { eligible: true };
+    openMenu('therapist');
+    expect(screen.getByText('Not in yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock in' }));
+    expect(clockIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('says Day off but keeps the Clock in pill on a day without a shift', () => {
+    selfClock = { eligible: true, dayOff: true };
+    openMenu('therapist');
+    expect(screen.getByText('Day off')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clock in' })).toBeInTheDocument();
+  });
+
+  it('shows In since in the clinic zone with a Clock out pill that calls clockOut once', () => {
+    selfClock = { eligible: true, open: { sessionId: 's', startedAt: '2026-12-18T03:32:00Z', offDay: false } };
+    openMenu('therapist');
+    expect(screen.getByText('In since 9:02 AM')).toBeInTheDocument();
+    expect(screen.queryByText(/counts toward comp off/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
+    expect(clockOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds the comp off note for an off-day session', () => {
+    selfClock = { eligible: true, open: { sessionId: 's', startedAt: '2026-12-18T03:32:00Z', offDay: true } };
+    openMenu('therapist');
+    expect(screen.getByText('Day off: counts toward comp off once an admin approves.')).toBeInTheDocument();
+  });
+
+  it('shows the PIN-only text and no pill', () => {
+    selfClock = { eligible: true, deskPinOnly: true };
+    openMenu('therapist');
+    expect(screen.getByText('Clock in with your PIN at the desk')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
+  });
+
+  it('disables the pill while busy and shows an error line', () => {
+    selfClock = { eligible: true, busy: true, error: 'Offline' };
+    openMenu('therapist');
+    expect(screen.getByRole('button', { name: 'Clock in' })).toBeDisabled();
+    expect(screen.getByText('Offline')).toBeInTheDocument();
+  });
+});
+
+describe('Tiles strip by login kind', () => {
+  it('therapist with HR on gets Hours and Leave', () => {
+    myTherapist = therapistRow();
+    perms = { hrOn: true, isSharedDesk: false };
+    openMenu('therapist');
+    expect(screen.getByRole('menuitem', { name: /hours/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Leave' })).toHaveAttribute('href', '/my-leave');
+    expect(screen.queryByRole('menuitem', { name: /payslips/i })).not.toBeInTheDocument();
+  });
+
+  it('therapist with HR off gets Hours only', () => {
+    myTherapist = therapistRow();
+    openMenu('therapist');
+    expect(screen.getByRole('menuitem', { name: /hours/i })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Leave' })).not.toBeInTheDocument();
+  });
+
+  it('support staff with a staff record get Leave only', async () => {
+    perms = { hrOn: true, isSharedDesk: false };
+    openMenu('front_desk');
+    expect(await screen.findByRole('menuitem', { name: 'Leave' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /hours/i })).not.toBeInTheDocument();
+  });
+
+  it('shared desk gets Ask for leave for… with its hint', () => {
+    perms = { hrOn: true, isSharedDesk: true };
+    openMenu('front_desk');
+    expect(screen.getByRole('menuitem', { name: /Ask for leave for/ })).toHaveTextContent('Staff with no login');
+  });
+
+  it('an admin with no roster record gets no strip', () => {
+    openMenu('admin');
+    expect(screen.queryByRole('menuitem', { name: 'Leave' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /hours/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('My account subtitle and setup Reopen', () => {
+  it('mentions signature and payslips for a therapist on a team-pay plan', () => {
+    myTherapist = therapistRow();
+    teamPay = true;
+    openMenu('therapist');
+    expect(screen.getByText('Profile, signature, password, payslips')).toBeInTheDocument();
+  });
+
+  it('keeps the short subtitle without team pay', () => {
+    myTherapist = therapistRow();
+    openMenu('therapist');
+    expect(screen.getByText('Profile, password')).toBeInTheDocument();
+  });
+
+  it('shows a Reopen pill instead of a Finish setting up row', async () => {
+    const reopen = vi.fn().mockResolvedValue(undefined);
+    setupState = { dismissed: true, allDone: false, reopen };
+    openMenu('admin');
+    expect(screen.queryByText('Finish setting up')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reopen' }));
+    await vi.waitFor(() => expect(reopen).toHaveBeenCalledTimes(1));
   });
 });

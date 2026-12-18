@@ -14,6 +14,8 @@ interface SelfAttendanceValue {
   /** An admin has set this person to clock in at the desk with their PIN only. */
   deskPinOnly: boolean;
   open: SelfOpenSession | null;
+  /** No shift today (off, closed day or holiday) once the schedule has loaded; false while unknown. */
+  dayOff: boolean;
   lastToday: SelfLastToday | null;
   loading: boolean;
   busy: boolean;
@@ -29,6 +31,7 @@ const inert: SelfAttendanceValue = {
   eligible: false,
   deskPinOnly: false,
   open: null,
+  dayOff: false,
   lastToday: null,
   loading: false,
   busy: false,
@@ -131,6 +134,11 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
   const clockOut = useCallback((at: 'now' | 'scheduled_end' = 'now') => act(() => selfClockService.clockOut(clinic.id, at)), [act, clinic.id]);
   const stillHere = useCallback(() => act(() => selfClockService.stillHere(clinic.id)), [act, clinic.id]);
 
+  const dayOff = useMemo(() => {
+    const me = userId ? people?.find((p) => p.userId === userId) : undefined;
+    return me ? shiftTimesToday(me, clinic, new Date()).start === null : false;
+  }, [people, userId, clinic]);
+
   const value = useMemo<SelfAttendanceValue>(
     () =>
       active
@@ -138,6 +146,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             eligible: status?.eligible ?? false,
             deskPinOnly: status?.deskPinOnly ?? false,
             open: status?.open ?? null,
+            dayOff,
             lastToday: status?.lastToday ?? null,
             loading,
             busy,
@@ -148,7 +157,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             refresh,
           }
         : inert,
-    [active, status, loading, busy, error, clockIn, clockOut, stillHere, refresh]
+    [active, status, dayOff, loading, busy, error, clockIn, clockOut, stillHere, refresh]
   );
   return <SelfAttendanceContext.Provider value={value}>{children}</SelfAttendanceContext.Provider>;
 }

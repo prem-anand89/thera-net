@@ -11,10 +11,14 @@ import { DeskLeaveSheet } from '@/features/desk/DeskLeaveSheet';
 import { MyAccountSheet } from '@/features/me/MyAccountSheet';
 import { MyNotificationsSheet } from '@/features/me/MyNotificationsSheet';
 import { useMyTherapist } from '@/features/me/useMyTherapist';
-import { MyPayMenuItem } from '@/features/me/MyPayMenuItem';
 import { useMySchedule } from '@/features/me/useMySchedule';
 import { clinicStaffService } from '@/services';
 import { useClinic } from './clinicContext';
+import { useEntitlements } from './useEntitlements';
+import { useSelfAttendance } from './SelfAttendance';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { formatClinicTime } from '@/features/desk/deskTime';
+import { pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { usePermissions } from './usePermissions';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { HelpFeedbackDialog } from '@/components/HelpFeedbackDialog';
@@ -26,6 +30,9 @@ import { initialsFor } from './accountInitials';
 
 const rowCls =
   'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-[var(--ink)] hover:bg-[var(--paper)]';
+const tileCls =
+  'flex min-h-16 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-[var(--border)] px-1.5 py-2 text-center text-[var(--ink)] hover:bg-[var(--paper)]';
+const tileIcon = 'h-4 w-4 shrink-0 text-[var(--muted)]';
 const rowIcon = 'h-4 w-4 shrink-0 text-[var(--muted)]';
 
 function Avatar({ name, photoUrl, size }: { name: string; photoUrl: string | null; size: 'sm' | 'lg' }) {
@@ -131,6 +138,16 @@ export function AccountMenu({
   const hasUpdatedDot = Boolean(lastChangeAt && (!seenAt || seenAt < lastChangeAt));
   const hoursSubtitle = mySchedule?.pending ? 'Request pending' : mySchedule?.summary ?? null;
 
+  const teamPay = useEntitlements(clinicId).can('teamPay');
+  const selfClock = useSelfAttendance();
+  const showHours = Boolean(myTherapist);
+  const showLeave = Boolean((myTherapist || hasStaffRecord) && hrOn);
+  const showDeskLeave = Boolean(isSharedDesk && hrOn);
+  let clockText = 'Not in yet';
+  if (selfClock.deskPinOnly) clockText = 'Clock in with your PIN at the desk';
+  else if (selfClock.open) clockText = `In since ${formatClinicTime(selfClock.open.startedAt, clinicTimezone(clinic))}`;
+  else if (selfClock.dayOff) clockText = 'Day off';
+
   function closeMenu() {
     setOpen(false);
   }
@@ -196,6 +213,47 @@ export function AccountMenu({
               </div>
             </div>
 
+            {/* Clock status: one line, one pill */}
+            {selfClock.eligible && (
+              <div className="border-t border-[var(--border)] px-3 py-2.5" data-testid="clock-status">
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2.5 w-2.5 shrink-0 rounded-full ${selfClock.open ? 'bg-[var(--teal)]' : 'bg-[var(--muted)]'}`}
+                  />
+                  <span className="min-w-0 flex-1 text-sm text-[var(--ink)]">{clockText}</span>
+                  {!selfClock.deskPinOnly && (
+                    <button
+                      type="button"
+                      className={selfClock.open ? pillSmNeutral : pillSmPrimary}
+                      disabled={selfClock.busy}
+                      onClick={() => void (selfClock.open ? selfClock.clockOut() : selfClock.clockIn())}
+                    >
+                      {selfClock.open ? 'Clock out' : 'Clock in'}
+                    </button>
+                  )}
+                </div>
+                {selfClock.open?.offDay && (
+                  <p className="mt-1 pl-[18px] text-xs text-[var(--muted)]">
+                    Day off: counts toward comp off once an admin approves.
+                  </p>
+                )}
+                {selfClock.error && <p className="mt-1 pl-[18px] text-xs text-[var(--rust)]">{selfClock.error}</p>}
+              </div>
+            )}
+
+            <div className="border-t border-[var(--border)] px-2 py-2">
+              <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setAccountOpen)}>
+                <IconUser className={rowIcon} />
+                <span className="min-w-0 flex-1 text-left">
+                  <span className="block leading-tight">My account</span>
+                  <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                    {myTherapist && teamPay ? 'Profile, signature, password, payslips' : 'Profile, password'}
+                  </span>
+                </span>
+              </button>
+            </div>
+
             {/* Clinic administration */}
             {role === 'admin' && (
               <div className="border-t border-[var(--border)] px-2 py-2">
@@ -213,46 +271,39 @@ export function AccountMenu({
                     </span>
                   </span>
                 </Link>
-                <div className="mt-1 px-1" onClick={closeMenu}>
-                  <SetupProgressBar clinicId={clinicId} />
+                <div className="mt-1 flex items-center gap-2 px-1">
+                  <div className="min-w-0 flex-1" onClick={closeMenu}>
+                    <SetupProgressBar clinicId={clinicId} />
+                  </div>
+                  {setup?.dismissed && !setup.allDone && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={pillSmAccent}
+                      onClick={() => {
+                        void setup.reopen().then(() => {
+                          closeMenu();
+                          void navigate({ to: '/workspace' });
+                        });
+                      }}
+                    >
+                      Reopen
+                    </button>
+                  )}
                 </div>
-                {setup?.dismissed && !setup.allDone && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={rowCls}
-                    onClick={() => {
-                      void setup.reopen().then(() => {
-                        closeMenu();
-                        void navigate({ to: '/workspace' });
-                      });
-                    }}
-                  >
-                    <span className="min-w-0 flex-1 text-left">
-                      <span className="block font-medium leading-tight">Finish setting up</span>
-                      <span className="mt-0.5 block text-xs text-[var(--muted)]">
-                        Reopen the setup card on Workspace
-                      </span>
-                    </span>
-                  </button>
-                )}
               </div>
             )}
 
-            <div className="border-t border-[var(--border)] px-2 py-2">
-              <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setAccountOpen)}>
-                <IconUser className={rowIcon} />
-                <span className="min-w-0 flex-1 text-left">
-                  <span className="block leading-tight">My account</span>
-                  <span className="mt-0.5 block text-xs text-[var(--muted)]">Profile, password</span>
-                </span>
-              </button>
-              {myTherapist && (
-                <button type="button" role="menuitem" className={rowCls} onClick={openHoursSheet}>
-                  <IconCalendar className={rowIcon} />
-                  <span className="min-w-0 flex-1 text-left">
-                    <span className="flex items-center gap-1.5 leading-tight">
-                      <span>My working hours</span>
+            {showHours || showLeave || showDeskLeave ? (
+              <div
+                className="grid gap-2 border-t border-[var(--border)] px-2 py-2"
+                style={{ gridTemplateColumns: `repeat(${[showHours, showLeave, showDeskLeave].filter(Boolean).length}, minmax(0, 1fr))` }}
+              >
+                {showHours && (
+                  <button type="button" role="menuitem" className={tileCls} onClick={openHoursSheet}>
+                    <IconCalendar className={tileIcon} />
+                    <span className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
+                      <span>Hours</span>
                       {hasUpdatedDot && (
                         <span
                           data-testid="hours-updated-dot"
@@ -263,58 +314,48 @@ export function AccountMenu({
                       )}
                     </span>
                     {hoursSubtitle && (
-                      <span className="mt-0.5 block truncate text-xs text-[var(--muted)]">
-                        {hoursSubtitle}
-                      </span>
+                      <span className="block max-w-full truncate text-[11px] text-[var(--muted)]">{hoursSubtitle}</span>
                     )}
-                  </span>
-                </button>
-              )}
-              {myTherapist && <MyPayMenuItem clinicId={clinicId} className={rowCls} iconClassName={rowIcon} onNavigate={closeMenu} />}
-              {(myTherapist || hasStaffRecord) && hrOn && (
-                <Link to="/my-leave" role="menuitem" className={rowCls} onClick={closeMenu}>
-                  <IconCalendar className={rowIcon} />
-                  My leave
-                </Link>
-              )}
-              {isSharedDesk && hrOn && (
-                <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setDeskLeaveOpen)}>
-                  <IconCalendar className={rowIcon} />
-                  Ask for leave for…
-                </button>
-              )}
-              <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setNotificationsOpen)}>
-                <IconBell className={rowIcon} />
-                Notifications
-              </button>
-            </div>
+                  </button>
+                )}
+                {showLeave && (
+                  <Link to="/my-leave" role="menuitem" className={tileCls} onClick={closeMenu}>
+                    <IconCalendar className={tileIcon} />
+                    <span className="text-sm font-semibold leading-tight">Leave</span>
+                  </Link>
+                )}
+                {showDeskLeave && (
+                  <button type="button" role="menuitem" className={tileCls} onClick={() => openSheet(setDeskLeaveOpen)}>
+                    <IconCalendar className={tileIcon} />
+                    <span className="text-sm font-semibold leading-tight">Ask for leave for…</span>
+                    <span className="block text-[11px] text-[var(--muted)]">Staff with no login</span>
+                  </button>
+                )}
+              </div>
+            ) : null}
 
-            <div className="border-t border-[var(--border)] px-2 py-2">
-              {showInstall && (
-                <div className="px-2.5 py-1.5">
-                  <InstallPrompt />
-                </div>
-              )}
-              <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setHelpOpen)}>
-                Help &amp; feedback
-              </button>
-            </div>
+            {showInstall && (
+              <div className="border-t border-[var(--border)] px-3 py-2">
+                <InstallPrompt />
+              </div>
+            )}
 
-            <div className="border-t border-[var(--border)] bg-[var(--paper)] px-2 py-2">
-              <button
-                type="button"
-                role="menuitem"
-                className="flex min-h-11 w-full items-center rounded-lg px-2.5 py-2 text-left text-sm font-medium text-[var(--rust)] hover:bg-[var(--rust-light)]"
-                onClick={() => void signOutSafely()}
-              >
+            <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] bg-[var(--paper)] px-3 py-2.5">
+              <button type="button" role="menuitem" className={pillSmNeutral} onClick={() => openSheet(setHelpOpen)}>
+                Help
+              </button>
+              <button type="button" role="menuitem" className={pillSmNeutral} onClick={() => openSheet(setNotificationsOpen)}>
+                <IconBell className="h-3.5 w-3.5" />
+                Alert settings
+              </button>
+              <button type="button" role="menuitem" className={`${pillSmDanger} ml-auto`} onClick={() => void signOutSafely()}>
                 Sign out
               </button>
             </div>
-            <div className="flex items-center justify-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[11px] text-[var(--muted)]">
+            <div className="flex flex-wrap items-center justify-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[11px] text-[var(--muted)]">
               <BrandMark size={14} decorative />
               <span>Thera.Net v{__APP_VERSION__} · {__APP_BUILD__}</span>
-              <span aria-hidden>·</span>
-              <button type="button" className="font-medium text-[var(--teal)] hover:underline" onClick={() => void refreshApp()}>
+              <button type="button" className={pillSmNeutral} onClick={() => void refreshApp()}>
                 Refresh app
               </button>
             </div>

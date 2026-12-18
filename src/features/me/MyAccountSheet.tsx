@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { PhoneField } from '@/components/PhoneField';
-import { Panel, ConfirmDialog, Field, ErrorNote, inputCls, btnPrimary, btnSecondary } from '@/components/ui';
+import { Link } from '@tanstack/react-router';
+import { Panel, ConfirmDialog, Field, ErrorNote, inputCls, btnPrimary, btnSecondary, pillSmAccent, pillSmDanger } from '@/components/ui';
 import { useSession } from '@/app/useSession';
+import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
 import { getSupabase, publicLogoUrl, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { clearTherapistSignature, uploadTherapistSignature } from '@/services/therapistSignatureService';
@@ -32,6 +34,7 @@ export function MyAccountSheet({
   onChangePassword: () => void;
 }) {
   const { session } = useSession();
+  const teamPay = useEntitlements(clinicId).can('teamPay');
   const [name, setName] = useState('');
   const [invoiceName, setInvoiceName] = useState('');
   const [registrationNo, setRegistrationNo] = useState('');
@@ -296,7 +299,7 @@ export function MyAccountSheet({
                 {therapist.signaturePath && (
                   <button
                     type="button"
-                    className="text-xs font-medium text-[var(--rust)] hover:underline disabled:opacity-50"
+                    className={pillSmDanger}
                     disabled={sigBusy}
                     onClick={() => void handleSignatureRemove()}
                   >
@@ -306,6 +309,18 @@ export function MyAccountSheet({
               </div>
             </div>
             <ErrorNote message={sigError} />
+          </section>
+        )}
+
+        {therapist && teamPay && (
+          <section className="space-y-3 border-t border-[var(--border)] pt-5" aria-labelledby="my-payslips-heading">
+            <h3 id="my-payslips-heading" className="text-sm font-semibold text-[var(--ink)]">
+              Payslips
+            </h3>
+            <p className="text-sm text-[var(--muted)]">Ask for a month's payslip.</p>
+            <Link to="/my-pay" className={pillSmAccent} onClick={onClose}>
+              My payslips
+            </Link>
           </section>
         )}
 
