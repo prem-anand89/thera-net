@@ -136,12 +136,31 @@ export function Field({
   );
 }
 
+/** Phones are strictly below the `tab:` breakpoint (46.5rem); same query as `useIsPhone`. */
+const PHONE_QUERY = '(max-width: 46.49rem)';
+
+function readCollapsed(storageKey: string | undefined): boolean {
+  if (storageKey) {
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored === 'collapsed') return true;
+      if (stored === 'open') return false;
+    } catch {
+      /* storage unavailable: fall through to the default */
+    }
+  }
+  return typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
+}
+
 export function SectionCard({
   id,
   title,
   badge,
   subtitle,
   action,
+  collapsible = false,
+  storageKey,
+  expandSignal,
   children,
 }: {
   /** Anchor for Settings search: the card scrolls into view at this id. */
@@ -150,21 +169,68 @@ export function SectionCard({
   badge?: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
+  /** A chevron at the start of the header hides the body; the header (title, badge, action) stays. */
+  collapsible?: boolean;
+  /** localStorage key remembering open/collapsed per device. With none stored: open from `tab:` up, collapsed on phones. */
+  storageKey?: string;
+  /** Change this number to expand the card from outside (e.g. a stat tile that scrolls to it). */
+  expandSignal?: number;
   children: ReactNode;
 }) {
+  const [collapsed, setCollapsed] = useState(() => collapsible && readCollapsed(storageKey));
+  const lastSignal = useRef(expandSignal);
+  const toggle = (next: boolean) => {
+    setCollapsed(next);
+    if (storageKey) {
+      try {
+        window.localStorage.setItem(storageKey, next ? 'collapsed' : 'open');
+      } catch {
+        /* storage unavailable: the choice just is not remembered */
+      }
+    }
+  };
+  useEffect(() => {
+    if (expandSignal === lastSignal.current) return;
+    lastSignal.current = expandSignal;
+    setCollapsed(false);
+  }, [expandSignal]);
+  const isCollapsed = collapsible && collapsed;
+  const chevron = collapsible ? (
+    <button
+      type="button"
+      aria-expanded={!isCollapsed}
+      aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${typeof title === 'string' ? title : 'section'}`}
+      onClick={() => toggle(!isCollapsed)}
+      className="-ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--paper)] pointer-coarse:h-9 pointer-coarse:w-9"
+    >
+      <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className={`transition-transform ${isCollapsed ? '-rotate-90' : ''}`}>
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+  ) : null;
+  const heading = (
+    <div>
+      <div className="flex items-center gap-2">
+        <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+        {badge}
+      </div>
+      {subtitle && <p className="mt-0.5 text-xs text-[var(--muted)]">{subtitle}</p>}
+    </div>
+  );
   return (
     <section id={id} className="scroll-mt-24 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5">
-      <div className={`mb-2.5 flex flex-wrap justify-between sm:mb-3 gap-2 ${subtitle ? 'items-start' : 'items-center'}`}>
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
-            {badge}
+      <div className={`${isCollapsed ? '' : 'mb-2.5 sm:mb-3'} flex flex-wrap justify-between gap-2 ${subtitle ? 'items-start' : 'items-center'}`}>
+        {collapsible ? (
+          <div className="flex min-w-0 items-center gap-1.5">
+            {chevron}
+            {heading}
           </div>
-          {subtitle && <p className="mt-0.5 text-xs text-[var(--muted)]">{subtitle}</p>}
-        </div>
+        ) : (
+          heading
+        )}
         {action}
       </div>
-      {children}
+      {!isCollapsed && children}
     </section>
   );
 }

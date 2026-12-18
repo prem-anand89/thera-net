@@ -17,6 +17,13 @@ export function isPastDay(request: Pick<AppointmentRequest, 'preferredDate'>, to
   return Boolean(request.preferredDate) && request.preferredDate! < today;
 }
 
+const HOUR_MS = 3_600_000;
+
+/** How many open (pending) requests were received more than `hours` hours before `now`. */
+export function countOpenOverHours(requests: Pick<AppointmentRequest, 'status' | 'createdAt'>[], hours: number, now: number = Date.now()): number {
+  return requests.filter((r) => r.status === 'pending' && now - new Date(r.createdAt).getTime() > hours * HOUR_MS).length;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function dayOf(isoDate: string): Date {

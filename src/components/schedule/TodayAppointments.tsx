@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { HomeBadge } from './LocationBadge';
 import { Link } from '@tanstack/react-router';
-import type { Appointment, AppointmentRequest } from '@/domain/types';
+import type { Appointment } from '@/domain/types';
 import { appointmentMinutes, lengthLabel, minutesLabel, minutesOfDay, toLocalDateStr } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
 import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from '@/domain/appointmentStatus';
@@ -10,7 +10,6 @@ import { useShowMore, ShowMoreFooter } from '@/components/ShowMore';
 import { partitionTodayAppointments } from './todayPartition';
 import type { ToCollectRow } from './toCollect';
 import { formatAmount } from '@/domain/money';
-import { AwaitingList } from './AwaitingList';
 import { appointmentFill } from './scheduleColors';
 import { PatientFlagPills } from './PatientFlagPills';
 import { appointmentReason, patientFlags, type PatientFlagContext } from '@/domain/patientFlags';
@@ -19,7 +18,6 @@ import { arrivedNoteAction, type ArrivedNoteContext } from '@/domain/pendingNote
 
 const UPCOMING_LIMIT = 5;
 const DONE_OPEN_KEY = 'theranet:today-done-open';
-const AWAITING_LIMIT = 3;
 
 const sectionHeading = 'mb-1.5 text-xs font-medium text-[var(--muted)]';
 /** Flat divided rows bleeding to the card edge — the same density as the
@@ -91,8 +89,7 @@ export function ArrivedNotePill({ appointment, context }: { appointment: Appoint
 
 /**
  * Workspace → Today → Appointments. Kept short so it never pushes the rest
- * of the page down: Awaiting (public requests and staff entries with no time
- * yet; admin / front desk only), visits in progress (arrived, service not added yet),
+ * of the page down: visits in progress (arrived, service not added yet),
  * then the next few upcoming, and finished ones folded away.
  */
 export function TodayAppointments({
@@ -103,14 +100,6 @@ export function TodayAppointments({
   therapistNameFor,
   showTherapist,
   onSelect,
-  requests = [],
-  therapistNameForId,
-  onConfirmRequest,
-  onDeclineRequest,
-  onMessageRequest,
-  canMessageRequest,
-  bookedNoteForRequest,
-  onSeeAllRequests,
   flagContext,
   mrnoFor,
   dueByVisitId,
@@ -129,16 +118,6 @@ export function TodayAppointments({
   therapistNameFor: (appointment: Appointment) => string;
   showTherapist: boolean;
   onSelect: (appointment: Appointment) => void;
-  /** Awaiting: pending requests (public and staff-entered). Omit for therapists. */
-  requests?: AppointmentRequest[];
-  therapistNameForId?: (id: string | null) => string | null;
-  onConfirmRequest?: (request: AppointmentRequest) => void;
-  onDeclineRequest?: (request: AppointmentRequest) => void;
-  /** WhatsApp to someone who is awaiting ("we've noted your request"). */
-  onMessageRequest?: (request: AppointmentRequest) => void;
-  canMessageRequest?: (request: AppointmentRequest) => boolean;
-  bookedNoteForRequest?: (request: AppointmentRequest) => string | null;
-  onSeeAllRequests?: () => void;
   /** Patient flags + condition (`usePatientFlagContext`); omit to hide them. */
   flagContext?: PatientFlagContext;
   /** Patient ID for an appointment's patient (undefined when the appointment has no patient file). */
@@ -188,8 +167,7 @@ export function TodayAppointments({
   const loggedMore = useShowMore(logged, logged.length, 10);
 
   const shownUpcoming = showAll ? upcoming : upcoming.slice(0, UPCOMING_LIMIT);
-  const hasRequests = requests.length > 0 && Boolean(onConfirmRequest && onDeclineRequest && onMessageRequest);
-  const sectionCount = [hasRequests, inProgress.length > 0, upcoming.length > 0].filter(Boolean).length;
+  const sectionCount = [inProgress.length > 0, upcoming.length > 0].filter(Boolean).length;
 
   const row = (a: Appointment, end: ReactNode, note?: string, showEndOnMobile = false) => {
     const length = lengthLabel(appointmentMinutes(a, slotMinutes));
@@ -394,24 +372,6 @@ export function TodayAppointments({
     return statusPill(a);
   };
 
-  const requestsSection = hasRequests ? (
-    <section aria-label="Enquiries">
-      <h3 className={sectionHeading}>Enquiries ({requests.length})</h3>
-      <AwaitingList
-        requests={requests}
-        today={toLocalDateStr(new Date())}
-        limit={AWAITING_LIMIT}
-        therapistNameFor={therapistNameForId ?? (() => null)}
-        onBook={onConfirmRequest!}
-        onMessage={onMessageRequest!}
-        canMessage={canMessageRequest}
-        bookedNoteFor={bookedNoteForRequest}
-        onClose={onDeclineRequest!}
-        onSeeAll={onSeeAllRequests ?? (() => undefined)}
-      />
-    </section>
-  ) : null;
-
   const toCollectSection =
     toCollect && toCollect.length > 0 ? (
       <section aria-label="To collect">
@@ -445,10 +405,9 @@ export function TodayAppointments({
     ) : null;
 
   if (appointments.length === 0) {
-    // The card header says "none today" and offers the schedule link; with requests listed there is nothing more to say.
-    return hasRequests || toCollectSection ? (
+    // The card header says "none today" and offers the schedule link; with something to collect there is nothing more to say.
+    return toCollectSection ? (
       <div className="space-y-4">
-        {requestsSection}
         {toCollectSection}
       </div>
     ) : (
@@ -458,8 +417,6 @@ export function TodayAppointments({
 
   return (
     <div className="space-y-4">
-      {requestsSection}
-
       {inProgress.length > 0 && (
         <section aria-label="In progress">
           <h3 className={sectionHeading}>
@@ -546,7 +503,7 @@ export function TodayAppointments({
         </section>
       )}
 
-      {pendingCount === 0 && !hasRequests && doneCount === 0 && (
+      {pendingCount === 0 && doneCount === 0 && (
         <p className="text-sm text-[var(--muted)]">
           No appointments today ·{' '}
           <Link to="/schedule" className="font-medium text-[var(--teal)] hover:underline">

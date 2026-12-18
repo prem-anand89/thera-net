@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppointmentRequest } from './types';
-import { awaitingDuplicateNotes, bookedNoteFor, awaitingMessage, awaitingOrder, awaitingWants, isPastDay, openingFor } from './awaiting';
+import { countOpenOverHours, awaitingDuplicateNotes, bookedNoteFor, awaitingMessage, awaitingOrder, awaitingWants, isPastDay, openingFor } from './awaiting';
 import { matchingWaitlistEntries } from './waitlistMatch';
 
 const req = (id: string, over: Partial<AppointmentRequest> = {}): AppointmentRequest =>
@@ -103,5 +103,17 @@ describe('openingFor', () => {
       req('wrongPart', { preferredDate: '2026-11-06', preferredTimeOfDay: 'evening' }),
     ];
     expect(matchingWaitlistEntries(entries, opening).map((r) => r.id)).toEqual(['fits']);
+  });
+});
+
+describe('countOpenOverHours', () => {
+  const now = new Date('2026-11-05T12:00:00Z').getTime();
+  it('counts only open requests older than the cut-off', () => {
+    const list = [
+      { status: 'pending' as const, createdAt: '2026-11-04T10:00:00Z' },
+      { status: 'pending' as const, createdAt: '2026-11-05T10:00:00Z' },
+      { status: 'declined' as const, createdAt: '2026-11-01T10:00:00Z' },
+    ];
+    expect(countOpenOverHours(list, 24, now)).toBe(1);
   });
 });

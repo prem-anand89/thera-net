@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { Appointment, AppointmentRequest } from '@/domain/types';
+import type { Appointment } from '@/domain/types';
 import type { PatientFlagContext } from '@/domain/patientFlags';
 import { localDateTime } from '@/domain/schedule';
 import { formatDateDM } from '@/domain/fiscalYear';
@@ -93,49 +93,6 @@ describe('TodayAppointments', () => {
     expect(screen.getByText(/No appointments today/)).toBeInTheDocument();
   });
 
-  it('lists Enquiries first, with Book / WhatsApp / Close and See all past three', () => {
-    const request = (i: number): AppointmentRequest => ({
-      id: `r${i}`, clinicId: 'c', name: `Req ${i}`, phone: '98', email: null, preferredTherapistId: 't1', notes: null,
-      preferredDate: null, preferredTimeText: 'evening', status: 'pending', appointmentId: null,
-      createdAt: new Date(Date.now() - i * 3_600_000).toISOString(), updatedAt: '',
-    });
-    const onConfirm = vi.fn();
-    const onDecline = vi.fn();
-    const onSeeAll = vi.fn();
-    const onMessage = vi.fn();
-    render(
-      <TodayAppointments
-        appointments={[]}
-        slotMinutes={30}
-        nextUpId={null}
-        colorFor={() => '#000'}
-        therapistNameFor={() => 'Dr A'}
-        showTherapist
-        onSelect={vi.fn()}
-        requests={[1, 2, 3, 4].map(request)}
-        therapistNameForId={() => 'Dr A'}
-        onConfirmRequest={onConfirm}
-        onDeclineRequest={onDecline}
-        onMessageRequest={onMessage}
-        onSeeAllRequests={onSeeAll}
-      />
-    );
-    const section = screen.getByRole('region', { name: 'Enquiries' });
-    expect(within(section).getByText('Enquiries (4)')).toBeInTheDocument();
-    // Oldest first: r4 was asked longest ago.
-    const books = within(section).getAllByRole('button', { name: /^Book / });
-    expect(books).toHaveLength(3);
-    fireEvent.click(books[0]);
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'r4' }));
-    fireEvent.click(within(section).getAllByRole('button', { name: /^Close / })[1]);
-    expect(onDecline).toHaveBeenCalledWith(expect.objectContaining({ id: 'r3' }));
-    fireEvent.click(within(section).getAllByRole('button', { name: /^WhatsApp / })[2]);
-    expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'See all 4 open enquiries' }));
-    expect(onSeeAll).toHaveBeenCalled();
-    // The card header already says "none today"; the body does not repeat it next to the requests.
-    expect(screen.queryByText(/No appointments today/)).toBeNull();
-  });
 });
 
 describe('TodayAppointments quick actions', () => {
@@ -322,29 +279,6 @@ describe('TodayAppointments all-done wording', () => {
     showTherapist: true,
     onSelect: vi.fn(),
   };
-
-  it('does not claim "All done" while someone has an open enquiry', () => {
-    const request: AppointmentRequest = {
-      id: 'r1', clinicId: 'c', name: 'Req', phone: '98', email: null, preferredTherapistId: 't1', notes: null,
-      preferredDate: null, preferredTimeText: 'evening', status: 'pending', appointmentId: null,
-      createdAt: new Date().toISOString(), updatedAt: '',
-    };
-    render(
-      <TodayAppointments
-        {...baseProps}
-        appointments={[appt('09:00', { status: 'arrived', visitId: 'v1' })]}
-        requests={[request]}
-        onConfirmRequest={vi.fn()}
-        onDeclineRequest={vi.fn()}
-        onMessageRequest={vi.fn()}
-      />
-    );
-    expect(screen.getByRole('region', { name: 'Enquiries' })).toBeInTheDocument();
-    // Finished work stays reachable, but nothing claims the day is over or empty while a request waits.
-    expect(screen.getByText(/Done today/)).toBeInTheDocument();
-    expect(screen.queryByText(/All done for today/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No appointments today/)).not.toBeInTheDocument();
-  });
 
   it('never says "0 seen" when every appointment was a no-show or cancelled', () => {
     render(<TodayAppointments {...baseProps} appointments={[appt('09:00', { status: 'no_show' })]} />);
