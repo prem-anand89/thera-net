@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { DeskPerson, OpenSession } from '@/services/deskService';
+
+const presence = { session: null, openSessions: [] as OpenSession[], refresh: vi.fn().mockResolvedValue(undefined), loading: false };
+const svc = {
+  people: vi.fn(),
+  signIn: vi.fn(),
+  clockOut: vi.fn(),
+  setPin: vi.fn(),
+};
+
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic', country: 'IN', timezone: 'Asia/Kolkata', phone: null }) }));
+vi.mock('@/app/DeskPresence', () => ({ useDeskPresence: () => presence }));
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => [] }));
+vi.mock('@/services', () => ({ repos: { shiftTemplates: { list: vi.fn() }, clinicClosedDates: { listByClinic: vi.fn() } } }));
+vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => [] }));
+vi.mock('@/services/deskService', () => {
+  class DeskError extends Error {}
+  return { DeskError, deskService: { people: (...a: unknown[]) => svc.people(...a), signIn: (...a: unknown[]) => svc.signIn(...a), clockOut: (...a: unknown[]) => svc.clockOut(...a), setPin: (...a: unknown[]) => svc.setPin(...a) } };
+});
+
+import { DeskError } from '@/services/deskService';
+import { PinSheet } from './PinSheet';
+
+const person = (over: Partial<DeskPerson>): DeskPerson => ({ kind: 'staff', id: 's1', name: 'Anita Rao', roleKind: null, isFrontDesk: true, hasPin: true, pinSetAt: null, codeExpiresAt: null, shiftSchedule: null, ...over });
+const tap = (digits: string) => digits.split('').forEach((d) => fireEvent.click(screen.getByRole('button', { name: d })));
+
+beforeEach(() => {
+  Object.values(svc).forEach((f) => f.mockReset());
+  presence.openSessions = [];
+  presence.refresh.mockClear();
+  svc.people.mockResolvedValue([person({ id: 's2', name: 'Zed', isFrontDesk: false }), person({}), person({ id: 't1', kind: 'therapist', name: 'Dr Arjun', isFrontDesk: false })]);
+});
+afterEach(cleanup);
+
+describe('PinSheet', () => {
+  it('lists front desk people first and only them for a switch', async () => {
+    const { rerender } = render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+    await screen.findByText('Anita Rao');
+    const names = screen.getAllByRole('button').map((b) => b.textContent).filter((t) => ['Anita Rao', 'Zed', 'Dr Arjun'].includes(t ?? ''));
+    expect(names).toEqual(['Anita Rao', 'Dr Arjun', 'Zed']);
+    rerender(<PinSheet open frontDeskOnly onClose={() => {}} />);
+    expect(screen.queryByText('Zed')).toBeNull();
+  });
+
+  it('signs in when four digits are typed and closes', async () => {
+    svc.signIn.mockResolvedValue('ses1');
+    const onClose = vi.fn();
+    render(<PinSheet open frontDeskOnly={false} onClose={onClose} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    expect(screen.getByText('Anita, enter your PIN')).toBeTruthy();
+    tap('1234');
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(svc.signIn).toHaveBeenCalledWith('c1', { staffId: 's1' }, '1234', expect.any(Object));
+    expect(presence.refresh).toHaveBeenCalled();
+  });
+
+  it('clocks out someone who is clocked in', async () => {
+    presence.openSessions = [{ sessionId: 'o1', kind: 'staff', personId: 's1', name: 'Anita Rao', atDesk: true, source: 'desk', startedAt: '2026-12-18T03:32:00.000Z', clockedByName: null }];
+    svc.clockOut.mockResolvedValue(undefined);
+    render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    expect(screen.getByText('Clocked in since 9:02 AM')).toBeTruthy();
+    tap('4321');
+    await waitFor(() => expect(svc.clockOut).toHaveBeenCalledWith('o1', 'now', '4321'));
+  });
+
+  it('shows a server error verbatim, clears the dots and stays open', async () => {
+    svc.signIn.mockRejectedValue(new DeskError('Wrong PIN.'));
+    const onClose = vi.fn();
+    render(<PinSheet open frontDeskOnly={false} onClose={onClose} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    tap('0000');
+    expect(await screen.findByText('Wrong PIN.')).toBeTruthy();
+    expect(screen.getByLabelText('0 of 4 digits entered')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('sets up a first PIN with the code, then signs in with it', async () => {
+    svc.people.mockResolvedValue([person({ hasPin: false })]);
+    svc.setPin.mockResolvedValue(undefined);
+    svc.signIn.mockResolvedValue('ses1');
+    const onClose = vi.fn();
+    render(<PinSheet open frontDeskOnly={false} onClose={onClose} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    expect(screen.getByText('Anita, set up your PIN')).toBeTruthy();
+    tap('123456');
+    tap('2468');
+    tap('2468');
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(svc.setPin).toHaveBeenCalledWith('c1', { staffId: 's1' }, '123456', '2468');
+    expect(svc.signIn).toHaveBeenCalledWith('c1', { staffId: 's1' }, '2468', expect.any(Object));
+  });
+});

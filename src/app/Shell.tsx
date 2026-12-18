@@ -62,6 +62,7 @@ import { MAIN_SAFE_HORIZONTAL, mainContentTopPadding } from '@/lib/safeArea';
 import { DepartmentSwitch } from '@/components/DepartmentSwitch';
 import { AppLoading, BrandMark } from '@/components/BrandMark';
 import { Pill } from '@/components/ui';
+import { DeskBar } from '@/features/desk/DeskBar';
 import { hepAvailableForClinic } from '@/domain/hep';
 import { useHepPainDot } from '@/features/hep/hepSignals';
 import { isChromelessPrintRoute, shouldShowPhoneAppHeader, shouldShowPhoneBottomNav } from './phoneChrome';
@@ -500,6 +501,7 @@ export function Shell() {
               </div>
             </div>
           </header>
+          <DeskBar />
           <UpdateBanner />
           <SyncStatusBanners />
           <main

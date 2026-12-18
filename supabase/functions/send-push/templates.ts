@@ -12,6 +12,12 @@ export type PushKind =
   | 'leave_request'
   | 'leave_decision';
 
+/**
+ * A security alert, deliberately NOT a PushKind: PushKind needs a Settings switch (PUSH_CATEGORY_BY_KIND) and an admin
+ * must not be able to mute "someone is guessing a desk PIN". No category means send-push never filters it out.
+ */
+export type DeskPushKind = 'desk_pin_locked';
+
 export interface PushPayload {
   title: string;
   body: string;
@@ -256,6 +262,17 @@ export function buildLeavePayload(d: LeaveDetails): PushPayload {
     body: `Your leave, ${range}, ${outcome}`,
     tag: `leave-${d.requestId}`,
     url: '/my-leave',
+    renotify: true,
+  };
+}
+
+/** A desk PIN locked after 5 wrong tries (to the admins). Never carries the PIN or the attempts. */
+export function buildDeskPinLockedPayload(d: { personName: string; pinId: string }): PushPayload {
+  return {
+    title: 'Desk PIN locked',
+    body: `${sanitizePatientName(d.personName)}'s desk PIN is locked after 5 wrong tries.`,
+    tag: `desk-pin-${d.pinId}`,
+    url: '/team',
     renotify: true,
   };
 }
