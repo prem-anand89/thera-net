@@ -58,6 +58,7 @@ vi.mock('./DeskAttendance', () => ({
   DeskPinCard: () => <p>DESK PIN CARD</p>,
   ClockInOut: ({ hasLogin }: { hasLogin?: boolean }) => <p>CLOCK PILL login={String(Boolean(hasLogin))}</p>,
   ClockingInCard: () => <p>CLOCKING IN CARD</p>,
+  TrackAttendanceCard: () => <p>TRACK CARD</p>,
   useDeskPinOnly: () => ({ pinOnly: pinOnlyMock, error: null, busy: false, choose: async () => {} }),
 }));
 
@@ -272,6 +273,21 @@ describe('desk PIN and clock pills', () => {
     view(rowOf({}), true);
     expect(screen.getByText('DESK PIN CARD')).toBeInTheDocument();
     pinOnlyMock = false;
+  });
+  it('shows the Track attendance card to an admin on a roster person (also their own page), not to a manager or with HR off', () => {
+    view(rowOf({}), true);
+    expect(screen.getByText('TRACK CARD')).toBeInTheDocument();
+    cleanup();
+    view(rowOf({ person: { key: 'me', member: { ...member, userId: 'me' }, therapist } }), true);
+    expect(screen.getByText('TRACK CARD')).toBeInTheDocument();
+    cleanup();
+    perms = { ...perms, isAdmin: false };
+    view(rowOf({}), false);
+    expect(screen.queryByText('TRACK CARD')).not.toBeInTheDocument();
+    cleanup();
+    perms = { ...perms, isAdmin: true, hrOn: false };
+    view(rowOf({}), true);
+    expect(screen.queryByText('TRACK CARD')).not.toBeInTheDocument();
   });
   it('shows the pill but not the Clocking in card to a manager, and neither without Manage HR', () => {
     perms = { ...perms, isAdmin: false };

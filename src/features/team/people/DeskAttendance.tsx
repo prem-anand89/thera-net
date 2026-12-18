@@ -4,6 +4,7 @@ import { shiftTimesToday } from '@/domain/shiftTimes';
 import type { Clinic } from '@/domain/types';
 import { toFriendlyMessage } from '@/lib/errors';
 import { getSupabase } from '@/lib/supabase';
+import { attendanceService } from '@/services/attendanceService';
 import { deskService, type DeskPerson, type DeskWho, type OpenSession } from '@/services/deskService';
 import { selfClockService } from '@/services/selfClockService';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
@@ -266,6 +267,64 @@ export function ClockingInCard({ state }: { state: DeskPinOnlyState }) {
         Their own login lets them clock in from their menu. PIN at the desk only hides that and asks them to use the shared desk.
       </p>
       {pinOnly && <p className="mt-1 text-xs text-[var(--muted)]">They need a desk PIN to clock in. Set one up below.</p>}
+    </Card>
+  );
+}
+
+/**
+ * Admin choice: does the clinic track this person's attendance? Off means no clock pill, never marked late or not in
+ * yet (an admin can still clock them in). Admins are off by default, which the hint says while nobody has chosen.
+ */
+export function TrackAttendanceCard({ clinic, who, kind, id }: { clinic: Clinic; who: DeskWho; kind: 'therapist' | 'staff'; id: string }) {
+  const [state, setState] = useState<{ tracked: boolean; explicit: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setState(null);
+    setError(null);
+    attendanceService
+      .tracking(clinic.id)
+      .then((all) => {
+        const mine = all.find((t) => t.kind === kind && t.personId === id);
+        if (live) setState(mine ? { tracked: mine.tracked, explicit: mine.explicit } : { tracked: true, explicit: false });
+      })
+      .catch((e) => live && setError(toFriendlyMessage(e)));
+    return () => {
+      live = false;
+    };
+  }, [clinic.id, kind, id]);
+
+  async function choose(on: boolean) {
+    if (busy || state === null || state.tracked === on) return;
+    const before = state;
+    setState({ tracked: on, explicit: true });
+    setBusy(true);
+    setError(null);
+    try {
+      await attendanceService.setTrack(clinic.id, who, on);
+    } catch (e) {
+      setState(before);
+      setError(e instanceof Error && e.message ? e.message : toFriendlyMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Track attendance">
+      <ErrorNote message={error} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" aria-pressed={state?.tracked === true} className={state?.tracked === true ? pillSmAccent : pillSmNeutral} disabled={busy || state === null} onClick={() => void choose(true)}>
+          On
+        </button>
+        <button type="button" aria-pressed={state?.tracked === false} className={state?.tracked === false ? pillSmAccent : pillSmNeutral} disabled={busy || state === null} onClick={() => void choose(false)}>
+          Off
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-[var(--muted)]">Off: no clock pill, never marked late. You can still clock them in.</p>
+      {state && !state.explicit && !state.tracked && <p className="mt-1 text-xs text-[var(--muted)]">Off by default for admins</p>}
     </Card>
   );
 }

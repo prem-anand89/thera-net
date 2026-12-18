@@ -12,11 +12,14 @@ const removePin = vi.fn();
 const openSessions = vi.fn();
 const adminClock = vi.fn();
 const setDeskPinOnly = vi.fn();
+const tracking = vi.fn();
+const setTrack = vi.fn();
 const single = vi.fn();
 const fromTable = vi.fn();
 vi.mock('@/lib/supabase', () => ({
   getSupabase: () => ({ from: (t: string) => ({ select: () => ({ eq: () => ({ single: () => { fromTable(t); return single(); } }) }) }) }),
 }));
+vi.mock('@/services/attendanceService', () => ({ attendanceService: { tracking: (...a: unknown[]) => tracking(...a), setTrack: (...a: unknown[]) => setTrack(...a) } }));
 vi.mock('@/services/selfClockService', () => ({ selfClockService: { setDeskPinOnly: (...a: unknown[]) => setDeskPinOnly(...a) } }));
 vi.mock('@/services/deskService', () => ({
   deskService: {
@@ -28,7 +31,7 @@ vi.mock('@/services/deskService', () => ({
   },
 }));
 
-import { ClockInOut, ClockingInCard, DeskPinCard, useDeskPinOnly } from './DeskAttendance';
+import { ClockInOut, ClockingInCard, DeskPinCard, TrackAttendanceCard, useDeskPinOnly } from './DeskAttendance';
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata' } as Clinic;
 const base: DeskPerson = { kind: 'staff', id: 's1', name: 'Ramesh', roleKind: null, isFrontDesk: false, hasPin: false, pinSetAt: null, codeExpiresAt: null, shiftSchedule: null };
@@ -244,5 +247,42 @@ describe('ClockingInCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'PIN at the desk only' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Their own login' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('TrackAttendanceCard', () => {
+  const card = () => render(<TrackAttendanceCard clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" />);
+  beforeEach(() => {
+    tracking.mockReset();
+    setTrack.mockReset();
+    setTrack.mockResolvedValue(undefined);
+  });
+
+  it('reads On for a tracked person and says what Off does', async () => {
+    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: true, explicit: false }]);
+    card();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByText('Off: no clock pill, never marked late. You can still clock them in.')).toBeInTheDocument();
+    expect(screen.queryByText('Off by default for admins')).not.toBeInTheDocument();
+  });
+
+  it('shows the default hint while an admin has not chosen, and none once they have', async () => {
+    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: false, explicit: false }]);
+    card();
+    expect(await screen.findByText('Off by default for admins')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'On' }));
+    await waitFor(() => expect(setTrack).toHaveBeenCalledWith('c1', { staffId: 's1' }, true));
+    expect(screen.queryByText('Off by default for admins')).not.toBeInTheDocument();
+  });
+
+  it('puts the switch back and shows the message when the server refuses', async () => {
+    tracking.mockResolvedValue([{ kind: 'staff', personId: 's1', tracked: true, explicit: true }]);
+    setTrack.mockRejectedValue(new Error('Not authorized.'));
+    card();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    expect(await screen.findByText('Not authorized.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
