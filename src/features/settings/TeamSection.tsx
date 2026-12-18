@@ -8,7 +8,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { atSeatCap as seatCapReached } from '@/domain/seatCap';
 import { clinicStaffService, repos, therapistService } from '@/services';
 import { saveSharedDesk } from '@/features/team/people/personSave';
-import { colorClashes, nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
+import { nextUnusedColor, therapistColor } from '@/components/schedule/scheduleColors';
 import { useClinic } from '@/app/clinicContext';
 import { useEntitlements } from '@/app/useEntitlements';
 import { CLINIC_ROLE_LABELS, type ClinicRole } from '@/app/useClinicRole';
@@ -27,6 +27,8 @@ import { StaffEditSheet, type LinkableStaffMember } from './StaffEditSheet';
 import { LeaveSheet } from '@/features/leave/LeaveSheet';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
+import { NeedsAttention } from '@/features/team/people/NeedsAttention';
+import { attentionItems, findColourClashes } from '@/features/team/people/attentionItems';
 import { PeopleSections } from '@/features/team/people/PeopleCards';
 import { PersonView } from '@/features/team/people/PersonView';
 import { buildPeopleRows, findRow, parsePeopleFilter, personTarget, rowMatchesFilter, type PeopleFilter, type PersonKind, type PeopleRow } from '@/features/team/people/peopleRows';
@@ -47,55 +49,6 @@ export { buildTeamList, isTeamPersonInactive, teamPersonRoleGroup };
 export type { TeamPerson, TeamRoleGroupKey };
 import { QuickSetupSheet } from './QuickSetupSheet';
 
-
-/** Two therapists showing in one color are hard to tell apart on the schedule: say so and fix it in one tap. */
-function ColorClashNotice({ therapists }: { therapists: Therapist[] }) {
-  // Admins only (the caller decides): fixing a clash writes the therapist row, which only an admin may change.
-  const clashes = useMemo(() => colorClashes(therapists), [therapists]);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  if (clashes.length === 0) return null;
-
-  async function giveNewColor(target: Therapist) {
-    setBusyId(target.id);
-    try {
-      const others = therapists.filter((t) => t.id !== target.id && t.active !== false);
-      await repos.therapists.put({
-        ...target,
-        color: nextUnusedColor(others.map((t) => therapistColor(t.id, t.color))),
-        updatedAt: new Date().toISOString(),
-      });
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  return (
-    <div role="status" className="mb-4 space-y-2 rounded-xl border border-[var(--amber)]/40 bg-[var(--amber-light)] px-3 py-2.5 text-sm text-[var(--ink)]" data-color-clash>
-      {clashes.map((clash) => {
-        const [, ...rest] = clash.therapists;
-        return (
-          <div key={clash.color} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span aria-hidden className="h-3 w-3 shrink-0 rounded-full" style={{ background: clash.color }} />
-            <span className="min-w-0 flex-1">
-              {clash.therapists.map((t) => t.name).join(' and ')} share one color on the schedule.
-            </span>
-            {rest.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                disabled={busyId === t.id}
-                className="min-h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--teal)] hover:bg-[var(--paper)] disabled:opacity-50"
-                onClick={() => void giveNewColor(t)}
-              >
-                Give {t.name.split(/\s+/)[0]} a new color
-              </button>
-            ))}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 /** What the "+ Add staff" menu can add through the login form (support staff open their own sheet). */
 export type AddKind = 'therapist' | 'leader' | 'desk';
@@ -553,6 +506,7 @@ export function Therapists({
       ? ''
       : `${rosterLimitMessage(rosterLimit)}${nextForRoster ? ` ${PLAN_TIER_LABELS[nextForRoster]} includes ${TIER_LIMITS[nextForRoster].rosterWithoutLogin}.` : ''}`;
 
+  const colourClashes = useMemo(() => findColourClashes(rawTherapists ?? []), [rawTherapists]);
   async function startDeleteTherapist(t: Therapist) {
     setRosterError(null);
     try {
@@ -723,6 +677,14 @@ export function Therapists({
   const rowsAll = useMemo(() => buildPeopleRows(teamList, staff ?? [], membersLoaded), [teamList, staff, membersLoaded]);
   const countFor = (k: PeopleFilter) => rowsAll.filter((r) => rowMatchesFilter(r, k, membersLoaded)).length;
   const unlinkedCount = countFor('unlinked');
+  const attention = attentionItems({
+    seatCapHit: Boolean(atSeatCap) && unlinkedCount > 0,
+    seatHint: `Your plan's logins are all in use${loginsHint ? `; ${loginsHint}` : ''}, so unlinked therapists can't be invited yet.`,
+    rosterAtLimit: rosterOver && rosterLimit !== null,
+    rosterHint: `Your plan includes ${rosterLimit} team member${rosterLimit === 1 ? '' : 's'} without a login; ${rosterUsed(rawTherapists ?? [])} are active. Choose who stays active${nextForRoster ? `, or upgrade to ${PLAN_TIER_LABELS[nextForRoster]} (${TIER_LIMITS[nextForRoster].rosterWithoutLogin})` : ''}. Visits and existing staff keep working.`,
+    unlinkedCount,
+    colourClashes,
+  });
   const rows = useMemo(() => rowsAll.filter((r) => rowMatchesFilter(r, filter, membersLoaded)), [rowsAll, filter, membersLoaded]);
 
   const hoursFor = (row: PeopleRow): string => {
@@ -1089,12 +1051,6 @@ export function Therapists({
         )}
       </div>
 
-      {canAdmin && rosterOver && rosterLimit !== null && (
-        <p role="alert" className="mb-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--amber-strong)]" data-testid="roster-over-limit">
-          Your plan includes {rosterLimit} team member{rosterLimit === 1 ? '' : 's'} without a login; {rosterUsed(rawTherapists ?? [])} are active. Choose who stays active
-          {nextForRoster ? `, or upgrade to ${PLAN_TIER_LABELS[nextForRoster]} (${TIER_LIMITS[nextForRoster].rosterWithoutLogin})` : ''}. Visits and existing staff keep working.
-        </p>
-      )}
       {canAdmin && showLockedInvite(entitlements) && (
         <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
       )}
@@ -1128,23 +1084,17 @@ export function Therapists({
         </div>
       </div>
 
-      {/* Held until the member list and the plan have both loaded, so the message can't change a moment later. */}
-      {canAdmin && unlinkedCount > 0 && members !== null && !entitlements.loading && (
-        <div className="mb-3 rounded-2xl border border-[var(--amber)] bg-[var(--amber-light)] px-4 py-3 text-sm text-[var(--ink)]" data-testid="unlinked-banner">
-          {atSeatCap ? (
-            <>
-              {unlinkedCount} therapist{unlinkedCount === 1 ? ' is' : 's are'} on the schedule without a login. Your plan&apos;s logins are all in use
-              {loginsHint ? `; ${loginsHint}` : ''}, so they can&apos;t be invited yet.
-            </>
-          ) : (
-            <>
-              {unlinkedCount} therapist{unlinkedCount === 1 ? '' : 's'} not linked to a login. Open them below and add their email to invite them, so their Workspace isn’t empty.
-            </>
-          )}
-        </div>
+      {/* Held until the member list and the plan have both loaded, so the messages can't change a moment later. */}
+      {canAdmin && members !== null && !entitlements.loading && (
+        <NeedsAttention
+          items={attention}
+          upgradeHref={upgradeMailto(clinic.name, PLAN_TIER_LABELS[entitlements.tier], { clinicId: clinic.id }) ?? ''}
+          onAction={(action) => {
+            if (action === 'unlinked') setFilter('unlinked');
+            else if (colourClashes[0]) void navigate({ to: '/team/therapists/$id', params: { id: colourClashes[0].aId }, search: { filter: filterProp } });
+          }}
+        />
       )}
-
-      {canAdmin && <ColorClashNotice therapists={rawTherapists ?? []} />}
 
       {rows.length > 0 && (
         <PeopleSections {...cardProps} />
