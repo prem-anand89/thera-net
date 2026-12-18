@@ -68,7 +68,6 @@ import {
   useGoogleReviewEligibleRequestIds,
 } from '@/features/schedule/scheduleSignals';
 import { TakePaymentDialog } from '@/components/TakePaymentDialog';
-import { AddToTodayMenu } from '@/components/schedule/AddToTodayMenu';
 import { IssueInvoiceDialog, type IssueInvoiceTarget } from '@/components/IssueInvoiceDialog';
 import { RevenueShareEditorLoader } from '@/components/RevenueShareEditorLoader';
 import { canRemoveMistakenLog, visitPermissions } from '@/features/visits/visitPermissions';
@@ -1408,14 +1407,11 @@ export function WorkspacePage() {
           }
           action={
             // The Schedule tab is in the main navigation, so there is no second link to it here.
-            canManageBookings ? (
-              deskPresent ? (
-                <AddToTodayMenu onCheckIn={() => setCheckInOpen(true)} onAwaiting={() => setAddAwaitingOpen(true)} />
-              ) : (
-                <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setAddAwaitingOpen(true)}>
-                  + Awaiting
-                </button>
-              )
+            // With a desk present: a plain Check in (the patient is here now). Enquiries have their own + Enquiry on their card.
+            canManageBookings && deskPresent ? (
+              <button type="button" className={`${pillAccent} ml-auto shrink-0`} onClick={() => setCheckInOpen(true)}>
+                + Check in
+              </button>
             ) : undefined
           }
         >
