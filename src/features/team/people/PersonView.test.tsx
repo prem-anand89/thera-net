@@ -51,6 +51,8 @@ vi.mock('./PersonCards', async () => {
   };
 });
 
+const openSessions = vi.fn();
+vi.mock('@/services/deskService', () => ({ deskService: { openSessions: (...a: unknown[]) => openSessions(...a) } }));
 vi.mock('./DeskAttendance', () => ({
   DeskPinCard: () => <p>DESK PIN CARD</p>,
   ClockInOut: () => <p>CLOCK PILL</p>,
@@ -78,6 +80,7 @@ const pendingLeave = { id: 'r1', clinicId: 'c1', therapistId: 't1', staffId: nul
 beforeEach(() => {
   perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true, hrOn: true };
   leaveList.mockReset().mockResolvedValue([]);
+  openSessions.mockReset().mockResolvedValue([]);
   leaveDecide.mockReset().mockResolvedValue(undefined);
   Object.values(actions).forEach((f) => typeof f === 'function' && 'mockReset' in f && (f as ReturnType<typeof vi.fn>).mockReset());
 });
@@ -86,6 +89,7 @@ afterEach(cleanup);
 describe('PersonView — shared desk login', () => {
   const deskRow = () => rowOf({ kind: 'login', id: 'u9', name: 'Front desk', roleLabel: 'Front desk', section: 'shared', person: { key: 'u9', member: { ...member, userId: 'u9', role: 'front_desk', status: 'active' as never, sharedDesk: true }, therapist: null }, status: 'Active', statusDetail: 'Active', tone: 'ok' });
   it('says who uses it, and shows no hours, leave or pay', () => {
+    perms = { ...perms, hrOn: false };
     render(<PersonView row={deskRow()} canAdmin isLastAdmin={false} membersLoaded editorProps={{ ...editorProps, usedBy: ['Priya K', 'Ravi'], usedByStaff: [{ id: 's7', name: 'Priya K' }, { id: 's8', name: 'Ravi' }] }} actions={actions} templates={[]} assignments={[]} />);
     expect(screen.getByRole('region', { name: 'Used by' })).toHaveTextContent(/Priya K.*Ravi/);
     expect(screen.getByRole('button', { name: '+ Add desk person' })).toBeInTheDocument();
@@ -258,5 +262,35 @@ describe('desk PIN and clock pills', () => {
     view(rowOf({}), true);
     expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
     expect(screen.queryByText('CLOCK PILL')).not.toBeInTheDocument();
+  });
+});
+
+describe('Clocked in now on the shared login page', () => {
+  const shared = rowOf({ kind: 'staff', id: 'x', name: 'Front desk', person: { key: 'u9', member: { ...member, role: 'front_desk', status: 'active' as const }, therapist: null }, staff: null, section: 'shared' as PeopleRow['section'] });
+  const usedProps = { ...editorProps, usedByStaff: [{ id: 's1', name: 'Ramesh' }] };
+  const viewShared = () =>
+    render(<PersonView row={shared} canAdmin isLastAdmin={false} membersLoaded editorProps={usedProps} actions={actions} templates={[]} assignments={[]} />);
+  const sess = (o: object) => ({ sessionId: 'a', kind: 'staff', personId: 's1', name: 'Priya', atDesk: false, source: 'desk', startedAt: '2026-12-18T04:10:00Z', clockedByName: null, ...o });
+
+  it('lists open sessions', async () => {
+    openSessions.mockResolvedValue([sess({ name: 'Priya', atDesk: true }), sess({ sessionId: 'b', personId: 's2', name: 'Anita', clockedByName: 'Prem Anand' })]);
+    viewShared();
+    expect(await screen.findByText('Priya')).toBeInTheDocument();
+    expect(screen.getByText('At the desk')).toBeInTheDocument();
+    expect(screen.getByText('Anita')).toBeInTheDocument();
+    expect(screen.getByText(/9:40 AM · by Prem Anand/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Add desk person' })).toBeInTheDocument();
+  });
+  it('says nobody is clocked in', async () => {
+    openSessions.mockResolvedValue([]);
+    viewShared();
+    expect(await screen.findByText('Nobody is clocked in')).toBeInTheDocument();
+  });
+  it('keeps the Used by list when HR is off', () => {
+    perms = { ...perms, canManageHr: false, hrOn: false };
+    openSessions.mockClear();
+    viewShared();
+    expect(screen.getByText('Ramesh')).toBeInTheDocument();
+    expect(openSessions).not.toHaveBeenCalled();
   });
 });

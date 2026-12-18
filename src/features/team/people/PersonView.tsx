@@ -7,13 +7,14 @@ import { useSession } from '@/app/useSession';
 import { clinicStaffService } from '@/services';
 import type { ClinicStaff } from '@/domain/clinicStaff';
 import { therapistColor } from '@/components/schedule/scheduleColors';
-import { clinicToday, clinicCountryCode } from '@/domain/clinicRegion';
+import { clinicToday, clinicCountryCode, clinicTimezone } from '@/domain/clinicRegion';
 import { LEAVE_STATUS_LABELS, leaveRangeLabel, leaveTypeShortLabel, type LeaveRequest } from '@/domain/leave';
 import type { Clinic, ShiftTemplate, TherapistShiftAssignment } from '@/domain/types';
 import { ErrorNote, btnSecondary, linkChip, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { publicTherapistPhotoUrl } from '@/lib/supabase';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
+import { deskService, type OpenSession } from '@/services/deskService';
 import { telHref } from '@/features/hep/programRows';
 import { LeaveSheet } from '@/features/leave/LeaveSheet';
 import { LEAVE_CHANGED_EVENT } from '@/features/leave/useTeamLeaveNav';
@@ -125,6 +126,8 @@ export function PersonView({
   const [leave, setLeave] = useState<LeaveRequest[] | null>(null);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
+  const [openNow, setOpenNow] = useState<OpenSession[] | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -148,6 +151,19 @@ export function PersonView({
       document.removeEventListener('keydown', onKey);
     };
   }, [menuOpen]);
+
+  const showClockedIn = row.section === 'shared' && hrOn && canManageHr;
+  useEffect(() => {
+    if (!showClockedIn) return;
+    let live = true;
+    deskService
+      .openSessions(clinic.id)
+      .then((s) => live && (setOpenNow(s), setOpenError(null)))
+      .catch((e) => live && setOpenError(toFriendlyMessage(e)));
+    return () => {
+      live = false;
+    };
+  }, [showClockedIn, clinic.id, row.key]);
 
   const showLeave = canManageHr && Boolean(leaveKey);
   async function loadLeave() {
@@ -515,7 +531,7 @@ export function PersonView({
         <div className="space-y-4">
           {row.section === 'shared' && (
             <Card
-              title="Used by"
+              title={showClockedIn ? 'Clocked in now' : 'Used by'}
               action={
                 actions.onAddDeskPerson ? (
                   <button type="button" className={pillSmNeutral} onClick={actions.onAddDeskPerson}>
@@ -524,7 +540,34 @@ export function PersonView({
                 ) : undefined
               }
             >
-              {editorProps.usedByStaff && editorProps.usedByStaff.length > 0 ? (
+              {showClockedIn ? (
+                <>
+                  <ErrorNote message={openError} />
+                  {openNow === null ? (
+                    !openError && <p className="text-xs text-[var(--muted)]">Loading…</p>
+                  ) : openNow.length === 0 ? (
+                    <p className="text-sm text-[var(--ink)]">Nobody is clocked in</p>
+                  ) : (
+                    <ul className="divide-y divide-[var(--border)]">
+                      {openNow.map((s) => (
+                        <li key={s.sessionId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                          <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--teal-light)] text-xs font-semibold text-[var(--teal)]">
+                            {therapistInitials(s.name)}
+                          </span>
+                          <span className="text-sm font-semibold text-[var(--ink)]">
+                            <PersonLink therapistId={s.kind === 'therapist' ? s.personId : null} staffId={s.kind === 'staff' ? s.personId : null}>{s.name}</PersonLink>
+                          </span>
+                          {s.atDesk && <span className="rounded-full bg-[var(--teal-light)] px-2 py-0.5 text-xs font-medium text-[var(--teal)]">At the desk</span>}
+                          <span className="text-xs text-[var(--muted)]">
+                            {new Date(s.startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: clinicTimezone(clinic) })}
+                            {s.clockedByName ? ` · by ${s.clockedByName}` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : editorProps.usedByStaff && editorProps.usedByStaff.length > 0 ? (
                 <ul className="divide-y divide-[var(--border)]">
                   {editorProps.usedByStaff.map((p) => (
                     <li key={p.id} className="flex items-center gap-3 py-2">
