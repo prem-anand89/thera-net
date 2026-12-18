@@ -20,7 +20,7 @@ function zoneOffsetMin(zone: string, at: Date): number {
 }
 
 /** The instant at which the wall clock in `zone` reads `date` (YYYY-MM-DD) + `minutes` after midnight. */
-function zonedInstant(date: string, minutes: number, zone: string): Date {
+export function zonedInstant(date: string, minutes: number, zone: string): Date {
   const [y, m, d] = date.split('-').map(Number);
   const naive = Date.UTC(y, m - 1, d, 0, minutes);
   let guess = naive - zoneOffsetMin(zone, new Date(naive)) * 60000;
