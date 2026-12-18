@@ -149,7 +149,8 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
     const session = openFor(who);
     void run(
       async () => {
-        if (session) await deskService.clockOut(session.sessionId, 'now', pin);
+        // The front-desk-only sheet is for taking the desk: someone clocked in elsewhere signs in here rather than out.
+        if (session && !(frontDeskOnly && !session.atDesk)) await deskService.clockOut(session.sessionId, 'now', pin);
         else await deskService.signIn(clinic.id, whoOf(who), pin, shiftFor(who));
       },
       () => setDigits('')

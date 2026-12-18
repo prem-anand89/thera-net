@@ -18,7 +18,7 @@ export function useSelfPresence(): void {
   const clinic = useClinic();
   const { session } = useSession();
   const { hrOn, isSharedDesk } = usePermissions();
-  const people = useLeavePeople(clinic, false, { includeOwnStaff: true });
+  const people = useLeavePeople(clinic, false, { includeOwnStaff: hrOn && !isSharedDesk });
   const userId = session?.user?.id;
   // Bumped when the app regains focus, so a tab left open past midnight re-checks for the new clinic-day.
   const [wake, setWake] = useState(0);

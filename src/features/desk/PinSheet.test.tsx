@@ -67,6 +67,16 @@ describe('PinSheet', () => {
     await waitFor(() => expect(svc.clockOut).toHaveBeenCalledWith('o1', 'now', '4321'));
   });
 
+  it('on the switch sheet, someone clocked in elsewhere takes the desk instead of being clocked out', async () => {
+    presence.openSessions = [{ sessionId: 'o2', kind: 'staff', personId: 's1', name: 'Anita Rao', atDesk: false, source: 'admin', startedAt: '2026-12-18T03:32:00.000Z', clockedByName: 'Admin' }];
+    svc.signIn.mockResolvedValue('ses2');
+    render(<PinSheet open frontDeskOnly onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('Anita Rao'));
+    tap('4321');
+    await waitFor(() => expect(svc.signIn).toHaveBeenCalledWith('c1', { staffId: 's1' }, '4321', expect.any(Object)));
+    expect(svc.clockOut).not.toHaveBeenCalled();
+  });
+
   it('shows a server error verbatim, clears the dots and stays open', async () => {
     svc.signIn.mockRejectedValue(new DeskError('Wrong PIN.'));
     const onClose = vi.fn();

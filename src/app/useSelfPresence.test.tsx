@@ -24,7 +24,8 @@ const me = {
   workingOn: () => (off ? [] : [{ start: 9 * 60, end: 17 * 60 }]),
   closedOn: () => false,
 };
-vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => [me] }));
+const leavePeople = vi.fn((..._a: unknown[]) => [me]);
+vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: (...a: unknown[]) => leavePeople(...a) }));
 
 import { SelfPresence } from './useSelfPresence';
 
@@ -61,6 +62,22 @@ describe('useSelfPresence', () => {
     render(<SelfPresence />);
     await new Promise((r) => setTimeout(r, 30));
     expect(rpc).not.toHaveBeenCalled();
+  });
+  it('does not load the own-staff record when HR is off or on the shared desk', async () => {
+    perms = { hrOn: false, isSharedDesk: false };
+    leavePeople.mockClear();
+    render(<SelfPresence />);
+    expect(leavePeople.mock.calls.every((c) => (c[2] as { includeOwnStaff: boolean }).includeOwnStaff === false)).toBe(true);
+    cleanup();
+    perms = { hrOn: true, isSharedDesk: true };
+    leavePeople.mockClear();
+    render(<SelfPresence />);
+    expect(leavePeople.mock.calls.every((c) => (c[2] as { includeOwnStaff: boolean }).includeOwnStaff === false)).toBe(true);
+    cleanup();
+    perms = { hrOn: true, isSharedDesk: false };
+    leavePeople.mockClear();
+    render(<SelfPresence />);
+    expect((leavePeople.mock.calls[0][2] as { includeOwnStaff: boolean }).includeOwnStaff).toBe(true);
   });
   it('does not call with HR off', async () => {
     perms = { hrOn: false, isSharedDesk: false };
