@@ -27,10 +27,17 @@ describe('one clock banner at a time', () => {
     expect(container.querySelectorAll('button')).toHaveLength(1);
   });
 
-  it('off the shared desk the DeskBar never shows, so the SelfClockBanner stands alone', () => {
+  it('off the shared desk the SelfClockBanner shows alone and the DeskBar content is absent', () => {
     perms.isSharedDesk = false;
     sa.eligible = true;
+    sa.open = {
+      sessionId: 's1', source: 'login', startedAt: '2026-12-18T03:32:00.000Z', scheduledEndAt: '2026-12-18T11:30:00.000Z', snoozedUntil: null, offDay: false,
+    } as never;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T13:00:00.000Z')); // well past shift end
     const { container } = render(<><DeskBar /><SelfClockBanner /></>);
+    vi.useRealTimers();
+    expect(container.textContent).toContain('Still working?');
     expect(container.textContent).not.toContain('Nobody has clocked in yet');
     expect(container.textContent).not.toContain('Front desk');
   });

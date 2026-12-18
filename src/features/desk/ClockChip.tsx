@@ -21,6 +21,11 @@ function ClockChipInner() {
   const rootRef = useRef<HTMLDivElement>(null);
   const since = open ? formatClinicTime(open.startedAt, clinicTimezone(clinic)) : '';
 
+  // The menu stays open while clocking out so a failure shows its reason; it closes once the person is out.
+  useEffect(() => {
+    if (!open) setMenu(false);
+  }, [open]);
+
   useEffect(() => {
     if (!menu) return;
     const onDown = (e: MouseEvent) => {
@@ -79,7 +84,6 @@ function ClockChipInner() {
             className={`${pillSmNeutral} min-h-[44px] w-full justify-center desktop:min-h-0`}
             disabled={busy}
             onClick={() => {
-              setMenu(false);
               clockOut();
             }}
           >

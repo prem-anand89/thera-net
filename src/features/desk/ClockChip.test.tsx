@@ -61,6 +61,16 @@ describe('ClockChip states', () => {
     expect(sa.clockOut).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the menu open and shows the reason when Clock out fails', () => {
+    sa.open = session();
+    sa.error = 'Clocking out needs a connection.';
+    render(<ClockChip />);
+    fireEvent.click(screen.getByRole('button', { name: /In 9:02/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clock out' }));
+    expect(screen.getByRole('menuitem', { name: 'Clock out' })).toBeTruthy();
+    expect(screen.getByText('Clocking out needs a connection.')).toBeTruthy();
+  });
+
   it('is hidden for a PIN-only person who is not in, and shown (to clock out) when they are in', () => {
     sa.deskPinOnly = true;
     const { container, rerender } = render(<ClockChip />);

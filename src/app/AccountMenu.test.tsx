@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Therapist } from '@/domain/types';
 import type { MySchedule } from '@/features/me/useMySchedule';
 
@@ -258,6 +258,20 @@ describe('Clock status line', () => {
     openMenu('therapist');
     expect(screen.getByText('Not in yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clock in' }));
+    expect(clockIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a day off the menu pill asks first; Cancel does nothing and Confirm clocks in once', () => {
+    selfClock = { eligible: true, dayOff: true };
+    openMenu('therapist');
+    fireEvent.click(screen.getByRole('button', { name: 'Clock in' }));
+    expect(screen.getByText('Clock in on your day off?')).toBeInTheDocument();
+    expect(clockIn).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(clockIn).not.toHaveBeenCalled();
+    expect(screen.queryByText('Clock in on your day off?')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock in' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Clock in' }));
     expect(clockIn).toHaveBeenCalledTimes(1);
   });
 
