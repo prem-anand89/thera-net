@@ -63,6 +63,7 @@ import { DepartmentSwitch } from '@/components/DepartmentSwitch';
 import { AppLoading, BrandMark } from '@/components/BrandMark';
 import { Pill } from '@/components/ui';
 import { DeskBar } from '@/features/desk/DeskBar';
+import { SelfPresence } from './useSelfPresence';
 import { hepAvailableForClinic } from '@/domain/hep';
 import { useHepPainDot } from '@/features/hep/hepSignals';
 import { isChromelessPrintRoute, shouldShowPhoneAppHeader, shouldShowPhoneBottomNav } from './phoneChrome';
@@ -502,6 +503,7 @@ export function Shell() {
             </div>
           </header>
           <DeskBar />
+          <SelfPresence />
           <UpdateBanner />
           <SyncStatusBanners />
           <main
