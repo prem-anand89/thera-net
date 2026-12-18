@@ -104,6 +104,21 @@ describe('ClockInOut', () => {
     expect(screen.getByRole('button', { name: 'Clock out' })).toBeInTheDocument();
   });
 
+  it('refreshes the status when clocking fails', async () => {
+    openSessions.mockResolvedValueOnce([session]).mockResolvedValueOnce([]);
+    adminClock.mockRejectedValue(new Error('Not clocked in.'));
+    clock();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clock out' }));
+    expect(await screen.findByText('Not in yet')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('disables Clock in until the person\'s shift is known', async () => {
+    openSessions.mockResolvedValue([]);
+    render(<ClockInOut clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" leavePerson={null} />);
+    expect(await screen.findByRole('button', { name: 'Clock in' })).toBeDisabled();
+  });
+
   it('describes a desk session', async () => {
     openSessions.mockResolvedValue([{ ...session, atDesk: true, clockedByName: null, startedAt: '2026-12-18T03:32:00Z' }]);
     clock();

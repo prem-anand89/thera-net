@@ -366,7 +366,7 @@ export function PersonView({
             )}
             {!email && !phone && <span className="text-sm text-[var(--muted)]">No email or phone on file</span>}
           </div>
-          {showClock && <ClockInOut clinic={clinic} who={deskWho} kind={deskKind} id={deskId} leavePerson={leavePerson} />}
+          {showClock && <ClockInOut key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} leavePerson={leavePerson} />}
           {isLastAdmin && <p className="text-xs text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
         </div>
         <div className="flex items-center gap-2 self-start">
@@ -508,7 +508,7 @@ export function PersonView({
               }
             />
           )}
-          {showPin && <DeskPinCard clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
+          {showPin && <DeskPinCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>
 

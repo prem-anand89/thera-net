@@ -140,6 +140,7 @@ export function ClockInOut({ clinic, who, kind, id, leavePerson }: { clinic: Cli
       await load();
     } catch (e) {
       setError(toFriendlyMessage(e));
+      await load();
     } finally {
       setBusy(false);
     }
@@ -153,7 +154,7 @@ export function ClockInOut({ clinic, who, kind, id, leavePerson }: { clinic: Cli
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-[var(--ink)]">{line}</span>
-        <button type="button" className={pillSmAccent} disabled={busy || session === undefined} onClick={() => void toggle()}>
+        <button type="button" className={pillSmAccent} disabled={busy || session === undefined || (!session && !leavePerson)} onClick={() => void toggle()}>
           {session ? 'Clock out' : 'Clock in'}
         </button>
       </div>
