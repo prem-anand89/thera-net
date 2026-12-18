@@ -45,14 +45,27 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
   const [sent, setSent] = useState(false);
   const inFlight = useRef(false);
 
-  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  const [schedState, setSchedState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  const [schedTry, setSchedTry] = useState(0);
+  const offline = !online;
+
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
       setDigits('');
       return;
     }
-    setPeople(null);
     setWho(null);
     setType('casual');
     setStart(today);
@@ -62,7 +75,13 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
     setDigits('');
     setSent(false);
     setError(null);
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open only
+  }, [open, clinic.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    setPeople(null);
+    if (!online) {
       setPeople([]);
       return;
     }
@@ -78,21 +97,36 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
           setError(toFriendlyMessage(e));
         }
       });
-    // A staff member's own shifts, so the counted days follow them; without it the clinic's open hours are used.
-    deskService
-      .people(clinic.id)
-      .then((rows) => {
-        if (!cancelled) setSchedules(Object.fromEntries(rows.map((r) => [`${r.kind}:${r.id}`, r.shiftSchedule])));
-      })
-      .catch(() => {});
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open only
-  }, [open, clinic.id]);
+  }, [open, clinic.id, online]);
+
+  // A staff member's own shifts decide which days count; days stay empty until this has loaded.
+  useEffect(() => {
+    if (!open || !online) return;
+    setSchedState('loading');
+    let cancelled = false;
+    deskService
+      .people(clinic.id)
+      .then((rows) => {
+        if (cancelled) return;
+        setSchedules(Object.fromEntries(rows.map((r) => [`${r.kind}:${r.id}`, r.shiftSchedule])));
+        setSchedState('loaded');
+      })
+      .catch(() => {
+        if (!cancelled) setSchedState('failed');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, clinic.id, online, schedTry]);
+
+  const staffWait = who?.kind === 'staff' && schedState !== 'loaded';
 
   const workingOn = useMemo(() => {
     if (!who) return null;
+    if (who.kind === 'staff' && schedState !== 'loaded') return null;
     if (who.kind === 'therapist') {
       const lp = therapistPeople?.find((x) => x.therapistId === who.id);
       return lp ? { workingOn: lp.workingOn, closedOn: lp.closedOn } : null;
@@ -104,7 +138,7 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
       workingOn: (date: string) => staffWorkingOn(schedule, templates, date, opHours),
       closedOn: (date: string) => closedForPerson(clinic, ['clinic'], date, closedDates),
     };
-  }, [who, therapistPeople, templates, closedDates, schedules, clinic]);
+  }, [who, schedState, therapistPeople, templates, closedDates, schedules, clinic]);
 
   const days = useMemo(
     () => (workingOn && start && end && end >= start ? leaveDaysFor({ start, end, part, workingOn: workingOn.workingOn, closedOn: workingOn.closedOn }) : []),
@@ -121,6 +155,10 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
     if (inFlight.current || busy) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setError(OFFLINE);
+      setDigits('');
+      return;
+    }
+    if (staffWait) {
       setDigits('');
       return;
     }
@@ -223,8 +261,16 @@ export function DeskLeaveSheet({ open, onClose }: { open: boolean; onClose: () =
             />
             {who && (
               <div className="flex flex-col items-center gap-3 border-t border-[var(--border)] pt-3">
+                {who.kind === 'staff' && schedState === 'failed' && (
+                  <div className="flex flex-col items-center gap-2">
+                    <p className="text-sm text-[var(--rust)]">Couldn't load their shifts. Try again.</p>
+                    <button type="button" className={pillSmAccent} onClick={() => setSchedTry((n) => n + 1)}>
+                      Try again
+                    </button>
+                  </div>
+                )}
                 <p className="text-sm text-[var(--muted)]">{`Enter ${firstName(who.name)}'s PIN to send it`}</p>
-                <PinKeypad length={4} value={digits} onChange={setDigits} onComplete={(pin) => void submit(pin)} disabled={busy} />
+                <PinKeypad length={4} value={digits} onChange={setDigits} onComplete={(pin) => void submit(pin)} disabled={busy || staffWait} />
               </div>
             )}
           </div>
