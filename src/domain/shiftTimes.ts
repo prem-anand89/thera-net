@@ -35,6 +35,7 @@ function zonedInstant(date: string, minutes: number, zone: string): Date {
 export function shiftTimesToday(person: LeavePerson, clinic: Clinic, now: Date): { start: string | null; end: string | null } {
   const zone = clinicTimezone(clinic);
   const today = clinicToday(clinic, now);
+  if (person.closedOn(today)) return { start: null, end: null };
   const intervals = person.workingOn(today);
   if (intervals.length === 0) return { start: null, end: null };
   const first = Math.min(...intervals.map((i) => i.start));

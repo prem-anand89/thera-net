@@ -44,4 +44,22 @@ describe('DeskPresenceProvider', () => {
     expect(current).not.toHaveBeenCalled();
     expect(getCurrentDeskStaffId()).toBeNull();
   });
+
+  it('ignores a stale response that resolves after a newer one', async () => {
+    let first!: (v: unknown) => void;
+    current.mockReset();
+    current.mockImplementationOnce(() => new Promise((r) => { first = r; }));
+    current.mockResolvedValue({ ...sess, name: 'Newer', staffId: 'st2' });
+    const { rerender } = render(<DeskPresenceProvider><Probe /></DeskPresenceProvider>);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(screen.getByText('Newer')).toBeTruthy();
+    await act(async () => {
+      first(sess);
+    });
+    rerender(<DeskPresenceProvider><Probe /></DeskPresenceProvider>);
+    expect(screen.getByText('Newer')).toBeTruthy();
+    expect(getCurrentDeskStaffId()).toBe('st2');
+  });
 });

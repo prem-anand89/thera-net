@@ -33,24 +33,27 @@ export function DeskPresenceProvider({ children }: { children: ReactNode }) {
   const [openSessions, setOpenSessions] = useState<OpenSession[]>([]);
   const [loading, setLoading] = useState(false);
   const aliveRef = useRef(true);
+  const reqRef = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!active) return;
+    const req = ++reqRef.current;
     setLoading(true);
     try {
       const [s, open] = await Promise.all([deskService.current(clinic.id), deskService.openSessions(clinic.id)]);
-      if (!aliveRef.current) return;
-      setSession(s);
-      setOpenSessions(open);
+      if (!aliveRef.current || req !== reqRef.current) return;
+      setSession((prev) => (JSON.stringify(prev) === JSON.stringify(s) ? prev : s));
+      setOpenSessions((prev) => (JSON.stringify(prev) === JSON.stringify(open) ? prev : open));
     } catch {
       // Offline or a failed call: keep what we last knew rather than signing the desk person out of view.
     } finally {
-      if (aliveRef.current) setLoading(false);
+      if (aliveRef.current && req === reqRef.current) setLoading(false);
     }
   }, [active, clinic.id]);
 
   useEffect(() => {
     aliveRef.current = true;
+    reqRef.current++;
     if (!active) {
       setSession(null);
       setOpenSessions([]);
