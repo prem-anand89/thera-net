@@ -15,4 +15,14 @@ describe('header fits an iPad landscape width', () => {
     expect(account).toContain('hidden shrink-0 flex-col text-left wide:flex wide:max-w-[9rem]');
     expect(account).not.toContain('desktop:flex desktop:max-w-[9rem]');
   });
+
+  it('mounts the clock chip before the account menu and keeps it to a dot and a word on narrow phones', () => {
+    const shell = read('./Shell.tsx');
+    expect(shell.indexOf('<ClockChip />')).toBeGreaterThan(-1);
+    expect(shell.indexOf('<ClockChip />')).toBeLessThan(shell.indexOf('<AccountMenu'));
+    const chip = readFileSync(new URL('../features/desk/ClockChip.tsx', import.meta.url), 'utf8');
+    expect(chip).toContain('shrink-0');
+    expect(chip).toContain('min-h-11');
+    expect(chip).toContain('min-[400px]:hidden');
+  });
 });

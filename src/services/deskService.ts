@@ -64,7 +64,7 @@ function client() {
 }
 
 /** PIN calls cannot be queued: they need the server to check the PIN. */
-export function needOnline(message = 'Signing in needs a connection.') {
+export function needOnline(message = 'Clocking in needs a connection.') {
   if (typeof navigator !== 'undefined' && !navigator.onLine) throw new DeskError(message);
 }
 
@@ -128,7 +128,7 @@ export const deskService = {
         p_scheduled_end: shift.end,
       })
     );
-    if (!r.session_id) throw new DeskError('Could not sign in.');
+    if (!r.session_id) throw new DeskError('Could not clock in.');
     return r.session_id;
   },
 

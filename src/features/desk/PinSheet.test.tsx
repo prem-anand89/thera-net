@@ -188,13 +188,13 @@ describe('PinSheet', () => {
   it('after setup succeeds but sign-in fails, goes to the PIN step with the error', async () => {
     svc.people.mockResolvedValueOnce([person({ hasPin: false })]).mockResolvedValue([person({ hasPin: true })]);
     svc.setPin.mockResolvedValue(undefined);
-    svc.signIn.mockRejectedValue(new DeskError('Could not sign in.'));
+    svc.signIn.mockRejectedValue(new DeskError('Could not clock in.'));
     render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
     fireEvent.click(await screen.findByText('Anita Rao'));
     tap('123456');
     tap('2468');
     tap('2468');
-    expect(await screen.findByText('Could not sign in.')).toBeTruthy();
+    expect(await screen.findByText('Could not clock in.')).toBeTruthy();
     expect(screen.getByText('Anita, enter your PIN')).toBeTruthy();
   });
 });

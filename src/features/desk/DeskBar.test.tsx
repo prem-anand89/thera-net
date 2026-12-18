@@ -73,8 +73,8 @@ describe('DeskBar', () => {
 
   it('shows the amber bar and opens the PIN sheet when nobody is signed in', () => {
     render(<DeskBar />);
-    expect(screen.getByText(/Nobody has signed in yet/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with PIN' }));
+    expect(screen.getByText(/Nobody has clocked in yet/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock in with PIN' }));
     expect(screen.getByText('sheet:front')).toBeTruthy();
   });
 

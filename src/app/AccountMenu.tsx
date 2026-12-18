@@ -16,6 +16,7 @@ import { clinicStaffService } from '@/services';
 import { useClinic } from './clinicContext';
 import { useEntitlements } from './useEntitlements';
 import { useSelfAttendance } from './SelfAttendance';
+import { useClockActions } from '@/features/desk/useClockActions';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import { formatClinicTime } from '@/features/desk/deskTime';
 import { pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
@@ -140,6 +141,7 @@ export function AccountMenu({
 
   const teamPay = useEntitlements(clinicId).can('teamPay');
   const selfClock = useSelfAttendance();
+  const clockActions = useClockActions();
   const showHours = Boolean(myTherapist);
   const showLeave = Boolean((myTherapist || hasStaffRecord) && hrOn);
   const showDeskLeave = Boolean(isSharedDesk && hrOn);
@@ -197,6 +199,7 @@ export function AccountMenu({
           )}
         </div>
       </button>
+      {clockActions.confirm}
 
       {open && (
         <>
@@ -230,7 +233,7 @@ export function AccountMenu({
                       type="button"
                       className={selfClock.open ? pillSmNeutral : pillSmPrimary}
                       disabled={selfClock.busy}
-                      onClick={() => void (selfClock.open ? selfClock.clockOut() : selfClock.clockIn())}
+                      onClick={() => (selfClock.open ? clockActions.clockOut() : clockActions.clockIn())}
                     >
                       {selfClock.open ? 'Clock out' : 'Clock in'}
                     </button>

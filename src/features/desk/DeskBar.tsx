@@ -55,9 +55,9 @@ function DeskBarInner() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2 text-sm text-[var(--amber-strong)]">
           <span className="font-semibold">Front desk</span>
           <span>·</span>
-          <span className="min-w-0 flex-1">Nobody has signed in yet</span>
+          <span className="min-w-0 flex-1">Nobody has clocked in yet</span>
           <button type="button" className={pillSmPrimary} onClick={() => setSheet('front')}>
-            Sign in with PIN
+            Clock in with PIN
           </button>
         </div>
         {sheetEl}

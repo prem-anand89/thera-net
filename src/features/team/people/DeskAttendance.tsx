@@ -106,7 +106,7 @@ export function DeskPinCard({ clinic, who, kind, id, name }: { clinic: Clinic; w
       <ConfirmDialog
         open={confirmRemove}
         title="Remove PIN?"
-        message={`${name} will not be able to sign in at the desk until a new PIN is set.`}
+        message={`${name} will not be able to clock in at the desk until a new PIN is set.`}
         confirmLabel="Remove PIN"
         destructive
         onConfirm={() => void remove()}

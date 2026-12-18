@@ -64,6 +64,7 @@ import { AppLoading, BrandMark } from '@/components/BrandMark';
 import { Pill } from '@/components/ui';
 import { DeskBar } from '@/features/desk/DeskBar';
 import { SelfClockBanner } from '@/features/desk/SelfClockBanner';
+import { ClockChip } from '@/features/desk/ClockChip';
 import { SelfAttendanceProvider } from './SelfAttendance';
 import { hepAvailableForClinic } from '@/domain/hep';
 import { useHepPainDot } from '@/features/hep/hepSignals';
@@ -489,6 +490,7 @@ export function Shell() {
                     </span>
                     <SyncBadge />
                   </div>
+                  <ClockChip />
                   <AccountMenu
                     displayName={displayName}
                     fallbackName={fallbackName}

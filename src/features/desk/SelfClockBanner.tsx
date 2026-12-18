@@ -5,6 +5,7 @@ import { clinicTimezone } from '@/domain/clinicRegion';
 import { pillSmAccent, pillSmPrimary } from '@/components/ui';
 import { endOfShiftState } from './endOfShift';
 import { formatClinicTime } from './deskTime';
+import { useClockActions } from './useClockActions';
 
 const TICK_MS = 30_000;
 const CLOCK_IN_LEAD_MS = 30 * 60_000;
@@ -20,7 +21,8 @@ export function SelfClockBanner() {
 
 function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
   const clinic = useClinic();
-  const { open, lastToday, shiftToday, dayOff, busy, error, clockIn, clockOut, stillHere } = useSelfAttendance();
+  const { open, lastToday, shiftToday, dayOff, busy, error, stillHere } = useSelfAttendance();
+  const actions = useClockActions();
   const zone = clinicTimezone(clinic);
   const [now, setNow] = useState(() => new Date());
 
@@ -63,6 +65,7 @@ function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
   if (!kind || !tone) return null;
   const pill = 'min-h-[44px] desktop:min-h-0';
   return (
+    <>
     <div className={`border-b ${tone === 'amber' ? 'border-[var(--amber)] bg-[var(--amber-light)]' : 'border-[var(--teal)] bg-[var(--teal-light)]'}`}>
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2 text-sm text-[var(--ink)]">
         <div className="min-w-0 flex-1">
@@ -71,7 +74,7 @@ function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {kind === 'in' ? (
-            <button type="button" className={`${pillSmPrimary} ${pill}`} disabled={busy} onClick={() => void clockIn()}>
+            <button type="button" className={`${pillSmPrimary} ${pill}`} disabled={busy} onClick={() => actions.clockIn()}>
               Clock in
             </button>
           ) : (
@@ -79,7 +82,7 @@ function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
               <button type="button" className={`${pillSmPrimary} ${pill}`} disabled={busy} onClick={() => void stillHere()}>
                 Still here
               </button>
-              <button type="button" className={`${pillSmAccent} ${pill}`} disabled={busy} onClick={() => void clockOut(kind === 'ended' ? 'scheduled_end' : 'now')}>
+              <button type="button" className={`${pillSmAccent} ${pill}`} disabled={busy} onClick={() => actions.clockOut(kind === 'ended' ? 'scheduled_end' : 'now')}>
                 Clock out
               </button>
             </>
@@ -87,5 +90,7 @@ function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
         </div>
       </div>
     </div>
+    {actions.confirm}
+    </>
   );
 }

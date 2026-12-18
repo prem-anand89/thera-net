@@ -37,7 +37,7 @@ describe('deskService', () => {
 
   it('throws a connection error before calling when offline', async () => {
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
-    await expect(deskService.signIn('c1', { staffId: 's' }, '1', { start: null, end: null })).rejects.toThrow('Signing in needs a connection.');
+    await expect(deskService.signIn('c1', { staffId: 's' }, '1', { start: null, end: null })).rejects.toThrow('Clocking in needs a connection.');
     expect(rpc).not.toHaveBeenCalled();
   });
 

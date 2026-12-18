@@ -88,7 +88,7 @@ describe('DeskPinCard', () => {
 
   it('shows a service error in the page error note', async () => {
     people.mockResolvedValue([base]);
-    startPin.mockRejectedValue(new Error('Signing in needs a connection.'));
+    startPin.mockRejectedValue(new Error('Clocking in needs a connection.'));
     pinCard();
     fireEvent.click(await screen.findByRole('button', { name: 'Set up PIN' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
