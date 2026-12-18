@@ -63,7 +63,7 @@ import { DepartmentSwitch } from '@/components/DepartmentSwitch';
 import { AppLoading, BrandMark } from '@/components/BrandMark';
 import { Pill } from '@/components/ui';
 import { DeskBar } from '@/features/desk/DeskBar';
-import { SelfPresence } from './useSelfPresence';
+import { SelfAttendanceProvider } from './SelfAttendance';
 import { hepAvailableForClinic } from '@/domain/hep';
 import { useHepPainDot } from '@/features/hep/hepSignals';
 import { isChromelessPrintRoute, shouldShowPhoneAppHeader, shouldShowPhoneBottomNav } from './phoneChrome';
@@ -416,6 +416,7 @@ export function Shell() {
     <ClinicContext.Provider value={clinic}>
       <DepartmentProvider clinic={clinic} userId={session?.user?.id} role={role} departments={effectiveMemberDepartments}>
         <DeskPresenceProvider>
+        <SelfAttendanceProvider>
         <div className="min-h-screen bg-[var(--paper)]">
           <header ref={trackAppHeaderHeight} className={`no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)] ${shouldShowPhoneAppHeader(pathname) ? '' : 'max-sm:hidden'}`}>
             {/* Header layout. Left: the Thera.Net mark (the product; wordmark
@@ -503,7 +504,6 @@ export function Shell() {
             </div>
           </header>
           <DeskBar />
-          <SelfPresence />
           <UpdateBanner />
           <SyncStatusBanners />
           <main
@@ -564,6 +564,7 @@ export function Shell() {
             </nav>
           )}
         </div>
+        </SelfAttendanceProvider>
         </DeskPresenceProvider>
       </DepartmentProvider>
     </ClinicContext.Provider>

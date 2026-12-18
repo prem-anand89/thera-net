@@ -1,0 +1,173 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+
+const perms = { isSharedDesk: false, hrOn: true };
+let session: { user: { id: string } } | null = { user: { id: 'u1' } };
+const clinic = { id: 'c1', timezone: 'Asia/Kolkata' };
+let off = false;
+const me = {
+  key: 't:1',
+  label: 'A',
+  userId: 'u1',
+  workingOn: () => (off ? [] : [{ start: 9 * 60, end: 17 * 60 }]),
+  closedOn: () => false,
+};
+const leavePeople = vi.fn((..._a: unknown[]) => [me]);
+vi.mock('./usePermissions', () => ({ usePermissions: () => perms }));
+vi.mock('./clinicContext', () => ({ useClinic: () => clinic }));
+vi.mock('./useSession', () => ({ useSession: () => ({ session }) }));
+vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: (...a: unknown[]) => leavePeople(...a) }));
+const status = vi.fn();
+const clockIn = vi.fn();
+const clockOut = vi.fn();
+const stillHere = vi.fn();
+vi.mock('@/services/selfClockService', () => ({
+  selfClockService: {
+    status: (...a: unknown[]) => status(...a),
+    clockIn: (...a: unknown[]) => clockIn(...a),
+    clockOut: (...a: unknown[]) => clockOut(...a),
+    stillHere: (...a: unknown[]) => stillHere(...a),
+  },
+}));
+
+import { DeskError } from '@/services/deskService';
+import { SelfAttendanceProvider, useSelfAttendance } from './SelfAttendance';
+
+let api: ReturnType<typeof useSelfAttendance>;
+function Probe() {
+  api = useSelfAttendance();
+  return <div>{api.eligible ? `eligible:${api.open?.sessionId ?? 'none'}` : 'not'}{api.error ? `|${api.error}` : ''}</div>;
+}
+const ui = () => (
+  <SelfAttendanceProvider>
+    <Probe />
+  </SelfAttendanceProvider>
+);
+const st = (sessionId: string | null) => ({
+  eligible: true,
+  deskPinOnly: false,
+  open: sessionId ? { sessionId, source: 'self', startedAt: 'a', scheduledEndAt: null, snoozedUntil: null, offDay: false } : null,
+  lastToday: null,
+});
+
+beforeEach(() => {
+  perms.isSharedDesk = false;
+  perms.hrOn = true;
+  session = { user: { id: 'u1' } };
+  off = false;
+  status.mockReset().mockResolvedValue(st(null));
+  clockIn.mockReset().mockResolvedValue('s1');
+  clockOut.mockReset().mockResolvedValue(undefined);
+  stillHere.mockReset().mockResolvedValue(undefined);
+  leavePeople.mockClear();
+});
+afterEach(cleanup);
+
+describe('SelfAttendanceProvider', () => {
+  it('fetches and exposes the status', async () => {
+    status.mockResolvedValue(st('s9'));
+    render(ui());
+    await act(async () => {});
+    expect(screen.getByText('eligible:s9')).toBeTruthy();
+  });
+
+  it.each([
+    ['HR is off', () => { perms.hrOn = false; }],
+    ['on the shared desk', () => { perms.isSharedDesk = true; }],
+    ['no session user', () => { session = null; }],
+  ])('calls nothing when %s', async (_n, setup) => {
+    setup();
+    render(ui());
+    await act(async () => {});
+    expect(screen.getByText('not')).toBeTruthy();
+    await act(async () => {
+      await api.clockIn();
+    });
+    expect(status).not.toHaveBeenCalled();
+    expect(clockIn).not.toHaveBeenCalled();
+  });
+
+  it('stays not eligible when the server says so', async () => {
+    status.mockResolvedValue({ ...st(null), eligible: false });
+    render(ui());
+    await act(async () => {});
+    expect(screen.getByText('not')).toBeTruthy();
+  });
+
+  it('clocks in with the computed shift, then refreshes', async () => {
+    render(ui());
+    await act(async () => {});
+    status.mockClear();
+    await act(async () => {
+      await api.clockIn();
+    });
+    const shift = clockIn.mock.calls[0][1];
+    expect(clockIn.mock.calls[0][0]).toBe('c1');
+    expect(shift.start).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(shift.end).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(leavePeople).toHaveBeenCalledWith(clinic, false, { includeOwnStaff: true });
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes null/null on a day off', async () => {
+    off = true;
+    render(ui());
+    await act(async () => {});
+    await act(async () => {
+      await api.clockIn();
+    });
+    expect(clockIn).toHaveBeenCalledWith('c1', { start: null, end: null });
+  });
+
+  it('ignores a second tap while one is in flight', async () => {
+    let done!: () => void;
+    clockOut.mockImplementation(() => new Promise<void>((r) => { done = r; }));
+    render(ui());
+    await act(async () => {});
+    let p1!: Promise<void>;
+    await act(async () => {
+      p1 = api.clockOut('scheduled_end');
+      void api.clockOut();
+    });
+    expect(api.busy).toBe(true);
+    expect(clockOut).toHaveBeenCalledTimes(1);
+    expect(clockOut).toHaveBeenCalledWith('c1', 'scheduled_end');
+    await act(async () => {
+      done();
+      await p1;
+    });
+    expect(api.busy).toBe(false);
+  });
+
+  it('shows a DeskError message verbatim and clears it on the next action', async () => {
+    clockIn.mockRejectedValueOnce(new DeskError('Not today.'));
+    render(ui());
+    await act(async () => {});
+    await act(async () => {
+      await api.clockIn();
+    });
+    expect(screen.getByText(/Not today\./)).toBeTruthy();
+    await act(async () => {
+      await api.stillHere();
+    });
+    expect(screen.queryByText(/Not today\./)).toBeNull();
+    expect(stillHere).toHaveBeenCalledWith('c1');
+  });
+
+  it('ignores a stale response that resolves after a newer one', async () => {
+    let first!: (v: unknown) => void;
+    status.mockReset();
+    status.mockImplementationOnce(() => new Promise((r) => { first = r; }));
+    status.mockResolvedValue(st('newer'));
+    render(ui());
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(screen.getByText('eligible:newer')).toBeTruthy();
+    await act(async () => {
+      first(st('older'));
+    });
+    expect(screen.getByText('eligible:newer')).toBeTruthy();
+  });
+});

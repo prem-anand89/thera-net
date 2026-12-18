@@ -53,7 +53,6 @@ vi.mock('@/components/NotificationBell', () => ({
   NotificationBell: () => null,
 }));
 
-vi.mock('./useSelfPresence', () => ({ SelfPresence: () => null }));
 vi.mock('./AccountMenu', () => ({
   AccountMenu: () => <span data-testid="account-menu" />,
 }));

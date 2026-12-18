@@ -64,24 +64,24 @@ function client() {
 }
 
 /** PIN calls cannot be queued: they need the server to check the PIN. */
-function needOnline() {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new DeskError('Signing in needs a connection.');
+export function needOnline(message = 'Signing in needs a connection.') {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new DeskError(message);
 }
 
-async function call(fn: string, args: Record<string, unknown>): Promise<unknown> {
+export async function call(fn: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await client().rpc(fn, args);
   if (error) throw new Error(error.message);
   return data;
 }
 
 /** An RPC that answers `{ ok }` or `{ error }`: a returned error becomes a DeskError. */
-function unwrap<T extends Row>(data: unknown): T {
+export function unwrap<T extends Row>(data: unknown): T {
   const row = (data ?? {}) as Row;
   if (typeof row.error === 'string' && row.error) throw new DeskError(row.error);
   return row as T;
 }
 
-const who = (w: DeskWho) => ({ p_therapist: w.therapistId ?? null, p_staff: w.staffId ?? null });
+export const who = (w: DeskWho) => ({ p_therapist: w.therapistId ?? null, p_staff: w.staffId ?? null });
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
 export const deskService = {
