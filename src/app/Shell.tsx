@@ -63,6 +63,7 @@ import { DepartmentSwitch } from '@/components/DepartmentSwitch';
 import { AppLoading, BrandMark } from '@/components/BrandMark';
 import { Pill } from '@/components/ui';
 import { DeskBar } from '@/features/desk/DeskBar';
+import { SelfClockBanner } from '@/features/desk/SelfClockBanner';
 import { SelfAttendanceProvider } from './SelfAttendance';
 import { hepAvailableForClinic } from '@/domain/hep';
 import { useHepPainDot } from '@/features/hep/hepSignals';
@@ -504,6 +505,7 @@ export function Shell() {
             </div>
           </header>
           <DeskBar />
+          <SelfClockBanner />
           <UpdateBanner />
           <SyncStatusBanners />
           <main

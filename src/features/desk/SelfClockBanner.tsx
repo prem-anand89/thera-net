@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react';
+import { useClinic } from '@/app/clinicContext';
+import { useSelfAttendance } from '@/app/SelfAttendance';
+import { clinicTimezone } from '@/domain/clinicRegion';
+import { pillSmAccent, pillSmPrimary } from '@/components/ui';
+import { endOfShiftState } from './endOfShift';
+import { formatClinicTime } from './deskTime';
+
+const TICK_MS = 30_000;
+const CLOCK_IN_LEAD_MS = 30 * 60_000;
+const OFF_DAY_ASK_MS = 9 * 60 * 60_000;
+
+/** The strip under the header for people with their own login: clock in near shift start, and the forgotten clock-out question. */
+export function SelfClockBanner() {
+  const { eligible, deskPinOnly } = useSelfAttendance();
+  if (!eligible || deskPinOnly) return null;
+  return <SelfClockBannerInner />;
+}
+
+function SelfClockBannerInner() {
+  const clinic = useClinic();
+  const { open, lastToday, shiftToday, dayOff, busy, error, clockIn, clockOut, stillHere } = useSelfAttendance();
+  const zone = clinicTimezone(clinic);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), TICK_MS);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const t = now.getTime();
+  let tone: 'teal' | 'amber' | null = null;
+  let message = '';
+  let kind: 'in' | 'ended' | 'offday' | null = null;
+
+  if (!open) {
+    if (!lastToday && !dayOff && shiftToday) {
+      const start = new Date(shiftToday.start).getTime();
+      const end = new Date(shiftToday.end).getTime();
+      if (t >= start - CLOCK_IN_LEAD_MS && t < end) {
+        const at = formatClinicTime(shiftToday.start, zone);
+        kind = 'in';
+        tone = 'teal';
+        message = t < start ? `Your shift starts at ${at}` : `Your shift started at ${at}`;
+      }
+    }
+  } else if (open.scheduledEndAt) {
+    if (endOfShiftState(open, now, clinic.attendanceBufferMin ?? 30) === 'ask') {
+      kind = 'ended';
+      tone = 'amber';
+      message = `Your shift ended at ${formatClinicTime(open.scheduledEndAt, zone)}. Still working?`;
+    }
+  } else if (open.offDay) {
+    const snoozed = open.snoozedUntil ? t <= new Date(open.snoozedUntil).getTime() : false;
+    if (t >= new Date(open.startedAt).getTime() + OFF_DAY_ASK_MS && !snoozed) {
+      kind = 'offday';
+      tone = 'amber';
+      message = 'You have been clocked in for 9 hours. Still working?';
+    }
+  }
+
+  if (!kind || !tone) return null;
+  const pill = 'min-h-[44px] desktop:min-h-0';
+  return (
+    <div className={`border-b ${tone === 'amber' ? 'border-[var(--amber)] bg-[var(--amber-light)]' : 'border-[var(--teal)] bg-[var(--teal-light)]'}`}>
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2 text-sm text-[var(--ink)]">
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">{message}</p>
+          {error && <p className="text-xs text-[var(--rust)]">{error}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {kind === 'in' ? (
+            <button type="button" className={`${pillSmPrimary} ${pill}`} disabled={busy} onClick={() => void clockIn()}>
+              Clock in
+            </button>
+          ) : (
+            <>
+              <button type="button" className={`${pillSmPrimary} ${pill}`} disabled={busy} onClick={() => void stillHere()}>
+                Still here
+              </button>
+              <button type="button" className={`${pillSmAccent} ${pill}`} disabled={busy} onClick={() => void clockOut(kind === 'ended' ? 'scheduled_end' : 'now')}>
+                Clock out
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

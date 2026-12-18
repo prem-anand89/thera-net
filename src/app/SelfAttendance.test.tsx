@@ -71,6 +71,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('shiftToday', () => {
+  it('is today\'s start and end as ISO instants on a working day, null on a day off', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T06:00:00Z'));
+    render(ui());
+    await act(async () => {});
+    expect(api.shiftToday).toEqual({ start: '2026-12-18T03:30:00.000Z', end: '2026-12-18T11:30:00.000Z' });
+    cleanup();
+    off = true;
+    render(ui());
+    await act(async () => {});
+    expect(api.shiftToday).toBeNull();
+  });
+});
+
 describe('dayOff', () => {
   it('is true with no intervals today', async () => {
     off = true;

@@ -17,6 +17,8 @@ interface SelfAttendanceValue {
   open: SelfOpenSession | null;
   /** No shift today (off, closed day or holiday) once the schedule has loaded; false while unknown. */
   dayOff: boolean;
+  /** Today's scheduled shift as ISO instants, or null on a day off or while the schedule is unknown. */
+  shiftToday: { start: string; end: string } | null;
   lastToday: SelfLastToday | null;
   loading: boolean;
   busy: boolean;
@@ -33,6 +35,7 @@ const inert: SelfAttendanceValue = {
   deskPinOnly: false,
   open: null,
   dayOff: false,
+  shiftToday: null,
   lastToday: null,
   loading: false,
   busy: false,
@@ -143,11 +146,14 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
   const clockOut = useCallback((at: 'now' | 'scheduled_end' = 'now') => act(() => selfClockService.clockOut(clinic.id, at)), [act, clinic.id]);
   const stillHere = useCallback(() => act(() => selfClockService.stillHere(clinic.id)), [act, clinic.id]);
 
-  const dayOff = useMemo(() => {
+  const shiftToday = useMemo(() => {
     const me = userId ? people?.find((p) => p.userId === userId) : undefined;
-    return me ? shiftTimesToday(me, clinic, new Date()).start === null : false;
+    if (!me) return { dayOff: false, shift: null };
+    const t = shiftTimesToday(me, clinic, new Date());
+    return { dayOff: t.start === null, shift: t.start && t.end ? { start: t.start, end: t.end } : null };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayKey is the time-based trigger
   }, [people, userId, clinic, dayKey]);
+  const dayOff = shiftToday.dayOff;
 
   const value = useMemo<SelfAttendanceValue>(
     () =>
@@ -157,6 +163,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             deskPinOnly: status?.deskPinOnly ?? false,
             open: status?.open ?? null,
             dayOff,
+            shiftToday: shiftToday.shift,
             lastToday: status?.lastToday ?? null,
             loading,
             busy,
@@ -167,7 +174,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             refresh,
           }
         : inert,
-    [active, status, dayOff, loading, busy, error, clockIn, clockOut, stillHere, refresh]
+    [active, status, dayOff, shiftToday.shift, loading, busy, error, clockIn, clockOut, stillHere, refresh]
   );
   return <SelfAttendanceContext.Provider value={value}>{children}</SelfAttendanceContext.Provider>;
 }
