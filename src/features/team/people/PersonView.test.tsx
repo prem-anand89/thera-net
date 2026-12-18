@@ -55,7 +55,8 @@ const openSessions = vi.fn();
 vi.mock('@/services/deskService', () => ({ deskService: { openSessions: (...a: unknown[]) => openSessions(...a) } }));
 vi.mock('./DeskAttendance', () => ({
   DeskPinCard: () => <p>DESK PIN CARD</p>,
-  ClockInOut: () => <p>CLOCK PILL</p>,
+  ClockInOut: ({ hasLogin }: { hasLogin?: boolean }) => <p>CLOCK PILL login={String(Boolean(hasLogin))}</p>,
+  ClockingInCard: () => <p>CLOCKING IN CARD</p>,
 }));
 
 import { PersonView, type PersonActions } from './PersonView';
@@ -244,24 +245,46 @@ describe('desk PIN and clock pills', () => {
   it('shows both for an admin on a person without a login', () => {
     view(noLogin, true);
     expect(screen.getByText('DESK PIN CARD')).toBeInTheDocument();
-    expect(screen.getByText('CLOCK PILL')).toBeInTheDocument();
+    expect(screen.getByText(/CLOCK PILL/)).toBeInTheDocument();
   });
   it('shows the clock pill but no PIN row to a manager', () => {
     perms = { ...perms, isAdmin: false };
     view(noLogin, false);
     expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
-    expect(screen.getByText('CLOCK PILL')).toBeInTheDocument();
+    expect(screen.getByText(/CLOCK PILL/)).toBeInTheDocument();
   });
   it('shows neither when HR is off', () => {
     perms = { ...perms, canManageHr: false, hrOn: false };
     view(noLogin, true);
     expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
-    expect(screen.queryByText('CLOCK PILL')).not.toBeInTheDocument();
+    expect(screen.queryByText(/CLOCK PILL/)).not.toBeInTheDocument();
   });
-  it('shows neither for someone with a login', () => {
+  it('shows the clock pill and the Clocking in card, but no PIN card, for an admin on someone with a login', () => {
     view(rowOf({}), true);
     expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
-    expect(screen.queryByText('CLOCK PILL')).not.toBeInTheDocument();
+    expect(screen.getByText('CLOCK PILL login=true')).toBeInTheDocument();
+    expect(screen.getByText('CLOCKING IN CARD')).toBeInTheDocument();
+  });
+  it('shows the pill but not the Clocking in card to a manager, and neither without Manage HR', () => {
+    perms = { ...perms, isAdmin: false };
+    view(rowOf({}), false);
+    expect(screen.getByText(/CLOCK PILL/)).toBeInTheDocument();
+    expect(screen.queryByText('CLOCKING IN CARD')).not.toBeInTheDocument();
+    cleanup();
+    perms = { ...perms, canManageHr: false };
+    view(rowOf({}), false);
+    expect(screen.queryByText(/CLOCK PILL/)).not.toBeInTheDocument();
+  });
+  it('shows neither on the viewer\'s own page', () => {
+    view(rowOf({ person: { key: 'me', member: { ...member, userId: 'me' }, therapist } }), true);
+    expect(screen.queryByText(/CLOCK PILL/)).not.toBeInTheDocument();
+    expect(screen.queryByText('CLOCKING IN CARD')).not.toBeInTheDocument();
+  });
+  it('shows neither for a person with a login when HR is off', () => {
+    perms = { ...perms, canManageHr: false, hrOn: false };
+    view(rowOf({}), true);
+    expect(screen.queryByText(/CLOCK PILL/)).not.toBeInTheDocument();
+    expect(screen.queryByText('CLOCKING IN CARD')).not.toBeInTheDocument();
   });
 });
 

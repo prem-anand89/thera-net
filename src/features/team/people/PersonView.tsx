@@ -29,7 +29,7 @@ import type { PeopleRow } from './peopleRows';
 import { weekPreview } from './weekPreview';
 import { todayLine } from './todayLine';
 import { currentRole, treatsAfterSave } from './personSave';
-import { ClockInOut, DeskPinCard } from './DeskAttendance';
+import { ClockInOut, ClockingInCard, DeskPinCard } from './DeskAttendance';
 import { AccessCard, CalendarCard, Card, ProfileCard, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
 
 /** The things the page can do to a person; each is the same handler the People list used. */
@@ -290,7 +290,10 @@ export function PersonView({
   const deskKind: 'therapist' | 'staff' = therapist ? 'therapist' : 'staff';
   const deskId = therapist?.id ?? staff?.id ?? '';
   const deskWho = therapist ? { therapistId: therapist.id } : { staffId: staff?.id };
-  const showClock = deskPerson && Boolean(deskId) && hrOn && canManageHr && !isOwnStaffRow;
+  const loginPerson = row.section !== 'shared' && (therapist ? Boolean(member) : Boolean(staff?.userId));
+  const clockOk = Boolean(deskId) && hrOn && !isOwnStaffRow && !isOwnLogin;
+  const showClock = (deskPerson || loginPerson) && clockOk && canManageHr;
+  const showClockingIn = loginPerson && clockOk && canAdmin;
   const showPin = deskPerson && Boolean(deskId) && hrOn && canAdmin && !isOwnStaffRow;
   const showAccess = Boolean(env && person) && canAdmin && (Boolean(member) || Boolean(therapist));
   // Only real waiting items belong in Needs attention; a missing optional field is shown in Profile, not as an alarm.
@@ -382,7 +385,7 @@ export function PersonView({
             )}
             {!email && !phone && <span className="text-sm text-[var(--muted)]">No email or phone on file</span>}
           </div>
-          {showClock && <ClockInOut key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} leavePerson={leavePerson} />}
+          {showClock && <ClockInOut key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} leavePerson={leavePerson} hasLogin={loginPerson} />}
           {isLastAdmin && <p className="text-xs text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
         </div>
         <div className="flex items-center gap-2 self-start">
@@ -524,6 +527,7 @@ export function PersonView({
               }
             />
           )}
+          {showClockingIn && <ClockingInCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} />}
           {showPin && <DeskPinCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>
