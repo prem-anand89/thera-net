@@ -21,6 +21,7 @@ begin
     from public.clinic_staff s
     where s.clinic_id = p_clinic
       and s.user_id = auth.uid()
+      and s.active
       and not s.deleted
     limit 1;
 end $$;
