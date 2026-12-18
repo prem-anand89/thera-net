@@ -28,6 +28,7 @@ import type { PeopleRow } from './peopleRows';
 import { weekPreview } from './weekPreview';
 import { todayLine } from './todayLine';
 import { currentRole, treatsAfterSave } from './personSave';
+import { ClockInOut, DeskPinCard } from './DeskAttendance';
 import { AccessCard, CalendarCard, Card, ProfileCard, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
 
 /** The things the page can do to a person; each is the same handler the People list used. */
@@ -110,7 +111,7 @@ export function PersonView({
   assignments: TherapistShiftAssignment[];
 }) {
   const clinic = useClinic();
-  const { canManageHr, canViewTeamPay } = usePermissions();
+  const { canManageHr, canViewTeamPay, hrOn } = usePermissions();
   const { session } = useSession();
   const therapist = row.kind === 'therapist' ? row.person?.therapist ?? null : null;
   const staff = row.staff;
@@ -268,6 +269,13 @@ export function PersonView({
     canAddManager: Boolean(editorProps.canAddManager),
     lastDeskWarning: Boolean(editorProps.lastDeskWarning),
   };
+  // A person without a login of their own (the shared desk login is not a person).
+  const deskPerson = row.section !== 'shared' && (therapist ? !member : Boolean(staff) && !staff?.userId);
+  const deskKind: 'therapist' | 'staff' = therapist ? 'therapist' : 'staff';
+  const deskId = therapist?.id ?? staff?.id ?? '';
+  const deskWho = therapist ? { therapistId: therapist.id } : { staffId: staff?.id };
+  const showClock = deskPerson && Boolean(deskId) && hrOn && canManageHr && !isOwnStaffRow;
+  const showPin = deskPerson && Boolean(deskId) && hrOn && canAdmin && !isOwnStaffRow;
   const showAccess = Boolean(env && person) && canAdmin && (Boolean(member) || Boolean(therapist));
   // Only real waiting items belong in Needs attention; a missing optional field is shown in Profile, not as an alarm.
   const showAttention = pending.length > 0;
@@ -358,6 +366,7 @@ export function PersonView({
             )}
             {!email && !phone && <span className="text-sm text-[var(--muted)]">No email or phone on file</span>}
           </div>
+          {showClock && <ClockInOut clinic={clinic} who={deskWho} kind={deskKind} id={deskId} leavePerson={leavePerson} />}
           {isLastAdmin && <p className="text-xs text-[var(--muted)]">Last admin: can&apos;t be revoked or demoted.</p>}
         </div>
         <div className="flex items-center gap-2 self-start">
@@ -499,6 +508,7 @@ export function PersonView({
               }
             />
           )}
+          {showPin && <DeskPinCard clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>
 

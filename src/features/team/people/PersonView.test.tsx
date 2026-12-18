@@ -7,7 +7,7 @@ import type { ClinicStaff } from '@/domain/clinicStaff';
 import type { PeopleRow } from './peopleRows';
 
 const clinic = { id: 'c1', name: 'Clinic', bookingStartHour: 9, bookingEndHour: 17, closedWeekdays: [0], hrEnabled: true } as Clinic;
-let perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true };
+let perms: { canManageHr: boolean; canViewTeamPay: boolean; isAdmin: boolean; hrOn?: boolean } = { canManageHr: true, canViewTeamPay: true, isAdmin: true, hrOn: true };
 const leaveList = vi.fn();
 const leaveDecide = vi.fn();
 
@@ -51,6 +51,11 @@ vi.mock('./PersonCards', async () => {
   };
 });
 
+vi.mock('./DeskAttendance', () => ({
+  DeskPinCard: () => <p>DESK PIN CARD</p>,
+  ClockInOut: () => <p>CLOCK PILL</p>,
+}));
+
 import { PersonView, type PersonActions } from './PersonView';
 
 const therapist: Therapist = { id: 't1', clinicId: 'c1', name: 'Asha', active: true, registrationNo: 'L-22555', updatedAt: '' };
@@ -71,7 +76,7 @@ const view = (row: PeopleRow, canAdmin: boolean) =>
 const pendingLeave = { id: 'r1', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2099-01-02', endDate: '2099-01-03', days: 2, dayList: [], reason: 'Family', status: 'pending', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '2026-12-01' };
 
 beforeEach(() => {
-  perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true };
+  perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true, hrOn: true };
   leaveList.mockReset().mockResolvedValue([]);
   leaveDecide.mockReset().mockResolvedValue(undefined);
   Object.values(actions).forEach((f) => typeof f === 'function' && 'mockReset' in f && (f as ReturnType<typeof vi.fn>).mockReset());
@@ -227,5 +232,31 @@ describe('PersonView — support staff and login-only', () => {
     expect(screen.queryByRole('region', { name: 'This week' })).toBeNull();
     expect(screen.queryByText(/STAFF SHIFTS/)).toBeNull();
     expect(screen.queryByText('CALENDAR')).toBeNull();
+  });
+});
+
+describe('desk PIN and clock pills', () => {
+  const noLogin = rowOf({ kind: 'staff', id: 's1', name: 'Ramesh', person: null, staff: { ...staff }, section: 'staff' as PeopleRow['section'] });
+  it('shows both for an admin on a person without a login', () => {
+    view(noLogin, true);
+    expect(screen.getByText('DESK PIN CARD')).toBeInTheDocument();
+    expect(screen.getByText('CLOCK PILL')).toBeInTheDocument();
+  });
+  it('shows the clock pill but no PIN row to a manager', () => {
+    perms = { ...perms, isAdmin: false };
+    view(noLogin, false);
+    expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
+    expect(screen.getByText('CLOCK PILL')).toBeInTheDocument();
+  });
+  it('shows neither when HR is off', () => {
+    perms = { ...perms, canManageHr: false, hrOn: false };
+    view(noLogin, true);
+    expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
+    expect(screen.queryByText('CLOCK PILL')).not.toBeInTheDocument();
+  });
+  it('shows neither for someone with a login', () => {
+    view(rowOf({}), true);
+    expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
+    expect(screen.queryByText('CLOCK PILL')).not.toBeInTheDocument();
   });
 });
