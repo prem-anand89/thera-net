@@ -76,4 +76,28 @@ describe('AwaitingList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'See all 4 open enquiries' }));
     expect(f.onSeeAll).toHaveBeenCalled();
   });
+
+  describe('age cues', () => {
+    const now = new Date('2026-11-05T12:00:00Z').getTime();
+    const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    const renderAt = (requests: AppointmentRequest[]) =>
+      render(<AwaitingList requests={requests} today="2026-11-05" limit={5} now={now} therapistNameFor={() => null} onBook={vi.fn()} onMessage={vi.fn()} onClose={vi.fn()} onSeeAll={vi.fn()} />);
+
+    it('shows a plain chip when fresh, amber over 24 h and rust over 3 days, with a stripe on the overdue rows', () => {
+      renderAt([req('fresh', { createdAt: ago(2) }), req('late', { createdAt: ago(27) }), req('old', { createdAt: ago(24 * 4) })]);
+      expect(screen.getByText('2 h ago')).toHaveAttribute('data-age', 'normal');
+      expect(screen.getByText('27 h ago')).toHaveAttribute('data-age', 'amber');
+      expect(screen.getByText('4 days ago')).toHaveAttribute('data-age', 'rust');
+      const rows = screen.getAllByRole('listitem');
+      const rowOf = (name: string) => rows.find((r) => r.textContent?.includes(name))!;
+      expect(rowOf('fresh').className).not.toContain('inset');
+      expect(rowOf('late').className).toContain('var(--amber)');
+      expect(rowOf('old').className).toContain('var(--rust)');
+    });
+
+    it('says the preferred date passed on a request whose day has gone', () => {
+      renderAt([req('x', { createdAt: ago(1), preferredDate: '2026-11-03' })]);
+      expect(screen.getByText('Preferred date passed (3 Nov)')).toBeInTheDocument();
+    });
+  });
 });

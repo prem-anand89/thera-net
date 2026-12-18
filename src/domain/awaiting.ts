@@ -18,6 +18,27 @@ export function isPastDay(request: Pick<AppointmentRequest, 'preferredDate'>, to
 }
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+export type AgeClass = 'normal' | 'amber' | 'rust';
+
+/** How overdue an open request is by when it was received: over 24 h amber, over 3 days rust, else normal. */
+export function ageClass(createdAt: string, now: number = Date.now()): AgeClass {
+  const age = now - new Date(createdAt).getTime();
+  if (age > 3 * DAY_MS) return 'rust';
+  if (age > DAY_MS) return 'amber';
+  return 'normal';
+}
+
+/** "12 min ago", "27 h ago", "3 days ago". */
+export function ageLabel(createdAt: string, now: number = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / 60_000));
+  if (minutes < 60) return `${minutes || 1} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} days ago`;
+}
 
 /** How many open (pending) requests were received more than `hours` hours before `now`. */
 export function countOpenOverHours(requests: Pick<AppointmentRequest, 'status' | 'createdAt'>[], hours: number, now: number = Date.now()): number {

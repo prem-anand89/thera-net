@@ -1,7 +1,21 @@
 import { pillSmPrimary, pillSmAccent, pillSmNeutral } from '@/components/ui';
 import type { AppointmentRequest } from '@/domain/types';
-import { awaitingOrder, awaitingWants, isPastDay } from '@/domain/awaiting';
-import { OnlineTag, timeAgo } from './RequestsInbox';
+import { ageClass, ageLabel, awaitingOrder, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
+import { OnlineTag } from './RequestsInbox';
+
+/** The age chip: quiet text when fresh, amber over 24 h, rust over 3 days. */
+const AGE_CHIP: Record<AgeClass, string> = {
+  normal: 'text-xs text-[var(--muted)]',
+  amber: 'rounded-full bg-[var(--amber-light)] px-1.5 text-[11px] font-medium leading-4 text-[var(--amber-strong)]',
+  rust: 'rounded-full bg-[var(--rust-light)] px-1.5 text-[11px] font-medium leading-4 text-[var(--rust)]',
+};
+
+/** Left stripe on a row that has waited too long (an inset shadow, so the row does not shift). */
+const AGE_STRIPE: Record<AgeClass, string> = {
+  normal: '',
+  amber: 'shadow-[inset_4px_0_0_var(--amber)]',
+  rust: 'shadow-[inset_4px_0_0_var(--rust)]',
+};
 
 /**
  * Workspace → Enquiries (was Awaiting): everyone who asked for an appointment and has no time yet, public requests and
@@ -19,6 +33,7 @@ export function AwaitingList({
   onSeeAll,
   canMessage = () => true,
   bookedNoteFor,
+  now = Date.now(),
 }: {
   requests: AppointmentRequest[];
   /** ISO date of today, to tell entries whose day has passed. */
@@ -33,6 +48,8 @@ export function AwaitingList({
   canMessage?: (request: AppointmentRequest) => boolean;
   /** "Already booked for Fri, 6 Nov, 9:30 AM" when this person has an upcoming appointment. */
   bookedNoteFor?: (request: AppointmentRequest) => string | null;
+  /** Clock for the age cues (epoch ms); tests inject it. */
+  now?: number;
 }) {
   const ordered = awaitingOrder(requests, today);
   const shown = ordered.slice(0, limit);
@@ -41,13 +58,14 @@ export function AwaitingList({
       {shown.map((request) => {
         const therapist = therapistNameFor(request.preferredTherapistId);
         const past = isPastDay(request, today);
+        const age = ageClass(request.createdAt, now);
         return (
-          <li key={request.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5">
+          <li key={request.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 ${AGE_STRIPE[age]}`.trim()}>
             <span className="min-w-0 flex-1 basis-48">
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
                 <OnlineTag request={request} />
-                <span className="text-xs text-[var(--muted)]">{timeAgo(request.createdAt)}</span>
+                <span data-age={age} className={AGE_CHIP[age]}>{ageLabel(request.createdAt, now)}</span>
                 <a href={`tel:${request.phone}`} className="py-0.5 text-xs text-[var(--teal)] hover:underline">
                   {request.phone}
                 </a>

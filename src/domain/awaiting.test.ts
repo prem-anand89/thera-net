@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppointmentRequest } from './types';
-import { countOpenOverHours, awaitingDuplicateNotes, bookedNoteFor, awaitingMessage, awaitingOrder, awaitingWants, isPastDay, openingFor } from './awaiting';
+import { ageClass, ageLabel, countOpenOverHours, awaitingDuplicateNotes, bookedNoteFor, awaitingMessage, awaitingOrder, awaitingWants, isPastDay, openingFor } from './awaiting';
 import { matchingWaitlistEntries } from './waitlistMatch';
 
 const req = (id: string, over: Partial<AppointmentRequest> = {}): AppointmentRequest =>
@@ -115,5 +115,22 @@ describe('countOpenOverHours', () => {
       { status: 'declined' as const, createdAt: '2026-11-01T10:00:00Z' },
     ];
     expect(countOpenOverHours(list, 24, now)).toBe(1);
+  });
+});
+
+describe('age cues', () => {
+  const now = new Date('2026-11-05T12:00:00Z').getTime();
+  const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+  it('classifies by how long the request has waited', () => {
+    expect(ageClass(ago(23), now)).toBe('normal');
+    expect(ageClass(ago(24), now)).toBe('normal');
+    expect(ageClass(ago(25), now)).toBe('amber');
+    expect(ageClass(ago(72), now)).toBe('amber');
+    expect(ageClass(ago(73), now)).toBe('rust');
+  });
+  it('labels the age in minutes, hours or days', () => {
+    expect(ageLabel(ago(0.5), now)).toBe('30 min ago');
+    expect(ageLabel(ago(27), now)).toBe('27 h ago');
+    expect(ageLabel(ago(24 * 3), now)).toBe('3 days ago');
   });
 });
