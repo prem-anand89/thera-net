@@ -1,4 +1,3 @@
-import { askConfirm } from '@/lib/notify';
 import { BackLink } from '@/components/BackLink';
 import { edgeFunctionErrorMessage } from '@/lib/edgeFunctionError';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -19,7 +18,7 @@ import { getSupabase, publicTherapistPhotoUrl } from '@/lib/supabase';
 import { resizeImageToBlob } from '@/lib/resizeImage';
 import { type Therapist } from '@/domain/types';
 import { memberOnboardingStatus } from '@/domain/memberOnboarding';
-import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip, pillSmNeutral } from '@/components/ui';
+import { Field, inputCls, btnPrimary, ErrorNote, ConfirmDialog, filterChip } from '@/components/ui';
 import { describeSchedule } from './shiftUtils';
 import { countTherapistLinkedRecords } from './therapistLinks';
 import { ShiftSheet } from './ShiftSheet';
@@ -726,15 +725,6 @@ export function Therapists({
   const [leaveFor, setLeaveFor] = useState<PeopleRow | null>(null);
   const leavePeople = useLeavePeople(clinic, canManageHr);
   const pendingInvites = (members ?? []).filter((m) => m.status !== 'active');
-  async function resendAllInvites() {
-    const ok = await askConfirm({
-      title: `Resend ${pendingInvites.length} invite${pendingInvites.length === 1 ? '' : 's'}?`,
-      message: 'Each person who has not signed in yet gets a fresh invite email.',
-      confirmLabel: 'Resend',
-    });
-    if (!ok) return;
-    for (const m of pendingInvites) await resendInvite(m.userId);
-  }
 
   const sharedCount = rowsAll.filter((r) => r.section === 'shared' && r.tone !== 'off').length;
   const peopleCount = rowsAll.filter((r) => r.section !== 'shared' && r.tone !== 'off').length;
@@ -1019,7 +1009,10 @@ export function Therapists({
 
   return (
     <div className="space-y-3" data-testid="team-people">
-      <div className="relative flex flex-wrap items-center justify-end gap-2">
+      <div className="relative flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-[var(--muted)]" data-testid="team-summary">
+          {summaryParts.join(' · ')}
+        </p>
         {canAdmin ? (
           <>
             <button type="button" className={btnPrimary} aria-haspopup="menu" aria-expanded={addMenuOpen} onClick={() => setAddMenuOpen((o) => !o)}>
@@ -1071,17 +1064,6 @@ export function Therapists({
       {canAdmin && showLockedInvite(entitlements) && (
         <LockedInviteRow clinicName={clinic.name} tierLabel={PLAN_TIER_LABELS[entitlements.tier]} clinicId={clinic.id} />
       )}
-      <p className="mb-3 text-sm text-[var(--muted)]" data-testid="team-summary">
-        {summaryParts.join(' · ')}
-        {canAdmin && pendingInvites.length > 0 && (
-          <>
-            {' · '}
-            <button type="button" className={pillSmNeutral} onClick={() => void resendAllInvites()}>
-              Resend
-            </button>
-          </>
-        )}
-      </p>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {visibleFilters.map(({ key, label }) => (
