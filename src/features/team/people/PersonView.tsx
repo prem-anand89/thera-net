@@ -29,7 +29,7 @@ import type { PeopleRow } from './peopleRows';
 import { weekPreview } from './weekPreview';
 import { todayLine } from './todayLine';
 import { currentRole, treatsAfterSave } from './personSave';
-import { ClockInOut, ClockingInCard, DeskPinCard } from './DeskAttendance';
+import { ClockInOut, ClockingInCard, DeskPinCard, useDeskPinOnly } from './DeskAttendance';
 import { AccessCard, CalendarCard, Card, ProfileCard, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
 
 /** The things the page can do to a person; each is the same handler the People list used. */
@@ -294,7 +294,9 @@ export function PersonView({
   const clockOk = Boolean(deskId) && hrOn && !isOwnStaffRow && !isOwnLogin;
   const showClock = (deskPerson || loginPerson) && clockOk && canManageHr;
   const showClockingIn = loginPerson && clockOk && canAdmin;
-  const showPin = deskPerson && Boolean(deskId) && hrOn && canAdmin && !isOwnStaffRow;
+  // A login person set to "PIN at the desk only" also needs a desk PIN, so both cards share this one read.
+  const pinOnlyState = useDeskPinOnly(clinic, deskWho, deskKind, deskId, showClockingIn);
+  const showPin = (deskPerson || (loginPerson && pinOnlyState.pinOnly === true)) && Boolean(deskId) && hrOn && canAdmin && !isOwnStaffRow;
   const showAccess = Boolean(env && person) && canAdmin && (Boolean(member) || Boolean(therapist));
   // Only real waiting items belong in Needs attention; a missing optional field is shown in Profile, not as an alarm.
   const showAttention = pending.length > 0;
@@ -527,7 +529,7 @@ export function PersonView({
               }
             />
           )}
-          {showClockingIn && <ClockingInCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} />}
+          {showClockingIn && <ClockingInCard key={deskId} state={pinOnlyState} />}
           {showPin && <DeskPinCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>

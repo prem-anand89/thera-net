@@ -28,7 +28,7 @@ vi.mock('@/services/deskService', () => ({
   },
 }));
 
-import { ClockInOut, ClockingInCard, DeskPinCard } from './DeskAttendance';
+import { ClockInOut, ClockingInCard, DeskPinCard, useDeskPinOnly } from './DeskAttendance';
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata' } as Clinic;
 const base: DeskPerson = { kind: 'staff', id: 's1', name: 'Ramesh', roleKind: null, isFrontDesk: false, hasPin: false, pinSetAt: null, codeExpiresAt: null, shiftSchedule: null };
@@ -120,10 +120,20 @@ describe('ClockInOut', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
-  it('disables Clock in until the person\'s shift is known', async () => {
+  it('does not call the server when the schedule has not loaded, and says so', async () => {
     openSessions.mockResolvedValue([]);
     render(<ClockInOut clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" leavePerson={null} />);
-    expect(await screen.findByRole('button', { name: 'Clock in' })).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Clock in' }));
+    expect(await screen.findByText('Still loading their schedule. Try again in a moment.')).toBeInTheDocument();
+    expect(adminClock).not.toHaveBeenCalled();
+  });
+
+  it('clocks in with null/null when the person is found and has a day off', async () => {
+    openSessions.mockResolvedValue([]);
+    adminClock.mockResolvedValue(undefined);
+    render(<ClockInOut clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" leavePerson={{ ...leavePerson, workingOn: () => [] }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Clock in' }));
+    await waitFor(() => expect(adminClock).toHaveBeenCalledWith('c1', { staffId: 's1' }, 'in', { start: null, end: null }));
   });
 
   it('describes a desk session', async () => {
@@ -141,6 +151,8 @@ describe('ClockInOut for a person with a login', () => {
     ['login', null, 'In since 9:02 AM · own login'],
     ['desk_pin', null, 'In since 9:02 AM · PIN at the desk'],
     ['admin', 'Prem Anand', 'In since 9:02 AM · clocked in by Prem Anand'],
+    ['admin', null, 'In since 9:02 AM · clocked in by an admin'],
+    ['mystery', 'Prem Anand', 'In since 9:02 AM · clocked in'],
   ])('says how a %s session started', async (source, by, text) => {
     openSessions.mockResolvedValue([sess({ source, clockedByName: by })]);
     withLogin();
@@ -148,21 +160,75 @@ describe('ClockInOut for a person with a login', () => {
   });
 });
 
+function Harness({ withPin = true }: { withPin?: boolean }) {
+  const state = useDeskPinOnly(clinic, { staffId: 's1' }, 'staff', 's1');
+  return (
+    <>
+      <ClockingInCard state={state} />
+      {withPin && state.pinOnly === true && <DeskPinCard clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" name="Ramesh" />}
+    </>
+  );
+}
+
 describe('ClockingInCard', () => {
-  const card = () => render(<ClockingInCard clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" />);
+  const card = () => render(<Harness />);
 
   it('reads the current value from the person row', async () => {
     single.mockResolvedValue({ data: { desk_pin_only: true }, error: null });
+    people.mockResolvedValue([base]);
     card();
     await waitFor(() => expect(screen.getByRole('button', { name: 'PIN at the desk only' })).toHaveAttribute('aria-pressed', 'true'));
     expect(fromTable).toHaveBeenCalledWith('clinic_staff');
     expect(screen.getByRole('button', { name: 'Their own login' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByText(/They also need a desk PIN/)).toBeInTheDocument();
+    expect(screen.getByText('They need a desk PIN to clock in. Set one up below.')).toBeInTheDocument();
+  });
+
+  it('shows the Desk PIN card for a PIN-only login person', async () => {
+    single.mockResolvedValue({ data: { desk_pin_only: true }, error: null });
+    people.mockResolvedValue([base]);
+    card();
+    expect(await screen.findByRole('button', { name: 'Set up PIN' })).toBeInTheDocument();
+  });
+
+  it('shows no Desk PIN card for a person who is not PIN-only', async () => {
+    single.mockResolvedValue({ data: { desk_pin_only: false }, error: null });
+    card();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Their own login' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.queryByRole('button', { name: 'Set up PIN' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/They need a desk PIN/)).not.toBeInTheDocument();
+  });
+
+  it('is absent when the hook is not enabled (a person without a login): no read is made', async () => {
+    function Off() {
+      const state = useDeskPinOnly(clinic, { staffId: 's1' }, 'staff', 's1', false);
+      return <p>{state.pinOnly === null ? 'idle' : 'read'}</p>;
+    }
+    render(<Off />);
+    expect(await screen.findByText('idle')).toBeInTheDocument();
+    expect(fromTable).not.toHaveBeenCalled();
+  });
+
+  it('reads the therapists table for a therapist', async () => {
+    single.mockResolvedValue({ data: { desk_pin_only: false }, error: null });
+    function T() {
+      return <ClockingInCard state={useDeskPinOnly(clinic, { therapistId: 't1' }, 'therapist', 't1')} />;
+    }
+    render(<T />);
+    await waitFor(() => expect(fromTable).toHaveBeenCalledWith('therapists'));
+  });
+
+  it('keeps the buttons disabled and shows an error when the read fails', async () => {
+    single.mockResolvedValue({ data: null, error: new Error('Could not load.') });
+    card();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Their own login' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'PIN at the desk only' })).toBeDisabled();
   });
 
   it('toggles and saves', async () => {
     single.mockResolvedValue({ data: { desk_pin_only: false }, error: null });
     setDeskPinOnly.mockResolvedValue(undefined);
+    people.mockResolvedValue([base]);
     card();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Their own login' })).toHaveAttribute('aria-pressed', 'true'));
     fireEvent.click(screen.getByRole('button', { name: 'PIN at the desk only' }));

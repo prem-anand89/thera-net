@@ -13,9 +13,11 @@ const svc = {
 
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic', country: 'IN', timezone: 'Asia/Kolkata', phone: null }) }));
 vi.mock('@/app/DeskPresence', () => ({ useDeskPresence: () => presence }));
-vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => [] }));
+let liveData: unknown = [];
+let therapistList: unknown = [];
+vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => liveData }));
 vi.mock('@/services', () => ({ repos: { shiftTemplates: { list: vi.fn() }, clinicClosedDates: { listByClinic: vi.fn() } } }));
-vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => [] }));
+vi.mock('@/features/leave/useLeavePeople', () => ({ useLeavePeople: () => therapistList }));
 vi.mock('@/services/deskService', () => {
   class DeskError extends Error {}
   return { DeskError, deskService: { people: (...a: unknown[]) => svc.people(...a), signIn: (...a: unknown[]) => svc.signIn(...a), clockOut: (...a: unknown[]) => svc.clockOut(...a), setPin: (...a: unknown[]) => svc.setPin(...a) } };
@@ -31,6 +33,8 @@ beforeEach(() => {
   Object.values(svc).forEach((f) => f.mockReset());
   presence.openSessions = [];
   presence.refresh.mockClear();
+  liveData = [];
+  therapistList = [];
   svc.people.mockResolvedValue([person({ id: 's2', name: 'Zed', isFrontDesk: false }), person({}), person({ id: 't1', kind: 'therapist', name: 'Dr Arjun', isFrontDesk: false })]);
 });
 afterEach(cleanup);
@@ -55,6 +59,59 @@ describe('PinSheet', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(svc.signIn).toHaveBeenCalledWith('c1', { staffId: 's1' }, '1234', expect.any(Object));
     expect(presence.refresh).toHaveBeenCalled();
+  });
+
+  describe('never guesses a day off', () => {
+    const open = async (name: string) => {
+      render(<PinSheet open frontDeskOnly={false} onClose={() => {}} />);
+      fireEvent.click(await screen.findByText(name));
+    };
+    const therapistRow = { key: 't:t1', label: 'Dr Arjun', therapistId: 't1', userId: null, workingOn: () => [{ start: 540, end: 960 }], closedOn: () => false };
+
+    it('staff whose schedule data has not loaded: no server call, says so', async () => {
+      liveData = undefined;
+      svc.signIn.mockResolvedValue('ses1');
+      await open('Anita Rao');
+      tap('1234');
+      expect(await screen.findByText('Still loading their schedule. Try again in a moment.')).toBeTruthy();
+      expect(svc.signIn).not.toHaveBeenCalled();
+    });
+
+    it('therapist who is not in the loaded people: no server call, says so', async () => {
+      therapistList = [];
+      await open('Dr Arjun');
+      tap('1234');
+      expect(await screen.findByText('Still loading their schedule. Try again in a moment.')).toBeTruthy();
+      expect(svc.signIn).not.toHaveBeenCalled();
+    });
+
+    it('therapist found on a day off: signs in with null/null', async () => {
+      therapistList = [{ ...therapistRow, workingOn: () => [] }];
+      svc.signIn.mockResolvedValue('ses1');
+      await open('Dr Arjun');
+      tap('1234');
+      await waitFor(() => expect(svc.signIn).toHaveBeenCalled());
+      expect(svc.signIn).toHaveBeenCalledWith('c1', { therapistId: 't1' }, '1234', { start: null, end: null });
+    });
+
+    it('staff found on a working day: signs in with the real shift', async () => {
+      svc.signIn.mockResolvedValue('ses1');
+      await open('Anita Rao');
+      tap('1234');
+      await waitFor(() => expect(svc.signIn).toHaveBeenCalled());
+      expect(svc.signIn.mock.calls[0][3].start).toBeTruthy();
+    });
+
+    it('therapist found on a working day: signs in with the real shift', async () => {
+      therapistList = [therapistRow];
+      svc.signIn.mockResolvedValue('ses1');
+      await open('Dr Arjun');
+      tap('1234');
+      await waitFor(() => expect(svc.signIn).toHaveBeenCalled());
+      const shift = svc.signIn.mock.calls[0][3];
+      expect(shift.start).toBeTruthy();
+      expect(shift.end).toBeTruthy();
+    });
   });
 
   it('clocks out someone who is clocked in', async () => {

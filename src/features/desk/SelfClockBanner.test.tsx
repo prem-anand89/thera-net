@@ -156,6 +156,33 @@ describe('off day too long', () => {
   });
 });
 
+describe('PIN-only person who is clocked in', () => {
+  it('is asked when the shift has ended and can clock out', () => {
+    at('2026-12-18T12:05:00.000Z');
+    sa.deskPinOnly = true;
+    sa.open = sess();
+    render(<SelfClockBanner />);
+    expect(screen.getByText(/Your shift ended at 5:00 PM/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
+    expect(sa.clockOut).toHaveBeenCalledWith('scheduled_end');
+  });
+
+  it('is asked after 9 hours on an off day', () => {
+    at('2026-12-18T12:40:00.000Z');
+    sa.deskPinOnly = true;
+    sa.open = sess({ scheduledEndAt: null, offDay: true });
+    render(<SelfClockBanner />);
+    expect(screen.getByText(/9 hours/)).toBeTruthy();
+  });
+
+  it('is never offered Clock in, even near the shift start', () => {
+    at('2026-12-18T03:35:00.000Z');
+    sa.deskPinOnly = true;
+    render(<SelfClockBanner />);
+    expect(screen.queryByRole('button', { name: 'Clock in' })).toBeNull();
+  });
+});
+
 describe('not shown', () => {
   it('when not eligible or desk-PIN only', () => {
     at('2026-12-18T12:05:00.000Z');
@@ -166,6 +193,7 @@ describe('not shown', () => {
     unmount();
     sa.eligible = true;
     sa.deskPinOnly = true;
+    sa.open = null;
     render(<SelfClockBanner />);
     expect(screen.queryByText(/Still working/)).toBeNull();
   });

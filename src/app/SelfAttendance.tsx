@@ -86,6 +86,15 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
     }
   }, [active, clinic.id]);
 
+  // A different clinic: drop the last clinic's state so nothing of it shows while the new status loads.
+  useEffect(() => {
+    setStatus(null);
+    setError(null);
+    setBusy(false);
+    setLoading(false);
+    inFlightRef.current = false;
+  }, [clinic.id]);
+
   useEffect(() => {
     aliveRef.current = true;
     reqRef.current++;

@@ -51,12 +51,14 @@ vi.mock('./PersonCards', async () => {
   };
 });
 
+let pinOnlyMock: boolean | null = false;
 const openSessions = vi.fn();
 vi.mock('@/services/deskService', () => ({ deskService: { openSessions: (...a: unknown[]) => openSessions(...a) } }));
 vi.mock('./DeskAttendance', () => ({
   DeskPinCard: () => <p>DESK PIN CARD</p>,
   ClockInOut: ({ hasLogin }: { hasLogin?: boolean }) => <p>CLOCK PILL login={String(Boolean(hasLogin))}</p>,
   ClockingInCard: () => <p>CLOCKING IN CARD</p>,
+  useDeskPinOnly: () => ({ pinOnly: pinOnlyMock, error: null, busy: false, choose: async () => {} }),
 }));
 
 import { PersonView, type PersonActions } from './PersonView';
@@ -264,6 +266,12 @@ describe('desk PIN and clock pills', () => {
     expect(screen.queryByText('DESK PIN CARD')).not.toBeInTheDocument();
     expect(screen.getByText('CLOCK PILL login=true')).toBeInTheDocument();
     expect(screen.getByText('CLOCKING IN CARD')).toBeInTheDocument();
+  });
+  it('shows the PIN card for a login person set to PIN at the desk only', () => {
+    pinOnlyMock = true;
+    view(rowOf({}), true);
+    expect(screen.getByText('DESK PIN CARD')).toBeInTheDocument();
+    pinOnlyMock = false;
   });
   it('shows the pill but not the Clocking in card to a manager, and neither without Manage HR', () => {
     perms = { ...perms, isAdmin: false };

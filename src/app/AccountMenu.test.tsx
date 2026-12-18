@@ -290,6 +290,16 @@ describe('Clock status line', () => {
     expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
   });
 
+  it('shows the in-state line and a Clock out pill for a PIN-only person who is clocked in', () => {
+    selfClock = { eligible: true, deskPinOnly: true, open: { sessionId: 's', startedAt: '2026-12-18T03:32:00Z', offDay: false }, error: 'Offline' };
+    openMenu('therapist');
+    expect(screen.getByText('In since 9:02 AM')).toBeInTheDocument();
+    expect(screen.queryByText('Clock in with your PIN at the desk')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
+    expect(clockOut).toHaveBeenCalled();
+    expect(screen.getByText('Offline')).toBeInTheDocument();
+  });
+
   it('dot is grey when not in and teal when in', () => {
     selfClock = { eligible: true };
     openMenu('therapist');

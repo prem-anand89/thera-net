@@ -144,9 +144,11 @@ export function AccountMenu({
   const showLeave = Boolean((myTherapist || hasStaffRecord) && hrOn);
   const showDeskLeave = Boolean(isSharedDesk && hrOn);
   let clockText = 'Not in yet';
-  if (selfClock.deskPinOnly) clockText = 'Clock in with your PIN at the desk';
-  else if (selfClock.open) clockText = `In since ${formatClinicTime(selfClock.open.startedAt, clinicTimezone(clinic))}`;
+  if (selfClock.open) clockText = `In since ${formatClinicTime(selfClock.open.startedAt, clinicTimezone(clinic))}`;
+  else if (selfClock.deskPinOnly) clockText = 'Clock in with your PIN at the desk';
   else if (selfClock.dayOff) clockText = 'Day off';
+  // A PIN-only person gets a pill only while clocked in (an admin or the desk clocked them in): clocking out is always their own.
+  const showClockPill = !selfClock.deskPinOnly || Boolean(selfClock.open);
 
   function closeMenu() {
     setOpen(false);
@@ -223,7 +225,7 @@ export function AccountMenu({
                     className={`h-2.5 w-2.5 shrink-0 rounded-full ${selfClock.open ? 'bg-[var(--teal)]' : 'bg-[var(--muted)]'}`}
                   />
                   <span className="min-w-0 flex-1 text-sm text-[var(--ink)]">{clockText}</span>
-                  {!selfClock.deskPinOnly && (
+                  {showClockPill && (
                     <button
                       type="button"
                       className={selfClock.open ? pillSmNeutral : pillSmPrimary}
@@ -239,7 +241,7 @@ export function AccountMenu({
                     Day off: counts toward comp off once an admin approves.
                   </p>
                 )}
-                {selfClock.error && !selfClock.deskPinOnly && <p className="mt-1 pl-[18px] text-xs text-[var(--rust)]">{selfClock.error}</p>}
+                {selfClock.error && showClockPill && <p className="mt-1 pl-[18px] text-xs text-[var(--rust)]">{selfClock.error}</p>}
               </div>
             )}
 

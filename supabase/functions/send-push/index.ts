@@ -233,8 +233,8 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     }
     if (!name || !userId) return NOTHING;
     const firstName = name.replace(/^dr\.?\s+/i, '').split(/\s+/)[0] || name;
-    // sameDay: it is about right now, so it is not held back by quiet hours.
-    return { userIds: [userId], sameDay: true, build: () => buildClockOutReminderPayload({ firstName, sessionId: a.id as string }) };
+    // Not sameDay: skipped during quiet hours like other pushes (the cron still closes the session).
+    return { userIds: [userId], sameDay: false, build: () => buildClockOutReminderPayload({ firstName, sessionId: a.id as string }) };
   }
 
   if (req.kind === 'desk_pin_locked') {

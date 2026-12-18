@@ -12,12 +12,13 @@ const OFF_DAY_ASK_MS = 9 * 60 * 60_000;
 
 /** The strip under the header for people with their own login: clock in near shift start, and the forgotten clock-out question. */
 export function SelfClockBanner() {
-  const { eligible, deskPinOnly } = useSelfAttendance();
-  if (!eligible || deskPinOnly) return null;
-  return <SelfClockBannerInner />;
+  const { eligible, deskPinOnly, open: openSession } = useSelfAttendance();
+  if (!eligible || (deskPinOnly && !openSession)) return null;
+  // A PIN-only person is never asked to clock in here, but still gets the shift-ended and off-day questions while clocked in.
+  return <SelfClockBannerInner allowClockIn={!deskPinOnly} />;
 }
 
-function SelfClockBannerInner() {
+function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
   const clinic = useClinic();
   const { open, lastToday, shiftToday, dayOff, busy, error, clockIn, clockOut, stillHere } = useSelfAttendance();
   const zone = clinicTimezone(clinic);
@@ -34,7 +35,7 @@ function SelfClockBannerInner() {
   let kind: 'in' | 'ended' | 'offday' | null = null;
 
   if (!open) {
-    if (!lastToday && !dayOff && shiftToday) {
+    if (allowClockIn && !lastToday && !dayOff && shiftToday) {
       const start = new Date(shiftToday.start).getTime();
       const end = new Date(shiftToday.end).getTime();
       if (t >= start - CLOCK_IN_LEAD_MS && t < end) {

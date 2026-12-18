@@ -20,6 +20,8 @@ type Step = 'pick' | 'pin' | 'code' | 'newPin' | 'confirmPin';
 const PIN_LENGTH = 4;
 const CODE_LENGTH = 6;
 
+const STILL_LOADING = 'Still loading their schedule. Try again in a moment.';
+
 const whoOf = (p: DeskPerson): DeskWho => (p.kind === 'therapist' ? { therapistId: p.id } : { staffId: p.id });
 
 /** The desk's PIN sheet: pick a name, enter the PIN (clocks in or out), or set up a first PIN with the 6-digit code. */
@@ -84,6 +86,13 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
 
   /** Today's shift for the person, from the same hours the leave screens use (staff shifts, or a therapist's own hours). */
   function shiftFor(p: DeskPerson): DeskShift {
+    const lp = leavePersonFor(p);
+    // Not loaded yet (or no row): never guess a day off, or the session would be recorded as one.
+    if (!lp) throw new DeskError(STILL_LOADING);
+    return shiftTimesToday(lp, clinic, new Date());
+  }
+
+  function leavePersonFor(p: DeskPerson): LeavePerson | undefined {
     let lp: LeavePerson | undefined;
     if (p.kind === 'therapist') {
       lp = therapistPeople?.find((x) => x.therapistId === p.id);
@@ -98,7 +107,7 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
         closedOn: (date) => closedForPerson(clinic, ['clinic'], date, closedDates),
       };
     }
-    return lp ? shiftTimesToday(lp, clinic, new Date()) : { start: null, end: null };
+    return lp;
   }
 
   const openFor = (p: DeskPerson) => openSessions.find((o) => o.kind === p.kind && o.personId === p.id);

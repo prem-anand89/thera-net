@@ -10,6 +10,8 @@ import type { LeavePerson } from '@/features/leave/useLeavePeople';
 import { ConfirmDialog, ErrorNote, pillSmAccent, pillSmDanger, pillSmNeutral } from '@/components/ui';
 import { Card, Fact } from './PersonCards';
 
+const STILL_LOADING = 'Still loading their schedule. Try again in a moment.';
+
 const dayMonth = (iso: string, zone: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: zone });
 const clock = (iso: string, zone: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
 
@@ -23,7 +25,7 @@ export function pinFact(p: DeskPerson | null, zone: string, now: Date = new Date
   return 'Not set';
 }
 
-/** Desk PIN for a person without a login: set up (shows the one-time code), remove. Admins only (the caller decides). */
+/** Desk PIN for a person without a login, or a login person set to PIN at the desk only: set up (shows the one-time code), remove. Admins only (the caller decides). */
 export function DeskPinCard({ clinic, who, kind, id, name }: { clinic: Clinic; who: DeskWho; kind: 'therapist' | 'staff'; id: string; name: string }) {
   const zone = clinicTimezone(clinic);
   const [person, setPerson] = useState<DeskPerson | null>(null);
@@ -114,7 +116,7 @@ export function DeskPinCard({ clinic, who, kind, id, name }: { clinic: Clinic; w
   );
 }
 
-/** "In since 9:40 AM · clocked in by Prem Anand" and the Clock in / Clock out pill, for a person without a login. */
+/** "In since 9:40 AM · how it started" and the Clock in / Clock out pill, for anyone on the team (with or without a login). */
 export function ClockInOut({
   clinic,
   who,
@@ -152,11 +154,13 @@ export function ClockInOut({
     setBusy(true);
     setError(null);
     try {
-      const shift = session ? { start: null, end: null } : leavePerson ? shiftTimesToday(leavePerson, clinic, new Date()) : { start: null, end: null };
+      // Clocking in needs today's shift: never guess a day off when the schedule has not loaded, or the session is recorded as one.
+      if (!session && !leavePerson) throw new Error(STILL_LOADING);
+      const shift = !session && leavePerson ? shiftTimesToday(leavePerson, clinic, new Date()) : { start: null, end: null };
       await deskService.adminClock(clinic.id, who, session ? 'out' : 'in', shift);
       await load();
     } catch (e) {
-      setError(toFriendlyMessage(e));
+      setError(e instanceof Error && e.message === STILL_LOADING ? STILL_LOADING : toFriendlyMessage(e));
       await load();
     } finally {
       setBusy(false);
@@ -164,23 +168,23 @@ export function ClockInOut({
   }
 
   if (session === undefined && !error) return null;
-  const how = session
-    ? hasLogin
-      ? session.source === 'login'
-        ? 'own login'
-        : session.source === 'desk_pin'
-          ? 'PIN at the desk'
-          : `clocked in by ${session.clockedByName ?? 'an admin'}`
-      : session.clockedByName
-        ? `clocked in by ${session.clockedByName}`
-        : 'PIN at the desk'
-    : '';
+  let how = '';
+  if (session) {
+    if (hasLogin) {
+      if (session.source === 'login') how = 'own login';
+      else if (session.source === 'desk_pin') how = 'PIN at the desk';
+      else if (session.source === 'admin') how = `clocked in by ${session.clockedByName ?? 'an admin'}`;
+      else how = 'clocked in';
+    } else {
+      how = session.clockedByName ? `clocked in by ${session.clockedByName}` : 'PIN at the desk';
+    }
+  }
   const line = session ? `In since ${clock(session.startedAt, zone)} · ${how}` : 'Not in yet';
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm text-[var(--ink)]">{line}</span>
-        <button type="button" className={pillSmAccent} disabled={busy || session === undefined || (!session && !leavePerson)} onClick={() => void toggle()}>
+        <button type="button" className={pillSmAccent} disabled={busy || session === undefined} onClick={() => void toggle()}>
           {session ? 'Clock out' : 'Clock in'}
         </button>
       </div>
@@ -189,13 +193,26 @@ export function ClockInOut({
   );
 }
 
-/** Admin choice for a person with their own login: clock in from their menu, or only with the PIN at the shared desk. */
-export function ClockingInCard({ clinic, who, kind, id }: { clinic: Clinic; who: DeskWho; kind: 'therapist' | 'staff'; id: string }) {
+/** What an admin chose for a person with a login: clock in from their menu (false) or only with the PIN at the desk (true). */
+export interface DeskPinOnlyState {
+  /** null while it is loading (or the read failed). */
+  pinOnly: boolean | null;
+  error: string | null;
+  busy: boolean;
+  choose: (next: boolean) => Promise<void>;
+}
+
+/** Reads `desk_pin_only` for the person (only when `enabled`) and saves a change. Shared by the Clocking in and Desk PIN cards. */
+export function useDeskPinOnly(clinic: Clinic, who: DeskWho, kind: 'therapist' | 'staff', id: string, enabled = true): DeskPinOnlyState {
   const [pinOnly, setPinOnly] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    // A different person (or a person not shown): forget the last one's value.
+    setPinOnly(null);
+    setError(null);
+    if (!enabled) return;
     let live = true;
     void (async () => {
       try {
@@ -211,7 +228,7 @@ export function ClockingInCard({ clinic, who, kind, id }: { clinic: Clinic; who:
     return () => {
       live = false;
     };
-  }, [kind, id]);
+  }, [kind, id, enabled]);
 
   async function choose(next: boolean) {
     if (busy || pinOnly === null || next === pinOnly) return;
@@ -228,7 +245,12 @@ export function ClockingInCard({ clinic, who, kind, id }: { clinic: Clinic; who:
       setBusy(false);
     }
   }
+  return { pinOnly, error, busy, choose };
+}
 
+/** Admin choice for a person with their own login: clock in from their menu, or only with the PIN at the shared desk. */
+export function ClockingInCard({ state }: { state: DeskPinOnlyState }) {
+  const { pinOnly, error, busy, choose } = state;
   return (
     <Card title="Clocking in">
       <ErrorNote message={error} />
@@ -243,11 +265,7 @@ export function ClockingInCard({ clinic, who, kind, id }: { clinic: Clinic; who:
       <p className="mt-2 text-xs text-[var(--muted)]">
         Their own login lets them clock in from their menu. PIN at the desk only hides that and asks them to use the shared desk.
       </p>
-      {pinOnly && (
-        <p className="mt-1 text-xs text-[var(--muted)]">
-          They also need a desk PIN, which an admin can only set for people without a login. Remove their login first, or leave this on "Their own login".
-        </p>
-      )}
+      {pinOnly && <p className="mt-1 text-xs text-[var(--muted)]">They need a desk PIN to clock in. Set one up below.</p>}
     </Card>
   );
 }

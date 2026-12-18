@@ -92,10 +92,11 @@ export function pushCategoriesFor(role: string, hasTherapistProfile: boolean): P
   if (role === 'admin' || hasTherapistProfile) out.push('payslip');
   // Leave requests go to admins and managers; the outcome goes to the person it belongs to (a linked therapist).
   if (role === 'admin' || role === 'manager' || hasTherapistProfile) out.push('leave');
-  // The clock-out reminder goes to the person who is still clocked in (a linked therapist).
-  if (hasTherapistProfile) out.push('attendance');
   // Anyone who receives an alert naming a patient can choose to keep the name off their lock screen.
-  if (out.length) out.push('hide_patient_names');
+  const namesPatients = out.length > 0;
+  // The clock-out reminder goes to whoever is still clocked in, so every login has the switch (it names no patient).
+  out.push('attendance');
+  if (namesPatients) out.push('hide_patient_names');
   return out;
 }
 

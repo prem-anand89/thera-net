@@ -188,6 +188,19 @@ describe('SelfAttendanceProvider', () => {
     expect(screen.getByText(/Still loading your schedule\. Try again in a moment\./)).toBeTruthy();
   });
 
+  it('drops the previous clinic\'s state when the clinic changes', async () => {
+    status.mockResolvedValueOnce(st('open1'));
+    const { rerender } = render(ui());
+    await act(async () => {});
+    expect(screen.getByText('eligible:open1')).toBeTruthy();
+    status.mockReturnValue(new Promise(() => {}));
+    clinic.id = 'c2';
+    rerender(ui());
+    await act(async () => {});
+    expect(screen.getByText('not')).toBeTruthy();
+    clinic.id = 'c1';
+  });
+
   it('sends nothing for a person who is not eligible', async () => {
     status.mockResolvedValue({ ...st(null), eligible: false });
     render(ui());
