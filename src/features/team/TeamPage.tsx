@@ -8,7 +8,8 @@ import { ShiftAssignmentsSection } from '@/features/settings/ShiftAssignmentsSec
 import { ShiftTemplatesSection } from '@/features/settings/ShiftTemplatesSection';
 import { Therapists } from '@/features/settings/TeamSection';
 import type { PeopleFilter } from '@/features/team/people/peopleRows';
-import { TEAM_TAB_LABELS, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
+import { AttendanceTab } from './attendance/AttendanceTab';
+import { TEAM_TAB_LABELS, clinicOpenNow, resolveTeamTab, teamTabsFor, type TeamTab } from './teamTabs';
 import { useTeamHours } from './useTeamHours';
 
 /**
@@ -43,7 +44,7 @@ export function TeamPage({
   if (!isAdmin && !canManageHr) return <Navigate to="/workspace" replace />;
 
   const tabs = teamTabsFor({ hr: canManageHr, hours: showHours });
-  const active = resolveTeamTab(tab, tabs, pending > 0);
+  const active = resolveTeamTab(tab, tabs, pending > 0, clinicOpenNow(clinic));
   const badge = (t: TeamTab) => (t === 'leave' ? pending : t === 'hours' ? pendingShifts : undefined);
   return (
     <div className="space-y-4">
@@ -89,7 +90,8 @@ export function TeamPage({
           })}
         </div>
       )}
-            {active === 'leave' && <TeamLeavePage />}
+      {active === 'attendance' && <AttendanceTab onOpenStaff={() => onTabChange('people')} />}
+      {active === 'leave' && <TeamLeavePage />}
       {active === 'people' && <Therapists canAdmin={isAdmin} canManageHr={canManageHr} filter={filter} onFilterChange={onFilterChange} />}
       {active === 'hours' && (
         <>

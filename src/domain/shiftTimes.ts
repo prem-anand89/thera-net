@@ -42,3 +42,14 @@ export function shiftTimesToday(person: LeavePerson, clinic: Clinic, now: Date):
   const last = Math.max(...intervals.map((i) => i.end));
   return { start: zonedInstant(today, first, zone).toISOString(), end: zonedInstant(today, last, zone).toISOString() };
 }
+
+/** The same as {@link shiftTimesToday} for any date (YYYY-MM-DD), read in the clinic's zone. */
+export function shiftTimesForDate(person: LeavePerson, clinic: Clinic, date: string): { start: string | null; end: string | null } {
+  if (person.closedOn(date)) return { start: null, end: null };
+  const intervals = person.workingOn(date);
+  if (intervals.length === 0) return { start: null, end: null };
+  const zone = clinicTimezone(clinic);
+  const first = Math.min(...intervals.map((i) => i.start));
+  const last = Math.max(...intervals.map((i) => i.end));
+  return { start: zonedInstant(date, first, zone).toISOString(), end: zonedInstant(date, last, zone).toISOString() };
+}

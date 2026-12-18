@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTeamTab, teamTabsFor } from './teamTabs';
+import type { Clinic } from '@/domain/types';
+import { clinicOpenNow, resolveTeamTab, teamTabsFor } from './teamTabs';
 
 describe('teamTabsFor', () => {
-  it('is Leave, Shifts, Staff when HR is on and the clinic has shifts', () => {
-    expect(teamTabsFor({ hr: true, hours: true })).toEqual(['leave', 'hours', 'people']);
+  it('is Attendance, Leave, Shifts, Staff when HR is on and the clinic has shifts', () => {
+    expect(teamTabsFor({ hr: true, hours: true })).toEqual(['attendance', 'leave', 'hours', 'people']);
   });
   it('is Shifts and Staff without HR, Staff alone for a one-therapist clinic', () => {
     expect(teamTabsFor({ hr: false, hours: true })).toEqual(['hours', 'people']);
@@ -31,5 +32,31 @@ describe('resolveTeamTab', () => {
   });
   it('a clinic without HR opening ?tab=leave lands on Staff', () => {
     expect(resolveTeamTab('leave', noHr)).toBe('people');
+  });
+});
+
+describe('resolveTeamTab default by clinic hours', () => {
+  const hr = teamTabsFor({ hr: true, hours: true });
+  const noHr = teamTabsFor({ hr: false, hours: true });
+  it('a link with no tab opens Attendance while the clinic is open, Leave first when requests wait', () => {
+    expect(resolveTeamTab(undefined, hr, false, true)).toBe('attendance');
+    expect(resolveTeamTab(undefined, hr, true, true)).toBe('leave');
+    expect(resolveTeamTab(undefined, hr, false, false)).toBe('people');
+    expect(resolveTeamTab(undefined, noHr, false, true)).toBe('people');
+  });
+  it('an asked tab wins and an unknown one is Staff, open or not', () => {
+    expect(resolveTeamTab('attendance', hr, false, false)).toBe('attendance');
+    expect(resolveTeamTab('hours', hr, false, true)).toBe('hours');
+    expect(resolveTeamTab('nope', hr, false, true)).toBe('people');
+    expect(resolveTeamTab('attendance', noHr)).toBe('people');
+  });
+});
+
+describe('clinicOpenNow', () => {
+  const clinic = { timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 } as Clinic;
+  it('reads the hour on the clinic clock, not the device clock', () => {
+    expect(clinicOpenNow(clinic, new Date('2026-12-21T04:30:00Z'))).toBe(true); // 10:00 IST
+    expect(clinicOpenNow(clinic, new Date('2026-12-21T03:00:00Z'))).toBe(false); // 8:30 IST
+    expect(clinicOpenNow(clinic, new Date('2026-12-21T11:30:00Z'))).toBe(false); // 17:00 IST
   });
 });
