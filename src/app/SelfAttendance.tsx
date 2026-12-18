@@ -100,7 +100,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
 
   const act = useCallback(
     async (run: () => Promise<void>) => {
-      if (!active || inFlightRef.current) return;
+      if (!active || !status?.eligible || inFlightRef.current) return;
       inFlightRef.current = true;
       setBusy(true);
       setError(null);
@@ -114,14 +114,16 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
       }
       await refresh();
     },
-    [active, refresh]
+    [active, status?.eligible, refresh]
   );
 
   const clockIn = useCallback(
     () =>
       act(async () => {
         const me = userId ? peopleRef.current?.find((p) => p.userId === userId) : undefined;
-        const shift = me ? shiftTimesToday(me, clinic, new Date()) : { start: null, end: null };
+        // Not loaded yet (or no row for this login): never guess a day off, or the session would be recorded as one.
+        if (!me) throw new DeskError('Still loading your schedule. Try again in a moment.');
+        const shift = shiftTimesToday(me, clinic, new Date());
         await selfClockService.clockIn(clinic.id, shift);
       }),
     [act, userId, clinic]

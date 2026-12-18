@@ -13,7 +13,8 @@ const me = {
   workingOn: () => (off ? [] : [{ start: 9 * 60, end: 17 * 60 }]),
   closedOn: () => false,
 };
-const leavePeople = vi.fn((..._a: unknown[]) => [me]);
+let peopleList: unknown[] | undefined = [me];
+const leavePeople = vi.fn((..._a: unknown[]) => peopleList);
 vi.mock('./usePermissions', () => ({ usePermissions: () => perms }));
 vi.mock('./clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('./useSession', () => ({ useSession: () => ({ session }) }));
@@ -56,13 +57,17 @@ beforeEach(() => {
   perms.hrOn = true;
   session = { user: { id: 'u1' } };
   off = false;
+  peopleList = [me];
   status.mockReset().mockResolvedValue(st(null));
   clockIn.mockReset().mockResolvedValue('s1');
   clockOut.mockReset().mockResolvedValue(undefined);
   stillHere.mockReset().mockResolvedValue(undefined);
   leavePeople.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('SelfAttendanceProvider', () => {
   it('fetches and exposes the status', async () => {
@@ -96,6 +101,8 @@ describe('SelfAttendanceProvider', () => {
   });
 
   it('clocks in with the computed shift, then refreshes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T05:00:00Z'));
     render(ui());
     await act(async () => {});
     status.mockClear();
@@ -104,10 +111,38 @@ describe('SelfAttendanceProvider', () => {
     });
     const shift = clockIn.mock.calls[0][1];
     expect(clockIn.mock.calls[0][0]).toBe('c1');
-    expect(shift.start).toMatch(/^\d{4}-\d\d-\d\dT/);
-    expect(shift.end).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(shift).toEqual({ start: '2026-12-18T03:30:00.000Z', end: '2026-12-18T11:30:00.000Z' });
     expect(leavePeople).toHaveBeenCalledWith(clinic, false, { includeOwnStaff: true });
     expect(status).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['people are still loading', undefined],
+    ['the person has no row', [{ ...me, userId: 'other' }]],
+  ])('does not call the server when %s', async (_n, list) => {
+    peopleList = list as unknown[] | undefined;
+    render(ui());
+    await act(async () => {});
+    await act(async () => {
+      await api.clockIn();
+    });
+    expect(clockIn).not.toHaveBeenCalled();
+    expect(screen.getByText(/Still loading your schedule\. Try again in a moment\./)).toBeTruthy();
+  });
+
+  it('sends nothing for a person who is not eligible', async () => {
+    status.mockResolvedValue({ ...st(null), eligible: false });
+    render(ui());
+    await act(async () => {});
+    await act(async () => {
+      await api.clockIn();
+      await api.clockOut();
+      await api.stillHere();
+    });
+    expect(clockIn).not.toHaveBeenCalled();
+    expect(clockOut).not.toHaveBeenCalled();
+    expect(stillHere).not.toHaveBeenCalled();
   });
 
   it('passes null/null on a day off', async () => {
