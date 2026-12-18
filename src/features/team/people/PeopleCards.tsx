@@ -90,7 +90,7 @@ function PersonCard({ row, filter, hoursFor, photoFor, onEditHours, onRecordLeav
                 {shared ? (
                   <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">Shared desk login</span>
                 ) : member ? (
-                  <RolePill role={member.role as Exclude<ClinicRole, 'unknown'>} />
+                  <span className="inline-flex"><RolePill role={member.role as Exclude<ClinicRole, 'unknown'>} /></span>
                 ) : (
                   <span className="inline-block rounded-full bg-[var(--paper)] px-2.5 py-0.5 text-caption font-semibold text-[var(--muted)]">{row.roleLabel}</span>
                 )}
