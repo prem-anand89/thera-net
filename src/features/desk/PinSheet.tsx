@@ -13,49 +13,14 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { repos } from '@/services';
 import { DeskError, deskService, type DeskPerson, type DeskShift, type DeskWho } from '@/services/deskService';
 import { firstName, formatClinicTime } from './deskTime';
+import { PinKeypad } from './PinKeypad';
 
 type Step = 'pick' | 'pin' | 'code' | 'newPin' | 'confirmPin';
 
 const PIN_LENGTH = 4;
 const CODE_LENGTH = 6;
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'] as const;
 
 const whoOf = (p: DeskPerson): DeskWho => (p.kind === 'therapist' ? { therapistId: p.id } : { staffId: p.id });
-
-function Keypad({ length, value, onChange, onComplete, disabled }: { length: number; value: string; onChange: (v: string) => void; onComplete: (v: string) => void; disabled: boolean }) {
-  function press(key: (typeof KEYS)[number]) {
-    if (disabled) return;
-    if (key === 'back') return onChange(value.slice(0, -1));
-    if (key === 'ok') return value.length === length ? onComplete(value) : undefined;
-    if (value.length >= length) return;
-    const next = value + key;
-    onChange(next);
-    if (next.length === length) onComplete(next);
-  }
-  return (
-    <div className="flex flex-col items-center gap-4">
-      <div className="flex gap-3" aria-label={`${value.length} of ${length} digits entered`}>
-        {Array.from({ length }, (_, i) => (
-          <span key={i} aria-hidden className={`h-3.5 w-3.5 rounded-full border border-[var(--teal)] ${i < value.length ? 'bg-[var(--teal)]' : 'bg-transparent'}`} />
-        ))}
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {KEYS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            disabled={disabled}
-            aria-label={k === 'back' ? 'Delete' : k === 'ok' ? 'Confirm' : k}
-            onClick={() => press(k)}
-            className="h-[52px] w-[52px] rounded-xl border border-[var(--border)] bg-[var(--surface)] text-lg font-semibold text-[var(--ink)] hover:bg-[var(--paper)] disabled:opacity-50"
-          >
-            {k === 'back' ? '⌫' : k === 'ok' ? '✓' : k}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** The desk's PIN sheet: pick a name, enter the PIN (clocks in or out), or set up a first PIN with the 6-digit code. */
 export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; frontDeskOnly: boolean; onClose: () => void }) {
@@ -280,10 +245,10 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
           {step === 'pin' && session && <p className="text-sm text-[var(--muted)]">{`Clocked in since ${formatClinicTime(session.startedAt, zone)}`}</p>}
           {step === 'pin' && session && <p className="text-xs text-[var(--muted)]">Your PIN clocks you out.</p>}
           {prompt && <p className="text-sm text-[var(--muted)]">{prompt}</p>}
-          {step === 'pin' && <Keypad length={PIN_LENGTH} value={digits} onChange={setDigits} onComplete={submitPin} disabled={busy} />}
-          {step === 'code' && <Keypad length={CODE_LENGTH} value={digits} onChange={setDigits} onComplete={submitCode} disabled={busy} />}
-          {step === 'newPin' && <Keypad length={PIN_LENGTH} value={digits} onChange={setDigits} onComplete={submitNew} disabled={busy} />}
-          {step === 'confirmPin' && <Keypad length={PIN_LENGTH} value={digits} onChange={setDigits} onComplete={submitConfirm} disabled={busy} />}
+          {step === 'pin' && <PinKeypad length={PIN_LENGTH} value={digits} onChange={setDigits} onComplete={submitPin} disabled={busy} />}
+          {step === 'code' && <PinKeypad length={CODE_LENGTH} value={digits} onChange={setDigits} onComplete={submitCode} disabled={busy} />}
+          {step === 'newPin' && <PinKeypad length={PIN_LENGTH} value={digits} onChange={setDigits} onComplete={submitNew} disabled={busy} />}
+          {step === 'confirmPin' && <PinKeypad length={PIN_LENGTH} value={digits} onChange={setDigits} onComplete={submitConfirm} disabled={busy} />}
         </div>
       )}
     </SheetDialog>

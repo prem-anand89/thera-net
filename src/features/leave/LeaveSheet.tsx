@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Field, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
-import { LEAVE_TYPES, leaveDayTotal, leaveDaysFor, leaveDaysLabel, leaveTypeLabel, type LeavePart, type LeaveRequest, type LeaveType } from '@/domain/leave';
+import { leaveDaysFor, type LeavePart, type LeaveRequest, type LeaveType } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
 import { leaveService } from '@/services/leaveService';
 import type { Clinic } from '@/domain/types';
+import { LeaveForm } from './LeaveForm';
 import type { LeavePerson } from './useLeavePeople';
 
 /**
@@ -64,12 +65,10 @@ export function LeaveSheet({
   }, [open]);
 
   const person = people.find((p) => p.key === personKey) ?? null;
-  const single = start === end;
   const days = useMemo(
     () => (person && start && end && end >= start ? leaveDaysFor({ start, end, part, workingOn: person.workingOn, closedOn: person.closedOn }) : []),
     [person, start, end, part]
   );
-  const total = leaveDayTotal(days);
 
   async function save() {
     if (!person) return setError('Choose who the leave is for.');
@@ -122,49 +121,23 @@ export function LeaveSheet({
             </select>
           </Field>
         )}
-        <Field label="Type" htmlFor="leave-type">
-          <select id="leave-type" className={inputCls} value={type} onChange={(e) => setType(e.target.value as LeaveType)}>
-            {LEAVE_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {leaveTypeLabel(t, india)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="From" htmlFor="leave-from">
-            <input
-              id="leave-from"
-              type="date"
-              className={inputCls}
-              value={start}
-              onChange={(e) => {
-                setStart(e.target.value);
-                if (end < e.target.value) setEnd(e.target.value);
-              }}
-            />
-          </Field>
-          <Field label="To" htmlFor="leave-to">
-            <input id="leave-to" type="date" className={inputCls} value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
-          </Field>
-        </div>
-        {single && (
-          <Field label="Part of the day" htmlFor="leave-part">
-            <select id="leave-part" className={inputCls} value={part} onChange={(e) => setPart(e.target.value as LeavePart)}>
-              <option value="full">Full day</option>
-              <option value="am">First half (morning)</option>
-              <option value="pm">Second half (afternoon)</option>
-            </select>
-          </Field>
-        )}
-        <p role="status" className={`rounded-lg px-3 py-2 text-sm ${days.length > 0 ? 'bg-[var(--teal-light)] text-[var(--ink)]' : 'bg-[var(--amber-light)] text-[var(--ink)]'}`}>
-          {days.length > 0
-            ? `${leaveDaysLabel(total, single ? part : undefined)} of leave. Days off and closed days are not counted.`
-            : 'No working days in these dates.'}
-        </p>
-        <Field label="Reason (optional)" htmlFor="leave-reason" hint="Only admins and managers can read this.">
-          <textarea id="leave-reason" className={inputCls} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <LeaveForm
+          india={india}
+          type={type}
+          onType={setType}
+          start={start}
+          end={end}
+          onStart={(v) => {
+            setStart(v);
+            if (end < v) setEnd(v);
+          }}
+          onEnd={setEnd}
+          part={part}
+          onPart={setPart}
+          reason={reason}
+          onReason={setReason}
+          days={days}
+        />
       </div>
     </SheetDialog>
   );
