@@ -219,6 +219,7 @@ export function AccountMenu({
                 <div className="flex items-center gap-2">
                   <span
                     aria-hidden="true"
+                    data-state={selfClock.open ? 'in' : 'out'}
                     className={`h-2.5 w-2.5 shrink-0 rounded-full ${selfClock.open ? 'bg-[var(--teal)]' : 'bg-[var(--muted)]'}`}
                   />
                   <span className="min-w-0 flex-1 text-sm text-[var(--ink)]">{clockText}</span>
@@ -238,7 +239,7 @@ export function AccountMenu({
                     Day off: counts toward comp off once an admin approves.
                   </p>
                 )}
-                {selfClock.error && <p className="mt-1 pl-[18px] text-xs text-[var(--rust)]">{selfClock.error}</p>}
+                {selfClock.error && !selfClock.deskPinOnly && <p className="mt-1 pl-[18px] text-xs text-[var(--rust)]">{selfClock.error}</p>}
               </div>
             )}
 

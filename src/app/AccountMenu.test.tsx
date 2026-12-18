@@ -37,10 +37,11 @@ vi.mock('@/features/setup/SetupProgressBar', () => ({ SetupProgressBar: () => nu
 vi.mock('@/features/setup/useSetupProgress', () => ({
   useSetupProgress: () => setupState,
 }));
+let installable = false;
 vi.mock('@/features/notifications/useInstallState', () => ({
-  useInstallState: () => ({ standalone: true, iosSafari: false, canPromptInstall: false, promptInstall: vi.fn() }),
+  useInstallState: () => ({ standalone: !installable, iosSafari: false, canPromptInstall: installable, promptInstall: vi.fn() }),
 }));
-vi.mock('@/features/notifications/InstallPrompt', () => ({ InstallPrompt: () => null }));
+vi.mock('@/features/notifications/InstallPrompt', () => ({ InstallPrompt: () => <div data-testid="install-prompt" /> }));
 vi.mock('@/features/me/MyAccountSheet', () => ({ MyAccountSheet: () => null }));
 vi.mock('@/features/me/MyNotificationsSheet', () => ({ MyNotificationsSheet: () => null }));
 vi.mock('@/components/schedule/ShiftRequestSheet', () => ({ ShiftRequestSheet: () => null }));
@@ -72,6 +73,7 @@ afterEach(() => {
   myTherapist = undefined;
   mySchedule = undefined;
   teamPay = false;
+  installable = false;
   perms = { hrOn: false, isSharedDesk: false };
   selfClock = {};
   setupState = undefined;
@@ -288,11 +290,43 @@ describe('Clock status line', () => {
     expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
   });
 
+  it('dot is grey when not in and teal when in', () => {
+    selfClock = { eligible: true };
+    openMenu('therapist');
+    expect(document.querySelector('[data-testid="clock-status"] [data-state]')).toHaveAttribute('data-state', 'out');
+    expect(document.querySelector('[data-testid="clock-status"] [data-state]')?.className).toContain('bg-[var(--muted)]');
+    cleanup();
+    selfClock = { eligible: true, open: { sessionId: 's', startedAt: '2026-12-18T03:32:00Z', offDay: false } };
+    openMenu('therapist');
+    expect(document.querySelector('[data-testid="clock-status"] [data-state]')).toHaveAttribute('data-state', 'in');
+    expect(document.querySelector('[data-testid="clock-status"] [data-state]')?.className).toContain('bg-[var(--teal)]');
+  });
+
+  it('hides the error line for a PIN-only person', () => {
+    selfClock = { eligible: true, deskPinOnly: true, error: 'Offline' };
+    openMenu('therapist');
+    expect(screen.queryByText('Offline')).not.toBeInTheDocument();
+  });
+
   it('disables the pill while busy and shows an error line', () => {
     selfClock = { eligible: true, busy: true, error: 'Offline' };
     openMenu('therapist');
     expect(screen.getByRole('button', { name: 'Clock in' })).toBeDisabled();
     expect(screen.getByText('Offline')).toBeInTheDocument();
+  });
+});
+
+describe('Footer pills', () => {
+  it('has Help and Sign out for a regular login', () => {
+    openMenu('therapist');
+    expect(screen.getByRole('menuitem', { name: 'Help' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+  });
+
+  it('shows the install prompt above the footer when installable', () => {
+    installable = true;
+    openMenu('therapist');
+    expect(screen.getByTestId('install-prompt')).toBeInTheDocument();
   });
 });
 

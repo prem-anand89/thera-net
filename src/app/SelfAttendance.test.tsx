@@ -11,8 +11,9 @@ const me = {
   label: 'A',
   userId: 'u1',
   workingOn: () => (off ? [] : [{ start: 9 * 60, end: 17 * 60 }]),
-  closedOn: () => false,
+  closedOn: (d: string) => d === closedDate,
 };
+let closedDate = '';
 let peopleList: unknown[] | undefined = [me];
 const leavePeople = vi.fn((..._a: unknown[]) => peopleList);
 vi.mock('./usePermissions', () => ({ usePermissions: () => perms }));
@@ -57,6 +58,7 @@ beforeEach(() => {
   perms.hrOn = true;
   session = { user: { id: 'u1' } };
   off = false;
+  closedDate = '';
   peopleList = [me];
   status.mockReset().mockResolvedValue(st(null));
   clockIn.mockReset().mockResolvedValue('s1');
@@ -67,6 +69,46 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('dayOff', () => {
+  it('is true with no intervals today', async () => {
+    off = true;
+    render(ui());
+    await act(async () => {});
+    expect(api.dayOff).toBe(true);
+  });
+  it('is true on a closed day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-18T06:00:00Z'));
+    closedDate = '2026-12-18';
+    render(ui());
+    await act(async () => {});
+    expect(api.dayOff).toBe(true);
+  });
+  it('is false on a working day', async () => {
+    render(ui());
+    await act(async () => {});
+    expect(api.dayOff).toBe(false);
+  });
+  it('is false while people are not loaded', async () => {
+    peopleList = undefined;
+    render(ui());
+    await act(async () => {});
+    expect(api.dayOff).toBe(false);
+  });
+  it('rolls over at midnight in the clinic zone', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-18T18:29:30Z'));
+    closedDate = '2026-12-19';
+    render(ui());
+    await act(async () => {});
+    expect(api.dayOff).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000);
+    });
+    expect(api.dayOff).toBe(true);
+  });
 });
 
 describe('SelfAttendanceProvider', () => {

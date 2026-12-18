@@ -3,6 +3,7 @@ import { selfClockService, type SelfAttendanceStatus, type SelfLastToday, type S
 import { DeskError } from '@/services/deskService';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { shiftTimesToday } from '@/domain/shiftTimes';
+import { clinicToday } from '@/domain/clinicRegion';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useClinic } from './clinicContext';
 import { useSession } from './useSession';
@@ -59,6 +60,8 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The clinic's calendar day, re-read on the refresh tick and on focus so the day-off flag rolls over at midnight.
+  const [dayKey, setDayKey] = useState(() => clinicToday(clinic, new Date()));
   const aliveRef = useRef(true);
   const reqRef = useRef(0);
   const inFlightRef = useRef(false);
@@ -91,15 +94,21 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
       };
     }
     void refresh();
-    const timer = window.setInterval(() => void refresh(), SELF_ATTENDANCE_REFRESH_MS);
-    const onFocus = () => void refresh();
+    const timer = window.setInterval(() => {
+      setDayKey(clinicToday(clinic, new Date()));
+      void refresh();
+    }, SELF_ATTENDANCE_REFRESH_MS);
+    const onFocus = () => {
+      setDayKey(clinicToday(clinic, new Date()));
+      void refresh();
+    };
     window.addEventListener('focus', onFocus);
     return () => {
       aliveRef.current = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [active, refresh]);
+  }, [active, refresh, clinic]);
 
   const act = useCallback(
     async (run: () => Promise<void>) => {
@@ -137,7 +146,8 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
   const dayOff = useMemo(() => {
     const me = userId ? people?.find((p) => p.userId === userId) : undefined;
     return me ? shiftTimesToday(me, clinic, new Date()).start === null : false;
-  }, [people, userId, clinic]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dayKey is the time-based trigger
+  }, [people, userId, clinic, dayKey]);
 
   const value = useMemo<SelfAttendanceValue>(
     () =>
