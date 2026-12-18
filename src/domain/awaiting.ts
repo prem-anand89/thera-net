@@ -12,7 +12,7 @@ export function awaitingOrder(requests: AppointmentRequest[], today: string): Ap
   return [...current, ...past];
 }
 
-/** Its preferred day has gone by. It stays on the list (still bookable); only Dismiss removes it. */
+/** Its preferred day has gone by. It stays on the list (still bookable); only Close removes it. */
 export function isPastDay(request: Pick<AppointmentRequest, 'preferredDate'>, today: string): boolean {
   return Boolean(request.preferredDate) && request.preferredDate! < today;
 }
@@ -24,11 +24,11 @@ function dayOf(isoDate: string): Date {
   return new Date(y, m - 1, d);
 }
 
-/** "Fri, 6 Nov, morning", "Any day", or "Was for 3 Nov" once the day has passed. */
+/** "Fri, 6 Nov, morning", "Any day", or "Preferred date passed (3 Nov)" once the day has passed. */
 export function awaitingWants(request: AppointmentRequest, today: string): string {
   if (request.preferredDate && isPastDay(request, today)) {
     const [, m, d] = request.preferredDate.split('-').map(Number);
-    return `Was for ${d} ${MONTHS[m - 1]}`;
+    return `Preferred date passed (${d} ${MONTHS[m - 1]})`;
   }
   const day = request.preferredDate
     ? dayOf(request.preferredDate).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -38,14 +38,14 @@ export function awaitingWants(request: AppointmentRequest, today: string): strin
 }
 
 /**
- * The WhatsApp for someone who is awaiting a slot. It must not promise one: it only says they are noted and will be
+ * The WhatsApp for someone with an open enquiry. It must not promise one: it only says they are noted and will be
  * called. The "confirmed" message stays with the booking (BookedStrip).
  */
 export function awaitingMessage(input: { patientName: string; clinicName: string }): string {
   return `Hi ${input.patientName}, this is ${input.clinicName}. We've noted your request for an appointment and will call you as soon as a time is free.`;
 }
 
-/** Quiet, never blocking: this number is already awaiting, or already has an upcoming appointment. */
+/** Quiet, never blocking: this number already has an open enquiry, or already has an upcoming appointment. */
 export function awaitingDuplicateNotes(
   phone: string,
   pending: AppointmentRequest[],
@@ -56,7 +56,7 @@ export function awaitingDuplicateNotes(
   if (digits.length < 7) return [];
   const notes: string[] = [];
   const waiting = pending.find((r) => r.status === 'pending' && lastTenDigits(r.phone) === digits);
-  if (waiting) notes.push(`${waiting.name} is already awaiting (added ${waiting.createdAt.slice(8, 10).replace(/^0/, '')} ${MONTHS[Number(waiting.createdAt.slice(5, 7)) - 1]}).`);
+  if (waiting) notes.push(`${waiting.name} already has an open enquiry (added ${waiting.createdAt.slice(8, 10).replace(/^0/, '')} ${MONTHS[Number(waiting.createdAt.slice(5, 7)) - 1]}).`);
   const upcoming = appointments
     .filter((a) => lastTenDigits(a.patientPhone) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
@@ -69,7 +69,7 @@ export function awaitingDuplicateNotes(
 
 /**
  * "Already booked for Fri, 6 Nov, 9:30 AM": this person's next upcoming appointment, matched by phone. Shown on the
- * Awaiting row so staff don't mistake a booking they can see on the calendar for the awaiting entry itself.
+ * Enquiries row so staff don't mistake a booking they can see on the calendar for the awaiting entry itself.
  */
 export function bookedNoteFor(request: Pick<AppointmentRequest, 'phone'>, appointments: Appointment[], now: Date = new Date()): string | null {
   const digits = lastTenDigits(request.phone);

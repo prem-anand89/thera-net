@@ -4,9 +4,9 @@ import { awaitingOrder, awaitingWants, isPastDay } from '@/domain/awaiting';
 import { OnlineTag, timeAgo } from './RequestsInbox';
 
 /**
- * Workspace → Appointments → Awaiting: everyone who asked for an appointment and has no time yet, public requests and
+ * Workspace → Enquiries (was Awaiting): everyone who asked for an appointment and has no time yet, public requests and
  * staff entries in one list. Book opens the usual booking sheet with their details; WhatsApp sends the "we've noted
- * your request" message (it never promises a time); Dismiss removes them after a confirm.
+ * your request" message (it never promises a time); Close removes them after a confirm.
  */
 export function AwaitingList({
   requests,
@@ -15,7 +15,7 @@ export function AwaitingList({
   therapistNameFor,
   onBook,
   onMessage,
-  onDismiss,
+  onClose,
   onSeeAll,
   canMessage = () => true,
   bookedNoteFor,
@@ -27,7 +27,7 @@ export function AwaitingList({
   therapistNameFor: (id: string | null) => string | null;
   onBook: (request: AppointmentRequest) => void;
   onMessage: (request: AppointmentRequest) => void;
-  onDismiss: (request: AppointmentRequest) => void;
+  onClose: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;
@@ -81,10 +81,10 @@ export function AwaitingList({
               <button
                 type="button"
                 className={pillSmNeutral}
-                aria-label={`Dismiss ${request.name}`}
-                onClick={() => onDismiss(request)}
+                aria-label={`Close ${request.name}`}
+                onClick={() => onClose(request)}
               >
-                Dismiss
+                Close
               </button>
             </span>
           </li>
@@ -93,7 +93,7 @@ export function AwaitingList({
       {ordered.length > shown.length && (
         <li className="px-5 py-2">
           <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onSeeAll}>
-            See all {ordered.length} awaiting
+            See all {ordered.length} open enquiries
           </button>
         </li>
       )}

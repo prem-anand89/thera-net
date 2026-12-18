@@ -628,7 +628,10 @@ export function DesktopNav({
             <item.Icon className={`shrink-0 ${isNavActive(pathname, item.to) ? '[&_path]:stroke-[2.1]' : ''}`} />
             <span className={`${isNavActive(pathname, item.to) ? 'hidden tab:inline' : 'hidden desktop:inline'}`}>{item.label}</span>
             {item.to === '/schedule' && pendingRequestsCount > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white">
+              <span
+                title={`${pendingRequestsCount} open ${pendingRequestsCount === 1 ? 'enquiry' : 'enquiries'}`}
+                className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--rust)] px-1 text-[10px] font-bold text-white"
+              >
                 {pendingRequestsCount}
               </span>
             )}

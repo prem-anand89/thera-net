@@ -25,7 +25,7 @@ const req = (id: string, over: Partial<AppointmentRequest> = {}): AppointmentReq
   }) as AppointmentRequest;
 
 function setup(requests: AppointmentRequest[], limit = 3, bookedNoteFor?: (r: AppointmentRequest) => string | null) {
-  const fns = { onBook: vi.fn(), onMessage: vi.fn(), onDismiss: vi.fn(), onSeeAll: vi.fn() };
+  const fns = { onBook: vi.fn(), onMessage: vi.fn(), onClose: vi.fn(), onSeeAll: vi.fn() };
   render(<AwaitingList requests={requests} today="2026-11-05" limit={limit} therapistNameFor={(id) => (id ? 'Prem Anand' : null)} bookedNoteFor={bookedNoteFor} {...fns} />);
   return fns;
 }
@@ -54,17 +54,17 @@ describe('AwaitingList', () => {
     const f = setup([req('a', { createdAt: '2026-11-01T10:00:00Z' }), req('b', { createdAt: '2026-11-02T10:00:00Z' })]);
     fireEvent.click(screen.getByRole('button', { name: 'Book b' }));
     fireEvent.click(screen.getByRole('button', { name: 'WhatsApp a' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss a' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close a' }));
     expect(f.onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }));
     expect(f.onMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
-    expect(f.onDismiss).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
+    expect(f.onClose).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
   });
 
-  it('puts a past entry last, marked "Was for 3 Nov", and still lets it be booked', () => {
+  it('puts a past entry last, marked "Preferred date passed (3 Nov)", and still lets it be booked', () => {
     const f = setup([req('old', { createdAt: '2026-10-01T10:00:00Z', preferredDate: '2026-11-03' }), req('fresh', { createdAt: '2026-11-04T10:00:00Z' })]);
     const names = screen.getAllByRole('button', { name: /^Book / }).map((b) => b.getAttribute('aria-label'));
     expect(names).toEqual(['Book fresh', 'Book old']);
-    expect(screen.getByText('Was for 3 Nov')).toBeInTheDocument();
+    expect(screen.getByText('Preferred date passed (3 Nov)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Book old' }));
     expect(f.onBook).toHaveBeenCalledTimes(1);
   });
@@ -73,7 +73,7 @@ describe('AwaitingList', () => {
     const f = setup([1, 2, 3, 4].map((i) => req(`p${i}`, { createdAt: `2026-11-0${i}T10:00:00Z` })));
     const list = screen.getByRole('list');
     expect(within(list).getAllByRole('button', { name: /^Book / })).toHaveLength(3);
-    fireEvent.click(screen.getByRole('button', { name: 'See all 4 awaiting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'See all 4 open enquiries' }));
     expect(f.onSeeAll).toHaveBeenCalled();
   });
 });

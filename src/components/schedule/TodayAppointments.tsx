@@ -395,8 +395,8 @@ export function TodayAppointments({
   };
 
   const requestsSection = hasRequests ? (
-    <section aria-label="Awaiting">
-      <h3 className={sectionHeading}>Awaiting ({requests.length})</h3>
+    <section aria-label="Enquiries">
+      <h3 className={sectionHeading}>Enquiries ({requests.length})</h3>
       <AwaitingList
         requests={requests}
         today={toLocalDateStr(new Date())}
@@ -406,7 +406,7 @@ export function TodayAppointments({
         onMessage={onMessageRequest!}
         canMessage={canMessageRequest}
         bookedNoteFor={bookedNoteForRequest}
-        onDismiss={onDeclineRequest!}
+        onClose={onDeclineRequest!}
         onSeeAll={onSeeAllRequests ?? (() => undefined)}
       />
     </section>

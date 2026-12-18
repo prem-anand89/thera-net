@@ -107,7 +107,7 @@ export function AddToWaitlistSheet({
   return (
     <SheetDialog
       open={open}
-      title="Add to awaiting"
+      title="New appointment request"
       onClose={onClose}
       busy={busy}
       error={error}
@@ -117,13 +117,13 @@ export function AddToWaitlistSheet({
             Cancel
           </button>
           <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>
-            {busy ? 'Adding…' : 'Add to awaiting'}
+            {busy ? 'Adding…' : 'Add request'}
           </button>
         </>
       }
     >
       <p className="text-sm text-[var(--muted)]">
-        For someone who called or walked in and there is no time for them yet. They stay under Awaiting on Workspace until you book or dismiss them. Needs a connection.
+        For someone who called or walked in and there is no time for them yet. They stay under Enquiries on Workspace until you book or close them. Needs a connection.
       </p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>

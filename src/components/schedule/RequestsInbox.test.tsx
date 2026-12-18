@@ -34,14 +34,14 @@ describe('RequestsInbox', () => {
         onSeeAll={vi.fn()}
       />
     );
-    expect(screen.getByText('2 awaiting')).toBeInTheDocument();
+    expect(screen.getByText('2 open enquiries')).toBeInTheDocument();
     expect(screen.getByText(/oldest 2h ago/)).toBeInTheDocument();
     expect(screen.queryByText('Meera')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Review/ }));
     expect(screen.getByText(/Fri, 2 Oct, 10:30 AM · Dr Asha/)).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Book' })[0]);
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[1]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
     expect(onDecline).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
   });
 
@@ -85,7 +85,7 @@ describe('RequestsInbox', () => {
     );
     expect(screen.getByText('Meera', { exact: false })).toBeInTheDocument();
     expect(screen.queryByText(/Kiran/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'See all 2 awaiting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'See all 2 open enquiries' }));
     expect(onSeeAll).toHaveBeenCalled();
   });
 });

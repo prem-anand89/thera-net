@@ -77,7 +77,7 @@ function RequestRow({
           </button>
         )}
         <button type="button" className="min-h-9 px-2 text-xs font-medium text-[var(--muted)] hover:text-[var(--rust)]" onClick={onDecline}>
-          Dismiss
+          Close
         </button>
       </div>
     </li>
@@ -139,7 +139,7 @@ export function RequestsInbox({
       {requests.length > shown.length && (
         <li>
           <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onSeeAll}>
-            See all {requests.length} awaiting
+            See all {requests.length} open enquiries
           </button>
         </li>
       )}
@@ -150,10 +150,10 @@ export function RequestsInbox({
 
   if (variant === 'rail') {
     return (
-      <section aria-label="Awaiting" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
+      <section aria-label="Enquiries" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Awaiting <span className="ml-1 rounded-full bg-[var(--rust)] px-1.5 text-[10px] text-white">{requests.length}</span>
+            Enquiries <span className="ml-1 rounded-full bg-[var(--rust)] px-1.5 text-[10px] text-white">{requests.length}</span>
           </h3>
           <button type="button" className="text-xs font-medium text-[var(--teal)]" onClick={onSeeAll}>
             All
@@ -165,7 +165,7 @@ export function RequestsInbox({
   }
 
   return (
-    <section aria-label="Awaiting" className="rounded-xl border border-[var(--amber)]/30 bg-[var(--amber-light)]">
+    <section aria-label="Enquiries" className="rounded-xl border border-[var(--amber)]/30 bg-[var(--amber-light)]">
       <button
         type="button"
         aria-expanded={open}
@@ -173,7 +173,7 @@ export function RequestsInbox({
         className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--ink)]"
       >
         <span>
-          <strong>{requests.length} awaiting</strong>
+          <strong>{requests.length} open {requests.length === 1 ? 'enquiry' : 'enquiries'}</strong>
           <span className="text-[var(--muted)]"> · oldest {timeAgo(oldest.createdAt)}</span>
         </span>
         <span className="text-xs font-medium text-[var(--teal)]">{open ? 'Hide' : 'Review'}</span>

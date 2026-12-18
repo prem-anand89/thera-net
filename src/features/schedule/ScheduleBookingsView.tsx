@@ -1017,7 +1017,7 @@ export function ScheduleBookingsView({
         ...(isPhone
           ? [{ id: 'reminders', label: 'Send reminders', hint: 'WhatsApp, one tap each', icon: 'bell' as const, group: 'actions' as const, onSelect: () => setReminderOpen(true) }]
           : []),
-        { id: 'waitlist', label: 'Add to awaiting', hint: 'For an earlier slot', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
+        { id: 'waitlist', label: 'New appointment request', hint: 'For an earlier slot', icon: 'waitlist', group: 'actions', onSelect: () => setAddWaitlistOpen(true) },
         { id: 'closed-days', label: 'Set closed days', hint: 'Clinic holidays', icon: 'closed', group: 'manage', onSelect: () => setClosedSheetOpen(true) },
         { id: 'assign-shift', label: 'Assign shift…', hint: 'Per therapist', icon: 'shift', group: 'manage', onSelect: () => chooseTherapist('shift') },
         { id: 'working-hours', label: 'Working hours…', hint: 'Hours and breaks', icon: 'hours', group: 'manage', onSelect: () => chooseTherapist('hours') },
@@ -1437,9 +1437,9 @@ export function ScheduleBookingsView({
         </div>
       )}
 
-      <Panel open={requestsPanelOpen} onClose={() => setSchedule({ view: 'schedule' })} title={`Awaiting (${pendingRequests.length})`}>
+      <Panel open={requestsPanelOpen} onClose={() => setSchedule({ view: 'schedule' })} title={`Enquiries (${pendingRequests.length})`}>
         {pendingRequests.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[var(--muted)]">Nobody is awaiting.</p>
+          <p className="py-6 text-center text-sm text-[var(--muted)]">No open enquiries.</p>
         ) : (
           <RequestsInbox
             variant="list"
@@ -1723,9 +1723,9 @@ export function ScheduleBookingsView({
 
       <ConfirmDialog
         open={declining !== null}
-        title="Remove from Awaiting?"
-        message={declining ? `${declining.name} will be taken off the Awaiting list. You can message them right after.` : ''}
-        confirmLabel="Dismiss"
+        title="Close this enquiry?"
+        message={declining ? `${declining.name} will be closed and leave the Enquiries list. You can message them right after.` : ''}
+        confirmLabel="Close"
         destructive
         onCancel={() => setDeclining(null)}
         onConfirm={() => {

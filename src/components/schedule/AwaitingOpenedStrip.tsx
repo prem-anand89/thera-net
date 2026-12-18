@@ -61,11 +61,11 @@ export function AwaitingOpenedStrip({
       <p className="text-sm text-[var(--ink)]">
         {matches.length === 1 ? (
           <>
-            <strong>{first.name}</strong> is awaiting this time.
+            <strong>{first.name}</strong> has an open enquiry for this time.
           </>
         ) : (
           <>
-            <strong>{matches.length} people</strong> are awaiting this time.
+            <strong>{matches.length} people</strong> have open enquiries for this time.
           </>
         )}
       </p>

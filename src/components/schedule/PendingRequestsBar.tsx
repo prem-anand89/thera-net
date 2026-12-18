@@ -39,7 +39,7 @@ export function PendingRequestsBar({
   return (
     <div
       role="region"
-      aria-label="Awaiting"
+      aria-label="Enquiries"
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-[var(--amber)]/30 bg-[var(--amber-light)] px-3 py-2 text-sm text-[var(--ink)]"
     >
       <span className="min-w-0">
@@ -57,7 +57,7 @@ export function PendingRequestsBar({
           Book
         </button>
         <button type="button" className={pillSmNeutral} onClick={() => onDecline(request)}>
-          Dismiss
+          Close
         </button>
         <button type="button" className="min-h-8 px-1 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => onFocus(request)}>
           Show on calendar

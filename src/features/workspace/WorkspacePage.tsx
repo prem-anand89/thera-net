@@ -1125,9 +1125,9 @@ export function WorkspacePage() {
       />
       <ConfirmDialog
         open={decliningRequest !== null}
-        title="Remove from Awaiting?"
-        message={decliningRequest ? `${decliningRequest.name} will be taken off the Awaiting list. You can message them right after.` : ''}
-        confirmLabel="Dismiss"
+        title="Close this enquiry?"
+        message={decliningRequest ? `${decliningRequest.name} will be closed and leave the Enquiries list. You can message them right after.` : ''}
+        confirmLabel="Close"
         destructive
         onCancel={() => setDecliningRequest(null)}
         onConfirm={() => {

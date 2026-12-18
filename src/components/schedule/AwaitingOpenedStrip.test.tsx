@@ -62,9 +62,9 @@ describe('AwaitingOpenedStrip', () => {
     const onBook = vi.fn();
     const onDismiss = vi.fn();
     const { rerender } = render(<AwaitingOpenedStrip matches={[req('Suresh')]} onBook={onBook} onDismiss={onDismiss} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Suresh is awaiting this time.');
+    expect(screen.getByRole('status')).toHaveTextContent('Suresh has an open enquiry for this time.');
     rerender(<AwaitingOpenedStrip matches={[req('Suresh'), req('Meera')]} onBook={onBook} onDismiss={onDismiss} />);
-    expect(screen.getByRole('status')).toHaveTextContent('2 people are awaiting this time.');
+    expect(screen.getByRole('status')).toHaveTextContent('2 people have open enquiries for this time.');
     fireEvent.click(screen.getByRole('button', { name: 'Book Suresh' }));
     expect(onBook).toHaveBeenCalledWith(expect.objectContaining({ id: 'Suresh' }));
     expect(onDismiss).toHaveBeenCalled();

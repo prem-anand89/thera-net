@@ -93,7 +93,7 @@ describe('TodayAppointments', () => {
     expect(screen.getByText(/No appointments today/)).toBeInTheDocument();
   });
 
-  it('lists Awaiting first, with Book / WhatsApp / Dismiss and See all past three', () => {
+  it('lists Enquiries first, with Book / WhatsApp / Close and See all past three', () => {
     const request = (i: number): AppointmentRequest => ({
       id: `r${i}`, clinicId: 'c', name: `Req ${i}`, phone: '98', email: null, preferredTherapistId: 't1', notes: null,
       preferredDate: null, preferredTimeText: 'evening', status: 'pending', appointmentId: null,
@@ -120,18 +120,18 @@ describe('TodayAppointments', () => {
         onSeeAllRequests={onSeeAll}
       />
     );
-    const section = screen.getByRole('region', { name: 'Awaiting' });
-    expect(within(section).getByText('Awaiting (4)')).toBeInTheDocument();
+    const section = screen.getByRole('region', { name: 'Enquiries' });
+    expect(within(section).getByText('Enquiries (4)')).toBeInTheDocument();
     // Oldest first: r4 was asked longest ago.
     const books = within(section).getAllByRole('button', { name: /^Book / });
     expect(books).toHaveLength(3);
     fireEvent.click(books[0]);
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'r4' }));
-    fireEvent.click(within(section).getAllByRole('button', { name: /^Dismiss / })[1]);
+    fireEvent.click(within(section).getAllByRole('button', { name: /^Close / })[1]);
     expect(onDecline).toHaveBeenCalledWith(expect.objectContaining({ id: 'r3' }));
     fireEvent.click(within(section).getAllByRole('button', { name: /^WhatsApp / })[2]);
     expect(onMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'See all 4 awaiting' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'See all 4 open enquiries' }));
     expect(onSeeAll).toHaveBeenCalled();
     // The card header already says "none today"; the body does not repeat it next to the requests.
     expect(screen.queryByText(/No appointments today/)).toBeNull();
@@ -323,7 +323,7 @@ describe('TodayAppointments all-done wording', () => {
     onSelect: vi.fn(),
   };
 
-  it('does not claim "All done" while someone is still awaiting', () => {
+  it('does not claim "All done" while someone has an open enquiry', () => {
     const request: AppointmentRequest = {
       id: 'r1', clinicId: 'c', name: 'Req', phone: '98', email: null, preferredTherapistId: 't1', notes: null,
       preferredDate: null, preferredTimeText: 'evening', status: 'pending', appointmentId: null,
@@ -339,7 +339,7 @@ describe('TodayAppointments all-done wording', () => {
         onMessageRequest={vi.fn()}
       />
     );
-    expect(screen.getByRole('region', { name: 'Awaiting' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Enquiries' })).toBeInTheDocument();
     // Finished work stays reachable, but nothing claims the day is over or empty while a request waits.
     expect(screen.getByText(/Done today/)).toBeInTheDocument();
     expect(screen.queryByText(/All done for today/)).not.toBeInTheDocument();
