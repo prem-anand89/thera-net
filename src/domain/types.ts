@@ -92,6 +92,12 @@ export interface Clinic {
   clinicalDocsEnabled?: boolean;
   /** Opt-in HR & Expenses module (Clinic+ only; `clinics.hr_enabled`). Optional so older cached rows default to false. */
   hrEnabled?: boolean;
+  /** Attendance: minutes either side of a shift in which the desk may sign in (`clinics.attendance_buffer_min`). */
+  attendanceBufferMin?: number;
+  /** Attendance: minutes before the shift end at which the last-chance prompt shows. */
+  attendanceLastChanceMin?: number;
+  /** Attendance: minutes of grace after the shift start before a sign-in counts as late. */
+  attendanceLateGraceMin?: number;
   /** Legacy "Billing module" switch: no longer read or offered — billing is always on. Column kept (all rows true). */
   billingEnabled?: boolean;
   /** The partner (e.g. a hospital) collects patients' payments at its own counter and settles with the clinic. Only meaningful with `hasPartner`. */

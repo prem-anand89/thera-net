@@ -19,6 +19,8 @@ interface CachedRole {
   displayName: string | null;
   /** The departments this login sees (`clinic_members.departments`); null = every department the clinic has. */
   departments?: string[] | null;
+  /** A front desk login shared by the desk (`clinic_members.shared_desk`). */
+  sharedDesk?: boolean;
 }
 
 function cacheKey(clinicId: string): string {
@@ -51,6 +53,8 @@ export function useClinicRole(clinicId: string): {
   displayName: string | null;
   /** The departments this login sees; null = no restriction. */
   departments: string[] | null;
+  /** True for a front desk login marked as the shared desk. */
+  sharedDesk: boolean;
   loading: boolean;
   /** Updates the signed-in user's own display_name (RLS: members_update_self
    *  — a member may only ever change their own row this way, never their
@@ -81,7 +85,7 @@ export function useClinicRole(clinicId: string): {
     const memberRow = async () => {
       const withDepartments = await supabase
         .from('clinic_members')
-        .select('role, display_name, departments')
+        .select('role, display_name, departments, shared_desk')
         .eq('clinic_id', clinicId)
         .eq('user_id', userId)
         .maybeSingle();
@@ -98,10 +102,10 @@ export function useClinicRole(clinicId: string): {
         ({
           data,
         }: {
-          data: { role: 'admin' | 'therapist' | 'front_desk' | 'manager'; display_name: string | null; departments?: string[] | null } | null;
+          data: { role: 'admin' | 'therapist' | 'front_desk' | 'manager'; display_name: string | null; departments?: string[] | null; shared_desk?: boolean | null } | null;
         }) => {
           if (cancelled) return;
-          const resolved: CachedRole = { role: data?.role ?? 'unknown', displayName: data?.display_name ?? null, departments: data?.departments ?? null };
+          const resolved: CachedRole = { role: data?.role ?? 'unknown', displayName: data?.display_name ?? null, departments: data?.departments ?? null, sharedDesk: Boolean(data?.shared_desk) };
           setFetched(resolved);
           // Only cache a confirmed role — a null result can mean "genuinely
           // not a member" or an RLS read getting blocked, and overwriting a
@@ -152,12 +156,12 @@ export function useClinicRole(clinicId: string): {
       .eq('clinic_id', clinicId)
       .eq('user_id', userId);
     if (error) throw error;
-    const next: CachedRole = { role: resolved.role, displayName: trimmed || null, departments: resolved.departments ?? null };
+    const next: CachedRole = { role: resolved.role, displayName: trimmed || null, departments: resolved.departments ?? null, sharedDesk: resolved.sharedDesk ?? false };
     setFetched(next);
     if (next.role !== 'unknown') {
       putCache(clinicId, next);
     }
   }
 
-  return { role: resolved.role, displayName: resolved.displayName, departments: resolved.departments ?? null, loading, setDisplayName };
+  return { role: resolved.role, displayName: resolved.displayName, departments: resolved.departments ?? null, sharedDesk: resolved.sharedDesk ?? false, loading, setDisplayName };
 }

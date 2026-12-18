@@ -1,5 +1,6 @@
 import { useClinic } from './clinicContext';
 import { useWorkspaceScope } from './useWorkspaceScope';
+import { useClinicRole } from './useClinicRole';
 import { useEntitlements } from './useEntitlements';
 import { hepAvailableForClinic } from '@/domain/hep';
 
@@ -11,6 +12,8 @@ export interface Permissions {
   canManageHr: boolean;
   /** HR is on for this clinic (Clinic+ plan and `clinics.hr_enabled`), whoever is looking: leave requests, My leave. */
   hrOn: boolean;
+  /** This login is the clinic's shared front desk login (front desk role with the shared-desk switch on). */
+  isSharedDesk: boolean;
   /** Monthly P&L Operating net card & CSV on Expenses & P&L: Admin-only (Managers record & list expenses only). */
   canViewPnl: boolean;
   /** Editing therapist pay plans (`therapist_pay_rules`): Admin-only. */
@@ -103,6 +106,8 @@ export function computePermissions(input: {
   invoicingAccess: 'everyone' | 'billing_staff';
   hrEnabledFlag: boolean;
   hepAvailable: boolean;
+  /** `clinic_members.shared_desk` of this login. */
+  sharedDesk?: boolean;
   canFeature: (f: 'invoicing' | 'revenueSplit' | 'notePrinting' | 'teamPay' | 'hr') => boolean;
   entitlementsLoading: boolean;
 }): Permissions {
@@ -115,6 +120,7 @@ export function computePermissions(input: {
     isManager: input.isManager,
     canManageHr,
     hrOn: hrEnabled,
+    isSharedDesk: input.role === 'front_desk' && Boolean(input.sharedDesk),
     canViewPnl: input.isAdmin && hrEnabled,
     canEditPayPlans: input.isAdmin,
     canLockPayMonth: input.isAdmin,
@@ -144,6 +150,7 @@ export function usePermissions(): Permissions {
   const clinic = useClinic();
   const scope = useWorkspaceScope();
   const entitlements = useEntitlements(clinic.id);
+  const { sharedDesk } = useClinicRole(clinic.id);
   const invoicingAccess = clinic.invoicingAccess ?? 'everyone';
   return computePermissions({
     role: scope.role,
@@ -154,6 +161,7 @@ export function usePermissions(): Permissions {
     invoicingAccess,
     hrEnabledFlag: Boolean(clinic.hrEnabled),
     hepAvailable: hepAvailableForClinic(clinic),
+    sharedDesk,
     canFeature: (f) => entitlements.can(f),
     entitlementsLoading: entitlements.loading,
   });
