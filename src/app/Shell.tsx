@@ -19,6 +19,7 @@ import { syncStatus } from '@/sync/status';
 import { useSession } from './useSession';
 import { useClinicRole } from './useClinicRole';
 import { DepartmentProvider } from './DepartmentContext';
+import { DeskPresenceProvider } from './DeskPresence';
 import { ClinicContext } from './clinicContext';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { CreateClinicForm } from '@/features/settings/CreateClinicForm';
@@ -412,6 +413,7 @@ export function Shell() {
   return (
     <ClinicContext.Provider value={clinic}>
       <DepartmentProvider clinic={clinic} userId={session?.user?.id} role={role} departments={effectiveMemberDepartments}>
+        <DeskPresenceProvider>
         <div className="min-h-screen bg-[var(--paper)]">
           <header ref={trackAppHeaderHeight} className={`no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)] pt-[env(safe-area-inset-top)] ${shouldShowPhoneAppHeader(pathname) ? '' : 'max-sm:hidden'}`}>
             {/* Header layout. Left: the Thera.Net mark (the product; wordmark
@@ -558,6 +560,7 @@ export function Shell() {
             </nav>
           )}
         </div>
+        </DeskPresenceProvider>
       </DepartmentProvider>
     </ClinicContext.Provider>
   );
