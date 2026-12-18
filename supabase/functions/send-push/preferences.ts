@@ -94,8 +94,9 @@ export function pushCategoriesFor(role: string, hasTherapistProfile: boolean): P
   if (role === 'admin' || role === 'manager' || hasTherapistProfile) out.push('leave');
   // Anyone who receives an alert naming a patient can choose to keep the name off their lock screen.
   const namesPatients = out.length > 0;
-  // The clock-out reminder goes to whoever is still clocked in, so every login has the switch (it names no patient).
-  out.push('attendance');
+  // The clock-out reminder goes to whoever is still clocked in, so every login has the switch (it names no patient),
+  // except a therapist login with no linked profile: it has no team record to clock in with.
+  if (role !== 'therapist' || hasTherapistProfile) out.push('attendance');
   if (namesPatients) out.push('hide_patient_names');
   return out;
 }

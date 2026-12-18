@@ -98,7 +98,7 @@ describe('MyNotificationsSheet', () => {
   it('offers only the alerts that apply to the role', () => {
     const names = () => screen.queryAllByRole('switch').map((el) => el.getAttribute('aria-label') ?? '');
     const { rerender } = render(<MyNotificationsSheet open onClose={() => {}} role="front_desk" therapist={undefined} />);
-    expect(names()).toEqual(['New booking requests', 'Hide patient names in notifications']);
+    expect(names()).toEqual(['New booking requests', 'Clock-out reminders', 'Hide patient names in notifications']);
 
     rerender(<MyNotificationsSheet open onClose={() => {}} role="admin" therapist={undefined} />);
     expect(names()).toEqual([
@@ -107,6 +107,7 @@ describe('MyNotificationsSheet', () => {
       'Patient exercise alerts',
       'Payslip requests and replies',
       'Leave requests and replies',
+      'Clock-out reminders',
       'Hide patient names in notifications',
     ]);
 
