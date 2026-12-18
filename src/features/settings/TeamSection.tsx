@@ -507,6 +507,23 @@ export function Therapists({
       : `${rosterLimitMessage(rosterLimit)}${nextForRoster ? ` ${PLAN_TIER_LABELS[nextForRoster]} includes ${TIER_LIMITS[nextForRoster].rosterWithoutLogin}.` : ''}`;
 
   const colourClashes = useMemo(() => findColourClashes(rawTherapists ?? []), [rawTherapists]);
+  const [colourBusyId, setColourBusyId] = useState<string | null>(null);
+  /** One-tap fix for a colour clash: the therapist takes a colour no other active therapist has. */
+  async function giveNewColour(id: string) {
+    const target = (rawTherapists ?? []).find((t) => t.id === id);
+    if (!target) return;
+    setColourBusyId(id);
+    try {
+      const others = (rawTherapists ?? []).filter((t) => t.id !== id && t.active !== false);
+      await repos.therapists.put({
+        ...target,
+        color: nextUnusedColor(others.map((t) => therapistColor(t.id, t.color))),
+        updatedAt: new Date().toISOString(),
+      });
+    } finally {
+      setColourBusyId(null);
+    }
+  }
   async function startDeleteTherapist(t: Therapist) {
     setRosterError(null);
     try {
@@ -1089,10 +1106,9 @@ export function Therapists({
         <NeedsAttention
           items={attention}
           upgradeHref={upgradeMailto(clinic.name, PLAN_TIER_LABELS[entitlements.tier], { clinicId: clinic.id }) ?? ''}
-          onAction={(action) => {
-            if (action === 'unlinked') setFilter('unlinked');
-            else if (colourClashes[0]) void navigate({ to: '/team/therapists/$id', params: { id: colourClashes[0].aId }, search: { filter: filterProp } });
-          }}
+          onAction={() => setFilter('unlinked')}
+          onGiveColour={(id) => void giveNewColour(id)}
+          busyId={colourBusyId}
         />
       )}
 
