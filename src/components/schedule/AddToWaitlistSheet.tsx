@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Field, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
+import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, segOption, segTrack } from '@/components/ui';
 import { PhoneField } from '@/components/PhoneField';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService } from '@/services';
-import type { Appointment, AppointmentRequest, UUID } from '@/domain/types';
+import type { Appointment, AppointmentRequest, EnquiryKind, EnquiryTopic, ReferringSourceItem, UUID } from '@/domain/types';
+import { KIND_LABEL, TOPICS } from '@/domain/enquiry';
 import { awaitingDuplicateNotes } from '@/domain/awaiting';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 
@@ -18,10 +19,11 @@ const TIME_OF_DAY_OPTIONS: { value: TimeOfDay | 'any'; label: string }[] = [
 const MAX_SUGGESTIONS = 4;
 
 /**
- * "Add to awaiting": someone who called in or walked in and there is no slot. A staff entry in the same
- * `appointment_requests` table as the public page's, so it shows in the same Awaiting list and is matched the same
- * way when a time opens. The name box doubles as a patient search: choosing an existing patient fills in their phone.
- * Online only (the entry is written by a server call).
+ * "New enquiry": someone who called in or walked in. Either an appointment request (wants a slot and there is none yet)
+ * or a general enquiry (a question: no day, time or therapist). A staff entry in the same `appointment_requests` table
+ * as the public page's, so it shows in the same Enquiries list and an appointment request is matched the same way when
+ * a time opens. The name box doubles as a patient search: choosing an existing patient fills in their phone.
+ * "Source" is the clinic's Referral source (not the online/staff origin). Online only (written by a server call).
  */
 export function AddToWaitlistSheet({
   open,
@@ -30,6 +32,7 @@ export function AddToWaitlistSheet({
   therapists,
   pending = [],
   appointments = [],
+  sources = [],
   onClose,
   onAdded,
 }: {
@@ -40,10 +43,15 @@ export function AddToWaitlistSheet({
   /** Who is already awaiting and who is booked: a quiet note if this number is among them. It never blocks. */
   pending?: AppointmentRequest[];
   appointments?: Appointment[];
+  /** The clinic's active Referral sources (Settings → General), for the Source dropdown. */
+  sources?: ReferringSourceItem[];
   onClose: () => void;
   onAdded?: () => void;
 }) {
   const { patients } = usePatientDirectory(clinicId);
+  const [kind, setKind] = useState<EnquiryKind>('appointment');
+  const [sourceId, setSourceId] = useState('');
+  const [topic, setTopic] = useState<EnquiryTopic | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [picked, setPicked] = useState(false);
@@ -56,6 +64,9 @@ export function AddToWaitlistSheet({
 
   useEffect(() => {
     if (!open) return;
+    setKind('appointment');
+    setSourceId('');
+    setTopic(null);
     setName('');
     setPhone('');
     setPicked(false);
@@ -81,19 +92,23 @@ export function AddToWaitlistSheet({
 
   async function save() {
     if (!name.trim()) return setError('Enter their name.');
-    if (!phone.trim()) return setError('A phone number is needed, so you can reach them when a time opens. Without one they can’t be added.');
+    if (!phone.trim()) return setError('A phone number is needed, so you can reach them. Without one they can’t be added.');
     setBusy(true);
     setError(null);
+    const general = kind === 'general';
     try {
-      await bookingService.addWaitlistEntry({
+      await bookingService.addEnquiry({
         clinicId,
+        kind,
         name: name.trim(),
         phone: phone.trim(),
         email: null,
-        preferredTherapistId: preferredTherapistId || null,
+        preferredTherapistId: general ? null : preferredTherapistId || null,
         notes: notes.trim() || null,
-        preferredDate: preferredDate || null,
-        preferredTimeOfDay,
+        preferredDate: general ? null : preferredDate || null,
+        preferredTimeOfDay: general ? null : preferredTimeOfDay,
+        referringSourceId: sourceId || null,
+        topic: general ? topic : null,
       });
       onAdded?.();
       onClose();
@@ -107,7 +122,7 @@ export function AddToWaitlistSheet({
   return (
     <SheetDialog
       open={open}
-      title="New appointment request"
+      title={kind === 'general' ? 'New general enquiry' : 'New appointment request'}
       onClose={onClose}
       busy={busy}
       error={error}
@@ -117,13 +132,23 @@ export function AddToWaitlistSheet({
             Cancel
           </button>
           <button type="button" className={btnPrimary} onClick={() => void save()} disabled={busy}>
-            {busy ? 'Adding…' : 'Add request'}
+            {busy ? 'Adding…' : kind === 'general' ? 'Add enquiry' : 'Add request'}
           </button>
         </>
       }
     >
+      <div className={`${segTrack} mb-3`} role="group" aria-label="Enquiry type">
+        {(['appointment', 'general'] as const).map((k) => (
+          <button key={k} type="button" className={segOption(kind === k)} aria-pressed={kind === k} onClick={() => setKind(k)}>
+            {KIND_LABEL[k]}
+          </button>
+        ))}
+      </div>
       <p className="text-sm text-[var(--muted)]">
-        For someone who called or walked in and there is no time for them yet. They stay under Enquiries on Workspace until you book or close them. Needs a connection.
+        {kind === 'general'
+          ? 'For someone who asked a question and has not asked for a time. '
+          : 'For someone who called or walked in and there is no time for them yet. '}
+        They stay under Enquiries on Workspace until you book or close them. Needs a connection.
       </p>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
@@ -175,6 +200,7 @@ export function AddToWaitlistSheet({
           <p className="text-[var(--muted)]">You can still add them.</p>
         </div>
       )}
+      {kind === 'appointment' && (
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Preferred day" htmlFor="awaiting-day">
           <input id="awaiting-day" type="date" className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
@@ -189,14 +215,41 @@ export function AddToWaitlistSheet({
           </select>
         </Field>
       </div>
-      {therapists.length > 0 && (
+      )}
+      {kind === 'general' && (
         <div className="mt-3">
-          <Field label="Therapist (optional)" htmlFor="awaiting-therapist">
+          <p className="mb-1.5 text-xs font-medium text-[var(--ink)]">Topic</p>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Topic">
+            {TOPICS.map((t) => (
+              <button key={t.value} type="button" className={filterChip(topic === t.value)} aria-pressed={topic === t.value} onClick={() => setTopic(topic === t.value ? null : t.value)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {kind === 'appointment' && therapists.length > 0 && (
+        <div className="mt-3">
+          <Field label="Preferred therapist" htmlFor="awaiting-therapist">
             <select id="awaiting-therapist" className={inputCls} value={preferredTherapistId} onChange={(event) => setPreferredTherapistId(event.target.value)}>
               <option value="">Any</option>
               {therapists.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      )}
+      {sources.length > 0 && (
+        <div className="mt-3">
+          <Field label="Source" htmlFor="awaiting-source">
+            <select id="awaiting-source" className={inputCls} value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+              <option value="">Not recorded</option>
+              {sources.map((source) => (
+                <option key={source.id} value={source.id}>
+                  {source.name}
                 </option>
               ))}
             </select>

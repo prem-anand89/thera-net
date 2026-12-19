@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const add = vi.hoisted(() => vi.fn());
-vi.mock('@/services', () => ({ bookingService: { addWaitlistEntry: (p: unknown) => add(p) } }));
+vi.mock('@/services', () => ({ bookingService: { addEnquiry: (p: unknown) => add(p) } }));
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => null }));
 vi.mock('@/components/usePatientDirectory', () => ({
   usePatientDirectory: () => ({
@@ -47,7 +47,7 @@ describe('AddToWaitlistSheet', () => {
     expect(screen.queryByRole('list', { name: 'Matching patients' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
-    expect(add.mock.calls[0][0]).toMatchObject({ clinicId: 'c1', name: 'Suresh Kumar', preferredDate: '2026-11-05', preferredTimeOfDay: 'any' });
+    expect(add.mock.calls[0][0]).toMatchObject({ clinicId: 'c1', kind: 'appointment', name: 'Suresh Kumar', preferredDate: '2026-11-05', preferredTimeOfDay: 'any' });
     expect(String(add.mock.calls[0][0].phone)).toContain('9820000001');
     expect(onAdded).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -81,5 +81,33 @@ describe('AddToWaitlistSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
     expect(await screen.findByText(/offline/i)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('has an Appointment request | General enquiry switch; a general enquiry has no day, time or therapist and gains a topic', async () => {
+    open();
+    expect(screen.getByRole('button', { name: 'Appointment request' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Preferred day')).toBeInTheDocument();
+    expect(screen.getByLabelText('Preferred therapist')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'General enquiry' }));
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('New general enquiry');
+    expect(screen.queryByLabelText('Preferred day')).toBeNull();
+    expect(screen.queryByLabelText('Time of day')).toBeNull();
+    expect(screen.queryByLabelText('Preferred therapist')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Asha' } });
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9820000009' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fees' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add enquiry' }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add.mock.calls[0][0]).toMatchObject({ kind: 'general', topic: 'fees', preferredDate: null, preferredTherapistId: null, preferredTimeOfDay: null });
+  });
+
+  it('offers the clinic\'s active sources under "Source" and sends the one chosen', async () => {
+    open({ sources: [{ id: 's1', clinicId: 'c1', name: 'Google', detailLabel: null, active: true, updatedAt: '' }] });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Asha' } });
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9820000009' } });
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 's1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add request' }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add.mock.calls[0][0]).toMatchObject({ referringSourceId: 's1' });
   });
 });
