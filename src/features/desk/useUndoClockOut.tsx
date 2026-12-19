@@ -90,7 +90,16 @@ export function SelfUndoNote() {
 }
 
 /** The shared desk's offer: "<name> clocked out. Undo" for two minutes, calling the desk undo for that session. */
-export function DeskUndoNote({ offer, onGone }: { offer: { sessionId: string; name: string } | null; onGone: () => void }) {
+export function DeskUndoNote({
+  offer,
+  onGone,
+  onUndone,
+}: {
+  offer: { sessionId: string; name: string } | null;
+  onGone: () => void;
+  /** Called after a successful undo, so the desk bar shows the person back at once. */
+  onUndone?: () => void | Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = offer?.sessionId ?? null;
@@ -111,6 +120,7 @@ export function DeskUndoNote({ offer, onGone }: { offer: { sessionId: string; na
     try {
       await myAttendanceService.deskUndoClockOut(offer.sessionId);
       onGone();
+      await onUndone?.();
     } catch (e) {
       setError(e instanceof DeskError ? e.message : toFriendlyMessage(e));
     } finally {

@@ -17,11 +17,12 @@ const TICK_MS = 30_000;
 export function DeskBar() {
   const { isSharedDesk, hrOn } = usePermissions();
   const [offer, setOffer] = useState<{ sessionId: string; name: string } | null>(null);
+  const { refresh } = useDeskPresence();
   if (!isSharedDesk || !hrOn) return null;
   return (
     <>
       <DeskBarInner onClockedOut={setOffer} />
-      <DeskUndoNote offer={offer} onGone={() => setOffer(null)} />
+      <DeskUndoNote offer={offer} onGone={() => setOffer(null)} onUndone={refresh} />
     </>
   );
 }

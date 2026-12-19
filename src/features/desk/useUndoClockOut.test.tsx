@@ -59,11 +59,14 @@ describe('SelfUndoNote', () => {
 describe('DeskUndoNote', () => {
   it('offers undo, calls the desk undo with the session, and goes after it', async () => {
     const onGone = vi.fn();
-    render(<DeskUndoNote offer={{ sessionId: 'ses1', name: 'Priya' }} onGone={onGone} />);
+    const onUndone = vi.fn();
+    render(<DeskUndoNote offer={{ sessionId: 'ses1', name: 'Priya' }} onGone={onGone} onUndone={onUndone} />);
     expect(screen.getByText('Priya clocked out.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(deskUndoClockOut).toHaveBeenCalledWith('ses1'));
     await waitFor(() => expect(onGone).toHaveBeenCalled());
+    // The desk bar refreshes at once, so the person shows back at the desk.
+    await waitFor(() => expect(onUndone).toHaveBeenCalled());
   });
 
   it('goes after two minutes', () => {

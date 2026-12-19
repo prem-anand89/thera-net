@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SheetDialog, btnSecondary, pillSmAccent, pillSmNeutral, pillSmAttention } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { clinicToday, clinicTimezone } from '@/domain/clinicRegion';
@@ -32,15 +32,20 @@ export function MyAttendanceSheet({ open, onClose, now: nowProp }: { open: boole
   const [busyId, setBusyId] = useState<string | null>(null);
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
 
+  // Only the newest load may write: flipping months quickly must never show an older month's rows.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const seq = ++loadSeq.current;
     setError(null);
     try {
       const { from, to } = monthBounds(ym, zone);
       const [s, r] = await Promise.all([myAttendanceService.list(clinic.id, from.toISOString(), to.toISOString()), myAttendanceService.requests(clinic.id)]);
+      if (seq !== loadSeq.current) return;
       setSessions(s);
       setRequests(r);
     } catch (e) {
+      if (seq !== loadSeq.current) return;
       setError(serverMessage(e));
     }
   }, [ym, zone, clinic.id]);
