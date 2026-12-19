@@ -1,12 +1,42 @@
 import { useEffect, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
+import { usePermissions } from '@/app/usePermissions';
 import { useEntitlements } from '@/app/useEntitlements';
 import { repos } from '@/services';
 import { minimumTierFor, PLAN_TIER_LABELS } from '@/domain/plans';
 import { hrAvailableForClinic } from '@/domain/hrAccess';
 import { toFriendlyMessage } from '@/lib/errors';
-import { ErrorNote, Pill, SectionCard } from '@/components/ui';
+import { ErrorNote, Field, inputCls, Pill, pillSmPrimary, SectionCard } from '@/components/ui';
 import { SAVED_NOTE_MS, SwitchRow } from './settingsShared';
+
+type AttendanceKey = 'attendanceLateGraceMin' | 'attendanceBufferMin' | 'attendanceLastChanceMin';
+
+const ATTENDANCE_FIELDS: { key: AttendanceKey; label: string; hint?: string; max: number; fallback: number }[] = [
+  {
+    key: 'attendanceLateGraceMin',
+    label: 'Late after',
+    hint: 'Someone who clocks in later than this after their shift starts is marked Late.',
+    max: 60,
+    fallback: 10,
+  },
+  { key: 'attendanceBufferMin', label: 'Ask about clocking out after the shift ends', max: 720, fallback: 30 },
+  {
+    key: 'attendanceLastChanceMin',
+    label: 'Close a forgotten clock-out after',
+    hint: 'It closes at the scheduled end and is marked Auto-closed, please check.',
+    max: 720,
+    fallback: 120,
+  },
+];
+
+/** Whole minutes in range, or null when it is not. Blank is the default. */
+function parseMinutes(text: string, max: number, fallback: number): number | null {
+  const t = text.trim();
+  if (t === '') return fallback;
+  if (!/^\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n <= max ? n : null;
+}
 
 /**
  * Opt-in toggle for the Clinic+ HR & Expenses module (`clinics.hr_enabled`).
@@ -17,12 +47,19 @@ export function HrModuleSection() {
   const clinic = useClinic();
   const entitlements = useEntitlements(clinic.id);
   const allowed = entitlements.can('hr');
+  const { isAdmin } = usePermissions();
   const enabled = Boolean(clinic.hrEnabled);
   // Still being built: only the testing clinics may switch it on; any other clinic sees it as coming soon.
   const inBeta = !hrAvailableForClinic(clinic) && !enabled;
   const [busy, setBusy] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [minutes, setMinutes] = useState<Record<AttendanceKey, string>>(() => ({
+    attendanceLateGraceMin: String(clinic.attendanceLateGraceMin ?? 10),
+    attendanceBufferMin: String(clinic.attendanceBufferMin ?? 30),
+    attendanceLastChanceMin: String(clinic.attendanceLastChanceMin ?? 120),
+  }));
+  const [rangeShown, setRangeShown] = useState(false);
 
   useEffect(() => {
     if (!justSaved) return;
@@ -42,6 +79,32 @@ export function HrModuleSection() {
         hrEnabled: next,
         updatedAt: new Date().toISOString(),
       });
+      setJustSaved(true);
+    } catch (e) {
+      setError(toFriendlyMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveAttendance() {
+    const values = {} as Record<AttendanceKey, number>;
+    for (const f of ATTENDANCE_FIELDS) {
+      const n = parseMinutes(minutes[f.key], f.max, f.fallback);
+      if (n === null) {
+        setRangeShown(true);
+        return;
+      }
+      values[f.key] = n;
+    }
+    setRangeShown(false);
+    setBusy(true);
+    setError(null);
+    setJustSaved(false);
+    try {
+      const current = await repos.clinics.get(clinic.id);
+      if (!current) throw new Error('Clinic not found');
+      await repos.clinics.put({ ...current, ...values, updatedAt: new Date().toISOString() });
       setJustSaved(true);
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -76,6 +139,32 @@ export function HrModuleSection() {
         saved={justSaved}
         onChange={(next) => void toggle(next)}
       />
+      {enabled && isAdmin && (
+        <div className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
+          <p className="text-sm font-medium text-[var(--ink)]">Attendance</p>
+          {ATTENDANCE_FIELDS.map((f) => {
+            const bad = rangeShown && parseMinutes(minutes[f.key], f.max, f.fallback) === null;
+            return (
+              <div key={f.key}>
+                <Field label={`${f.label} (minutes)`} hint={f.hint}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className={`font-num ${inputCls} max-w-[8rem]`}
+                    value={minutes[f.key]}
+                    placeholder={String(f.fallback)}
+                    onChange={(e) => setMinutes((m) => ({ ...m, [f.key]: e.target.value }))}
+                  />
+                </Field>
+                {bad && <p className="mt-1 text-hint text-[var(--rust)]">Between 0 and {f.max} minutes</p>}
+              </div>
+            );
+          })}
+          <button type="button" className={pillSmPrimary} disabled={busy} onClick={() => void saveAttendance()}>
+            Save attendance settings
+          </button>
+        </div>
+      )}
       <ErrorNote message={error} />
     </SectionCard>
   );

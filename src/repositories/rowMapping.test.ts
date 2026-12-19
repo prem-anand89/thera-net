@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { domainToRow, rowToDomain } from './rowMapping';
-import type { Therapist } from '@/domain/types';
+import type { Clinic, Therapist } from '@/domain/types';
 
 describe('rowMapping (Phase 1.5 Therapist.joinedDate)', () => {
   it('maps therapist joined_date to joinedDate and round-trips back to joined_date', () => {
@@ -26,5 +26,24 @@ describe('rowMapping (Phase 1.5 Therapist.joinedDate)', () => {
     };
     const row = domainToRow({ ...local });
     expect('joined_date' in row).toBe(false);
+  });
+});
+
+describe('rowMapping (attendance settings on clinics)', () => {
+  it('round-trips the buffer, last-chance and late-grace minutes', () => {
+    const c = rowToDomain<Clinic>({
+      id: 'c-1',
+      attendance_buffer_min: 45,
+      attendance_last_chance_min: 90,
+      attendance_late_grace_min: 5,
+      updated_at: '2026-12-19T00:00:00Z',
+    });
+    expect(c.attendanceBufferMin).toBe(45);
+    expect(c.attendanceLastChanceMin).toBe(90);
+    expect(c.attendanceLateGraceMin).toBe(5);
+    const row = domainToRow({ ...c });
+    expect(row.attendance_buffer_min).toBe(45);
+    expect(row.attendance_last_chance_min).toBe(90);
+    expect(row.attendance_late_grace_min).toBe(5);
   });
 });
