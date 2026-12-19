@@ -26,19 +26,23 @@ export function CompOffCards({
   onDecide: (c: CompOffCandidate, approve: boolean, amount: 0.5 | 1 | null, note: string) => Promise<void>;
 }) {
   const [declining, setDeclining] = useState<CompOffCandidate | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   if (items.length === 0) return null;
 
   async function approve(c: CompOffCandidate, amount: 0.5 | 1) {
-    setBusy(c.sessionId);
+    setBusy((b) => new Set(b).add(c.sessionId));
     setErrors((e) => ({ ...e, [c.sessionId]: '' }));
     try {
       await onDecide(c, true, amount, '');
     } catch (e) {
       setErrors((cur) => ({ ...cur, [c.sessionId]: serverMessage(e) }));
     } finally {
-      setBusy(null);
+      setBusy((b) => {
+        const next = new Set(b);
+        next.delete(c.sessionId);
+        return next;
+      });
     }
   }
 
@@ -48,7 +52,7 @@ export function CompOffCards({
       <ul className="space-y-2">
         {items.map((c) => {
           const own = isOwn(c);
-          const off = own || busy === c.sessionId;
+          const off = own || busy.has(c.sessionId);
           return (
             <li key={c.sessionId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3">
               <div className="min-w-0">

@@ -359,12 +359,50 @@ describe('AttendanceTab', () => {
 
     it('a server refusal shows on that card and keeps it', async () => {
       compCandidates.mockResolvedValue([cand()]);
-      compDecide.mockRejectedValue(new Error('This day has already been decided.'));
+      compDecide.mockRejectedValue(new Error('Choose half a day or a full day.'));
       render(<AttendanceTab />);
       const b = await box();
       fireEvent.click(within(b).getByRole('button', { name: 'Full day' }));
-      expect(await within(b).findByText('This day has already been decided.')).toBeTruthy();
+      expect(await within(b).findByText('Choose half a day or a full day.')).toBeTruthy();
       expect(within(b).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it('"already decided" drops that card and reads again', async () => {
+      compCandidates.mockResolvedValueOnce([cand(), cand({ sessionId: 'cs-b', personId: 'b', name: 'Kiran' })]).mockResolvedValue([cand({ sessionId: 'cs-b', personId: 'b', name: 'Kiran' })]);
+      compDecide.mockRejectedValue(new Error('This day has already been decided.'));
+      render(<AttendanceTab />);
+      const b = await box();
+      fireEvent.click(within(within(b).getAllByRole('listitem')[0]).getByRole('button', { name: 'Full day' }));
+      await waitFor(() => expect(within(b).getAllByRole('listitem')).toHaveLength(1));
+      expect(within(b).getByText('Kiran')).toBeTruthy();
+      expect(within(b).queryByText('This day has already been decided.')).toBeNull();
+      await waitFor(() => expect(compCandidates.mock.calls.length).toBeGreaterThan(1));
+    });
+
+    it('a slow older response arriving after a decision does not bring the card back', async () => {
+      compCandidates.mockResolvedValueOnce([cand()]);
+      render(<AttendanceTab />);
+      const b = await box();
+      let release: (v: CompOffCandidate[]) => void = () => {};
+      compCandidates.mockReturnValueOnce(new Promise<CompOffCandidate[]>((r) => (release = r)));
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await waitFor(() => expect(compCandidates).toHaveBeenCalledTimes(2));
+      fireEvent.click(within(b).getByRole('button', { name: 'Half day' }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Comp-off waiting' })).toBeNull());
+      await act(async () => {
+        release([cand()]);
+      });
+      expect(screen.queryByRole('region', { name: 'Comp-off waiting' })).toBeNull();
+    });
+
+    it('an admin keeps the pills enabled on their own row', async () => {
+      compCandidates.mockResolvedValue([cand({ sessionId: 'cs-m', personId: 'm', name: 'Manager Mo' })]);
+      render(<AttendanceTab />);
+      const b = await box();
+      for (const n of ['Half day', 'Full day', 'Decline']) expect((within(b).getByRole('button', { name: n }) as HTMLButtonElement).disabled).toBe(false);
+      expect(within(b).queryByText('Ask an admin')).toBeNull();
     });
 
     it('a manager sees the pills disabled on their own row', async () => {

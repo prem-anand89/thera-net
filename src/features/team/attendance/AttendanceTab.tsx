@@ -355,7 +355,13 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
           </PersonLink>
         )}
         onDecide={async (c, approve, amount, note) => {
-          await compOffService.decide(c.sessionId, approve, amount, note);
+          try {
+            await compOffService.decide(c.sessionId, approve, amount, note);
+          } catch (e) {
+            // Someone else already decided this day: it is decided, so drop the card and read again.
+            if (!(e instanceof Error) || e.message !== 'This day has already been decided.') throw e;
+            void load();
+          }
           compOffDecided.current.add(c.sessionId);
           setCompOff((cur) => cur.filter((x) => x.sessionId !== c.sessionId));
         }}
