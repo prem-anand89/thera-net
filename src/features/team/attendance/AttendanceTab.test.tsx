@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AttendanceMismatch, AttendanceSession, FixRequest, TrackingEntry } from '@/services/attendanceService';
 
 const perms = vi.fn();
@@ -215,7 +215,7 @@ describe('AttendanceTab', () => {
       const box = await cards();
       fireEvent.click(within(box).getByRole('button', { name: 'Dismiss' }));
       fireEvent.change(await screen.findByLabelText(/Note \(optional\)/), { target: { value: 'On a camp' } });
-      fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' }).at(-1) as HTMLElement);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Dismiss' }));
       await waitFor(() => expect(dismissMismatch).toHaveBeenCalledWith('c1', { kind: 'visit_no_clock', therapistId: 'a', day: '2026-12-20', note: 'On a camp' }));
       await waitFor(() => expect(screen.queryByRole('region', { name: "Visits and clock-ins don't match" })).toBeNull());
     });
@@ -226,9 +226,48 @@ describe('AttendanceTab', () => {
       render(<AttendanceTab />);
       const box = await cards();
       fireEvent.click(within(box).getByRole('button', { name: 'Dismiss' }));
-      fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' }).at(-1) as HTMLElement);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Dismiss' }));
       expect(await screen.findByText('That day has not happened yet.')).toBeTruthy();
       expect(within(box).getByText('3 visits logged, no clock-in.')).toBeTruthy();
+    });
+
+    it('dismissing one card leaves the others', async () => {
+      mismatches.mockResolvedValue(three);
+      render(<AttendanceTab />);
+      const box = await cards();
+      fireEvent.click(within(box).getAllByRole('button', { name: 'Dismiss' })[0]);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Dismiss' }));
+      await waitFor(() => expect(within(box).queryByText('3 visits logged, no clock-in.')).toBeNull());
+      expect(within(box).getByText(/1 appointment attended/)).toBeTruthy();
+      expect(within(box).getByText(/Clocked in 7h 30m/)).toBeTruthy();
+    });
+
+    it('an older load resolving after a dismiss does not bring the card back', async () => {
+      let slow: (v: AttendanceMismatch[]) => void = () => undefined;
+      mismatches.mockReturnValueOnce(new Promise((r) => (slow = r)));
+      mismatches.mockResolvedValue([three[0], three[1]]);
+      render(<AttendanceTab />);
+      // A refresh (focus) starts a newer load that resolves first.
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      const box = await cards();
+      fireEvent.click(within(box).getAllByRole('button', { name: 'Dismiss' })[0]);
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Dismiss' }));
+      await waitFor(() => expect(dismissMismatch).toHaveBeenCalled());
+      // The very first (older) load now answers with everything, dismissed card included.
+      await act(async () => slow(three));
+      expect(screen.queryByText('3 visits logged, no clock-in.')).toBeNull();
+      expect(screen.queryByText(/Clocked in 7h 30m/)).toBeNull();
+      expect(screen.getByText(/1 appointment attended/)).toBeTruthy();
+    });
+
+    it('Fix times still opens when the session is older than the loaded week', async () => {
+      mismatches.mockResolvedValue([three[2]]);
+      render(<AttendanceTab />);
+      const box = await cards();
+      fireEvent.click(within(box).getByRole('button', { name: 'Fix times' }));
+      expect(screen.getByText('FIX SHEET fix s-a')).toBeTruthy();
     });
 
     it('is hidden when there is nothing to check', async () => {

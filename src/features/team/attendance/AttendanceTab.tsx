@@ -84,6 +84,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const alive = useRef(true);
+  const mismatchSeq = useRef(0);
+  const dismissed = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     const at = new Date();
@@ -92,15 +94,17 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
     const from = zonedInstant(today, -7 * 24 * 60, zone).toISOString();
     const to = zonedInstant(today, 24 * 60, zone).toISOString();
     // The visit-mismatch checks load on their own: a failure there never hides the rest of the tab.
+    // Only the latest request counts, and a card dismissed here stays gone even if an older load brings it back.
+    const seq = ++mismatchSeq.current;
     attendanceService
       .mismatches(clinic.id)
       .then((m) => {
-        if (!alive.current) return;
-        setMismatches(m);
+        if (!alive.current || seq !== mismatchSeq.current) return;
+        setMismatches(m.filter((x) => !dismissed.current.has(mismatchKey(x))));
         setMismatchFailed(false);
       })
       .catch(() => {
-        if (alive.current) setMismatchFailed(true);
+        if (alive.current && seq === mismatchSeq.current) setMismatchFailed(true);
       });
     try {
       const [s, t, q, l] = await Promise.all([
@@ -295,6 +299,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
         onAdd={(m) => setFix({ mode: 'add', name: m.name, who: { therapistId: m.therapistId }, person: byKey.get(`t:${m.therapistId}`) ?? null, day: m.day })}
         onDismiss={async (m, note) => {
           await attendanceService.dismissMismatch(clinic.id, { kind: m.kind, therapistId: m.therapistId, day: m.day, note });
+          dismissed.current.add(mismatchKey(m));
           setMismatches((cur) => cur.filter((x) => mismatchKey(x) !== mismatchKey(m)));
         }}
       />
