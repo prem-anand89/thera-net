@@ -60,3 +60,47 @@ describe('formatWait', () => {
     expect(formatWait(5 * 24 * 3_600_000)).toBe('5 days');
   });
 });
+
+describe('enquiryStats: closed by reason and booked by Referral source', () => {
+  const sources = [
+    { id: 's1', name: 'Google' },
+    { id: 's2', name: 'Doctor referral' },
+  ];
+
+  it('counts closed rows by reason in list order, with Lapsed and Not recorded last, leaving zero rows out', () => {
+    const requests = [
+      req('a', 5, { status: 'declined', closedReason: 'cost' }),
+      req('b', 6, { status: 'declined', closedReason: 'cost' }),
+      req('c', 7, { status: 'declined', closedReason: 'chose_another_provider' }),
+      req('d', 8, { status: 'declined', closedReason: 'lapsed' }),
+      req('e', 9, { status: 'declined' }),
+      req('f', 10),
+    ];
+    const s = enquiryStats(requests, [], 90, NOW);
+    expect(s.closedByReason).toEqual([
+      { label: 'Chose another provider', count: 1 },
+      { label: 'Cost', count: 2 },
+      { label: 'Lapsed', count: 1 },
+      { label: 'Not recorded', count: 1 },
+    ]);
+    expect(s.closed).toBe(5);
+  });
+
+  it('counts booked rows by Referral source name, most first, Not recorded last, and keeps the Online / Staff origin', () => {
+    const requests = [
+      req('a', 5, { status: 'confirmed', referringSourceId: 's2' }),
+      req('b', 6, { status: 'confirmed', referringSourceId: 's1', source: 'staff' }),
+      req('c', 7, { status: 'confirmed', referringSourceId: 's1' }),
+      req('d', 8, { status: 'confirmed' }),
+      req('e', 9, { status: 'confirmed', referringSourceId: 'gone' }),
+      req('f', 10, { status: 'declined', referringSourceId: 's1' }),
+    ];
+    const s = enquiryStats(requests, [], 90, NOW, sources);
+    expect(s.bookedByReferralSource).toEqual([
+      { label: 'Google', count: 2 },
+      { label: 'Doctor referral', count: 1 },
+      { label: 'Not recorded', count: 2 },
+    ]);
+    expect(s.bookedBySource).toEqual({ online: 4, staff: 1, notRecorded: 0 });
+  });
+});

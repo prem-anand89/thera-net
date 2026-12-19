@@ -21,7 +21,7 @@ export function EnquiriesStatsCard({ clinicId }: { clinicId: UUID }) {
       badge={
         <InfoTip
           align="left"
-          text="Requests received in the period, from the online booking page and added by staff. Booked means a request that became an appointment; Attended means that appointment was marked arrived."
+          text="Requests received in the period, from the online booking page and added by staff. Booked means an enquiry that became an appointment; Attended means that appointment was marked arrived. Source is the clinic's Referral source."
         />
       }
       action={
@@ -71,6 +71,18 @@ export function EnquiriesStatsCard({ clinicId }: { clinicId: UUID }) {
               </div>
               <div>
                 <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Booked, by source</h3>
+                {stats.bookedByReferralSource.length === 0 ? (
+                  <p className="text-sm text-[var(--muted)]">None booked</p>
+                ) : (
+                  <dl className="space-y-1 text-sm">
+                    {stats.bookedByReferralSource.map((row) => (
+                      <Row key={row.label} label={row.label} value={row.count} />
+                    ))}
+                  </dl>
+                )}
+              </div>
+              <div>
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Booked, online or staff</h3>
                 <dl className="space-y-1 text-sm">
                   <Row label="Online" value={stats.bookedBySource.online} />
                   <Row label="Staff" value={stats.bookedBySource.staff} />
@@ -78,6 +90,18 @@ export function EnquiriesStatsCard({ clinicId }: { clinicId: UUID }) {
                     <Row label="Not recorded" value={stats.bookedBySource.notRecorded} />
                   )}
                 </dl>
+              </div>
+              <div>
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Closed, by reason</h3>
+                {stats.closedByReason.length === 0 ? (
+                  <p className="text-sm text-[var(--muted)]">None closed</p>
+                ) : (
+                  <dl className="space-y-1 text-sm">
+                    {stats.closedByReason.map((row) => (
+                      <Row key={row.label} label={row.label} value={row.count} />
+                    ))}
+                  </dl>
+                )}
               </div>
             </div>
           </div>

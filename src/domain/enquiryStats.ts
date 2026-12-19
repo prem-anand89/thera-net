@@ -1,5 +1,7 @@
 import type { Appointment, AppointmentRequest } from './types';
+import { CLOSE_REASONS, closeReasonLabel } from './enquiry';
 
+const NOT_RECORDED = 'Not recorded';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
@@ -17,7 +19,12 @@ export interface EnquiryStats {
   openByAge: { today: number; oneToTwoDays: number; threeToSevenDays: number; overSevenDays: number };
   /** Median of (appointment created - request created) for booked requests; null when there are none. */
   medianToBookedMs: number | null;
+  /** Booked by origin: the public booking page or staff. */
   bookedBySource: { online: number; staff: number; notRecorded: number };
+  /** Booked, by the clinic's Referral source name (from `referringSourceId`), most first; "Not recorded" when none. */
+  bookedByReferralSource: { label: string; count: number }[];
+  /** Closed, by reason, in the reason-list order, then Lapsed, then Not recorded (rows closed before reasons existed). Zero rows are left out. */
+  closedByReason: { label: string; count: number }[];
 }
 
 /**
@@ -28,7 +35,9 @@ export function enquiryStats(
   requests: readonly AppointmentRequest[],
   appointments: readonly Appointment[],
   days: EnquiryPeriodDays,
-  now: number
+  now: number,
+  /** The clinic's Referral sources (active or not), to name `referringSourceId`. */
+  sources: readonly { id: string; name: string }[] = []
 ): EnquiryStats {
   const since = now - days * DAY_MS;
   const inPeriod = requests.filter((r) => {
@@ -48,7 +57,12 @@ export function enquiryStats(
     openByAge: { today: 0, oneToTwoDays: 0, threeToSevenDays: 0, overSevenDays: 0 },
     medianToBookedMs: null,
     bookedBySource: { online: 0, staff: 0, notRecorded: 0 },
+    bookedByReferralSource: [],
+    closedByReason: [],
   };
+  const sourceName = new Map(sources.map((x) => [x.id, x.name]));
+  const bySource = new Map<string, number>();
+  const byReason = new Map<string, number>();
   const waits: number[] = [];
 
   for (const r of inPeriod) {
@@ -63,11 +77,15 @@ export function enquiryStats(
       else stats.openByAge.overSevenDays += 1;
     } else if (r.status === 'declined') {
       stats.closed += 1;
+      const reason = r.closedReason ?? 'not_recorded';
+      byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
     } else if (r.status === 'confirmed') {
       stats.booked += 1;
       if (r.source === 'online') stats.bookedBySource.online += 1;
       else if (r.source === 'staff') stats.bookedBySource.staff += 1;
       else stats.bookedBySource.notRecorded += 1;
+      const referral = (r.referringSourceId && sourceName.get(r.referringSourceId)) || NOT_RECORDED;
+      bySource.set(referral, (bySource.get(referral) ?? 0) + 1);
       const appt = apptByRequest.get(r.id);
       if (appt) {
         if (appt.status === 'arrived') stats.attended += 1;
@@ -77,6 +95,12 @@ export function enquiryStats(
     }
   }
   stats.medianToBookedMs = median(waits);
+  stats.bookedByReferralSource = [...bySource].map(([label, count]) => ({ label, count })).sort(
+    (a, b) => (a.label === NOT_RECORDED ? 1 : 0) - (b.label === NOT_RECORDED ? 1 : 0) || b.count - a.count || a.label.localeCompare(b.label)
+  );
+  stats.closedByReason = [...CLOSE_REASONS.map((x) => x.value), 'lapsed', 'not_recorded']
+    .filter((key) => (byReason.get(key) ?? 0) > 0)
+    .map((key) => ({ label: key === 'not_recorded' ? closeReasonLabel(null) : closeReasonLabel(key as never), count: byReason.get(key)! }));
   return stats;
 }
 
