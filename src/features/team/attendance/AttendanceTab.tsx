@@ -14,6 +14,7 @@ import { attendanceCounts, attendanceRows, matchesFilter, type AttendanceFilter,
 import { clockLabel, dayLabel, serverMessage } from './attendanceTime';
 import { FixTimesSheet, type FixTarget } from './FixTimesSheet';
 import { MismatchCards } from './MismatchCards';
+import { MonthRegister } from './MonthRegister';
 import { mismatchKey, sortMismatches } from './mismatchCards';
 import type { LeaveRequest } from '@/domain/leave';
 
@@ -79,6 +80,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const [now, setNow] = useState(() => new Date());
   const [filter, setFilter] = useState<AttendanceFilter | null>(null);
   const [untrackedOpen, setUntrackedOpen] = useState(false);
+  const [view, setView] = useState<'today' | 'month'>('today');
   const [fix, setFix] = useState<FixTarget | null>(null);
   const [declining, setDeclining] = useState<FixRequest | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -232,8 +234,28 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
       '—'
     );
 
+  const switcher = (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Attendance view">
+      {(['today', 'month'] as const).map((v) => (
+        <button key={v} type="button" aria-pressed={view === v} className={view === v ? pillSmPrimary : pillSmNeutral} onClick={() => setView(v)}>
+          {v === 'today' ? 'Today' : 'Month'}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (view === 'month') {
+    return (
+      <div className="space-y-4">
+        {switcher}
+        <MonthRegister clinic={clinic} people={people ?? []} tracking={tracking} leave={leave} isOwn={isOwn} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
+      {switcher}
       <ErrorNote message={error} />
       <ErrorNote message={actionError} />
 
