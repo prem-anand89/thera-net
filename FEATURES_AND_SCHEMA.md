@@ -3345,6 +3345,29 @@ removed_at   timestamptz (NULLABLE) — soft delete: the sync pull only sees
              upserts, so "reopen" sets this instead of deleting the row
 created_at, updated_at  timestamptz NOT NULL (set_updated_at trigger)
 ```
+**`appointment_requests` enquiry columns (Enquiries Phase B, migration `20261225100000_enquiries.sql`; written, not
+yet applied live).** `kind` text not null default `'appointment'` (`appointment` | `general`); `referring_source_id`
+→ `referring_source_catalog` (the clinic's Referral source, shown as "Source"; not to be confused with `source`, the
+row's origin `online` | `staff`); `topic` (`fees` | `condition_or_service` | `availability` | `other`, general only);
+`first_contact_at` (set once); `last_contact_result` (`spoke` | `no_reply`), `last_contact_at`, `last_contact_by`,
+`last_contact_note` (latest only); `follow_up_on` date; `closed_reason` (`chose_another_provider` | `cost` |
+`timing_or_location` | `not_suitable` | `unable_to_contact` | `information_only` | `duplicate` | `other` | `lapsed`;
+only on `declined` rows; null on legacy declines = "Not recorded"), `closed_note`, `closed_at`, `closed_by` (null for
+lapsed). `status` keeps pending (Open) / confirmed (Booked) / declined (Closed). RPCs (security definer, admin or front
+desk of the row's clinic, authenticated only): `add_enquiry(clinic, kind, name, phone, email?, therapist?, notes?,
+date?, time_of_day?, referring_source_id?, topic?) → uuid` (general refuses day/time/therapist; source must be an
+active one of the clinic; `source = 'staff'`), `log_enquiry_contact(request, result, note?, follow_up_on?)` (open
+rows; follow-up not in the past, clinic date; replaces the follow-up), `close_enquiry(request, reason, note?)` (open
+rows; `other` needs a note; `lapsed` refused), `reopen_enquiry(request, follow_up_on?)` (declined and never booked →
+pending, clears `closed_*`), `set_enquiry_kind(request, 'appointment', therapist?, date?, time_of_day?)` (open general
+→ appointment only). `confirm_booking_slot` (with `p_request_id`) and `confirm_appointment_request` refuse a general
+enquiry. `add_waitlist_entry` and `decline_appointment_request` stay for older apps (the latter now also stamps
+`closed_at`/`closed_by`). `submit_appointment_request` preselects the clinic's active "Online" source (name match,
+case-insensitive). `enquiry_auto_lapse()` (pg_cron `enquiry-auto-lapse`, hourly at :05) closes an open row as
+`lapsed` once the clinic's today reaches 7 days after the later of `preferred_date` and `follow_up_on`, or, with no
+preferred date, 30 days after receipt if that is later; partial index `(clinic_id, preferred_date) where status =
+'pending'`. The `appointment_requests_push` trigger now fires only for `source = 'online'` and `kind = 'appointment'`.
+
 RLS: `appointments` SELECT is clinic-member-wide; `appointment_requests`
 SELECT is admin/front_desk; `clinic_closed_dates` SELECT is clinic-member-wide
 (RLS was missing entirely on this table until `20261001100000`). None of the
