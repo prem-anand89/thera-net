@@ -15,6 +15,7 @@ import {
 } from '@/domain/fiscalYear';
 import { clinicBillingConfig, clinicShareLabels, type NoReturnReasonItem } from '@/domain/types';
 import type { MonthlyReport, TherapistMonthRow } from '@/services/reportService';
+import { EnquiriesStatsCard } from './EnquiriesStatsCard';
 import { InfoTip, SectionCard, th, td, tdNum, thNum, segOption, segTrack, filterChip } from '@/components/ui';
 import { ShowMoreFooter, useShowMore } from '@/components/ShowMore';
 import { BarChart } from '@/components/BarChart';
@@ -58,6 +59,7 @@ const DASHBOARD_SECTIONS: { key: string; label: string }[] = [
   { key: 'therapistComparison', label: 'Team performance' },
   { key: 'utilisation', label: 'Clinic capacity' },
   { key: 'singleVisit', label: 'Single-visit patients' },
+  { key: 'enquiries', label: 'Enquiries' },
   { key: 'referralSources', label: 'Referral sources' },
   { key: 'modalityUsage', label: 'Treatment modalities' },
 ];
@@ -556,12 +558,15 @@ export function ReportsOverviewPage() {
   const showRevenue = !treatAsFrontDesk;
   const showUtilisation = scope.isAdmin || (scope.isManager && canManageHr);
   const showModalities = Boolean(clinic.clinicalDocsEnabled) && (scope.isAdmin || Boolean(scope.myTherapistId));
+  // Same people who can read the requests table.
+  const showEnquiries = scope.isAdmin || scope.isFrontDesk;
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
       (s.key !== 'revenue' || showRevenue) &&
       (s.key !== 'therapistComparison' || (showRevenue && showTherapistComparison)) &&
       (s.key !== 'utilisation' || showUtilisation) &&
-      (s.key !== 'modalityUsage' || showModalities)
+      (s.key !== 'modalityUsage' || showModalities) &&
+      (s.key !== 'enquiries' || showEnquiries)
   );
 
   // Referral sources — a slice is always "active" (defaults to the top
@@ -989,6 +994,18 @@ export function ReportsOverviewPage() {
                 />
               )}
             </SectionCard>
+          </div>
+        )}
+
+        {showEnquiries && (
+          <div
+            ref={(el) => {
+              if (el) sectionRefs.current.set('enquiries', el);
+              else sectionRefs.current.delete('enquiries');
+            }}
+            className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
+          >
+            <EnquiriesStatsCard clinicId={clinic.id} />
           </div>
         )}
 

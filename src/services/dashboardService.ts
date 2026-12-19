@@ -30,6 +30,7 @@ import {
   type VisitPaymentState,
 } from '@/domain/paymentState';
 import type { Repos } from '@/repositories/types';
+import { enquiryStats, type EnquiryPeriodDays, type EnquiryStats } from '@/domain/enquiryStats';
 import { inDepartment, invoiceDepartment, type Department } from '@/domain/departments';
 import { createReportService, type MonthlyReport } from './reportService';
 import { isCashInHand, isFullyPartnerCollected, partnerPaymentsByVisit } from '@/domain/paymentMethods';
@@ -1405,6 +1406,15 @@ export function createDashboardService(repos: Repos) {
       }
 
       return { newPackages, newPatients };
+    },
+
+    /** Numbers → Enquiries card: counts from the requests and appointments already saved on the device. */
+    async enquiryStats(clinicId: UUID, days: EnquiryPeriodDays, now: number = Date.now()): Promise<EnquiryStats> {
+      const [requests, appointments] = await Promise.all([
+        repos.appointmentRequests.listByClinic(clinicId),
+        repos.appointments.listByClinic(clinicId),
+      ]);
+      return enquiryStats(requests, appointments, days, now);
     },
 
     /**
