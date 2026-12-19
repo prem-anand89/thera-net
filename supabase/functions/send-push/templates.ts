@@ -74,11 +74,23 @@ export function buildBookingRequestPayload(details: BookingDetails, timeZone: st
   };
 }
 
-/** The morning note for booking requests that arrived while pushes were paused (quiet hours). */
-export function buildOvernightRequestsPayload(count: number): PushPayload {
+/**
+ * The morning note for booking requests: those that arrived while pushes were paused (quiet hours) and those still
+ * pending after more than a day. No names. Either count may be 0, never both.
+ */
+export function buildOvernightRequestsPayload(overnight: number, overADay = 0): PushPayload {
+  const plural = (n: number) => `booking request${n === 1 ? '' : 's'}`;
+  let body: string;
+  if (overnight > 0 && overADay > 0) {
+    body = `${overnight} new ${plural(overnight)} came in overnight, ${overADay} waiting over a day`;
+  } else if (overnight > 0) {
+    body = `${overnight} new ${plural(overnight)} came in overnight`;
+  } else {
+    body = `${overADay} ${plural(overADay)} waiting over a day`;
+  }
   return {
     title: 'Booking requests waiting',
-    body: `${count} new booking request${count === 1 ? '' : 's'} came in overnight`,
+    body,
     tag: 'booking-request',
     url: '/schedule?tab=bookings',
   };

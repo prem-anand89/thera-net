@@ -107,6 +107,13 @@ Deno.test('the overnight note counts the requests and says so in the singular', 
   assertEquals(buildOvernightRequestsPayload(3).body, '3 new booking requests came in overnight');
 });
 
+Deno.test('the morning note adds requests waiting over a day, or stands alone when nothing came overnight', () => {
+  assertEquals(buildOvernightRequestsPayload(2, 3).body, '2 new booking requests came in overnight, 3 waiting over a day');
+  assertEquals(buildOvernightRequestsPayload(1, 1).body, '1 new booking request came in overnight, 1 waiting over a day');
+  assertEquals(buildOvernightRequestsPayload(0, 1).body, '1 booking request waiting over a day');
+  assertEquals(buildOvernightRequestsPayload(0, 4).body, '4 booking requests waiting over a day');
+});
+
 const pain = { patientFirstName: 'Ravi', painScore: 8, exerciseTitle: 'Wall Slides', programId: 'p1', patientId: 'pt1', logDate: '2026-11-13' };
 
 Deno.test('HEP pain alert names the patient and the exercise, one tag per program per day', () => {

@@ -97,11 +97,16 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     const { count } = await admin
       .from('appointment_requests').select('id', { count: 'exact', head: true })
       .eq('clinic_id', req.clinic_id).eq('status', 'pending').gte('created_at', since.toISOString());
-    if (!count) return NOTHING;
+    // Still pending after more than a day (older than 24 h, so never also counted as overnight).
+    const dayAgo = new Date(now.getTime() - 24 * 3600_000);
+    const { count: overADay } = await admin
+      .from('appointment_requests').select('id', { count: 'exact', head: true })
+      .eq('clinic_id', req.clinic_id).eq('status', 'pending').lt('created_at', dayAgo.toISOString());
+    if (!count && !overADay) return NOTHING;
     const { data: members } = await admin
       .from('clinic_members').select('user_id')
       .eq('clinic_id', req.clinic_id).in('role', ['admin', 'front_desk']);
-    return { userIds: (members ?? []).map((m) => m.user_id), sameDay: false, build: () => buildOvernightRequestsPayload(count) };
+    return { userIds: (members ?? []).map((m) => m.user_id), sameDay: false, build: () => buildOvernightRequestsPayload(count ?? 0, overADay ?? 0) };
   }
 
   if (req.kind === 'booking_request') {
