@@ -65,6 +65,11 @@ describe('awaitingMessage', () => {
     expect(text).toBe("Hi Suresh, this is Beyond Mechanics. We've noted your request for an appointment and will call you as soon as a time is free.");
     expect(text).not.toMatch(/confirmed|booked/i);
   });
+  it('has its own wording for a general enquiry and does not mention an appointment', () => {
+    const text = awaitingMessage({ patientName: 'Asha', clinicName: 'Beyond Mechanics', kind: 'general' });
+    expect(text).toContain('Asha');
+    expect(text).not.toMatch(/appointment|slot/i);
+  });
 });
 
 describe('awaitingDuplicateNotes', () => {

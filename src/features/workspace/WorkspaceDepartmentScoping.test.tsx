@@ -277,6 +277,7 @@ vi.mock('@/services', () => ({
       listByPackageGroup: () => Promise.resolve([]),
     },
     appointmentRequests: { listByClinic: () => [] },
+    referringSourceCatalog: { list: () => [] },
     patients: { get: () => Promise.resolve(null), list: () => [] },
     treatmentCatalog: { list: () => [] },
     consultationNotes: { listByClinic: () => mockNotes },

@@ -57,7 +57,10 @@ import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { AssignShiftSheet } from '@/components/schedule/AssignShiftSheet';
 import { lastTenDigits } from '@/domain/phoneDigits';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { enquiryKind, isAppointmentRequest } from '@/domain/enquiry';
 import { RequestsInbox, requestWants } from '@/components/schedule/RequestsInbox';
+import { EnquiriesList } from '@/components/schedule/EnquiriesList';
+import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
 import { PendingRequestsBar } from '@/components/schedule/PendingRequestsBar';
 import { TherapistFilter } from '@/components/schedule/TherapistFilter';
 import { HistoryView } from '@/components/schedule/HistoryView';
@@ -557,6 +560,9 @@ export function ScheduleBookingsView({
     () => (requests ?? []).filter((r) => r.status === 'pending').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [requests]
   );
+  // The calendar, rail and strip show only requests for an appointment; a general enquiry has no day or time to place.
+  const appointmentRequestsPending = useMemo(() => pendingRequests.filter(isAppointmentRequest), [pendingRequests]);
+  const referralSources = useReferralSources(clinic.id);
   const requestById = useMemo(() => new Map((requests ?? []).map((r) => [r.id, r])), [requests]);
   const awaitingOpening = useAwaitingOpening(pendingRequests);
 
@@ -577,7 +583,6 @@ export function ScheduleBookingsView({
   const [closedSheetOpen, setClosedSheetOpen] = useState(false);
   const [addWaitlistOpen, setAddWaitlistOpen] = useState(false);
   const [removing, setRemoving] = useState<ClosedRange | null>(null);
-  const [declining, setDeclining] = useState<{ id: UUID; name: string } | null>(null);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [hoursTherapistId, setHoursTherapistId] = useState<UUID | null>(null);
@@ -642,6 +647,19 @@ export function ScheduleBookingsView({
   }, [undo]);
   const [confirmed, setConfirmed] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
+  const enquiryActions = useEnquiryActions({
+    today,
+    therapists: roster.filter((t) => t.active !== false),
+    onBook: (request) => {
+      setSchedule({ view: 'schedule' });
+      confirmRequest(request);
+    },
+    // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
+    onClosed: (request) => {
+      if (!isAppointmentRequest(request)) return;
+      setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: !canMessageRequest(request) });
+    },
+  });
   const [pickAdmittedOpen, setPickAdmittedOpen] = useState(false);
   const [pendingWardSlot, setPendingWardSlot] = useState<SheetState | null>(null);
 
@@ -732,7 +750,7 @@ export function ScheduleBookingsView({
   const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? []);
 
   function messageAwaiting(request: AppointmentRequest) {
-    bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name }), request.phone);
+    bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name, kind: enquiryKind(request) }), request.phone);
   }
 
   function confirmRequest(request: AppointmentRequest, opened?: OpenedSlot | null) {
@@ -801,7 +819,7 @@ export function ScheduleBookingsView({
   const soleTherapistId = roster.filter((t) => t.active !== false).length === 1 ? roster.find((t) => t.active !== false)!.id : null;
   const requestGhosts: RequestGhost[] = useMemo(() => {
     if (!canManageAll) return [];
-    return pendingRequests.flatMap((request) => {
+    return appointmentRequestsPending.flatMap((request) => {
       const minutes = clockTextMinutes(request.preferredTimeText);
       const therapistId = request.preferredTherapistId ?? soleTherapistId;
       if (minutes === null || !request.preferredDate || !therapistId) return [];
@@ -814,13 +832,13 @@ export function ScheduleBookingsView({
           therapistId,
           highlight: request.id === highlightRequestId,
           onConfirm: () => confirmRequest(request),
-          onDecline: () => setDeclining({ id: request.id, name: request.name }),
+          onDecline: () => enquiryActions.closeRequest(request),
         },
       ];
     });
     // confirmRequest only reads values that change with the request list and the date
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canManageAll, pendingRequests, soleTherapistId, highlightRequestId, date]);
+  }, [canManageAll, appointmentRequestsPending, soleTherapistId, highlightRequestId, date]);
 
   /** Sidebar card tapped: go to the requested day, make sure its therapist's column is shown, ring the marker. */
   function showRequestOnCalendar(request: AppointmentRequest) {
@@ -916,16 +934,6 @@ export function ScheduleBookingsView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [view, sheet, selectedId, closedSheetOpen, reminderOpen, hoursTherapistId, myHoursOpen, setSchedule, step, weekAvailable]);
-
-  async function decline(requestId: UUID) {
-    const request = requestById.get(requestId);
-    try {
-      await bookingService.declineAppointmentRequest(requestId);
-      if (request) setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: !canMessageRequest(request) });
-    } catch (error) {
-      notify.error(toFriendlyMessage(error));
-    }
-  }
 
   const dayState = useCallback(
     (day: string) =>
@@ -1094,10 +1102,10 @@ export function ScheduleBookingsView({
                 canManageAll ? (
                   <RequestsInbox
                     variant="rail"
-                    requests={pendingRequests}
+                    requests={appointmentRequestsPending}
                     therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                     onConfirm={confirmRequest}
-                    onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
+                    onDecline={enquiryActions.closeRequest}
                     onMessage={messageAwaiting}
                     canMessage={canMessageRequest}
                     bookedNoteFor={bookedNoteForRequest}
@@ -1116,10 +1124,10 @@ export function ScheduleBookingsView({
               <div className={showRail ? 'desktop:hidden' : ''}>
                 <RequestsInbox
                   variant="strip"
-                  requests={pendingRequests}
+                  requests={appointmentRequestsPending}
                   therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                   onConfirm={confirmRequest}
-                  onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
+                  onDecline={enquiryActions.closeRequest}
                   onMessage={messageAwaiting}
                   canMessage={canMessageRequest}
                   bookedNoteFor={bookedNoteForRequest}
@@ -1263,10 +1271,10 @@ export function ScheduleBookingsView({
             {canManageAll && showRail && (
               <div className="hidden desktop:block">
                 <PendingRequestsBar
-                  requests={pendingRequests}
+                  requests={appointmentRequestsPending}
                   therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
                   onConfirm={confirmRequest}
-                  onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
+                  onDecline={enquiryActions.closeRequest}
                   onFocus={showRequestOnCalendar}
                   onSeeAll={() => setSchedule({ view: 'requests' })}
                 />
@@ -1438,25 +1446,21 @@ export function ScheduleBookingsView({
       )}
 
       <Panel open={requestsPanelOpen} onClose={() => setSchedule({ view: 'schedule' })} title={`Enquiries (${pendingRequests.length})`}>
-        {pendingRequests.length === 0 ? (
-          <p className="py-6 text-center text-sm text-[var(--muted)]">No open enquiries.</p>
-        ) : (
-          <RequestsInbox
-            variant="list"
-            requests={pendingRequests}
-            limit={pendingRequests.length}
-            therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
-            onConfirm={(request) => {
-              setSchedule({ view: 'schedule' });
-              confirmRequest(request);
-            }}
-            onDecline={(request) => setDeclining({ id: request.id, name: request.name })}
-            onMessage={messageAwaiting}
-            canMessage={canMessageRequest}
-            bookedNoteFor={bookedNoteForRequest}
-            onSeeAll={() => { }}
-          />
-        )}
+        <EnquiriesList
+          requests={requests ?? []}
+          today={today}
+          limit={Number.MAX_SAFE_INTEGER}
+          therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
+          sourceNameFor={referralSources.nameFor}
+          onBook={enquiryActions.bookRequest}
+          onContacted={enquiryActions.contactRequest}
+          onClose={enquiryActions.closeRequest}
+          onReopen={enquiryActions.reopenRequest}
+          onMessage={messageAwaiting}
+          canMessage={canMessageRequest}
+          bookedNoteFor={bookedNoteForRequest}
+          onSeeAll={() => { }}
+        />
       </Panel>
 
       {activeView === 'history' && (
@@ -1666,6 +1670,7 @@ export function ScheduleBookingsView({
         therapists={roster.filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={allAppointments ?? []}
+        sources={referralSources.active}
         onClose={() => setAddWaitlistOpen(false)}
       />
 
@@ -1721,19 +1726,7 @@ export function ScheduleBookingsView({
         }}
       />
 
-      <ConfirmDialog
-        open={declining !== null}
-        title="Close this enquiry?"
-        message={declining ? `${declining.name} will be closed and leave the Enquiries list. You can message them right after.` : ''}
-        confirmLabel="Close"
-        destructive
-        onCancel={() => setDeclining(null)}
-        onConfirm={() => {
-          const request = declining;
-          setDeclining(null);
-          if (request) void decline(request.id);
-        }}
-      />
+      {enquiryActions.sheets}
 
       <ConfirmDialog
         open={pendingHoursSave !== null}

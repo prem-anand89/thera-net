@@ -48,9 +48,9 @@ test.describe('enquiries flow', () => {
     if (await discard.isVisible({ timeout: 1_000 }).catch(() => false)) await discard.click();
     await expect(sheet).toBeHidden();
 
-    // Close the enquiry (one confirm) so the test cleans up after itself.
+    // Close the enquiry (one tap on a reason) so the test cleans up after itself.
     await page.getByRole('button', { name: `Close ${name}` }).click();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
     await expect(row).toBeHidden({ timeout: 20_000 });
   });
 });

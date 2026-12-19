@@ -41,6 +41,7 @@ import { matchesTherapistFilter } from '@/components/schedule/todayPartition';
 import { useDeskPresent } from '@/app/useDeskPresent';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
 import { awaitingMessage, awaitingWants, bookedNoteFor, countOpenOverHours } from '@/domain/awaiting';
+import { countFollowUpsDue, enquiryKind } from '@/domain/enquiry';
 import { lastTenDigits } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
@@ -53,8 +54,9 @@ import { PendingNotesSheet } from './PendingNotesSheet';
 import { toFriendlyMessage } from '@/lib/errors';
 import { canAskForFeedbackOnVisit } from '@/domain/patientComms';
 import type { OpenPackageRow, TodayVisitRow } from '@/services/dashboardService';
-import { AwaitingList } from '@/components/schedule/AwaitingList';
-import { btnPrimary, btnSecondary, LoadingRows, SectionCard, StatStrip, ConfirmDialog, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
+import { EnquiriesList } from '@/components/schedule/EnquiriesList';
+import { useEnquiryActions, useReferralSources } from '@/components/schedule/EnquiryActions';
+import { btnPrimary, btnSecondary, LoadingRows, SectionCard, StatStrip, Pill, pillAccent, pillNeutral, pillSmAccent, pillSmPrimary, chipSelect, chipSelectChevron, PackageThread, th, thNum, td, tdNum, filterChip, ChipCount, segTrack, segOption } from '@/components/ui';
 import {
   ResponsiveVisitList,
   VisitColumnPicker,
@@ -470,6 +472,7 @@ export function WorkspacePage() {
     [appointmentRequests]
   );
   const awaitingOpening = useAwaitingOpening(pendingRequests);
+  const referralSources = useReferralSources(clinic.id);
   const [addAwaitingOpen, setAddAwaitingOpen] = useState(false);
   const [enquiriesExpand, setEnquiriesExpand] = useState(0);
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -480,7 +483,16 @@ export function WorkspacePage() {
   // After a booking, a strip offers the one-tap WhatsApp to the patient (booking never messages anyone itself).
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
-  const [decliningRequest, setDecliningRequest] = useState<AppointmentRequest | null>(null);
+  const enquiryActions = useEnquiryActions({
+    today: toLocalDateStr(new Date()),
+    therapists: (workspaceTherapists ?? []).filter((t) => t.active !== false),
+    onBook: setConfirmingRequest,
+    // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
+    onClosed: (request) => {
+      if (enquiryKind(request) !== 'appointment') return;
+      setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: doNotMessagePhones.has(lastTenDigits(request.phone)) });
+    },
+  });
   const [invoicing, setInvoicing] = useState<InvoicingTarget | null>(null);
   const [takingPayment, setTakingPayment] = useState<VisitCardData | null>(null);
   const [collectingRow, setCollectingRow] = useState<ToCollectRow | null>(null);
@@ -934,11 +946,12 @@ export function WorkspacePage() {
   };
   const canBillStays = canBillInpatientStay(clinic);
   const enquiriesOverDay = countOpenOverHours(pendingRequests, 24);
+  const enquiryFollowUpsDue = countFollowUpsDue(pendingRequests, toLocalDateStr(new Date()));
   const enquiriesCell = {
     label: 'Enquiries',
     value: pendingRequests.length,
     icon: <IconPhone />,
-    tone: enquiriesOverDay > 0 ? ('amber' as const) : ('teal' as const),
+    tone: enquiriesOverDay > 0 || enquiryFollowUpsDue > 0 ? ('amber' as const) : ('teal' as const),
     // Scrolls to the Enquiries card and opens it if it was collapsed.
     onClick: () => {
       setEnquiriesExpand((n) => n + 1);
@@ -1138,24 +1151,7 @@ export function WorkspacePage() {
           setOpenedSlot(null);
         }}
       />
-      <ConfirmDialog
-        open={decliningRequest !== null}
-        title="Close this enquiry?"
-        message={decliningRequest ? `${decliningRequest.name} will be closed and leave the Enquiries list. You can message them right after.` : ''}
-        confirmLabel="Close"
-        destructive
-        onCancel={() => setDecliningRequest(null)}
-        onConfirm={() => {
-          const request = decliningRequest;
-          setDecliningRequest(null);
-          if (request) {
-            bookingService
-              .declineAppointmentRequest(request.id)
-              .then(() => setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: doNotMessagePhones.has(lastTenDigits(request.phone)) }))
-              .catch((error: unknown) => notify.error(toFriendlyMessage(error)));
-          }
-        }}
-      />
+      {enquiryActions.sheets}
       <BookSlotSheet
         isOpen={reschedulingAppointment !== null}
         onClose={() => setReschedulingAppointment(null)}
@@ -1183,6 +1179,7 @@ export function WorkspacePage() {
         therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={workspaceAppointments ?? []}
+        sources={referralSources.active}
         onClose={() => setAddAwaitingOpen(false)}
       />
       <AwaitingOpenedStrip
@@ -1618,6 +1615,7 @@ export function WorkspacePage() {
             <>
               <Pill tone="slate">{pendingRequests.length} open</Pill>
               {enquiriesOverDay > 0 && <Pill tone="amber">{enquiriesOverDay} over 24 h</Pill>}
+              {enquiryFollowUpsDue > 0 && <Pill tone="amber">{enquiryFollowUpsDue} follow-up{enquiryFollowUpsDue === 1 ? '' : 's'} due</Pill>}
             </>
           }
           action={
@@ -1626,22 +1624,21 @@ export function WorkspacePage() {
             </button>
           }
         >
-          {pendingRequests.length === 0 ? (
-            <p className="text-sm text-[var(--muted)]">No open enquiries</p>
-          ) : (
-            <AwaitingList
-              requests={pendingRequests}
-              today={toLocalDateStr(new Date())}
-              limit={5}
-              therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
-              onBook={setConfirmingRequest}
-              onClose={setDecliningRequest}
-              onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name }), r.phone)}
-              canMessage={(r) => !doNotMessagePhones.has(lastTenDigits(r.phone))}
-              bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [])}
-              onSeeAll={() => void navigate({ to: '/schedule', search: { tab: 'bookings', view: 'requests' } })}
-            />
-          )}
+          <EnquiriesList
+            requests={appointmentRequests ?? []}
+            today={toLocalDateStr(new Date())}
+            limit={5}
+            therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
+            sourceNameFor={referralSources.nameFor}
+            onBook={enquiryActions.bookRequest}
+            onContacted={enquiryActions.contactRequest}
+            onClose={enquiryActions.closeRequest}
+            onReopen={enquiryActions.reopenRequest}
+            onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
+            canMessage={(r) => !doNotMessagePhones.has(lastTenDigits(r.phone))}
+            bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [])}
+            onSeeAll={() => void navigate({ to: '/schedule', search: { tab: 'bookings', view: 'requests' } })}
+          />
         </SectionCard>
       )}
 
