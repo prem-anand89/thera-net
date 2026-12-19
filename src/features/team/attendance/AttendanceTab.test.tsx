@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { CompOffCandidate } from '@/services/compOffService';
 import type { AttendanceMismatch, AttendanceSession, FixRequest, TrackingEntry } from '@/services/attendanceService';
 
 const perms = vi.fn();
@@ -12,6 +13,8 @@ const fixSession = vi.fn();
 const leaveList = vi.fn();
 const mismatches = vi.fn();
 const dismissMismatch = vi.fn();
+const compCandidates = vi.fn();
+const compDecide = vi.fn();
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 };
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
@@ -30,6 +33,9 @@ vi.mock('@/features/leave/useLeavePeople', () => {
   return { useLeavePeople: () => people };
 });
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a) } }));
+vi.mock('@/services/compOffService', () => ({
+  compOffService: { candidates: (...a: unknown[]) => compCandidates(...a), decide: (...a: unknown[]) => compDecide(...a) },
+}));
 vi.mock('@/services/attendanceService', () => ({
   attendanceService: {
     day: (...a: unknown[]) => day(...a),
@@ -77,6 +83,10 @@ beforeEach(() => {
   fixSession.mockResolvedValue(undefined);
   mismatches.mockReset();
   mismatches.mockResolvedValue([]);
+  compCandidates.mockReset();
+  compCandidates.mockResolvedValue([]);
+  compDecide.mockReset();
+  compDecide.mockResolvedValue({ creditId: 'k', status: 'approved', expiresOn: null });
   dismissMismatch.mockReset();
   dismissMismatch.mockResolvedValue(undefined);
   leaveList.mockReset();
@@ -294,6 +304,85 @@ describe('AttendanceTab', () => {
       expect((within(box).getByRole('button', { name: 'Add a missing session' }) as HTMLButtonElement).disabled).toBe(true);
       expect((within(box).getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(false);
       expect(within(box).getByText('Ask an admin')).toBeTruthy();
+    });
+  });
+
+  describe('comp-off waiting', () => {
+    const cand = (o: Partial<CompOffCandidate> = {}): CompOffCandidate => ({
+      sessionId: 'cs-a', kind: 'therapist', personId: 'a', name: 'Sama', workDate: '2026-12-20', hours: 5 + 10 / 60,
+      startedAt: '2026-12-20T03:30:00Z', endedAt: '2026-12-20T08:40:00Z', ...o,
+    });
+    const box = () => screen.findByRole('region', { name: 'Comp-off waiting' }) as Promise<HTMLElement>;
+
+    it('shows the day, hours and times, and is hidden when empty', async () => {
+      render(<AttendanceTab />);
+      await screen.findByRole('button', { name: '1 in' });
+      expect(screen.queryByRole('region', { name: 'Comp-off waiting' })).toBeNull();
+      expect(screen.queryByText("Couldn't load comp-off.")).toBeNull();
+      cleanup();
+      compCandidates.mockResolvedValue([cand()]);
+      render(<AttendanceTab />);
+      const b = await box();
+      expect(within(b).getByText('Comp-off waiting (1)')).toBeTruthy();
+      const li = within(b).getAllByRole('listitem')[0].textContent ?? '';
+      expect(li).toContain('Sun 20 Dec');
+      expect(li).toContain('5h 10m');
+      expect(li).toContain('9:00 AM-2:10 PM');
+    });
+
+    it('Half day and Full day send the exact args and remove only that card', async () => {
+      compCandidates.mockResolvedValue([cand(), cand({ sessionId: 'cs-b', personId: 'b', name: 'Kiran' })]);
+      render(<AttendanceTab />);
+      let b = await box();
+      const first = within(b).getAllByRole('listitem')[0];
+      fireEvent.click(within(first).getByRole('button', { name: 'Half day' }));
+      await waitFor(() => expect(compDecide).toHaveBeenCalledWith('cs-a', true, 0.5, ''));
+      await waitFor(() => expect(within(b).getAllByRole('listitem')).toHaveLength(1));
+      expect(within(b).getByText('Kiran')).toBeTruthy();
+      fireEvent.click(within(b).getByRole('button', { name: 'Full day' }));
+      await waitFor(() => expect(compDecide).toHaveBeenLastCalledWith('cs-b', true, 1, ''));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Comp-off waiting' })).toBeNull());
+      b = document.body;
+      expect(b.textContent).not.toContain('Comp-off waiting');
+    });
+
+    it('Decline asks for a note and sends it with a null amount', async () => {
+      compCandidates.mockResolvedValue([cand()]);
+      render(<AttendanceTab />);
+      const b = await box();
+      fireEvent.click(within(b).getByRole('button', { name: 'Decline' }));
+      fireEvent.change(await screen.findByLabelText('Note (optional)'), { target: { value: 'Was not asked to come in' } });
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }));
+      await waitFor(() => expect(compDecide).toHaveBeenCalledWith('cs-a', false, null, 'Was not asked to come in'));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Comp-off waiting' })).toBeNull());
+    });
+
+    it('a server refusal shows on that card and keeps it', async () => {
+      compCandidates.mockResolvedValue([cand()]);
+      compDecide.mockRejectedValue(new Error('This day has already been decided.'));
+      render(<AttendanceTab />);
+      const b = await box();
+      fireEvent.click(within(b).getByRole('button', { name: 'Full day' }));
+      expect(await within(b).findByText('This day has already been decided.')).toBeTruthy();
+      expect(within(b).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it('a manager sees the pills disabled on their own row', async () => {
+      perms.mockReturnValue({ isAdmin: false, canManageHr: true });
+      compCandidates.mockResolvedValue([cand({ sessionId: 'cs-m', personId: 'm', name: 'Manager Mo' })]);
+      render(<AttendanceTab />);
+      const b = await box();
+      for (const n of ['Half day', 'Full day', 'Decline']) expect((within(b).getByRole('button', { name: n }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(b).getByText('Ask an admin')).toBeTruthy();
+    });
+
+    it('a failed load says so and leaves the rest of the tab alone', async () => {
+      compCandidates.mockRejectedValue(new Error('boom'));
+      requestsOpen.mockResolvedValue([request()]);
+      render(<AttendanceTab />);
+      expect(await screen.findByRole('region', { name: 'Requests waiting' })).toBeTruthy();
+      expect(await screen.findByText("Couldn't load comp-off.")).toBeTruthy();
+      expect(screen.getByRole('button', { name: '1 in' })).toBeTruthy();
     });
   });
 });

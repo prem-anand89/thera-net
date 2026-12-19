@@ -9,10 +9,12 @@ import { zonedInstant } from '@/domain/shiftTimes';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { attendanceService, type AttendanceMismatch, type AttendanceSession, type FixRequest, type TrackingEntry } from '@/services/attendanceService';
+import { compOffService, type CompOffCandidate } from '@/services/compOffService';
 import { leaveService } from '@/services/leaveService';
 import { attendanceCounts, attendanceRows, matchesFilter, type AttendanceFilter, type AttendanceRow, type AttendanceStatus, type LeaveToday } from './attendanceRows';
 import { clockLabel, dayLabel, serverMessage } from './attendanceTime';
 import { FixTimesSheet, type FixTarget } from './FixTimesSheet';
+import { CompOffCards } from './CompOffCards';
 import { MismatchCards } from './MismatchCards';
 import { MonthRegister } from './MonthRegister';
 import { mismatchKey, sortMismatches } from './mismatchCards';
@@ -76,6 +78,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const [leave, setLeave] = useState<LeaveRequest[]>([]);
   const [mismatches, setMismatches] = useState<AttendanceMismatch[]>([]);
   const [mismatchFailed, setMismatchFailed] = useState(false);
+  const [compOff, setCompOff] = useState<CompOffCandidate[]>([]);
+  const [compOffFailed, setCompOffFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [filter, setFilter] = useState<AttendanceFilter | null>(null);
@@ -88,6 +92,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const alive = useRef(true);
   const mismatchSeq = useRef(0);
   const dismissed = useRef(new Set<string>());
+  const compOffSeq = useRef(0);
+  const compOffDecided = useRef(new Set<string>());
 
   const load = useCallback(async () => {
     const at = new Date();
@@ -107,6 +113,18 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
       })
       .catch(() => {
         if (alive.current && seq === mismatchSeq.current) setMismatchFailed(true);
+      });
+    // Comp-off waiting loads on its own too; a day decided here stays gone even if an older load brings it back.
+    const compSeq = ++compOffSeq.current;
+    compOffService
+      .candidates(clinic.id)
+      .then((c) => {
+        if (!alive.current || compSeq !== compOffSeq.current) return;
+        setCompOff(c.filter((x) => !compOffDecided.current.has(x.sessionId)));
+        setCompOffFailed(false);
+      })
+      .catch(() => {
+        if (alive.current && compSeq === compOffSeq.current) setCompOffFailed(true);
       });
     try {
       const [s, t, q, l] = await Promise.all([
@@ -326,6 +344,23 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
         }}
       />
       {mismatchFailed && mismatches.length === 0 && <p className={cellSub}>Couldn't load checks.</p>}
+
+      <CompOffCards
+        items={compOff}
+        zone={zone}
+        isOwn={(c) => isOwn(personKey(c.kind, c.personId))}
+        nameOf={(c) => (
+          <PersonLink therapistId={c.kind === 'therapist' ? c.personId : null} staffId={c.kind === 'staff' ? c.personId : null} className={nameLinkCls}>
+            {c.name}
+          </PersonLink>
+        )}
+        onDecide={async (c, approve, amount, note) => {
+          await compOffService.decide(c.sessionId, approve, amount, note);
+          compOffDecided.current.add(c.sessionId);
+          setCompOff((cur) => cur.filter((x) => x.sessionId !== c.sessionId));
+        }}
+      />
+      {compOffFailed && compOff.length === 0 && <p className={cellSub}>Couldn't load comp-off.</p>}
 
       {requests.length > 0 && (
         <section aria-label="Requests waiting" className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
