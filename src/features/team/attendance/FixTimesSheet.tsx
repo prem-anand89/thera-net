@@ -14,7 +14,7 @@ const DAY = 24 * 60 * 60_000;
 /** What the sheet edits: a recorded session, or a session nobody recorded (for a person). */
 export type FixTarget =
   | { mode: 'fix'; session: AttendanceSession }
-  | { mode: 'add'; name: string; who: DeskWho; person: LeavePerson | null };
+  | { mode: 'add'; name: string; who: DeskWho; person: LeavePerson | null; /** The clinic day to start on (default: today). */ day?: string };
 
 /** "Fixed by Ann: 9:00 AM to 9:30 AM, forgot to clock out". */
 export function editLine(e: SessionEdit, zone: string): string {
@@ -65,7 +65,7 @@ export function FixTimesSheet({
       setStart(wallTime(target.session.startedAt, zone));
       setEnd(target.session.endedAt ? wallTime(target.session.endedAt, zone) : '');
     } else {
-      setDate(wallDate(now, zone));
+      setDate(target.day ?? wallDate(now, zone));
       setStart('');
       setEnd('');
     }

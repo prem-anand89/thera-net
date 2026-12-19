@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { AttendanceSession, FixRequest, TrackingEntry } from '@/services/attendanceService';
+import type { AttendanceMismatch, AttendanceSession, FixRequest, TrackingEntry } from '@/services/attendanceService';
 
 const perms = vi.fn();
 const day = vi.fn();
@@ -10,13 +10,18 @@ const requestsOpen = vi.fn();
 const decide = vi.fn();
 const fixSession = vi.fn();
 const leaveList = vi.fn();
+const mismatches = vi.fn();
+const dismissMismatch = vi.fn();
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 };
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => clinic }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => perms() }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'me' } } }) }));
 vi.mock('@/features/team/people/PersonLink', () => ({ PersonLink: ({ children }: { children: React.ReactNode }) => <span>{children}</span> }));
-vi.mock('./FixTimesSheet', () => ({ FixTimesSheet: ({ target }: { target: { mode: string } | null }) => (target ? <p>FIX SHEET {target.mode}</p> : null) }));
+vi.mock('./FixTimesSheet', () => ({
+  FixTimesSheet: ({ target }: { target: { mode: string; session?: { sessionId: string }; who?: { therapistId: string }; day?: string } | null }) =>
+    target ? <p>FIX SHEET {target.mode} {target.session?.sessionId ?? `${target.who?.therapistId} ${target.day}`}</p> : null,
+}));
 vi.mock('@/features/leave/useLeavePeople', () => {
   const mk = (id: string, name: string, userId: string | null) => ({
     key: `t:${id}`, label: name, therapistId: id, userId, workingOn: () => [{ start: 9 * 60, end: 17 * 60 }], closedOn: () => false,
@@ -32,6 +37,8 @@ vi.mock('@/services/attendanceService', () => ({
     requestsOpen: (...a: unknown[]) => requestsOpen(...a),
     decide: (...a: unknown[]) => decide(...a),
     fixSession: (...a: unknown[]) => fixSession(...a),
+    mismatches: (...a: unknown[]) => mismatches(...a),
+    dismissMismatch: (...a: unknown[]) => dismissMismatch(...a),
   },
 }));
 
@@ -46,6 +53,12 @@ const request = (o: Partial<FixRequest> = {}): FixRequest => ({
   requestId: 'q1', sessionId: 's-a', kind: 'therapist', personId: 'a', name: 'Sama', requestedAt: '2026-12-21T04:00:00Z',
   startedAt: '2026-12-21T03:00:00Z', endedAt: '2026-12-21T11:30:00Z', reason: 'Bus broke down', currentStartedAt: '2026-12-21T03:30:00Z', currentEndedAt: '2026-12-21T11:30:00Z', ...o,
 });
+
+const none = { visits: null, appointments: null, firstAt: null, sessionId: null, startedAt: null, endedAt: null, hours: null };
+const mm = (o: Partial<AttendanceMismatch> & Pick<AttendanceMismatch, 'kind'>, d: Partial<AttendanceMismatch['detail']> = {}): AttendanceMismatch => ({
+  therapistId: 'a', name: 'Sama', day: '2026-12-20', ...o, detail: { ...none, ...d },
+});
+const cards = () => screen.findByRole('region', { name: "Visits and clock-ins don't match" }) as Promise<HTMLElement>;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -62,6 +75,10 @@ beforeEach(() => {
   decide.mockResolvedValue(undefined);
   fixSession.mockReset();
   fixSession.mockResolvedValue(undefined);
+  mismatches.mockReset();
+  mismatches.mockResolvedValue([]);
+  dismissMismatch.mockReset();
+  dismissMismatch.mockResolvedValue(undefined);
   leaveList.mockReset();
   leaveList.mockResolvedValue([]);
 });
@@ -104,7 +121,7 @@ describe('AttendanceTab', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(fixSession).toHaveBeenCalledWith('s-a', '2026-12-19T03:30:00Z', '2026-12-19T11:30:00Z', ''));
     fireEvent.click(within(card).getByRole('button', { name: 'Fix times' }));
-    expect(screen.getByText('FIX SHEET fix')).toBeTruthy();
+    expect(screen.getByText('FIX SHEET fix s-a')).toBeTruthy();
   });
 
   it('Requests waiting: Accept answers yes, Decline asks for a note', async () => {
@@ -157,5 +174,87 @@ describe('AttendanceTab', () => {
     day.mockRejectedValue(new Error('Not authorized.'));
     render(<AttendanceTab />);
     expect(await screen.findByText('Not authorized.')).toBeTruthy();
+  });
+
+  describe('visit and clock-in mismatches', () => {
+    const three = [
+      mm({ kind: 'visit_no_clock', day: '2026-12-20' }, { visits: 3 }),
+      mm({ kind: 'appt_outside_clock', therapistId: 'b', name: 'Kiran', day: '2026-12-19' }, { appointments: 1, firstAt: '2026-12-19T04:45:00Z' }),
+      mm({ kind: 'clocked_no_visit', day: '2026-12-18' }, { sessionId: 's-a', startedAt: '2026-12-18T03:30:00Z', endedAt: '2026-12-18T11:00:00Z', hours: 7.5 }),
+    ];
+
+    it('shows the three kinds, newest day first, with their pills', async () => {
+      mismatches.mockResolvedValue([three[2], three[0], three[1]]);
+      render(<AttendanceTab />);
+      const box = await cards();
+      expect(within(box).getByText("Visits and clock-ins don't match (3)")).toBeTruthy();
+      const items = within(box).getAllByRole('listitem').map((li) => li.textContent ?? '');
+      expect(items[0]).toContain('Sun 20 Dec');
+      expect(items[0]).toContain('3 visits logged, no clock-in.');
+      expect(items[1]).toContain('1 appointment attended outside clocked-in time (first at 10:15 AM).');
+      expect(items[2]).toContain('Clocked in 7h 30m (9:00 AM-4:30 PM), no visits logged.');
+      expect(within(box).getAllByRole('button', { name: 'Add a missing session' })).toHaveLength(2);
+      expect(within(box).getAllByRole('button', { name: 'Fix times' })).toHaveLength(1);
+      expect(within(box).getAllByRole('button', { name: 'Dismiss' })).toHaveLength(3);
+    });
+
+    it('Fix times opens on that session; Add a missing session opens the add variant for that day', async () => {
+      mismatches.mockResolvedValue(three);
+      day.mockResolvedValue([sess({ personId: 'a', name: 'Sama', sessionId: 's-a', startedAt: '2026-12-18T03:30:00Z', endedAt: '2026-12-18T11:00:00Z' })]);
+      render(<AttendanceTab />);
+      const box = await cards();
+      fireEvent.click(within(box).getByRole('button', { name: 'Fix times' }));
+      expect(screen.getByText('FIX SHEET fix s-a')).toBeTruthy();
+      fireEvent.click(within(box).getAllByRole('button', { name: 'Add a missing session' })[0]);
+      expect(screen.getByText('FIX SHEET add a 2026-12-20')).toBeTruthy();
+    });
+
+    it('Dismiss sends the exact args with the note and removes the card', async () => {
+      mismatches.mockResolvedValue([three[0]]);
+      render(<AttendanceTab />);
+      const box = await cards();
+      fireEvent.click(within(box).getByRole('button', { name: 'Dismiss' }));
+      fireEvent.change(await screen.findByLabelText(/Note \(optional\)/), { target: { value: 'On a camp' } });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' }).at(-1) as HTMLElement);
+      await waitFor(() => expect(dismissMismatch).toHaveBeenCalledWith('c1', { kind: 'visit_no_clock', therapistId: 'a', day: '2026-12-20', note: 'On a camp' }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: "Visits and clock-ins don't match" })).toBeNull());
+    });
+
+    it('shows the server message when a dismissal fails and keeps the card', async () => {
+      mismatches.mockResolvedValue([three[0]]);
+      dismissMismatch.mockRejectedValue(new Error('That day has not happened yet.'));
+      render(<AttendanceTab />);
+      const box = await cards();
+      fireEvent.click(within(box).getByRole('button', { name: 'Dismiss' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' }).at(-1) as HTMLElement);
+      expect(await screen.findByText('That day has not happened yet.')).toBeTruthy();
+      expect(within(box).getByText('3 visits logged, no clock-in.')).toBeTruthy();
+    });
+
+    it('is hidden when there is nothing to check', async () => {
+      render(<AttendanceTab />);
+      await screen.findByRole('button', { name: '1 in' });
+      expect(screen.queryByRole('region', { name: "Visits and clock-ins don't match" })).toBeNull();
+      expect(screen.queryByText("Couldn't load checks.")).toBeNull();
+    });
+
+    it('a failed load leaves the rest of the tab alone', async () => {
+      mismatches.mockRejectedValue(new Error('boom'));
+      requestsOpen.mockResolvedValue([request()]);
+      render(<AttendanceTab />);
+      expect(await screen.findByRole('region', { name: 'Requests waiting' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '1 in' })).toBeTruthy();
+      expect(await screen.findByText("Couldn't load checks.")).toBeTruthy();
+    });
+
+    it('a manager sees Fix times and Add disabled on their own row, Dismiss still works', async () => {
+      perms.mockReturnValue({ isAdmin: false, canManageHr: true });
+      mismatches.mockResolvedValue([mm({ kind: 'visit_no_clock', therapistId: 'm', name: 'Manager Mo' }, { visits: 1 })]);
+      render(<AttendanceTab />);
+      const box = await cards();
+      expect((within(box).getByRole('button', { name: 'Add a missing session' }) as HTMLButtonElement).disabled).toBe(true);
+      expect((within(box).getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(false);
+      expect(within(box).getByText('Ask an admin')).toBeTruthy();
+    });
   });
 });

@@ -72,4 +72,39 @@ describe('attendanceService', () => {
     online = false;
     await expect(attendanceService.day('c1', 'f', 't')).rejects.toBeInstanceOf(DeskError);
   });
+
+  it('reads mismatches as camel case and skips an unknown kind', async () => {
+    rpc.mockResolvedValue({
+      data: [
+        { kind: 'clocked_no_visit', therapist_id: 't1', name: 'Sama', day: '2026-12-20', detail: { session_id: 's1', started_at: 'a', ended_at: 'b', hours: 7.5 } },
+        { kind: 'appt_outside_clock', therapist_id: 't2', name: 'Kiran', day: '2026-12-19', detail: { appointments: 2, first_at: 'x' } },
+        { kind: 'nope', therapist_id: 't3', name: 'X', day: '2026-12-19', detail: {} },
+      ],
+      error: null,
+    });
+    const out = await attendanceService.mismatches('c1');
+    expect(rpc).toHaveBeenCalledWith('attendance_mismatches', { p_clinic: 'c1', p_from: null, p_to: null });
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ kind: 'clocked_no_visit', therapistId: 't1', day: '2026-12-20', detail: { sessionId: 's1', startedAt: 'a', endedAt: 'b', hours: 7.5, visits: null } });
+    expect(out[1].detail).toMatchObject({ appointments: 2, firstAt: 'x' });
+    await attendanceService.mismatches('c1', '2026-12-01', '2026-12-05');
+    expect(rpc).toHaveBeenLastCalledWith('attendance_mismatches', { p_clinic: 'c1', p_from: '2026-12-01', p_to: '2026-12-05' });
+  });
+
+  it('dismisses a mismatch with a trimmed note, or none', async () => {
+    rpc.mockResolvedValue({ data: null, error: null });
+    await attendanceService.dismissMismatch('c1', { kind: 'visit_no_clock', therapistId: 't1', day: '2026-12-20', note: '  on a camp  ' });
+    expect(rpc).toHaveBeenLastCalledWith('attendance_dismiss_mismatch', { p_clinic: 'c1', p_kind: 'visit_no_clock', p_therapist: 't1', p_day: '2026-12-20', p_note: 'on a camp' });
+    await attendanceService.dismissMismatch('c1', { kind: 'visit_no_clock', therapistId: 't1', day: '2026-12-20' });
+    expect(rpc).toHaveBeenLastCalledWith('attendance_dismiss_mismatch', expect.objectContaining({ p_note: null }));
+  });
+
+  it('mismatch calls need a connection and pass the server message through', async () => {
+    online = false;
+    await expect(attendanceService.mismatches('c1')).rejects.toThrow('Attendance needs a connection.');
+    await expect(attendanceService.dismissMismatch('c1', { kind: 'visit_no_clock', therapistId: 't1', day: 'd' })).rejects.toThrow('Dismissing needs a connection.');
+    online = true;
+    rpc.mockResolvedValue({ data: null, error: { message: 'That day has not happened yet.' } });
+    await expect(attendanceService.dismissMismatch('c1', { kind: 'visit_no_clock', therapistId: 't1', day: 'd' })).rejects.toThrow('That day has not happened yet.');
+  });
 });

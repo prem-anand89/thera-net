@@ -59,9 +59,31 @@ export interface SessionEdit {
   reason: string | null;
 }
 
+export type MismatchKind = 'visit_no_clock' | 'appt_outside_clock' | 'clocked_no_visit';
+
+/** One "visits and clock-ins don't match" card: a therapist and a clinic day, with the numbers behind it. */
+export interface AttendanceMismatch {
+  kind: MismatchKind;
+  therapistId: UUID;
+  name: string;
+  /** The clinic day, YYYY-MM-DD. */
+  day: string;
+  detail: {
+    visits: number | null;
+    appointments: number | null;
+    firstAt: string | null;
+    sessionId: UUID | null;
+    startedAt: string | null;
+    endedAt: string | null;
+    hours: number | null;
+  };
+}
+
 type Row = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const kindOf = (v: unknown): 'therapist' | 'staff' | null => (v === 'therapist' || v === 'staff' ? v : null);
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+const mismatchKindOf = (v: unknown): MismatchKind | null => (v === 'visit_no_clock' || v === 'appt_outside_clock' || v === 'clocked_no_visit' ? v : null);
 const rows = (data: unknown): Row[] => (Array.isArray(data) ? (data as Row[]) : []);
 
 export const attendanceService = {
@@ -165,5 +187,44 @@ export const attendanceService = {
       newEndedAt: str(r.new_ended_at),
       reason: str(r.reason),
     }));
+  },
+
+  /** Visit and clock-in mismatches (HR managers). No dates = the last 7 days up to yesterday; dates are clinic days, inclusive. */
+  async mismatches(clinicId: UUID, from?: string, to?: string): Promise<AttendanceMismatch[]> {
+    needOnline('Attendance needs a connection.');
+    return rows(await call('attendance_mismatches', { p_clinic: clinicId, p_from: from ?? null, p_to: to ?? null })).flatMap((r) => {
+      const kind = mismatchKindOf(r.kind);
+      if (!kind) return [];
+      const d = (r.detail && typeof r.detail === 'object' ? r.detail : {}) as Row;
+      return [
+        {
+          kind,
+          therapistId: r.therapist_id as UUID,
+          name: String(r.name ?? ''),
+          day: String(r.day),
+          detail: {
+            visits: num(d.visits),
+            appointments: num(d.appointments),
+            firstAt: str(d.first_at),
+            sessionId: (d.session_id as UUID | null) ?? null,
+            startedAt: str(d.started_at),
+            endedAt: str(d.ended_at),
+            hours: num(d.hours),
+          },
+        },
+      ];
+    });
+  },
+
+  /** Hide a card for good, with an optional note (HR managers, a manager's own row included). */
+  async dismissMismatch(clinicId: UUID, m: { kind: MismatchKind; therapistId: UUID; day: string; note?: string }): Promise<void> {
+    needOnline('Dismissing needs a connection.');
+    await call('attendance_dismiss_mismatch', {
+      p_clinic: clinicId,
+      p_kind: m.kind,
+      p_therapist: m.therapistId,
+      p_day: m.day,
+      p_note: m.note?.trim() ? m.note.trim() : null,
+    });
   },
 };

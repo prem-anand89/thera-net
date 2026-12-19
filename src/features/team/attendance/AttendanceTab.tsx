@@ -8,11 +8,13 @@ import { leaveTypeShortLabel } from '@/domain/leave';
 import { zonedInstant } from '@/domain/shiftTimes';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
 import { PersonLink } from '@/features/team/people/PersonLink';
-import { attendanceService, type AttendanceSession, type FixRequest, type TrackingEntry } from '@/services/attendanceService';
+import { attendanceService, type AttendanceMismatch, type AttendanceSession, type FixRequest, type TrackingEntry } from '@/services/attendanceService';
 import { leaveService } from '@/services/leaveService';
 import { attendanceCounts, attendanceRows, matchesFilter, type AttendanceFilter, type AttendanceRow, type AttendanceStatus, type LeaveToday } from './attendanceRows';
 import { clockLabel, dayLabel, serverMessage } from './attendanceTime';
 import { FixTimesSheet, type FixTarget } from './FixTimesSheet';
+import { MismatchCards } from './MismatchCards';
+import { mismatchKey, sortMismatches } from './mismatchCards';
 import type { LeaveRequest } from '@/domain/leave';
 
 const REFRESH_MS = 60_000;
@@ -71,6 +73,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const [tracking, setTracking] = useState<TrackingEntry[]>([]);
   const [requests, setRequests] = useState<FixRequest[]>([]);
   const [leave, setLeave] = useState<LeaveRequest[]>([]);
+  const [mismatches, setMismatches] = useState<AttendanceMismatch[]>([]);
+  const [mismatchFailed, setMismatchFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [filter, setFilter] = useState<AttendanceFilter | null>(null);
@@ -87,6 +91,17 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
     // Today and the last 7 days, read in the clinic's zone.
     const from = zonedInstant(today, -7 * 24 * 60, zone).toISOString();
     const to = zonedInstant(today, 24 * 60, zone).toISOString();
+    // The visit-mismatch checks load on their own: a failure there never hides the rest of the tab.
+    attendanceService
+      .mismatches(clinic.id)
+      .then((m) => {
+        if (!alive.current) return;
+        setMismatches(m);
+        setMismatchFailed(false);
+      })
+      .catch(() => {
+        if (alive.current) setMismatchFailed(true);
+      });
     try {
       const [s, t, q, l] = await Promise.all([
         attendanceService.day(clinic.id, from, to),
@@ -253,6 +268,37 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
           </ul>
         </section>
       )}
+
+      <MismatchCards
+        items={sortMismatches(mismatches)}
+        zone={zone}
+        isOwn={(m) => isOwn(`t:${m.therapistId}`)}
+        nameOf={(m) => (
+          <PersonLink therapistId={m.therapistId} staffId={null} className={nameLinkCls}>
+            {m.name}
+          </PersonLink>
+        )}
+        onFix={(m) => {
+          const found = sessions.find((s) => s.sessionId === m.detail.sessionId);
+          if (found) return setFix({ mode: 'fix', session: found });
+          // The session is older than the loaded week: build it from the card's own numbers.
+          if (!m.detail.sessionId || !m.detail.startedAt) return;
+          setFix({
+            mode: 'fix',
+            session: {
+              sessionId: m.detail.sessionId, kind: 'therapist', personId: m.therapistId, name: m.name, source: 'login', atDesk: false,
+              startedAt: m.detail.startedAt, endedAt: m.detail.endedAt, endKind: null, needsCheck: false, offDay: false, scheduledStartAt: null,
+              scheduledEndAt: null, clockedByName: null, endedByName: null, edited: false, pendingRequest: null,
+            },
+          });
+        }}
+        onAdd={(m) => setFix({ mode: 'add', name: m.name, who: { therapistId: m.therapistId }, person: byKey.get(`t:${m.therapistId}`) ?? null, day: m.day })}
+        onDismiss={async (m, note) => {
+          await attendanceService.dismissMismatch(clinic.id, { kind: m.kind, therapistId: m.therapistId, day: m.day, note });
+          setMismatches((cur) => cur.filter((x) => mismatchKey(x) !== mismatchKey(m)));
+        }}
+      />
+      {mismatchFailed && mismatches.length === 0 && <p className={cellSub}>Couldn't load checks.</p>}
 
       {requests.length > 0 && (
         <section aria-label="Requests waiting" className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
