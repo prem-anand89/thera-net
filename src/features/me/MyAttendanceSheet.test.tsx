@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { MyFixRequest, MySession } from '@/services/myAttendanceService';
 
+const shiftOn = vi.fn();
+vi.mock('@/app/SelfAttendance', () => ({ useSelfAttendance: () => ({ shiftOn }) }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', timezone: 'Asia/Kolkata' }) }));
 const list = vi.fn();
 const requests = vi.fn();
@@ -47,6 +49,7 @@ beforeEach(() => {
   list.mockReset().mockResolvedValue([session()]);
   requests.mockReset().mockResolvedValue([]);
   requestFix.mockReset().mockResolvedValue(undefined);
+  shiftOn.mockReset().mockReturnValue(null); // a day off unless a test says otherwise
   withdraw.mockReset().mockResolvedValue(undefined);
   edits.mockReset().mockResolvedValue([]);
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
@@ -100,6 +103,8 @@ describe('MyAttendanceSheet', () => {
       startedAt: '2026-12-18T03:30:00.000Z',
       endedAt: '2026-12-18T12:00:00.000Z',
       reason: 'Stayed late',
+      scheduledStart: null,
+      scheduledEnd: null,
     });
   });
 
@@ -130,7 +135,39 @@ describe('MyAttendanceSheet', () => {
       startedAt: '2026-12-17T03:30:00.000Z',
       endedAt: '2026-12-17T07:30:00.000Z',
       reason: 'Forgot my phone',
+      scheduledStart: null,
+      scheduledEnd: null,
     });
+  });
+
+  async function fillMissing() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a missing session' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a missing session' });
+    fireEvent.change(dialog.querySelector('input[type="date"]') as HTMLInputElement, { target: { value: '2026-12-17' } });
+    const times = dialog.querySelectorAll('input[type="time"]');
+    fireEvent.change(times[0], { target: { value: '09:00' } });
+    fireEvent.change(times[1], { target: { value: '13:00' } });
+    fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, { target: { value: 'Forgot my phone' } });
+    return dialog;
+  }
+
+  it('sends that day\'s shift with a missing session, so a working day is not saved as a day off', async () => {
+    shiftOn.mockReturnValue({ start: '2026-12-17T03:30:00.000Z', end: '2026-12-17T12:00:00.000Z' });
+    render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
+    const dialog = await fillMissing();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(requestFix).toHaveBeenCalled());
+    expect(shiftOn).toHaveBeenCalledWith('2026-12-17');
+    expect(requestFix).toHaveBeenCalledWith('c1', expect.objectContaining({ sessionId: null, scheduledStart: '2026-12-17T03:30:00.000Z', scheduledEnd: '2026-12-17T12:00:00.000Z' }));
+  });
+
+  it('will not send a missing session while the schedule is still loading', async () => {
+    shiftOn.mockReturnValue(undefined);
+    render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
+    const dialog = await fillMissing();
+    expect(await within(dialog).findByText('Still loading your schedule. Try again in a moment.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Send request' })).toBeDisabled();
+    expect(requestFix).not.toHaveBeenCalled();
   });
 
   it('shows a server refusal verbatim', async () => {

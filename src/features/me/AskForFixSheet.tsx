@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Field, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
+import { useSelfAttendance } from '@/app/SelfAttendance';
 import { clinicTimezone } from '@/domain/clinicRegion';
 import type { Clinic } from '@/domain/types';
 import type { MySession } from '@/services/myAttendanceService';
@@ -26,6 +27,7 @@ export function AskForFixSheet({
   onSent: () => void;
 }) {
   const zone = clinicTimezone(clinic);
+  const { shiftOn } = useSelfAttendance();
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
@@ -71,6 +73,8 @@ export function AskForFixSheet({
   );
   const problem = (() => {
     if (!startAt) return 'Choose a start time.';
+    // A missing session needs to know whether that day was a working day, or it would be saved as a day off.
+    if (!session && date && shiftOn(date) === undefined) return 'Still loading your schedule. Try again in a moment.';
     if (startAt.getTime() > now.getTime() + FIVE_MIN) return 'The start cannot be in the future.';
     if (!session && !endAt) return 'Choose an end time.';
     if (endAt) {
@@ -90,11 +94,15 @@ export function AskForFixSheet({
     setBusy(true);
     setError(null);
     try {
+      // Only for a session nobody recorded: a working day sends its shift, so it is not read as a day off.
+      const shift = session ? null : (shiftOn(date) ?? null);
       await myAttendanceService.requestFix(clinic.id, {
         sessionId: session ? session.sessionId : null,
         startedAt: startAt.toISOString(),
         endedAt: endAt ? endAt.toISOString() : null,
         reason: reason.trim(),
+        scheduledStart: shift?.start ?? null,
+        scheduledEnd: shift?.end ?? null,
       });
       onSent();
       onClose();

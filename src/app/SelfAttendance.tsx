@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { selfClockService, type SelfAttendanceStatus, type SelfLastToday, type SelfOpenSession } from '@/services/selfClockService';
 import { DeskError } from '@/services/deskService';
 import { useLeavePeople } from '@/features/leave/useLeavePeople';
-import { shiftTimesToday } from '@/domain/shiftTimes';
+import { shiftTimesForDate, shiftTimesToday } from '@/domain/shiftTimes';
 import { clinicToday } from '@/domain/clinicRegion';
 import { toFriendlyMessage } from '@/lib/errors';
 import { useClinic } from './clinicContext';
@@ -20,6 +20,8 @@ interface SelfAttendanceValue {
   /** Today's scheduled shift as ISO instants, or null on a day off or while the schedule is unknown. */
   shiftToday: { start: string; end: string } | null;
   lastToday: SelfLastToday | null;
+  /** This person's scheduled shift on any clinic date (null = a day off), or undefined while the schedule is still loading. */
+  shiftOn: (date: string) => { start: string; end: string } | null | undefined;
   loading: boolean;
   busy: boolean;
   error: string | null;
@@ -40,6 +42,7 @@ const inert: SelfAttendanceValue = {
   dayOff: false,
   shiftToday: null,
   lastToday: null,
+  shiftOn: () => undefined,
   loading: false,
   busy: false,
   error: null,
@@ -189,6 +192,15 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dayKey is the time-based trigger
   }, [people, userId, clinic, dayKey]);
   const dayOff = shiftToday.dayOff;
+  const shiftOn = useCallback(
+    (date: string) => {
+      const me = userId ? people?.find((p) => p.userId === userId) : undefined;
+      if (!me) return undefined;
+      const t = shiftTimesForDate(me, clinic, date);
+      return t.start && t.end ? { start: t.start, end: t.end } : null;
+    },
+    [people, userId, clinic]
+  );
 
   const value = useMemo<SelfAttendanceValue>(
     () =>
@@ -200,6 +212,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             dayOff,
             shiftToday: shiftToday.shift,
             lastToday: status?.lastToday ?? null,
+            shiftOn,
             loading,
             busy,
             error,
@@ -211,7 +224,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             clearUndo,
           }
         : inert,
-    [active, status, dayOff, shiftToday.shift, loading, busy, error, clockIn, clockOut, stillHere, refresh, undo, clearUndo]
+    [active, status, dayOff, shiftToday.shift, shiftOn, loading, busy, error, clockIn, clockOut, stillHere, refresh, undo, clearUndo]
   );
   return <SelfAttendanceContext.Provider value={value}>{children}</SelfAttendanceContext.Provider>;
 }
