@@ -3,6 +3,7 @@ import { Field, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/compon
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
 import { leaveDaysFor, type LeavePart, type LeaveRequest, type LeaveType } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
+import { compOffService } from '@/services/compOffService';
 import { leaveService } from '@/services/leaveService';
 import type { Clinic } from '@/domain/types';
 import { LeaveForm } from './LeaveForm';
@@ -41,6 +42,7 @@ export function LeaveSheet({
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [compOffAvail, setCompOffAvail] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -69,6 +71,28 @@ export function LeaveSheet({
     () => (person && start && end && end >= start ? leaveDaysFor({ start, end, part, workingOn: person.workingOn, closedOn: person.closedOn }) : []),
     [person, start, end, part]
   );
+
+  // The person's comp-off balance, read when the form opens and when the person changes. If it cannot be read, Comp-off
+  // stays on offer and the server's own refusal is shown.
+  const loadFor = person?.therapistId ?? person?.staffId ?? null;
+  useEffect(() => {
+    if (!open) return;
+    setCompOffAvail(null);
+    if (mode === 'log' && !loadFor) return;
+    let live = true;
+    const read = mode === 'self' ? compOffService.mine(clinic.id) : compOffService.ledger(clinic.id, person?.therapistId ? { therapistId: person.therapistId } : { staffId: person?.staffId });
+    read
+      .then((c) => {
+        if (!live) return;
+        setCompOffAvail(c.available);
+        if (c.available <= 0 && !editing) setType((t) => (t === 'comp_off' ? 'casual' : t));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the form opens or the person changes
+  }, [open, mode, loadFor, clinic.id]);
 
   async function save() {
     if (!person) return setError('Choose who the leave is for.');
@@ -137,6 +161,7 @@ export function LeaveSheet({
           reason={reason}
           onReason={setReason}
           days={days}
+          compOff={{ available: compOffAvail }}
         />
       </div>
     </SheetDialog>

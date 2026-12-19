@@ -1,4 +1,5 @@
 import { Field, inputCls } from '@/components/ui';
+import { compOffDays } from '@/features/compOff/compOffText';
 import { LEAVE_TYPES, leaveDayTotal, leaveDaysLabel, leaveTypeLabel, type LeaveDay, type LeavePart, type LeaveType } from '@/domain/leave';
 
 /** The leave fields shared by every leave sheet: type, dates, part of the day, the counted days and the reason. The caller works out `days`. */
@@ -15,6 +16,7 @@ export function LeaveForm({
   reason,
   onReason,
   days,
+  compOff,
 }: {
   india: boolean;
   type: LeaveType;
@@ -28,20 +30,32 @@ export function LeaveForm({
   reason: string;
   onReason: (v: string) => void;
   days: LeaveDay[];
+  /**
+   * The person's comp-off balance. Left out (the desk cannot read it) or `available: null` (could not be read) keeps
+   * Comp-off on offer and leaves the refusal to the server; a balance of 0 takes it off the list, unless it is the
+   * type already chosen (editing a request).
+   */
+  compOff?: { available: number | null };
 }) {
+  const types = LEAVE_TYPES.filter((t) => t !== 'comp_off' || compOff === undefined || compOff.available === null || compOff.available > 0 || type === 'comp_off');
   const single = start === end;
   const total = leaveDayTotal(days);
   return (
     <>
       <Field label="Type" htmlFor="leave-type">
         <select id="leave-type" className={inputCls} value={type} onChange={(e) => onType(e.target.value as LeaveType)}>
-          {LEAVE_TYPES.map((t) => (
+          {types.map((t) => (
             <option key={t} value={t}>
               {leaveTypeLabel(t, india)}
             </option>
           ))}
         </select>
       </Field>
+      {type === 'comp_off' && compOff?.available != null && (
+        <p role="note" className="-mt-1 text-sm text-[var(--muted)]">
+          Available: {compOffDays(compOff.available)}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Field label="From" htmlFor="leave-from">
           <input id="leave-from" type="date" className={inputCls} value={start} onChange={(e) => onStart(e.target.value)} />

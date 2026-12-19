@@ -46,6 +46,12 @@ describe('rowMapping (attendance settings on clinics)', () => {
     expect(row.attendance_last_chance_min).toBe(90);
     expect(row.attendance_late_grace_min).toBe(5);
   });
+
+  it('round-trips the comp-off expiry days', () => {
+    const c = rowToDomain<Clinic>({ id: 'c-1', comp_off_expiry_days: 60, updated_at: '2026-12-19T00:00:00Z' });
+    expect(c.compOffExpiryDays).toBe(60);
+    expect(domainToRow({ ...c }).comp_off_expiry_days).toBe(60);
+  });
 });
 
 describe('rowMapping (enquiry columns on appointment_requests)', () => {

@@ -29,6 +29,18 @@ const ATTENDANCE_FIELDS: { key: AttendanceKey; label: string; hint?: string; max
   },
 ];
 
+const COMP_OFF_DEFAULT = 90;
+const COMP_OFF_MAX = 365;
+
+/** Whole days from 1 to 365, or null when it is not. Blank is the default. */
+function parseExpiryDays(text: string): number | null {
+  const t = text.trim();
+  if (t === '') return COMP_OFF_DEFAULT;
+  if (!/^\d+$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= COMP_OFF_MAX ? n : null;
+}
+
 /** Whole minutes in range, or null when it is not. Blank is the default. */
 function parseMinutes(text: string, max: number, fallback: number): number | null {
   const t = text.trim();
@@ -59,6 +71,7 @@ export function HrModuleSection() {
     attendanceBufferMin: String(clinic.attendanceBufferMin ?? 30),
     attendanceLastChanceMin: String(clinic.attendanceLastChanceMin ?? 120),
   }));
+  const [expiryDays, setExpiryDays] = useState(() => String(clinic.compOffExpiryDays ?? COMP_OFF_DEFAULT));
   const [rangeShown, setRangeShown] = useState(false);
 
   useEffect(() => {
@@ -97,6 +110,11 @@ export function HrModuleSection() {
       }
       values[f.key] = n;
     }
+    const days = parseExpiryDays(expiryDays);
+    if (days === null) {
+      setRangeShown(true);
+      return;
+    }
     setRangeShown(false);
     setBusy(true);
     setError(null);
@@ -104,7 +122,7 @@ export function HrModuleSection() {
     try {
       const current = await repos.clinics.get(clinic.id);
       if (!current) throw new Error('Clinic not found');
-      await repos.clinics.put({ ...current, ...values, updatedAt: new Date().toISOString() });
+      await repos.clinics.put({ ...current, ...values, compOffExpiryDays: days, updatedAt: new Date().toISOString() });
       setJustSaved(true);
     } catch (e) {
       setError(toFriendlyMessage(e));
@@ -160,6 +178,19 @@ export function HrModuleSection() {
               </div>
             );
           })}
+          <div>
+            <Field label="Comp-off expires after (days)" hint="A day worked on an off day can be taken as time off until then. Credits already approved keep their date.">
+              <input
+                type="text"
+                inputMode="numeric"
+                className={`font-num ${inputCls} max-w-[8rem]`}
+                value={expiryDays}
+                placeholder={String(COMP_OFF_DEFAULT)}
+                onChange={(e) => setExpiryDays(e.target.value)}
+              />
+            </Field>
+            {rangeShown && parseExpiryDays(expiryDays) === null && <p className="mt-1 text-hint text-[var(--rust)]">Between 1 and 365 days</p>}
+          </div>
           <button type="button" className={pillSmPrimary} disabled={busy} onClick={() => void saveAttendance()}>
             Save attendance settings
           </button>

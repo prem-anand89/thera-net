@@ -20,6 +20,9 @@ vi.mock('@/services/myAttendanceService', () => ({
   },
 }));
 
+const mine = vi.fn();
+vi.mock('@/services/compOffService', () => ({ compOffService: { mine: (...a: unknown[]) => mine(...a) } }));
+
 import { MyAttendanceSheet } from './MyAttendanceSheet';
 
 // "Now" is 2026-12-20 10:00 in Kolkata.
@@ -40,6 +43,7 @@ const session = (over: Partial<MySession> = {}): MySession => ({
 });
 
 beforeEach(() => {
+  mine.mockReset().mockResolvedValue({ available: 0, expiringNext: null, credits: [], uses: [] });
   list.mockReset().mockResolvedValue([session()]);
   requests.mockReset().mockResolvedValue([]);
   requestFix.mockReset().mockResolvedValue(undefined);
@@ -175,5 +179,36 @@ describe('MyAttendanceSheet', () => {
     render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
     expect(screen.getByText('My attendance needs a connection.')).toBeInTheDocument();
     expect(list).not.toHaveBeenCalled();
+    expect(mine).not.toHaveBeenCalled();
+  });
+
+  describe('comp-off line', () => {
+    const credit = { id: 'k1', sessionId: 's1', workDate: '2026-12-13', status: 'approved' as const, amount: 1, remaining: 1, expiresOn: '2027-03-13', expired: false, note: null, decidedByName: 'Admin', decidedAt: 'z' };
+
+    it('shows the balance when there is any and opens the history', async () => {
+      mine.mockResolvedValue({ available: 1.5, expiringNext: { date: '2027-03-13', amount: 1 }, credits: [credit], uses: [] });
+      render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Comp-off: 1.5 days available' }));
+      expect(mine).toHaveBeenCalledWith('c1');
+      expect(await screen.findByText('Worked 13 Dec')).toBeInTheDocument();
+      expect(screen.getByText('Expires 13 Mar: 1')).toBeInTheDocument();
+    });
+
+    it('is left out with nothing earned, and when it cannot be read', async () => {
+      render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
+      await screen.findByTestId('my-session');
+      expect(screen.queryByRole('button', { name: /Comp-off/ })).toBeNull();
+      cleanup();
+      mine.mockRejectedValue(new Error('HR is off'));
+      render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
+      await screen.findByTestId('my-session');
+      expect(screen.queryByRole('button', { name: /Comp-off/ })).toBeNull();
+    });
+
+    it('shows a balance of 0 days when credits exist but are all used', async () => {
+      mine.mockResolvedValue({ available: 0, expiringNext: null, credits: [{ ...credit, remaining: 0 }], uses: [] });
+      render(<MyAttendanceSheet open onClose={() => {}} now={NOW} />);
+      expect(await screen.findByRole('button', { name: 'Comp-off: 0 days available' })).toBeInTheDocument();
+    });
   });
 });

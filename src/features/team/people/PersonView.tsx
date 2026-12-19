@@ -30,6 +30,7 @@ import { weekPreview } from './weekPreview';
 import { todayLine } from './todayLine';
 import { currentRole, treatsAfterSave } from './personSave';
 import { ClockInOut, ClockingInCard, DeskPinCard, TrackAttendanceCard, useDeskPinOnly } from './DeskAttendance';
+import { CompOffCard } from './CompOffCard';
 import { AccessCard, CalendarCard, Card, ProfileCard, StaffProfileCard, type AccessExtras, type CardEnv } from './PersonCards';
 
 /** The things the page can do to a person; each is the same handler the People list used. */
@@ -297,6 +298,8 @@ export function PersonView({
   // The admin's Track attendance switch: anyone on the roster (also the admin's own page), not the shared login.
   const showTrack = row.section !== 'shared' && Boolean(deskId) && hrOn && canAdmin;
   // A login person set to "PIN at the desk only" also needs a desk PIN, so both cards share this one read.
+  // Comp-off balance: HR managers, and the person themselves.
+  const showCompOff = row.section !== 'shared' && Boolean(deskId) && hrOn && (canManageHr || isOwnLogin || isOwnStaffRow);
   const pinOnlyState = useDeskPinOnly(clinic, deskWho, deskKind, deskId, showClockingIn);
   const showPin = (deskPerson || (loginPerson && pinOnlyState.pinOnly === true)) && Boolean(deskId) && hrOn && canAdmin && !isOwnStaffRow;
   const showAccess = Boolean(env && person) && canAdmin && (Boolean(member) || Boolean(therapist));
@@ -533,6 +536,7 @@ export function PersonView({
           )}
           {showClockingIn && <ClockingInCard key={deskId} state={pinOnlyState} />}
           {showTrack && <TrackAttendanceCard key={`track-${deskId}`} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} />}
+          {showCompOff && <CompOffCard key={`comp-${deskId}`} clinic={clinic} kind={deskKind} id={deskId} />}
           {showPin && <DeskPinCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>

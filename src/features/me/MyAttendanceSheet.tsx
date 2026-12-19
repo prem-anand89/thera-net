@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SheetDialog, btnSecondary, pillSmAccent, pillSmNeutral, pillSmAttention } from '@/components/ui';
 import { useClinic } from '@/app/clinicContext';
 import { clinicToday, clinicTimezone } from '@/domain/clinicRegion';
+import { CompOffHistorySheet } from '@/features/compOff/CompOffHistorySheet';
+import { compOffDays } from '@/features/compOff/compOffText';
+import { compOffService, type CompOffSummary } from '@/services/compOffService';
 import { myAttendanceService, type MyFixRequest, type MySession } from '@/services/myAttendanceService';
 import type { SessionEdit } from '@/services/attendanceService';
 import { clockLabel, dayLabel, serverMessage, wallDate } from '@/features/team/attendance/attendanceTime';
@@ -30,6 +33,8 @@ export function MyAttendanceSheet({ open, onClose, now: nowProp }: { open: boole
   const [logFor, setLogFor] = useState<string | null>(null);
   const [log, setLog] = useState<SessionEdit[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [compOff, setCompOff] = useState<CompOffSummary | null>(null);
+  const [compOffOpen, setCompOffOpen] = useState(false);
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
 
   // Only the newest load may write: flipping months quickly must never show an older month's rows.
@@ -55,6 +60,20 @@ export function MyAttendanceSheet({ open, onClose, now: nowProp }: { open: boole
     setSessions(null);
     void load();
   }, [open, load]);
+
+  // The comp-off balance is a nicety: when it cannot be read the line is simply left out.
+  useEffect(() => {
+    if (!open || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    let live = true;
+    setCompOff(null);
+    compOffService
+      .mine(clinic.id)
+      .then((c) => live && setCompOff(c))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, clinic.id]);
 
   useEffect(() => {
     if (open) setYm(clinicToday(clinic, nowFn()).slice(0, 7));
@@ -114,6 +133,13 @@ export function MyAttendanceSheet({ open, onClose, now: nowProp }: { open: boole
           <p className="text-sm text-[var(--muted)]">My attendance needs a connection.</p>
         ) : (
           <div className="space-y-4">
+            {compOff && (compOff.available > 0 || compOff.credits.length > 0) && (
+              <div>
+                <button type="button" className={pillSmAccent} onClick={() => setCompOffOpen(true)}>
+                  Comp-off: {compOffDays(compOff.available)} available
+                </button>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <button type="button" className={pillSmNeutral} aria-label="Previous month" onClick={() => setYm((m) => shiftMonth(m, -1))}>
                 Previous
@@ -217,6 +243,7 @@ export function MyAttendanceSheet({ open, onClose, now: nowProp }: { open: boole
           </div>
         )}
       </SheetDialog>
+      <CompOffHistorySheet open={compOffOpen} onClose={() => setCompOffOpen(false)} summary={compOff} title="My comp-off" />
       <AskForFixSheet open={fixing !== null} clinic={clinic} session={fixing?.session ?? null} now={nowProp} onClose={() => setFixing(null)} onSent={() => void load()} />
     </>
   );

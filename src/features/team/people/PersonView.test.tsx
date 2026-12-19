@@ -62,6 +62,8 @@ vi.mock('./DeskAttendance', () => ({
   useDeskPinOnly: () => ({ pinOnly: pinOnlyMock, error: null, busy: false, choose: async () => {} }),
 }));
 
+vi.mock('./CompOffCard', () => ({ CompOffCard: ({ kind, id }: { kind: string; id: string }) => <p>COMP-OFF CARD {kind} {id}</p> }));
+
 import { PersonView, type PersonActions } from './PersonView';
 
 const therapist: Therapist = { id: 't1', clinicId: 'c1', name: 'Asha', active: true, registrationNo: 'L-22555', updatedAt: '' };
@@ -288,6 +290,21 @@ describe('desk PIN and clock pills', () => {
     perms = { ...perms, isAdmin: true, hrOn: false };
     view(rowOf({}), true);
     expect(screen.queryByText('TRACK CARD')).not.toBeInTheDocument();
+  });
+  it('shows the Comp-off card to an HR manager and to the person themselves, not to anyone else or with HR off', () => {
+    view(rowOf({}), true);
+    expect(screen.getByText('COMP-OFF CARD therapist t1')).toBeInTheDocument();
+    cleanup();
+    perms = { ...perms, canManageHr: false, isAdmin: false };
+    view(rowOf({}), false);
+    expect(screen.queryByText(/COMP-OFF CARD/)).not.toBeInTheDocument();
+    cleanup();
+    view(rowOf({ person: { key: 'me', member: { ...member, userId: 'me' }, therapist } }), false);
+    expect(screen.getByText('COMP-OFF CARD therapist t1')).toBeInTheDocument();
+    cleanup();
+    perms = { ...perms, canManageHr: true, isAdmin: true, hrOn: false };
+    view(rowOf({}), true);
+    expect(screen.queryByText(/COMP-OFF CARD/)).not.toBeInTheDocument();
   });
   it('shows the pill but not the Clocking in card to a manager, and neither without Manage HR', () => {
     perms = { ...perms, isAdmin: false };

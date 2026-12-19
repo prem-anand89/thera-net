@@ -98,6 +98,8 @@ export interface Clinic {
   attendanceLastChanceMin?: number;
   /** Attendance: minutes of grace after the shift start before a sign-in counts as late. */
   attendanceLateGraceMin?: number;
+  /** Comp-off: days a credit lasts after the day worked (`clinics.comp_off_expiry_days`, 1 to 365, default 90). */
+  compOffExpiryDays?: number;
   /** Legacy "Billing module" switch: no longer read or offered — billing is always on. Column kept (all rows true). */
   billingEnabled?: boolean;
   /** The partner (e.g. a hospital) collects patients' payments at its own counter and settles with the clinic. Only meaningful with `hasPartner`. */

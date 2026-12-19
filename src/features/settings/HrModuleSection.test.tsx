@@ -78,6 +78,56 @@ describe('Attendance settings', () => {
     expect(putClinic).not.toHaveBeenCalled();
   });
 
+  describe('Comp-off expiry', () => {
+    const expiry = () => screen.getByLabelText(/Comp-off expires after/);
+
+    it('starts at 90, and a new value saves compOffExpiryDays with the minute fields alongside', async () => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true };
+      getClinic.mockResolvedValue({ ...clinicRef.current });
+      render(<HrModuleSection />);
+      expect(expiry()).toHaveValue('90');
+      fireEvent.change(expiry(), { target: { value: '120' } });
+      fireEvent.click(save());
+      await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(1));
+      expect(putClinic.mock.calls[0][0]).toMatchObject({ compOffExpiryDays: 120, attendanceLateGraceMin: 10, attendanceBufferMin: 30, attendanceLastChanceMin: 120 });
+    });
+
+    it('shows the clinic\'s saved value, and blank means the default', async () => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true, compOffExpiryDays: 45 } as typeof clinicRef.current;
+      getClinic.mockResolvedValue({ ...clinicRef.current });
+      render(<HrModuleSection />);
+      expect(expiry()).toHaveValue('45');
+      fireEvent.change(expiry(), { target: { value: '' } });
+      fireEvent.click(save());
+      await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(1));
+      expect(putClinic.mock.calls[0][0]).toMatchObject({ compOffExpiryDays: 90 });
+    });
+
+    it.each(['0', '366', 'abc', '1.5'])('%s shows the range message and does not save', async (v) => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true };
+      getClinic.mockResolvedValue({ ...clinicRef.current });
+      render(<HrModuleSection />);
+      fireEvent.change(expiry(), { target: { value: v } });
+      fireEvent.click(save());
+      expect(await screen.findByText('Between 1 and 365 days')).toBeInTheDocument();
+      expect(putClinic).not.toHaveBeenCalled();
+    });
+
+    it('1 and 365 are accepted', async () => {
+      clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true };
+      getClinic.mockResolvedValue({ ...clinicRef.current });
+      render(<HrModuleSection />);
+      fireEvent.change(expiry(), { target: { value: '365' } });
+      fireEvent.click(save());
+      await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(1));
+      expect(putClinic.mock.calls[0][0]).toMatchObject({ compOffExpiryDays: 365 });
+      fireEvent.change(expiry(), { target: { value: '1' } });
+      fireEvent.click(save());
+      await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(2));
+      expect(putClinic.mock.calls[1][0]).toMatchObject({ compOffExpiryDays: 1 });
+    });
+  });
+
   it('is hidden when HR is off or the viewer is not an admin', () => {
     clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: false };
     const { unmount } = render(<HrModuleSection />);
