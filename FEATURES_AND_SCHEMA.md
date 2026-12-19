@@ -4716,7 +4716,7 @@ scheduled — pick back up only if the underlying need actually shows up.
 
 ### Testing & Quality
 - **Vitest** for unit tests
-- **Playwright** for e2e smoke tests
+- **Playwright** for e2e smoke tests (`e2e/enquiries.spec.ts` covers add enquiry, Book prefilled, close; skipped without E2E credentials)
 - **TypeScript strict mode** (`tsc --noEmit`)
 - **ESLint** for code quality
 
