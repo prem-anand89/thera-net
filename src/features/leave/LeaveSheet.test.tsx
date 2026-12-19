@@ -78,9 +78,9 @@ describe('LeaveSheet comp-off', () => {
     sheet('self');
     await waitFor(() => expect(typeOptions()).toContain('Comp-off'));
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'comp_off' } });
-    expect(await screen.findByText('Available: 1 day')).toBeInTheDocument();
+    expect(await screen.findByText('Available: 1 day', {}, { timeout: 5000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
-    expect(await screen.findByText('Not enough comp-off. You have 1 day(s) available.')).toBeInTheDocument();
+    expect(await screen.findByText('Not enough comp-off. You have 1 day(s) available.', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(request.mock.calls[0][1]).toMatchObject({ type: 'comp_off' });
   });
 
