@@ -126,6 +126,56 @@ describe('dayOff', () => {
   });
 });
 
+describe('undo of a clock out', () => {
+  it('is offered for two minutes after a plain clock out, with the time, and never held in storage', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-18T11:32:00Z'));
+    status.mockResolvedValue(st('s1'));
+    render(ui());
+    await act(async () => {});
+    expect(api.undo).toBeNull();
+    await act(async () => {
+      await api.clockOut();
+    });
+    expect(clockOut).toHaveBeenCalledWith('c1', 'now');
+    expect(api.undo).toEqual({ endedAt: '2026-12-18T11:32:00.000Z' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(119_000);
+    });
+    expect(api.undo).not.toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(api.undo).toBeNull();
+  });
+
+  it('is not offered after leaving at the scheduled end, or when the clock out fails', async () => {
+    status.mockResolvedValue(st('s1'));
+    render(ui());
+    await act(async () => {});
+    await act(async () => {
+      await api.clockOut('scheduled_end');
+    });
+    expect(api.undo).toBeNull();
+    clockOut.mockRejectedValue(new DeskError('No.'));
+    await act(async () => {
+      await api.clockOut();
+    });
+    expect(api.undo).toBeNull();
+  });
+
+  it('can be cleared', async () => {
+    status.mockResolvedValue(st('s1'));
+    render(ui());
+    await act(async () => {});
+    await act(async () => {
+      await api.clockOut();
+    });
+    act(() => api.clearUndo());
+    expect(api.undo).toBeNull();
+  });
+});
+
 describe('SelfAttendanceProvider', () => {
   it('fetches and exposes the status', async () => {
     status.mockResolvedValue(st('s9'));

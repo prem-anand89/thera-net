@@ -27,6 +27,9 @@ interface SelfAttendanceValue {
   clockOut: (at?: 'now' | 'scheduled_end') => Promise<void>;
   stillHere: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Set for two minutes after this person's own plain "Clock out" (not "Left at ..."): the moment they clocked out. */
+  undo: { endedAt: string } | null;
+  clearUndo: () => void;
 }
 
 const noop = async () => {};
@@ -44,10 +47,13 @@ const inert: SelfAttendanceValue = {
   clockOut: noop,
   stillHere: noop,
   refresh: noop,
+  undo: null,
+  clearUndo: () => {},
 };
 const SelfAttendanceContext = createContext<SelfAttendanceValue>(inert);
 
 export const SELF_ATTENDANCE_REFRESH_MS = 60_000;
+const UNDO_CLOCK_OUT_MS = 2 * 60_000;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -63,6 +69,7 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ endedAt: string } | null>(null);
   // The clinic's calendar day, re-read on the refresh tick and on focus so the day-off flag rolls over at midnight.
   const [dayKey, setDayKey] = useState(() => clinicToday(clinic, new Date()));
   const aliveRef = useRef(true);
@@ -92,8 +99,17 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
     setError(null);
     setBusy(false);
     setLoading(false);
+    setUndo(null);
     inFlightRef.current = false;
   }, [clinic.id]);
+
+  // The undo offer lasts as long as the server allows it, then goes (held here, never in storage).
+  const undoAt = undo?.endedAt;
+  useEffect(() => {
+    if (!undoAt) return;
+    const t = window.setTimeout(() => setUndo(null), UNDO_CLOCK_OUT_MS);
+    return () => window.clearTimeout(t);
+  }, [undoAt]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -149,10 +165,20 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
         if (!me) throw new DeskError('Still loading your schedule. Try again in a moment.');
         const shift = shiftTimesToday(me, clinic, new Date());
         await selfClockService.clockIn(clinic.id, shift);
+        if (aliveRef.current) setUndo(null);
       }),
     [act, userId, clinic]
   );
-  const clockOut = useCallback((at: 'now' | 'scheduled_end' = 'now') => act(() => selfClockService.clockOut(clinic.id, at)), [act, clinic.id]);
+  const clockOut = useCallback(
+    (at: 'now' | 'scheduled_end' = 'now') =>
+      act(async () => {
+        await selfClockService.clockOut(clinic.id, at);
+        // Only a plain clock out can be undone; leaving at the scheduled end is a deliberate answer.
+        if (at === 'now' && aliveRef.current) setUndo({ endedAt: new Date().toISOString() });
+      }),
+    [act, clinic.id]
+  );
+  const clearUndo = useCallback(() => setUndo(null), []);
   const stillHere = useCallback(() => act(() => selfClockService.stillHere(clinic.id)), [act, clinic.id]);
 
   const shiftToday = useMemo(() => {
@@ -181,9 +207,11 @@ export function SelfAttendanceProvider({ children }: { children: ReactNode }) {
             clockOut,
             stillHere,
             refresh,
+            undo,
+            clearUndo,
           }
         : inert,
-    [active, status, dayOff, shiftToday.shift, loading, busy, error, clockIn, clockOut, stillHere, refresh]
+    [active, status, dayOff, shiftToday.shift, loading, busy, error, clockIn, clockOut, stillHere, refresh, undo, clearUndo]
   );
   return <SelfAttendanceContext.Provider value={value}>{children}</SelfAttendanceContext.Provider>;
 }

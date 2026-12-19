@@ -9,17 +9,24 @@ import { DeskError, deskService } from '@/services/deskService';
 import { endOfShiftState } from './endOfShift';
 import { firstName, formatClinicTime, initials } from './deskTime';
 import { PinSheet } from './PinSheet';
+import { DeskUndoNote } from './useUndoClockOut';
 
 const TICK_MS = 30_000;
 
 /** The strip under the header on the shared front desk login: who is at the desk, and the end-of-shift question. */
 export function DeskBar() {
   const { isSharedDesk, hrOn } = usePermissions();
+  const [offer, setOffer] = useState<{ sessionId: string; name: string } | null>(null);
   if (!isSharedDesk || !hrOn) return null;
-  return <DeskBarInner />;
+  return (
+    <>
+      <DeskBarInner onClockedOut={setOffer} />
+      <DeskUndoNote offer={offer} onGone={() => setOffer(null)} />
+    </>
+  );
 }
 
-function DeskBarInner() {
+function DeskBarInner({ onClockedOut }: { onClockedOut: (offer: { sessionId: string; name: string } | null) => void }) {
   const clinic = useClinic();
   const { session, openSessions, refresh } = useDeskPresence();
   const zone = clinicTimezone(clinic);
@@ -66,6 +73,12 @@ function DeskBarInner() {
   }
 
   const name = firstName(session.name);
+  // Only a plain clock out (now) can be undone; "Clock out at <scheduled end>" is a deliberate answer.
+  const clockOutNow = () =>
+    void act(async () => {
+      await deskService.clockOut(session.sessionId, 'now');
+      onClockedOut({ sessionId: session.sessionId, name });
+    });
   const ask = endOfShiftState(session, now, clinic.attendanceBufferMin ?? 30) === 'ask';
   const endLabel = session.scheduledEndAt ? formatClinicTime(session.scheduledEndAt, zone) : '';
   const others = openSessions.filter((o) => o.sessionId !== session.sessionId && o.personId !== session.staffId).map((o) => firstName(o.name));
@@ -97,7 +110,7 @@ function DeskBarInner() {
               <button type="button" className={pillSmAccent} disabled={busy} onClick={() => void act(() => deskService.clockOut(session.sessionId, 'scheduled_end'))}>
                 {`Clock out at ${endLabel}`}
               </button>
-              <button type="button" className={pillSmAttention} disabled={busy} onClick={() => void act(() => deskService.clockOut(session.sessionId, 'now'))}>
+              <button type="button" className={pillSmAttention} disabled={busy} onClick={clockOutNow}>
                 Clock out now
               </button>
             </>
@@ -109,7 +122,7 @@ function DeskBarInner() {
               <button type="button" className={pillSmAccent} onClick={() => setSheet('anyone')}>
                 Clock in / out
               </button>
-              <button type="button" className={pillSmAttention} disabled={busy} onClick={() => void act(() => deskService.clockOut(session.sessionId, 'now'))}>
+              <button type="button" className={pillSmAttention} disabled={busy} onClick={clockOutNow}>
                 Clock out
               </button>
             </>

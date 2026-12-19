@@ -20,6 +20,8 @@ vi.mock('@/services/deskService', () => ({
   deskService: { clockOut: (...a: unknown[]) => clockOut(...a), stillHere: (...a: unknown[]) => stillHere(...a) },
   DeskError: class DeskError extends Error {},
 }));
+const deskUndo = vi.fn().mockResolvedValue('ses1');
+vi.mock('@/services/myAttendanceService', () => ({ myAttendanceService: { deskUndoClockOut: (...a: unknown[]) => deskUndo(...a) } }));
 vi.mock('./PinSheet', () => ({
   PinSheet: ({ open, frontDeskOnly }: { open: boolean; frontDeskOnly: boolean }) =>
     open ? <div>{frontDeskOnly ? 'sheet:front' : 'sheet:anyone'}</div> : null,
@@ -101,6 +103,25 @@ describe('DeskBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
     await waitFor(() => expect(presence.refresh).toHaveBeenCalled());
     expect(clockOut).toHaveBeenCalledWith('ses1', 'now');
+  });
+
+  it('offers Undo after a plain clock out, and calls the desk undo', async () => {
+    presence.session = session();
+    render(<DeskBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
+    expect(await screen.findByText('Priya clocked out.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(deskUndo).toHaveBeenCalledWith('ses1'));
+    await waitFor(() => expect(screen.queryByText('Priya clocked out.')).toBeNull());
+  });
+
+  it('offers no Undo after Clock out at the scheduled end', async () => {
+    vi.setSystemTime(new Date('2026-12-18T12:10:00.000Z'));
+    presence.session = session({ scheduledEndAt: '2026-12-18T11:30:00.000Z' });
+    render(<DeskBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out at 5:00 PM' }));
+    await waitFor(() => expect(clockOut).toHaveBeenCalledWith('ses1', 'scheduled_end'));
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   it('asks about the ended shift once the buffer has passed', async () => {

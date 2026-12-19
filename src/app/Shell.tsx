@@ -65,6 +65,7 @@ import { Pill } from '@/components/ui';
 import { DeskBar } from '@/features/desk/DeskBar';
 import { SelfClockBanner } from '@/features/desk/SelfClockBanner';
 import { ClockChip } from '@/features/desk/ClockChip';
+import { SelfUndoNote } from '@/features/desk/useUndoClockOut';
 import { SelfAttendanceProvider } from './SelfAttendance';
 import { hepAvailableForClinic } from '@/domain/hep';
 import { useHepPainDot } from '@/features/hep/hepSignals';
@@ -508,6 +509,7 @@ export function Shell() {
           </header>
           <DeskBar />
           <SelfClockBanner />
+          <SelfUndoNote />
           <UpdateBanner />
           <SyncStatusBanners />
           <main
