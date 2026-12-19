@@ -10,6 +10,7 @@ import { useInstallState } from '@/features/notifications/useInstallState';
 import { DeskLeaveSheet } from '@/features/desk/DeskLeaveSheet';
 import { MyAccountSheet } from '@/features/me/MyAccountSheet';
 import { MyNotificationsSheet } from '@/features/me/MyNotificationsSheet';
+import { MyAttendanceSheet } from '@/features/me/MyAttendanceSheet';
 import { useMyTherapist } from '@/features/me/useMyTherapist';
 import { useMySchedule } from '@/features/me/useMySchedule';
 import { clinicStaffService } from '@/services';
@@ -90,6 +91,7 @@ export function AccountMenu({
     return () => window.removeEventListener('theranet:open-account-signature', onOpen);
   }, []);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
   const [hoursOpen, setHoursOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -258,6 +260,15 @@ export function AccountMenu({
                   </span>
                 </span>
               </button>
+              {selfClock.eligible && !isSharedDesk && (
+                <button type="button" role="menuitem" className={rowCls} onClick={() => openSheet(setAttendanceOpen)}>
+                  <IconCalendar className={rowIcon} />
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block leading-tight">My attendance</span>
+                    <span className="mt-0.5 block text-xs text-[var(--muted)]">Clock-ins, hours, ask for a fix</span>
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Clinic administration */}
@@ -383,6 +394,7 @@ export function AccountMenu({
           setChangingPassword(true);
         }}
       />
+      {selfClock.eligible && !isSharedDesk && <MyAttendanceSheet open={attendanceOpen} onClose={() => setAttendanceOpen(false)} />}
       {isSharedDesk && hrOn && <DeskLeaveSheet open={deskLeaveOpen} onClose={() => setDeskLeaveOpen(false)} />}
       <MyNotificationsSheet
         open={notificationsOpen}

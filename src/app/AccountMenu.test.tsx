@@ -43,6 +43,7 @@ vi.mock('@/features/notifications/useInstallState', () => ({
 }));
 vi.mock('@/features/notifications/InstallPrompt', () => ({ InstallPrompt: () => <div data-testid="install-prompt" /> }));
 vi.mock('@/features/me/MyAccountSheet', () => ({ MyAccountSheet: () => null }));
+vi.mock('@/features/me/MyAttendanceSheet', () => ({ MyAttendanceSheet: ({ open }: { open: boolean }) => (open ? <div>sheet:attendance</div> : null) }));
 vi.mock('@/features/me/MyNotificationsSheet', () => ({ MyNotificationsSheet: () => null }));
 vi.mock('@/components/schedule/ShiftRequestSheet', () => ({ ShiftRequestSheet: () => null }));
 vi.mock('@/components/ChangePasswordDialog', () => ({ ChangePasswordDialog: () => null }));
@@ -251,6 +252,16 @@ describe('Clock status line', () => {
     openMenu('therapist');
     expect(screen.queryByTestId('clock-status')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clock in' })).not.toBeInTheDocument();
+  });
+
+  it('shows a My attendance row only for someone who can clock in, and opens the sheet', () => {
+    openMenu('therapist');
+    expect(screen.queryByText('My attendance')).not.toBeInTheDocument();
+    cleanup();
+    selfClock = { eligible: true };
+    openMenu('therapist');
+    fireEvent.click(screen.getByRole('menuitem', { name: /My attendance/ }));
+    expect(screen.getByText('sheet:attendance')).toBeInTheDocument();
   });
 
   it('shows Not in yet with a Clock in pill that calls clockIn once', () => {
