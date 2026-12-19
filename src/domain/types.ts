@@ -1091,7 +1091,42 @@ export interface AppointmentRequest {
   updatedAt: string;
   createdBy?: UUID | null;
   updatedBy?: UUID | null;
+  /** Enquiries (see `domain/enquiry.ts`). All optional: older rows and older app versions lack them.
+   *  `kind`: an appointment request (wants a slot) or a general enquiry (a question). Absent = appointment. */
+  kind?: EnquiryKind;
+  /** The clinic's Referral source (`referring_source_catalog`), shown as "Source". NOT the same as `source` above,
+   *  which is the origin (online page or staff). */
+  referringSourceId?: UUID | null;
+  /** General enquiries only. */
+  topic?: EnquiryTopic | null;
+  firstContactAt?: string | null;
+  lastContactResult?: EnquiryContactResult | null;
+  lastContactAt?: string | null;
+  lastContactBy?: UUID | null;
+  lastContactNote?: string | null;
+  /** Date (YYYY-MM-DD) staff chose to follow up on. */
+  followUpOn?: string | null;
+  /** Why a closed (`declined`) row was closed; null on rows closed before reasons existed ("Not recorded"). */
+  closedReason?: EnquiryCloseReason | null;
+  closedNote?: string | null;
+  closedAt?: string | null;
+  closedBy?: UUID | null;
 }
+
+export type EnquiryKind = 'appointment' | 'general';
+export type EnquiryTopic = 'fees' | 'condition_or_service' | 'availability' | 'other';
+export type EnquiryContactResult = 'spoke' | 'no_reply';
+/** `lapsed` is set by the server only. */
+export type EnquiryCloseReason =
+  | 'chose_another_provider'
+  | 'cost'
+  | 'timing_or_location'
+  | 'not_suitable'
+  | 'unable_to_contact'
+  | 'information_only'
+  | 'duplicate'
+  | 'other'
+  | 'lapsed';
 
 export type AppointmentStatus = 'confirmed' | 'rescheduled' | 'no_show' | 'cancelled' | 'arrived';
 

@@ -1,4 +1,12 @@
-import type { CareLocation, UUID, WorkingHours } from '@/domain/types';
+import type {
+  CareLocation,
+  EnquiryCloseReason,
+  EnquiryContactResult,
+  EnquiryKind,
+  EnquiryTopic,
+  UUID,
+  WorkingHours,
+} from '@/domain/types';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 import { getSupabase } from '@/lib/supabase';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
@@ -147,6 +155,102 @@ export const bookingService = {
     // The entry is read back through sync like every other request, so it shows in Enquiries at once.
     syncEngine.schedule(0);
     return data as UUID;
+  },
+
+  /** Staff-entered enquiry: an appointment request or a general enquiry (`add_enquiry`). Online only. A general
+   *  enquiry has no day, time or therapist (the server refuses them). `referringSourceId` is the clinic's Referral
+   *  source, not the online/staff origin. */
+  async addEnquiry(params: {
+    clinicId: UUID;
+    kind: EnquiryKind;
+    name: string;
+    phone: string;
+    email?: string | null;
+    preferredTherapistId?: UUID | null;
+    notes?: string | null;
+    preferredDate?: string | null;
+    preferredTimeOfDay?: TimeOfDay | 'any' | null;
+    referringSourceId?: UUID | null;
+    topic?: EnquiryTopic | null;
+  }): Promise<UUID> {
+    const supabase = supabaseOrThrow();
+    const general = params.kind === 'general';
+    const { data, error } = await supabase.rpc('add_enquiry', {
+      p_clinic_id: params.clinicId,
+      p_kind: params.kind,
+      p_name: params.name,
+      p_phone: params.phone,
+      p_email: params.email ?? null,
+      p_preferred_therapist_id: general ? null : params.preferredTherapistId ?? null,
+      p_notes: params.notes ?? null,
+      p_preferred_date: general ? null : params.preferredDate ?? null,
+      p_preferred_time_of_day: general ? null : params.preferredTimeOfDay ?? null,
+      p_referring_source_id: params.referringSourceId ?? null,
+      p_topic: general ? params.topic ?? null : null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+    return data as UUID;
+  },
+
+  /** "Contacted": records the latest result only (no history). `followUpOn` replaces any earlier date. */
+  async logEnquiryContact(params: {
+    requestId: UUID;
+    result: EnquiryContactResult;
+    note?: string | null;
+    followUpOn?: string | null;
+  }): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('log_enquiry_contact', {
+      p_request_id: params.requestId,
+      p_result: params.result,
+      p_note: params.note?.trim() || null,
+      p_follow_up_on: params.followUpOn || null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+  },
+
+  /** Closes an open enquiry with a reason (`other` needs a note; `lapsed` is the system's). */
+  async closeEnquiry(requestId: UUID, reason: Exclude<EnquiryCloseReason, 'lapsed'>, note?: string | null): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('close_enquiry', {
+      p_request_id: requestId,
+      p_reason: reason,
+      p_note: note?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+  },
+
+  /** Puts a closed enquiry (not one that was booked) back on the Open list. */
+  async reopenEnquiry(requestId: UUID, followUpOn?: string | null): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('reopen_enquiry', {
+      p_request_id: requestId,
+      p_follow_up_on: followUpOn || null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
+  },
+
+  /** Turns an open general enquiry into an appointment request, so it can be booked. */
+  async setEnquiryKind(params: {
+    requestId: UUID;
+    preferredTherapistId?: UUID | null;
+    preferredDate?: string | null;
+    preferredTimeOfDay?: TimeOfDay | 'any' | null;
+  }): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('set_enquiry_kind', {
+      p_request_id: params.requestId,
+      p_kind: 'appointment',
+      p_preferred_therapist_id: params.preferredTherapistId ?? null,
+      p_preferred_date: params.preferredDate ?? null,
+      p_preferred_time_of_day: params.preferredTimeOfDay ?? null,
+    });
+    if (error) throw new Error(error.message);
+    syncEngine.schedule(0);
   },
 
   // ---- Staff (Requests → Bookings, Workspace "Expected today") ----------

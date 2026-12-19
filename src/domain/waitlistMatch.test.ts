@@ -28,6 +28,11 @@ describe('matchingWaitlistEntries', () => {
     expect(matchingWaitlistEntries([any, unset], opening)).toEqual([any, unset]);
   });
 
+  it('never matches a general enquiry, which has no day or time', () => {
+    expect(matchingWaitlistEntries([request({ kind: 'general', preferredDate: null })], opening)).toEqual([]);
+    expect(matchingWaitlistEntries([request({ kind: 'appointment', preferredDate: null })], opening)).toHaveLength(1);
+  });
+
   it('does not match a different day, therapist or time-of-day', () => {
     expect(matchingWaitlistEntries([request({ preferredDate: '2026-10-16' })], opening)).toEqual([]);
     expect(matchingWaitlistEntries([request({ preferredTherapistId: 't2' })], opening)).toEqual([]);

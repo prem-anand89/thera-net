@@ -27,6 +27,8 @@ export function matchingWaitlistEntries(requests: AppointmentRequest[], opening:
   return requests.filter(
     (r) =>
       r.status === 'pending' &&
+      // A general enquiry has no day or time, so it never fits a freed slot.
+      (r.kind ?? 'appointment') === 'appointment' &&
       (r.preferredDate === opening.date || !r.preferredDate) &&
       (r.preferredTherapistId === null || r.preferredTherapistId === opening.therapistId) &&
       (r.preferredTimeOfDay === 'any' || !r.preferredTimeOfDay || r.preferredTimeOfDay === opening.timeOfDay)

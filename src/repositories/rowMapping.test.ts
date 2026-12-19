@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { domainToRow, rowToDomain } from './rowMapping';
-import type { Clinic, Therapist } from '@/domain/types';
+import type { AppointmentRequest, Clinic, Therapist } from '@/domain/types';
 
 describe('rowMapping (Phase 1.5 Therapist.joinedDate)', () => {
   it('maps therapist joined_date to joinedDate and round-trips back to joined_date', () => {
@@ -45,5 +45,30 @@ describe('rowMapping (attendance settings on clinics)', () => {
     expect(row.attendance_buffer_min).toBe(45);
     expect(row.attendance_last_chance_min).toBe(90);
     expect(row.attendance_late_grace_min).toBe(5);
+  });
+});
+
+describe('rowMapping (enquiry columns on appointment_requests)', () => {
+  it('maps the enquiry columns to camelCase', () => {
+    const r = rowToDomain<AppointmentRequest>({
+      id: 'r1',
+      kind: 'general',
+      referring_source_id: 's1',
+      topic: 'fees',
+      first_contact_at: '2026-12-19T10:00:00Z',
+      last_contact_result: 'no_reply',
+      last_contact_at: '2026-12-19T10:00:00Z',
+      last_contact_by: 'u1',
+      last_contact_note: 'Voicemail',
+      follow_up_on: '2026-12-21',
+      closed_reason: 'cost',
+      closed_note: null,
+      closed_at: null,
+      closed_by: null,
+    });
+    expect(r).toMatchObject({
+      kind: 'general', referringSourceId: 's1', topic: 'fees', firstContactAt: '2026-12-19T10:00:00Z',
+      lastContactResult: 'no_reply', lastContactBy: 'u1', lastContactNote: 'Voicemail', followUpOn: '2026-12-21', closedReason: 'cost',
+    });
   });
 });
