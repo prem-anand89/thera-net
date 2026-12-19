@@ -139,10 +139,15 @@ export function buildRegister(input: {
       const check = onDay.some((s) => s.needsCheck);
 
       if (onDay.length > 0) {
+        // Extra and the half-shift test judge only sessions that START on this day: the next morning of a night shift is just P.
+        const starting = onDay.filter((s) => Date.parse(s.startedAt) >= start);
+        const startedMs = starting.reduce((n, s) => n + Math.max(0, Math.min(s.endedAt === null ? nowMs : Date.parse(s.endedAt), nowMs) - Date.parse(s.startedAt)), 0);
+        // Not judged while the shift is still running (today, or an open session): they show P.
+        const settled = sched > 0 && nowMs >= zonedInstant(date, Math.max(...intervals.map((i) => i.end)), zone).getTime();
         let code: CellCode = 'P';
         if (part === 'am' || part === 'pm') code = '½L';
-        else if (!part && sched > 0 && ms < (sched * 60_000) / 2) code = '½';
-        const extra = sched === 0 || onDay.some((s) => s.offDay);
+        else if (!part && starting.length > 0 && settled && startedMs < (sched * 60_000) / 2) code = '½';
+        const extra = starting.length > 0 && (sched === 0 || starting.some((s) => s.offDay));
         const hours = ms / HOUR_MS;
         totals.presentDays += 1;
         totals.hours += hours;

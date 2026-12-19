@@ -44,6 +44,21 @@ export const leaveService = {
     return (data ?? []).map((r) => mapRow(r as Record<string, unknown>));
   },
 
+  /** Approved requests that touch [from, to] (clinic dates, inclusive), not capped at the newest 500. Admin / manager read. */
+  async listApproved(clinicId: UUID, from: string, to: string): Promise<LeaveRequest[]> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase
+      .from('leave_requests')
+      .select('*')
+      .eq('clinic_id', clinicId)
+      .eq('status', 'approved')
+      .lte('start_date', to)
+      .gte('end_date', from)
+      .limit(2000);
+    if (error) throw new Error(`Could not load leave: ${error.message}`);
+    return (data ?? []).map((r) => mapRow(r as Record<string, unknown>));
+  },
+
   /** Number of requests waiting for a decision (the badge). Admin / manager only. */
   async pendingCount(clinicId: UUID): Promise<number> {
     const supabase = supabaseOrThrow();

@@ -19,6 +19,8 @@ describe('csvField', () => {
     expect(csvField('plain')).toBe('plain');
     expect(csvField(null)).toBe('');
     expect(csvField(3.5)).toBe('3.5');
+    expect(csvField('  =1+1')).toBe("'  =1+1");
+    expect(csvField(' \t@x')).toBe("' \t@x");
   });
   it.each(['=1+1', '+5', '-5', '@SUM(A1)', '\tx', '\rx'])('guards a formula start %j', (v) => {
     expect(csvField(v).replace(/^"/, '').startsWith("'")).toBe(true);
@@ -39,7 +41,7 @@ describe('registerCsv', () => {
   });
   it('guards and quotes the name, and writes codes, check marks and totals', () => {
     expect(lines[1].startsWith(`"'=Sama, Dr",`)).toBe(true);
-    expect(lines[1]).toContain(',P,?,'); // 15th is P, 16th needs a check
+    expect(lines[1]).toContain(',P,P?,'); // 15th is P, 16th is P and needs a check
     expect(lines[1].endsWith(',16')).toBe(true);
   });
   it('ends with a line break and has one row per person', () => {
@@ -67,6 +69,18 @@ describe('sessionsCsv', () => {
 });
 
 describe('downloadCsv', () => {
+  it('revokes the URL after a second', () => {
+    vi.useFakeTimers();
+    const revoke = vi.fn();
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: revoke });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    downloadCsv('a.csv', 'x');
+    vi.advanceTimersByTime(999);
+    expect(revoke).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(revoke).toHaveBeenCalledWith('blob:x');
+    vi.useRealTimers();
+  });
   it('saves a BOM-prefixed UTF-8 blob through a temporary link', async () => {
     let blob: Blob | undefined;
     const create = vi.fn((b: Blob) => ((blob = b), 'blob:x'));

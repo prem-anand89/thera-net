@@ -80,6 +80,32 @@ describe('buildRegister codes', () => {
   });
 });
 
+describe('buildRegister in-progress and night shifts', () => {
+  it('shows P, not ½, for today while the shift is still running', () => {
+    const r = build({ sessions: [sess('2026-12-19T03:30:00Z', null)] }); // in at 9:00, now 15:30, shift ends 17:00
+    expect(cell(r, TODAY).code).toBe('P');
+    const done = build({ now: new Date('2026-12-19T12:00:00Z'), sessions: [sess('2026-12-19T03:30:00Z', '2026-12-19T05:00:00Z')] });
+    expect(cell(done, TODAY).code).toBe('½');
+  });
+  it('a night shift into an off Tuesday shows P with no extra mark', () => {
+    // Mon 14th 22:00 to Tue 15th 06:00; make Tuesday the 15th an off day
+    const off15 = person({ workingOn: (d) => (d === '2026-12-15' || d === '2026-12-13' ? [] : [{ start: 540, end: 1020 }]) });
+    const r = build({ people: [off15], sessions: [sess('2026-12-14T16:30:00Z', '2026-12-15T00:30:00Z')] });
+    expect(cell(r, '2026-12-15')).toMatchObject({ code: 'P', extra: false });
+    expect(cell(r, '2026-12-14')).toMatchObject({ code: 'P', extra: false });
+  });
+  it('a night shift into a scheduled Tuesday shows P, not ½', () => {
+    const r = build({ sessions: [sess('2026-12-14T16:30:00Z', '2026-12-15T00:30:00Z')] });
+    expect(cell(r, '2026-12-15')).toMatchObject({ code: 'P', extra: false });
+    expect(cell(r, '2026-12-14').code).toBe('P'); // 8h in total against an 8h shift
+  });
+  it('half-day leave with a session on a half shift is ½L', () => {
+    const half = person({ workingOn: () => [{ start: 540, end: 780 }] });
+    const r = build({ people: [half], leaveDaysByPerson: new Map([['t:a', new Map([['2026-12-15', 'pm' as const]])]]), sessions: [sess('2026-12-15T03:30:00Z', '2026-12-15T05:30:00Z')] });
+    expect(cell(r, '2026-12-15').code).toBe('½L');
+  });
+});
+
 describe('buildRegister sessions', () => {
   it('a night shift counts on both days it touches, hours split at clinic midnight', () => {
     // 22:00 on the 14th to 06:00 on the 15th, clinic time

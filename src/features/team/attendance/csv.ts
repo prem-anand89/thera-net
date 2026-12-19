@@ -7,7 +7,7 @@ const BOM = '\uFEFF';
 /** One CSV field: a leading = + - @ tab or CR gets an apostrophe (spreadsheet formula guard), then RFC 4180 quoting. */
 export function csvField(value: string | number | null | undefined): string {
   let s = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/^[ \t]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -20,7 +20,7 @@ export function registerCsv(register: Register): string {
   const body = register.rows.map((r) =>
     line([
       r.name,
-      ...r.cells.map((c) => (c.check ? '?' : c.code + (c.extra && c.code ? '*' : ''))),
+      ...r.cells.map((c) => c.code + (c.extra && c.code ? '*' : '') + (c.check ? '?' : '')),
       r.totals.presentDays,
       r.totals.absentDays,
       r.totals.leaveDays,
@@ -71,5 +71,5 @@ export function downloadCsv(filename: string, text: string): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

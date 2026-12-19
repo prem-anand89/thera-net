@@ -8,6 +8,7 @@ const day = vi.fn();
 const tracking = vi.fn();
 const requestsOpen = vi.fn();
 const leaveList = vi.fn();
+const leaveApproved = vi.fn();
 const mismatches = vi.fn();
 const download = vi.fn();
 
@@ -25,7 +26,7 @@ vi.mock('@/features/leave/useLeavePeople', () => {
   const people = [{ key: 't:a', label: 'Sama', therapistId: 'a', userId: 'u-a', workingOn: (d: string) => (sun(d) ? [] : [{ start: 540, end: 1020 }]), closedOn: () => false }];
   return { useLeavePeople: () => people };
 });
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a) } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a), listApproved: (...a: unknown[]) => leaveApproved(...a) } }));
 vi.mock('@/services/attendanceService', () => ({
   attendanceService: {
     day: (...a: unknown[]) => day(...a),
@@ -54,6 +55,8 @@ beforeEach(() => {
   requestsOpen.mockResolvedValue([]);
   leaveList.mockReset();
   leaveList.mockResolvedValue([]);
+  leaveApproved.mockReset();
+  leaveApproved.mockResolvedValue([]);
   mismatches.mockReset();
   mismatches.mockResolvedValue([]);
   download.mockReset();
@@ -114,6 +117,21 @@ describe('Month register', () => {
     day.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
     await waitFor(() => expect(day).toHaveBeenCalledWith('c1', '2026-11-30T18:30:00.000Z', '2026-12-31T18:30:00.000Z'));
+  });
+
+  it('reads approved leave for the shown month and shows L', async () => {
+    leaveApproved.mockResolvedValue([{ id: 'l1', status: 'approved', therapistId: 'a', staffId: null, dayList: [{ date: '2026-12-16', part: 'full' }] }]);
+    await openMonth();
+    expect((await screen.findByLabelText(/Sama, 16 Dec, L/)).textContent).toBe('L');
+    expect(leaveApproved).toHaveBeenCalledWith('c1', '2026-12-01', '2026-12-31');
+    leaveApproved.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+    await waitFor(() => expect(leaveApproved).toHaveBeenCalledWith('c1', '2026-11-01', '2026-11-30'));
+  });
+
+  it('gives cells without sessions an image role and label', async () => {
+    await openMonth();
+    expect((await screen.findByRole('img', { name: /Sama, 16 Dec, A/ })).textContent).toBe('A');
   });
 
   it('exports the register and the sessions with dated file names', async () => {

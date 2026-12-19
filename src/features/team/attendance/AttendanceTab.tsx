@@ -248,7 +248,7 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
     return (
       <div className="space-y-4">
         {switcher}
-        <MonthRegister clinic={clinic} people={people ?? []} tracking={tracking} leave={leave} isOwn={isOwn} />
+        <MonthRegister clinic={clinic} people={people ?? []} tracking={tracking} isOwn={isOwn} />
       </div>
     );
   }

@@ -6,6 +6,7 @@ import type { LeavePart } from '@/domain/schedule';
 import type { Clinic } from '@/domain/types';
 import type { LeavePerson } from '@/features/leave/useLeavePeople';
 import { formatHours, monthBounds, monthLabel, shiftMonth } from '@/features/me/myAttendanceTime';
+import { leaveService } from '@/services/leaveService';
 import { attendanceService, type AttendanceSession, type TrackingEntry } from '@/services/attendanceService';
 import { clockLabel, dayLabel } from './attendanceTime';
 import { downloadCsv, registerCsv, registerFilename, sessionsCsv, sessionsFilename } from './csv';
@@ -41,19 +42,17 @@ export function leaveDayMap(requests: readonly LeaveRequest[]): Map<string, Map<
 
 /**
  * The month register (HR managers): tracked people down the side, the days of one clinic-zone month across, one code
- * per cell. Online only. Reads `attendance_day` for the month; leave and shifts come from the Attendance tab.
+ * per cell. Online only. Reads `attendance_day` for the month; approved leave is read for the shown month (`leaveService.listApproved`), shifts come from the Attendance tab.
  */
 export function MonthRegister({
   clinic,
   people,
   tracking,
-  leave,
   isOwn,
 }: {
   clinic: Clinic;
   people: readonly LeavePerson[];
   tracking: readonly TrackingEntry[];
-  leave: readonly LeaveRequest[];
   /** True for the signed-in manager's own row (they cannot fix their own times). */
   isOwn: (key: string) => boolean;
 }) {
@@ -61,6 +60,7 @@ export function MonthRegister({
   const thisMonth = clinicToday(clinic).slice(0, 7);
   const [ym, setYm] = useState(thisMonth);
   const [sessions, setSessions] = useState<AttendanceSession[] | null>(null);
+  const [leave, setLeave] = useState<LeaveRequest[]>([]);
   const [error, setError] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
@@ -89,8 +89,14 @@ export function MonthRegister({
     const at = new Date();
     const { from, to } = monthBounds(ym, zone);
     try {
-      const rows = await attendanceService.day(clinic.id, from.toISOString(), to.toISOString());
+      const last = `${ym}-${String(new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0)).getUTCDate()).padStart(2, '0')}`;
+      // Leave is read for this month only; a failed leave read fails the month (a missing L would read as absent).
+      const [rows, approved] = await Promise.all([
+        attendanceService.day(clinic.id, from.toISOString(), to.toISOString()),
+        leaveService.listApproved(clinic.id, `${ym}-01`, last),
+      ]);
       if (!alive.current || mine !== seq.current) return;
+      setLeave(approved);
       setSessions(rows);
       setNow(at);
     } catch {
@@ -219,7 +225,7 @@ export function MonthRegister({
                           {face}
                         </button>
                       ) : (
-                        <span aria-label={label}>{face}</span>
+                        <span role="img" aria-label={label}>{face}</span>
                       )}
                     </td>
                   );
