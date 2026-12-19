@@ -3345,8 +3345,8 @@ removed_at   timestamptz (NULLABLE) — soft delete: the sync pull only sees
              upserts, so "reopen" sets this instead of deleting the row
 created_at, updated_at  timestamptz NOT NULL (set_updated_at trigger)
 ```
-**`appointment_requests` enquiry columns (Enquiries Phase B, migration `20261225100000_enquiries.sql`; written, not
-yet applied live).** `kind` text not null default `'appointment'` (`appointment` | `general`); `referring_source_id`
+**`appointment_requests` enquiry columns (Enquiries Phase B, migration `20261225110000_enquiries.sql`; applied live 2026-12-19
+).** `kind` text not null default `'appointment'` (`appointment` | `general`); `referring_source_id`
 → `referring_source_catalog` (the clinic's Referral source, shown as "Source"; not to be confused with `source`, the
 row's origin `online` | `staff`); `topic` (`fees` | `condition_or_service` | `availability` | `other`, general only);
 `first_contact_at` (set once); `last_contact_result` (`spoke` | `no_reply`), `last_contact_at`, `last_contact_by`,
