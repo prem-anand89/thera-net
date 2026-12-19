@@ -96,12 +96,13 @@ async function resolveRecipients(req: SendRequest, tz: string, now: Date): Promi
     const since = new Date(zonedMidnight(localDate(now, tz), tz).getTime() - (24 - QUIET_FROM_HOUR) * 3600_000);
     const { count } = await admin
       .from('appointment_requests').select('id', { count: 'exact', head: true })
-      .eq('clinic_id', req.clinic_id).eq('status', 'pending').gte('created_at', since.toISOString());
-    // Still pending after more than a day (older than 24 h, so never also counted as overnight).
+      .eq('clinic_id', req.clinic_id).eq('status', 'pending').eq('kind', 'appointment').gte('created_at', since.toISOString());
+    // Still pending after more than a day (older than 24 h, so never also counted as overnight). Only appointment
+    // requests: a general enquiry has no booking to wait for.
     const dayAgo = new Date(now.getTime() - 24 * 3600_000);
     const { count: overADay } = await admin
       .from('appointment_requests').select('id', { count: 'exact', head: true })
-      .eq('clinic_id', req.clinic_id).eq('status', 'pending').lt('created_at', dayAgo.toISOString());
+      .eq('clinic_id', req.clinic_id).eq('status', 'pending').eq('kind', 'appointment').lt('created_at', dayAgo.toISOString());
     if (!count && !overADay) return NOTHING;
     const { data: members } = await admin
       .from('clinic_members').select('user_id')
