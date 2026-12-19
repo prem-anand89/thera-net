@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AppointmentRequest } from '@/domain/types';
+import { linkChip } from '@/components/ui';
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
@@ -62,7 +63,7 @@ function RequestRow({
       ) : (
         <div>{summary}</div>
       )}
-      <a href={`tel:${request.phone}`} className="inline-block py-0.5 text-xs text-[var(--teal)] hover:underline">
+      <a href={`tel:${request.phone}`} className={linkChip}>
         {request.phone}
       </a>
       {request.notes && <p className="line-clamp-2 text-xs text-[var(--ink)]">{request.notes}</p>}
@@ -138,7 +139,7 @@ export function RequestsInbox({
       ))}
       {requests.length > shown.length && (
         <li>
-          <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onSeeAll}>
+          <button type="button" className={linkChip} onClick={onSeeAll}>
             See all {requests.length} open enquiries
           </button>
         </li>

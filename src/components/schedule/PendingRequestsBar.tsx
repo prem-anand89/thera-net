@@ -1,4 +1,4 @@
-import { pillSmPrimary, pillSmNeutral } from '@/components/ui';
+import { linkChip, pillSmPrimary, pillSmNeutral } from '@/components/ui';
 import type { AppointmentRequest, UUID } from '@/domain/types';
 import { requestWants, timeAgo } from './RequestsInbox';
 
@@ -47,7 +47,7 @@ export function PendingRequestsBar({
         {therapist ? ` · ${therapist}` : ''}
         <span className="text-xs text-[var(--muted)]"> · {timeAgo(request.createdAt)}</span>
         {others > 0 && (
-          <button type="button" className="ml-2 text-xs font-medium text-[var(--teal)] underline" onClick={onSeeAll}>
+          <button type="button" className={`ml-2 ${linkChip}`} onClick={onSeeAll}>
             +{others} more
           </button>
         )}
@@ -59,7 +59,7 @@ export function PendingRequestsBar({
         <button type="button" className={pillSmNeutral} onClick={() => onDecline(request)}>
           Close
         </button>
-        <button type="button" className="min-h-8 px-1 text-xs font-medium text-[var(--teal)] hover:underline" onClick={() => onFocus(request)}>
+        <button type="button" className={linkChip} onClick={() => onFocus(request)}>
           Show on calendar
         </button>
       </span>

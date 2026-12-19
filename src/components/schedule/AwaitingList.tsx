@@ -1,4 +1,4 @@
-import { pillSmPrimary, pillSmAccent, pillSmNeutral } from '@/components/ui';
+import { linkChip, pillSmPrimary, pillSmAccent, pillSmNeutral } from '@/components/ui';
 import type { AppointmentRequest } from '@/domain/types';
 import { ageClass, ageLabel, awaitingOrder, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
 import { OnlineTag } from './RequestsInbox';
@@ -66,7 +66,7 @@ export function AwaitingList({
                 <span className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</span>
                 <OnlineTag request={request} />
                 <span data-age={age} className={AGE_CHIP[age]}>{ageLabel(request.createdAt, now)}</span>
-                <a href={`tel:${request.phone}`} className="py-0.5 text-xs text-[var(--teal)] hover:underline">
+                <a href={`tel:${request.phone}`} className={linkChip}>
                   {request.phone}
                 </a>
               </span>
@@ -110,7 +110,7 @@ export function AwaitingList({
       })}
       {ordered.length > shown.length && (
         <li className="px-5 py-2">
-          <button type="button" className="text-xs font-medium text-[var(--teal)] hover:underline" onClick={onSeeAll}>
+          <button type="button" className={linkChip} onClick={onSeeAll}>
             See all {ordered.length} open enquiries
           </button>
         </li>
