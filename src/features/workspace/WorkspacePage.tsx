@@ -935,7 +935,7 @@ export function WorkspacePage() {
   const canBillStays = canBillInpatientStay(clinic);
   const enquiriesOverDay = countOpenOverHours(pendingRequests, 24);
   const enquiriesCell = {
-    label: 'Open enquiries',
+    label: 'Enquiries',
     value: pendingRequests.length,
     icon: <IconPhone />,
     tone: enquiriesOverDay > 0 ? ('amber' as const) : ('teal' as const),

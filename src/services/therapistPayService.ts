@@ -1,3 +1,4 @@
+import { clinicDepartments } from '@/domain/departments';
 import { monthDateRange } from '@/domain/fiscalYear';
 import type { Paise } from '@/domain/money';
 import { deliveredVisitCounts, payBaseByTherapistAndPlace } from '@/domain/payBase';
@@ -320,13 +321,16 @@ export function createTherapistPayService(repos: Repos) {
    */
   async function computeLive(clinicId: UUID, year: number, month: number) {
     const { from, to } = monthDateRange({ year, month });
-    const [visits, therapists, rules, payments, adjustments] = await Promise.all([
+    const [visits, therapists, rules, payments, adjustments, clinicRow] = await Promise.all([
       repos.visits.list({ clinicId, from, to }),
       repos.therapists.list(clinicId, true),
       repos.therapistPayRules.list(clinicId),
       repos.therapistPayPayments.listByPeriod(clinicId, year, month),
       repos.payMonths.listAdjustments(clinicId, year, month),
+      repos.clinics.get(clinicId),
     ]);
+    // The plan line names only the places this clinic has (no "at IP" where Inpatient is off).
+    const planPlaces = clinicDepartments(clinicRow ?? null);
     const input = await loadPayBaseInput(clinicId, visits, from, to, repos);
     const places = payBaseByTherapistAndPlace(input);
     const delivered = deliveredVisitCounts(input);
@@ -355,7 +359,7 @@ export function createTherapistPayService(repos: Repos) {
         const visitTotal = Object.values(byPlace).reduce((n, d) => n + (d?.count ?? 0), 0);
         const netRevenue = Object.values(places.get(id) ?? {}).reduce((n, b) => n + (b?.clinicSharePaise ?? 0), 0);
         // Kept in the snapshot so a locked row can show the same summary line.
-        const planText = rule ? ruleText(rule, ['clinic', 'home', 'ward']) : null;
+        const planText = rule ? ruleText(rule, planPlaces) : null;
         extras.set(id, { planText, visitCounts: { ...byPlace, visits: visitTotal, netRevenuePaise: netRevenue, designation: designations.get(id) ?? null } });
         return { ...e, visits: visitTotal, netRevenuePaise: netRevenue, planText, designation: designations.get(id) ?? null, totalPaise: t.netPaise, name: names.get(id) ?? 'Unknown', paidPaise, duePaise: (t.netPaise - paidPaise) as Paise, adjustments: adj, deductionsPaise: t.deductionsPaise, locked: false };
       })
