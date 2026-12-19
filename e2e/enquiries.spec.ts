@@ -40,7 +40,7 @@ test.describe('enquiries flow', () => {
     await page.getByRole('button', { name: `Book ${name}` }).click();
     const sheet = page.getByRole('dialog', { name: /book/i });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByDisplayValue(name)).toBeVisible();
+    await expect.poll(() => sheet.locator('input').evaluateAll((els, n) => els.some((e) => (e as HTMLInputElement).value === n), name)).toBe(true);
 
     // Back out without booking. The sheet may ask before throwing prefilled details away.
     await sheet.getByRole('button', { name: 'Close', exact: true }).click();
