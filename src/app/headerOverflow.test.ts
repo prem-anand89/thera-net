@@ -10,7 +10,7 @@ describe('header fits an iPad landscape width', () => {
   });
 
   it('shows the HEP "Coming soon" pill and the account name block only from wide:', () => {
-    expect(read('./Shell.tsx')).toContain('className="hidden wide:inline-flex">Coming soon</Pill>');
+    expect(read('./Shell.tsx')).toMatch(/className="hidden wide:inline-flex">\s*<Pill tone="slate">Coming soon<\/Pill>/);
     const account = read('./AccountMenu.tsx');
     expect(account).toContain('hidden shrink-0 flex-col text-left wide:flex wide:max-w-[9rem]');
     expect(account).not.toContain('desktop:flex desktop:max-w-[9rem]');
