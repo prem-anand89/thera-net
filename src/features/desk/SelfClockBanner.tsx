@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useClinic } from '@/app/clinicContext';
 import { useSelfAttendance } from '@/app/SelfAttendance';
 import { clinicTimezone } from '@/domain/clinicRegion';
-import { pillSmAccent, pillSmPrimary } from '@/components/ui';
+import { pillSmAccent, pillSmAttention, pillSmPrimary } from '@/components/ui';
 import { endOfShiftState } from './endOfShift';
 import { formatClinicTime } from './deskTime';
 import { useClockActions } from './useClockActions';
@@ -82,9 +82,21 @@ function SelfClockBannerInner({ allowClockIn }: { allowClockIn: boolean }) {
               <button type="button" className={`${pillSmPrimary} ${pill}`} disabled={busy} onClick={() => void stillHere()}>
                 Still here
               </button>
-              <button type="button" className={`${pillSmAccent} ${pill}`} disabled={busy} onClick={() => actions.clockOut(kind === 'ended' ? 'scheduled_end' : 'now')}>
-                Clock out
-              </button>
+              {kind === 'ended' && open?.scheduledEndAt ? (
+                <>
+                  {/* Two honest answers, like the desk bar: leave at the shift end, or only now (which keeps the extra time and can be undone). */}
+                  <button type="button" className={`${pillSmAccent} ${pill}`} disabled={busy} onClick={() => actions.clockOut('scheduled_end')}>
+                    {`Clock out at ${formatClinicTime(open.scheduledEndAt, zone)}`}
+                  </button>
+                  <button type="button" className={`${pillSmAttention} ${pill}`} disabled={busy} onClick={() => actions.clockOut('now')}>
+                    Clock out now
+                  </button>
+                </>
+              ) : (
+                <button type="button" className={`${pillSmAccent} ${pill}`} disabled={busy} onClick={() => actions.clockOut('now')}>
+                  Clock out
+                </button>
+              )}
             </>
           )}
         </div>

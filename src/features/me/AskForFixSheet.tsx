@@ -10,6 +10,12 @@ import { clockLabel, dayLabel, instantAt, serverMessage, wallDate, wallTime } fr
 const FIVE_MIN = 5 * 60_000;
 const DAY = 24 * 60 * 60_000;
 
+/** The next calendar date (YYYY-MM-DD) after `date`. */
+function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
 /** A session to ask a fix for, or null to ask for a session that was never recorded. */
 export function AskForFixSheet({
   open,
@@ -31,6 +37,8 @@ export function AskForFixSheet({
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  /** Null until "Ends the next day" is ticked or unticked: then the end's date follows the recorded end and the night-shift guess below. */
+  const [nextDay, setNextDay] = useState<boolean | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,6 +47,7 @@ export function AskForFixSheet({
     if (!open) return;
     setError(null);
     setReason('');
+    setNextDay(null);
     if (session) {
       setDate(wallDate(session.startedAt, zone));
       setStart(wallTime(session.startedAt, zone));
@@ -56,16 +65,16 @@ export function AskForFixSheet({
     session && start === wallTime(session.startedAt, zone) && date === wallDate(session.startedAt, zone)
       ? new Date(session.startedAt)
       : instantAt(date, start, zone);
-  const endDate = session?.endedAt ? wallDate(session.endedAt, zone) : date;
+  const endDate = nextDay !== null ? (nextDay ? nextDate(date) : date) : session?.endedAt ? wallDate(session.endedAt, zone) : date;
   const endAt =
     end === ''
       ? null
-      : session?.endedAt && end === wallTime(session.endedAt, zone)
+      : nextDay === null && session?.endedAt && end === wallTime(session.endedAt, zone)
         ? new Date(session.endedAt)
         : (() => {
             const e = instantAt(endDate, end, zone);
             // An earlier time than the start on the same day means the next day (a night shift).
-            return e && startAt && e <= startAt && !session?.endedAt ? new Date(e.getTime() + DAY) : e;
+            return nextDay === null && e && startAt && e <= startAt && !session?.endedAt ? new Date(e.getTime() + DAY) : e;
           })();
 
   const unchanged = Boolean(
@@ -150,6 +159,10 @@ export function AskForFixSheet({
             <input type="time" className={inputCls} value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+        <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
+          <input type="checkbox" checked={nextDay ?? endDate !== date} onChange={(e) => setNextDay(e.target.checked)} />
+          Ends the next day (a night shift)
+        </label>
         <Field label="What happened?">
           <textarea className={inputCls} rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>

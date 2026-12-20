@@ -112,15 +112,18 @@ describe('shift ended', () => {
     tick(3 * 30_000);
     expect(screen.getByText('Your shift ended at 5:00 PM. Still working?')).toBeTruthy();
   });
-  it('Still here and Clock out call the provider once each', () => {
+  it('Still here, Clock out at the shift end and Clock out now each call the provider once', () => {
     sa.open = sess();
     at('2026-12-18T12:05:00.000Z');
     render(<SelfClockBanner />);
     fireEvent.click(screen.getByRole('button', { name: 'Still here' }));
     expect(sa.stillHere).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out at 5:00 PM' }));
     expect(sa.clockOut).toHaveBeenCalledTimes(1);
-    expect(sa.clockOut).toHaveBeenCalledWith('scheduled_end');
+    expect(sa.clockOut).toHaveBeenLastCalledWith('scheduled_end');
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out now' }));
+    expect(sa.clockOut).toHaveBeenCalledTimes(2);
+    expect(sa.clockOut).toHaveBeenLastCalledWith('now');
   });
   it('is hidden while snoozed and returns when the snooze ends', () => {
     sa.open = sess({ snoozedUntil: '2026-12-18T12:35:00.000Z' });
@@ -163,7 +166,7 @@ describe('PIN-only person who is clocked in', () => {
     sa.open = sess();
     render(<SelfClockBanner />);
     expect(screen.getByText(/Your shift ended at 5:00 PM/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Clock out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clock out at 5:00 PM' }));
     expect(sa.clockOut).toHaveBeenCalledWith('scheduled_end');
   });
 

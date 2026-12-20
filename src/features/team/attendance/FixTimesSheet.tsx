@@ -11,6 +11,12 @@ import { clockLabel, dayLabel, instantAt, serverMessage, wallDate, wallTime } fr
 const FIVE_MIN = 5 * 60_000;
 const DAY = 24 * 60 * 60_000;
 
+/** The next calendar date (YYYY-MM-DD) after `date`. */
+function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
 /** What the sheet edits: a recorded session, or a session nobody recorded (for a person). */
 export type FixTarget =
   | { mode: 'fix'; session: AttendanceSession }
@@ -49,6 +55,8 @@ export function FixTimesSheet({
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  /** Null until the person ticks or unticks "Ends the next day": then the end's date follows the recorded end and the night-shift guess below. */
+  const [nextDay, setNextDay] = useState<boolean | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,6 +68,7 @@ export function FixTimesSheet({
     setError(null);
     setReason('');
     setEdits([]);
+    setNextDay(null);
     if (target.mode === 'fix') {
       setDate(wallDate(target.session.startedAt, zone));
       setStart(wallTime(target.session.startedAt, zone));
@@ -87,20 +96,21 @@ export function FixTimesSheet({
 
   // The end's date follows the recorded end (a night shift ends the next day); a new or open session ends on the start's day.
   const endDate = useMemo(() => {
+    if (nextDay !== null) return nextDay ? nextDate(date) : date;
     if (session?.endedAt) return wallDate(session.endedAt, zone);
     return date;
-  }, [session?.endedAt, date, zone]);
+  }, [nextDay, session?.endedAt, date, zone]);
 
   const startAt = session && start === wallTime(session.startedAt, zone) && date === wallDate(session.startedAt, zone) ? new Date(session.startedAt) : instantAt(date, start, zone);
   const endAt =
     end === ''
       ? null
-      : session?.endedAt && end === wallTime(session.endedAt, zone)
+      : nextDay === null && session?.endedAt && end === wallTime(session.endedAt, zone)
         ? new Date(session.endedAt)
         : (() => {
             const e = instantAt(endDate, end, zone);
             // Typing an earlier time than the start on the same day means the next day (a night shift).
-            return e && startAt && e <= startAt && !session?.endedAt ? new Date(e.getTime() + DAY) : e;
+            return nextDay === null && e && startAt && e <= startAt && !session?.endedAt ? new Date(e.getTime() + DAY) : e;
           })();
 
   const unchanged = Boolean(session && startAt && startAt.getTime() === Date.parse(session.startedAt) && (endAt ? endAt.getTime() === (session.endedAt ? Date.parse(session.endedAt) : NaN) : session.endedAt === null));
@@ -178,6 +188,10 @@ export function FixTimesSheet({
             <input type="time" className={inputCls} value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+        <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
+          <input type="checkbox" checked={nextDay ?? endDate !== date} onChange={(e) => setNextDay(e.target.checked)} />
+          Ends the next day (a night shift)
+        </label>
         <Field label="Why are you changing it?" hint={unchanged ? 'Not needed to confirm the recorded times' : undefined}>
           <textarea className={inputCls} rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>

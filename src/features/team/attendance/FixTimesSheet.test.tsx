@@ -54,6 +54,20 @@ describe('FixTimesSheet', () => {
     await waitFor(() => expect(fixSession).toHaveBeenCalledWith('s1', '2026-12-21T03:30:00.000Z', '2026-12-21T12:00:00.000Z', 'Stayed late'));
   });
 
+  it('moves a closed session\'s end past midnight with "Ends the next day" (an 18:00 auto-close that really ended at 12:30 AM)', async () => {
+    open({ mode: 'fix', session: { ...session, startedAt: '2026-12-20T03:30:00Z', endedAt: '2026-12-20T12:30:00Z' } }); // 20 Dec, auto-closed at 6:00 PM
+    const next = screen.getByLabelText(/Ends the next day/) as HTMLInputElement;
+    expect(next.checked).toBe(false);
+    fireEvent.change(field('End'), { target: { value: '00:30' } });
+    fireEvent.click(next);
+    expect(next.checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Why are you changing it?'), { target: { value: 'Stayed for a late patient' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fixSession).toHaveBeenCalledTimes(1));
+    // 12:30 AM on 21 Dec in Kolkata is 19:00 UTC on 20 Dec.
+    expect(fixSession).toHaveBeenCalledWith('s1', '2026-12-20T03:30:00.000Z', '2026-12-20T19:00:00.000Z', 'Stayed for a late patient');
+  });
+
   it('the same times are a confirm and need no reason', async () => {
     open({ mode: 'fix', session });
     fireEvent.click(screen.getByRole('button', { name: 'Confirm times' }));
