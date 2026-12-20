@@ -13,6 +13,8 @@ import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { certainPatientMatch, findSimilarPatients, patientSummary } from '@/domain/similarPatients';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { useClinic } from '@/app/clinicContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
+import { linkableEnquiry } from '@/domain/enquiry';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { useDepartment } from '@/app/DepartmentContext';
 import { DepartmentPill } from '@/components/DepartmentSwitch';
@@ -122,7 +124,7 @@ export function BookSlotSheet({
   // The reset below reads the clinic's places but must not rerun when a sync refreshes the clinic.
   const clinicRef = useRef(clinic);
   clinicRef.current = clinic;
-  const { myTherapistId } = useWorkspaceScope();
+  const { myTherapistId, isClinicWideView } = useWorkspaceScope();
   const { department } = useDepartment();
   const deptHours = departmentHours(clinic, department);
   const slotMinutes = deptHours.slotMinutes;
@@ -191,6 +193,18 @@ export function BookSlotSheet({
     [clinic.id, department]
   );
   const { lastVisitOn } = usePatientDirectory(clinic.id, true);
+  // Booked from the calendar for someone with an open enquiry: offer to mark that enquiry booked (on by default).
+  const openRequests = useLiveQuery(
+    () => (isOpen && isClinicWideView && !requestId && !rescheduleAppointment && department !== 'ward' ? repos.appointmentRequests.listByClinic(clinic.id) : undefined),
+    [isOpen, isClinicWideView, requestId, rescheduleAppointment, department, clinic.id]
+  );
+  const [skipEnquiryLink, setSkipEnquiryLink] = useState(false);
+  useEffect(() => {
+    if (isOpen) setSkipEnquiryLink(false);
+  }, [isOpen]);
+  const linkPhone = patientMode === 'find' ? (patientId ? patients?.find((p) => p.id === patientId) : undefined)?.phone || patientPhone : patientPhone;
+  const linkableRequest = !repeat && openRequests ? linkableEnquiry(openRequests, linkPhone, clinicCountryCode(clinic)) : null;
+  const linkedRequestId = linkableRequest && !skipEnquiryLink ? linkableRequest.id : null;
   // A new patient typed in may already be on file: ask before booking them as someone new.
   const similar = useMemo(
     () => (patientMode === 'new' ? findSimilarPatients(patients ?? [], patientName, patientPhone) : []),
@@ -655,7 +669,7 @@ export function BookSlotSheet({
         patientPhone: finalPhone,
         therapistId,
         scheduledAt,
-        requestId: requestId ?? null,
+        requestId: requestId ?? linkedRequestId,
         durationMinutes: lengthMinutes,
         location,
       });
@@ -1100,6 +1114,12 @@ export function BookSlotSheet({
         {/* Footer — what will be booked, then the action. */}
         <div className="border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
           <ErrorNote message={error} />
+          {linkableRequest && (
+            <label className="mb-2 flex items-start gap-2 text-xs text-[var(--ink)]">
+              <input type="checkbox" className="mt-0.5" checked={!skipEnquiryLink} onChange={(event) => setSkipEnquiryLink(!event.target.checked)} />
+              <span>Also mark {linkableRequest.name}&apos;s open enquiry as booked</span>
+            </label>
+          )}
           <p className="mb-2 truncate text-sm text-[var(--ink)]" aria-live="polite">
             {summary ?? <span className="text-[var(--muted)]">Pick a time to continue</span>}
           </p>

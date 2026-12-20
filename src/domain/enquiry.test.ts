@@ -12,6 +12,7 @@ import {
   primaryAction,
   topicLabel,
   countNeedsAttention,
+  linkableEnquiry,
   needsAttention,
   reopenFollowUp,
   workOrder,
@@ -149,5 +150,20 @@ describe('workOrder', () => {
     const contacted = { ...base, createdAt: '2026-12-05T09:00:00Z', lastContactResult: 'spoke' as const, id: 'contacted' };
     const past = { ...base, createdAt: '2026-12-01T09:00:00Z', preferredDate: '2026-12-10', id: 'past' };
     expect(workOrder([past, fresh, contacted, old], '2026-12-20', now).map((r) => r.id)).toEqual(['old', 'contacted', 'fresh', 'past']);
+  });
+});
+
+describe('linkableEnquiry', () => {
+  const row = (id: string, over: Record<string, unknown> = {}) => ({ id, status: 'pending' as const, kind: 'appointment' as const, phone: '+91 98200 00111', createdAt: '2026-12-10T00:00:00Z', ...over });
+  it('finds the open appointment request for the same number whatever its format', () => {
+    expect(linkableEnquiry([row('a')], '09820000111', '+91')?.id).toBe('a');
+  });
+  it('takes the oldest when there are several, and ignores closed, general and other numbers', () => {
+    const rows = [row('new', { createdAt: '2026-12-15T00:00:00Z' }), row('old'), row('closed', { status: 'declined' }), row('gen', { kind: 'general' }), row('other', { phone: '9811112222' })];
+    expect(linkableEnquiry(rows, '9820000111', '+91')?.id).toBe('old');
+  });
+  it('never matches a short or empty number', () => {
+    expect(linkableEnquiry([row('a', { phone: '123' })], '123', '+91')).toBeNull();
+    expect(linkableEnquiry([row('a')], '', '+91')).toBeNull();
   });
 });

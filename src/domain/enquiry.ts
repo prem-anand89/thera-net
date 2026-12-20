@@ -7,6 +7,7 @@ import type {
 } from './types';
 import { ageLabel, isPastDay } from './awaiting';
 import { addDays } from './schedule';
+import { phoneKey } from './phoneDigits';
 
 /** Rows saved before general enquiries existed have no `kind`: they are appointment requests. */
 export function enquiryKind(request: Pick<AppointmentRequest, 'kind'>): EnquiryKind {
@@ -111,6 +112,23 @@ export function enquiriesForTab<T extends Pick<AppointmentRequest, 'status' | 'c
   if (tab === 'open') return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const when = (r: T) => r.closedAt ?? r.updatedAt ?? r.createdAt;
   return rows.sort((a, b) => when(b).localeCompare(when(a)));
+}
+
+/**
+ * The open appointment request this phone number already has, if any: when staff book from the calendar for someone who
+ * asked online, that enquiry should be marked booked rather than left open. The oldest wins. Short numbers never match.
+ */
+export function linkableEnquiry<T extends Pick<AppointmentRequest, 'status' | 'kind' | 'phone' | 'createdAt'>>(
+  requests: readonly T[],
+  phone: string | null | undefined,
+  countryCode?: string
+): T | null {
+  const key = phoneKey(phone, countryCode);
+  if (key.length < 7) return null;
+  const matches = requests
+    .filter((r) => r.status === 'pending' && enquiryKind(r) === 'appointment' && phoneKey(r.phone, countryCode) === key)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return matches[0] ?? null;
 }
 
 const DAY_MS = 24 * 3_600_000;

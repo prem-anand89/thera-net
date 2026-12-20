@@ -6,6 +6,7 @@ import { toFriendlyMessage } from '@/lib/errors';
 import { bookingService } from '@/services';
 import type { Appointment, AppointmentRequest, EnquiryKind, EnquiryTopic, ReferringSourceItem, UUID } from '@/domain/types';
 import { KIND_LABEL, TOPICS } from '@/domain/enquiry';
+import { phoneKey } from '@/domain/phoneDigits';
 import { awaitingDuplicateNotes } from '@/domain/awaiting';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 
@@ -91,6 +92,13 @@ export function AddToWaitlistSheet({
   }, [open]);
 
   const duplicateNotes = useMemo(() => awaitingDuplicateNotes(phone, pending, appointments, new Date(), zone, countryCode), [phone, pending, appointments, zone, countryCode]);
+
+  // A number that already belongs to a patient: say so, and let staff attach the enquiry to them in one tap.
+  const phonePatient = useMemo(() => {
+    const key = phoneKey(phone, countryCode);
+    if (picked || key.length < 7) return null;
+    return patients.find((p) => !p.deletedAt && phoneKey(p.phone, countryCode) === key) ?? null;
+  }, [patients, phone, picked, countryCode]);
 
   const suggestions = useMemo(() => {
     const needle = name.trim().toLowerCase();
@@ -206,6 +214,21 @@ export function AddToWaitlistSheet({
           <PhoneField id="waitlist-phone" value={phone} onChange={setPhone} />
         </Field>
       </div>
+      {phonePatient && (
+        <div role="note" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--teal-light)] px-3 py-2 text-xs text-[var(--ink)]">
+          <span>This number belongs to {phonePatient.name}, an existing patient.</span>
+          <button
+            type="button"
+            className={filterChip(false)}
+            onClick={() => {
+              setName(phonePatient.name);
+              setPicked(true);
+            }}
+          >
+            Use this patient
+          </button>
+        </div>
+      )}
       {duplicateNotes.length > 0 && (
         <div role="note" className="mt-3 rounded-lg bg-[var(--amber-light)] px-3 py-2 text-xs text-[var(--ink)]">
           {duplicateNotes.map((note) => (

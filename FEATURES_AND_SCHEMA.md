@@ -3396,6 +3396,11 @@ one year ago (the tombstone trigger carries the delete to devices); booked enqui
 enquiry screens (duplicate and booked notes, the page search, do-not-message) goes through `phoneKey(value, countryCode)`
 in `domain/phoneDigits.ts` (national number without the country code or a leading 0) instead of the last 10 digits;
 `lastTenDigits` remains in the schedule, similar-patient and patient-flag code until those are moved over.
+Patient match and link booking (client only): in the Add enquiry sheet, a typed number that belongs to a patient shows "This
+number belongs to <name>, an existing patient" with **Use this patient** (fills the name). In the booking sheet
+(`BookSlotSheet`, admin / front desk / manager, single new booking only), when the person's number matches an open
+appointment request (`linkableEnquiry` in `domain/enquiry.ts`, oldest wins) a checkbox "Also mark <name>'s open enquiry
+as booked" is on by default and sends that request id to `confirm_booking_slot`, so the enquiry leaves the open list.
 
 RLS: `appointments` SELECT is clinic-member-wide; `appointment_requests`
 SELECT is admin/front_desk/manager; `clinic_closed_dates` SELECT is clinic-member-wide

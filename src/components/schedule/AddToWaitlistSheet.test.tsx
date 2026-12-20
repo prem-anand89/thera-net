@@ -64,6 +64,15 @@ describe('AddToWaitlistSheet', () => {
     await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
   });
 
+  it('says when the typed number belongs to a patient, and Use this patient fills their name', () => {
+    open();
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9820000001' } });
+    expect(screen.getByRole('note')).toHaveTextContent('This number belongs to Suresh Kumar, an existing patient.');
+    fireEvent.click(screen.getByRole('button', { name: 'Use this patient' }));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Suresh Kumar');
+    expect(screen.queryByRole('button', { name: 'Use this patient' })).toBeNull();
+  });
+
   it('a name with no phone cannot be added, and says why', async () => {
     open();
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Walk In' } });
