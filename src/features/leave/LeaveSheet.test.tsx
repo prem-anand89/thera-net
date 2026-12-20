@@ -9,6 +9,7 @@ const mine = vi.fn();
 const ledger = vi.fn();
 const request = vi.fn();
 const log = vi.fn();
+vi.mock('@/lib/env', () => ({ hasSupabaseConfig: true }));
 vi.mock('@/services/compOffService', () => ({ compOffService: { mine: (...a: unknown[]) => mine(...a), ledger: (...a: unknown[]) => ledger(...a) } }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { request: (...a: unknown[]) => request(...a), log: (...a: unknown[]) => log(...a), edit: vi.fn() } }));
 
