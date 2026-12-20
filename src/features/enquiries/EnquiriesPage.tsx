@@ -82,6 +82,7 @@ export function EnquiriesPage() {
           sourceNameFor={referralSources.nameFor}
           onBook={actions.bookRequest}
           onContacted={actions.contactRequest}
+          onHistory={actions.historyRequest}
           onClose={actions.closeRequest}
           onReopen={actions.reopenRequest}
           onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}

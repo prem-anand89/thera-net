@@ -675,9 +675,9 @@ export function ScheduleBookingsView({
   const selectedAttendance = useMemo(
     () =>
       selectedAppointment
-        ? patientAttendance(allAppointments ?? [], { patientId: selectedAppointment.patientId, phone: selectedAppointment.patientPhone }, new Date(), { excludeId: selectedAppointment.id })
+        ? patientAttendance(allAppointments ?? [], { patientId: selectedAppointment.patientId, phone: selectedAppointment.patientPhone }, new Date(), { excludeId: selectedAppointment.id, countryCode: clinicCountryCode(clinic) })
         : null,
-    [selectedAppointment, allAppointments]
+    [selectedAppointment, allAppointments, clinic]
   );
 
   const setSchedule = useCallback(
@@ -1457,6 +1457,7 @@ export function ScheduleBookingsView({
           sourceNameFor={referralSources.nameFor}
           onBook={enquiryActions.bookRequest}
           onContacted={enquiryActions.contactRequest}
+          onHistory={enquiryActions.historyRequest}
           onClose={enquiryActions.closeRequest}
           onReopen={enquiryActions.reopenRequest}
           onMessage={messageAwaiting}

@@ -56,3 +56,10 @@ describe('certainPatientMatch', () => {
     expect(certainPatientMatch([pt('a', 'Ananya', '9876543210'), pt('b', 'Ananya', '9876543210')], 'Ananya', '9876543210')).toBeNull();
   });
 });
+
+describe('country-aware phone matching', () => {
+  it('matches a 9-digit local number to its +971 form when the clinic is +971', () => {
+    const patient = { id: 'p', name: 'Omar', phone: '+971 50 123 4567' } as never;
+    expect(findSimilarPatients([patient], '', '050 123 4567', 3, '+971').map((m) => m.matchedBy)).toEqual(['phone']);
+  });
+});

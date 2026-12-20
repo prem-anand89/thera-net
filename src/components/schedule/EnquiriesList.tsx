@@ -78,6 +78,7 @@ export function EnquiriesList({
   onContacted,
   onClose,
   onReopen,
+  onHistory,
   onSeeAll,
   zone,
   countryCode,
@@ -100,6 +101,8 @@ export function EnquiriesList({
   onContacted: (request: AppointmentRequest) => void;
   onClose: (request: AppointmentRequest) => void;
   onReopen: (request: AppointmentRequest) => void;
+  /** Opens the contact history (shown on a row that has been contacted). */
+  onHistory?: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
   /** The clinic's time zone, for the closed date. */
   zone?: string;
@@ -194,6 +197,7 @@ export function EnquiriesList({
               onContacted={onContacted}
               onClose={onClose}
               onReopen={onReopen}
+              onHistory={onHistory}
               grid={full}
             />
           ))}
@@ -236,8 +240,10 @@ function EnquiryRow({
   onContacted,
   onClose,
   onReopen,
+  onHistory,
   grid = false,
 }: {
+  onHistory?: (request: AppointmentRequest) => void;
   grid?: boolean;
   request: AppointmentRequest;
   tab: EnquiryTab;
@@ -292,6 +298,11 @@ function EnquiryRow({
           {canMessage && (
             <button type="button" className={pillSmAccent} aria-label={`WhatsApp ${request.name}`} onClick={() => onMessage(request)}>
               WhatsApp
+            </button>
+          )}
+          {onHistory && stage === 'contacted' && (
+            <button type="button" className={pillSmNeutral} aria-label={`Contact history ${request.name}`} onClick={() => onHistory(request)}>
+              History
             </button>
           )}
           <button type="button" className={pillSmNeutral} aria-label={`Close ${request.name}`} onClick={() => onClose(request)}>

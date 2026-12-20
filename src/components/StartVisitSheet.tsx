@@ -11,6 +11,7 @@ import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { findSimilarPatients, patientSummary } from '@/domain/similarPatients';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { useClinic } from '@/app/clinicContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
 import { defaultBookingLocation } from '@/domain/careLocations';
 import { useWorkspaceScope } from '@/app/useWorkspaceScope';
 import { usePermissions } from '@/app/usePermissions';
@@ -64,8 +65,8 @@ export function StartVisitSheet({
   const { lastVisitOn } = usePatientDirectory(clinic.id, true);
   // A new patient may already be on file: choose the existing record, or confirm a different person.
   const similar = useMemo(
-    () => (mode === 'new' ? findSimilarPatients(patients ?? [], name, phone) : []),
-    [mode, patients, name, phone]
+    () => (mode === 'new' ? findSimilarPatients(patients ?? [], name, phone, 3, clinicCountryCode(clinic)) : []),
+    [mode, patients, name, phone, clinic]
   );
   const similarKey = similar.map((m) => m.patient.id).join(',');
   const [differentKey, setDifferentKey] = useState<string | null>(null);

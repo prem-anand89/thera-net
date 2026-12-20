@@ -1,5 +1,5 @@
 import type { Appointment, AppointmentRequest } from './types';
-import { CLOSE_REASONS, closeReasonLabel } from './enquiry';
+import { CLOSE_REASONS, closeReasonLabel, enquiryKind } from './enquiry';
 
 const NOT_RECORDED = 'Not recorded';
 const HOUR_MS = 3_600_000;
@@ -7,7 +7,18 @@ const DAY_MS = 24 * HOUR_MS;
 
 export type EnquiryPeriodDays = 30 | 90;
 
+/** The headline counts for one kind of enquiry (a general question can never be booked, so it is counted on its own). */
+export interface KindStats {
+  received: number;
+  booked: number;
+  attended: number;
+  closed: number;
+  open: number;
+}
+
 export interface EnquiryStats {
+  /** The same counts split by kind: appointment requests and general enquiries. */
+  byKind: { appointment: KindStats; general: KindStats };
   received: number;
   booked: number;
   attended: number;
@@ -40,6 +51,23 @@ export function enquiryStats(
   appointments: readonly Appointment[],
   days: EnquiryPeriodDays,
   now: number,
+  sources: readonly { id: string; name: string }[] = [],
+  today?: string
+): EnquiryStats {
+  const stats = computeStats(requests, appointments, days, now, sources, today);
+  const kindStats = (kind: 'appointment' | 'general'): KindStats => {
+    const s = computeStats(requests.filter((r) => enquiryKind(r) === kind), appointments, days, now, sources, today);
+    return { received: s.received, booked: s.booked, attended: s.attended, closed: s.closed, open: s.open };
+  };
+  stats.byKind = { appointment: kindStats('appointment'), general: kindStats('general') };
+  return stats;
+}
+
+function computeStats(
+  requests: readonly AppointmentRequest[],
+  appointments: readonly Appointment[],
+  days: EnquiryPeriodDays,
+  now: number,
   /** The clinic's Referral sources (active or not), to name `referringSourceId`. */
   sources: readonly { id: string; name: string }[] = [],
   /** The clinic's today (YYYY-MM-DD), to count overdue follow-ups. */
@@ -53,7 +81,9 @@ export function enquiryStats(
   const apptByRequest = new Map<string, Appointment>();
   for (const a of appointments) if (a.requestId) apptByRequest.set(a.requestId, a);
 
+  const zero: KindStats = { received: 0, booked: 0, attended: 0, closed: 0, open: 0 };
   const stats: EnquiryStats = {
+    byKind: { appointment: { ...zero }, general: { ...zero } },
     received: inPeriod.length,
     booked: 0,
     attended: 0,

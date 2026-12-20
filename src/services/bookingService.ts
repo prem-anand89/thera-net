@@ -193,7 +193,20 @@ export const bookingService = {
     return data as UUID;
   },
 
-  /** "Contacted": records the latest result only (no history). `followUpOn` replaces any earlier date. */
+  /** Every contact recorded for an enquiry, newest first. Online only (read through a server call, not synced). */
+  async listEnquiryContacts(requestId: UUID): Promise<{ id: UUID; result: EnquiryContactResult; note: string | null; contactedAt: string }[]> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('list_enquiry_contacts', { p_request_id: requestId });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as { id: UUID; result: EnquiryContactResult; note: string | null; contacted_at: string }[]).map((r) => ({
+      id: r.id,
+      result: r.result,
+      note: r.note,
+      contactedAt: r.contacted_at,
+    }));
+  },
+
+  /** "Contacted": records a contact (every one is kept in the history). `followUpOn` replaces any earlier date. */
   async logEnquiryContact(params: {
     requestId: UUID;
     result: EnquiryContactResult;

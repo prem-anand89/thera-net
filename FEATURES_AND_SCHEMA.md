@@ -3401,6 +3401,16 @@ number belongs to <name>, an existing patient" with **Use this patient** (fills 
 (`BookSlotSheet`, admin / front desk / manager, single new booking only), when the person's number matches an open
 appointment request (`linkableEnquiry` in `domain/enquiry.ts`, oldest wins) a checkbox "Also mark <name>'s open enquiry
 as booked" is on by default and sends that request id to `confirm_booking_slot`, so the enquiry leaves the open list.
+Contact log (2026-12-31, `20261231110000_enquiry_contact_log.sql`): table `enquiry_contacts` (request_id cascade, clinic_id,
+result `spoke`/`no_reply`, note ≤ 2000, contacted_at, contacted_by; RLS SELECT admin / front desk / manager, no write
+policy). `log_enquiry_contact` still updates the latest `last_contact_*` on the enquiry and now also inserts a row; the
+existing latest contacts were backfilled. `list_enquiry_contacts(request)` returns them newest first (authenticated;
+admin / front desk / manager). The table is not synced to devices: the **History** pill on a contacted open row opens
+`ContactHistorySheet`, which reads it online. Numbers → Enquiries has a **By kind** block (`EnquiryStats.byKind`: appointment
+requests with received / booked % / attended, general enquiries with received / closed / open). Phone matching: `phoneKey`
+now also drives `patientAttendance`, `nextAppointmentFor`, `findSimilarPatients`, `certainPatientMatch` (optional
+`countryCode`, the clinic's code passed from the booking, start-visit and patient sheets) and the unlinked-patient key in
+`patientFlags`; the "same person" test is a national number of 7+ digits instead of exactly 10.
 
 RLS: `appointments` SELECT is clinic-member-wide; `appointment_requests`
 SELECT is admin/front_desk/manager; `clinic_closed_dates` SELECT is clinic-member-wide

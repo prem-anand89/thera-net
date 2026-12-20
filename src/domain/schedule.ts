@@ -1,5 +1,5 @@
 import type { Appointment, WorkingHours } from './types';
-import { lastTenDigits } from './phoneDigits';
+import { phoneKey } from './phoneDigits';
 
 export type ScheduleSlot = {
   minutes: number;
@@ -406,17 +406,17 @@ export function patientAttendance(
   appointments: Appointment[],
   who: { patientId?: string | null; phone?: string | null },
   now: Date,
-  options: { sinceMonths?: number; excludeId?: string } = {}
+  options: { sinceMonths?: number; excludeId?: string; countryCode?: string } = {}
 ): Attendance {
   const since = new Date(now);
   since.setMonth(since.getMonth() - (options.sinceMonths ?? 6));
-  const digits = lastTenDigits(who.phone);
+  const digits = phoneKey(who.phone, options.countryCode);
   const result: Attendance = { attended: 0, noShows: 0, cancelled: 0 };
   for (const a of appointments) {
     if (a.id === options.excludeId) continue;
     const same = who.patientId
-      ? a.patientId === who.patientId || (!a.patientId && digits.length === 10 && lastTenDigits(a.patientPhone) === digits)
-      : digits.length === 10 && lastTenDigits(a.patientPhone) === digits;
+      ? a.patientId === who.patientId || (!a.patientId && digits.length >= 7 && phoneKey(a.patientPhone, options.countryCode) === digits)
+      : digits.length >= 7 && phoneKey(a.patientPhone, options.countryCode) === digits;
     if (!same) continue;
     const at = new Date(a.scheduledAt);
     if (at >= now || at < since) continue;
@@ -434,9 +434,10 @@ export function patientAttendance(
 export function nextAppointmentFor(
   appointments: Appointment[],
   who: { patientId?: string | null; phone?: string | null },
-  now: Date
+  now: Date,
+  countryCode?: string
 ): Appointment | null {
-  const digits = lastTenDigits(who.phone);
+  const digits = phoneKey(who.phone, countryCode);
   return (
     appointments
       .filter(
@@ -444,7 +445,7 @@ export function nextAppointmentFor(
           (a.status === 'confirmed' || a.status === 'rescheduled') &&
           new Date(a.scheduledAt) >= now &&
           ((who.patientId && a.patientId === who.patientId) ||
-            (digits.length === 10 && lastTenDigits(a.patientPhone) === digits))
+            (digits.length >= 7 && phoneKey(a.patientPhone, countryCode) === digits))
       )
       .sort((x, y) => x.scheduledAt.localeCompare(y.scheduledAt))[0] ?? null
   );

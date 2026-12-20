@@ -207,8 +207,8 @@ export function BookSlotSheet({
   const linkedRequestId = linkableRequest && !skipEnquiryLink ? linkableRequest.id : null;
   // A new patient typed in may already be on file: ask before booking them as someone new.
   const similar = useMemo(
-    () => (patientMode === 'new' ? findSimilarPatients(patients ?? [], patientName, patientPhone) : []),
-    [patientMode, patients, patientName, patientPhone]
+    () => (patientMode === 'new' ? findSimilarPatients(patients ?? [], patientName, patientPhone, 3, clinicCountryCode(clinic)) : []),
+    [patientMode, patients, patientName, patientPhone, clinic]
   );
   const similarKey = similar.map((m) => m.patient.id).join(',');
   const [differentKey, setDifferentKey] = useState<string | null>(null);
@@ -314,7 +314,7 @@ export function BookSlotSheet({
     }
     if (!requestId || prefilledPatientId || !patients || autoLinkedRequest.current === requestId) return;
     autoLinkedRequest.current = requestId;
-    const match = certainPatientMatch(patients, prefilledPatientName ?? '', prefilledPatientPhone ?? '');
+    const match = certainPatientMatch(patients, prefilledPatientName ?? '', prefilledPatientPhone ?? '', clinicCountryCode(clinicRef.current));
     if (match) {
       setPatientMode('find');
       setPatientId(match.id);
@@ -412,8 +412,8 @@ export function BookSlotSheet({
     : patientMode === 'find'
       ? chosenPatient ? { patientId: chosenPatient.id, phone: chosenPatient.phone } : null
       : patientPhone.replace(/\D/g, '').length >= 10 ? { phone: patientPhone } : null;
-  const attendance = who ? patientAttendance(appointments, who, now, { excludeId: rescheduleAppointment?.id }) : null;
-  const alreadyBooked = who && !rescheduleAppointment ? nextAppointmentFor(appointments, who, now) : null;
+  const attendance = who ? patientAttendance(appointments, who, now, { excludeId: rescheduleAppointment?.id, countryCode: clinicCountryCode(clinic) }) : null;
+  const alreadyBooked = who && !rescheduleAppointment ? nextAppointmentFor(appointments, who, now, clinicCountryCode(clinic)) : null;
 
   function pickFirstAvailable() {
     const candidates = therapistLocked || therapistId ? [therapistId].filter(Boolean) : (deptTherapists ?? []).map((t) => t.id);

@@ -12,6 +12,21 @@ function appt(requestId: string, hoursAgo: number, status: Appointment['status']
   return { id: `a-${requestId}`, requestId, createdAt: ago(hoursAgo), status } as Appointment;
 }
 
+describe('enquiryStats by kind', () => {
+  it('counts appointment requests and general enquiries on their own', () => {
+    const requests = [
+      req('a', 10, { status: 'confirmed' }),
+      req('b', 10),
+      req('c', 10, { kind: 'general', status: 'declined' }),
+      req('d', 10, { kind: 'general' }),
+    ];
+    const s = enquiryStats(requests, [appt('a', 8, 'arrived')], 90, NOW);
+    expect(s.byKind.appointment).toEqual({ received: 2, booked: 1, attended: 1, closed: 0, open: 1 });
+    expect(s.byKind.general).toEqual({ received: 2, booked: 0, attended: 0, closed: 1, open: 1 });
+    expect(s.received).toBe(4);
+  });
+});
+
 describe('enquiryStats follow-up numbers', () => {
   it('counts overdue follow-ups on open rows and the median first-contact time', () => {
     const requests = [

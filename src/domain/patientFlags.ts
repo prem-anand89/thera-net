@@ -1,5 +1,5 @@
 import type { Appointment } from './types';
-import { lastTenDigits } from './phoneDigits';
+import { phoneKey } from './phoneDigits';
 
 /**
  * Small at-a-glance facts about the patient behind an appointment — shown as
@@ -29,9 +29,9 @@ export interface PatientFlagContext {
   requestNotes: Map<string, string>;
 }
 
-/** Patients may be unlinked (public requests): fall back to the last 10 phone digits. */
+/** Patients may be unlinked (public requests): fall back to the phone number without country code. */
 export function patientKey(appointment: Pick<Appointment, 'patientId' | 'patientPhone'>): string {
-  return appointment.patientId ?? `phone:${lastTenDigits(appointment.patientPhone)}`;
+  return appointment.patientId ?? `phone:${phoneKey(appointment.patientPhone)}`;
 }
 
 export const NO_SHOW_FLAG_AT = 2;

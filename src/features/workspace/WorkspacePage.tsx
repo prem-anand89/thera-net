@@ -1078,7 +1078,7 @@ export function WorkspacePage() {
         patientMrno={mrnoFor(openAppointment?.patientId) ?? null}
         attendance={
           openAppointment
-            ? patientAttendance(workspaceAppointments ?? [], { patientId: openAppointment.patientId, phone: openAppointment.patientPhone }, new Date(), { excludeId: openAppointment.id })
+            ? patientAttendance(workspaceAppointments ?? [], { patientId: openAppointment.patientId, phone: openAppointment.patientPhone }, new Date(), { excludeId: openAppointment.id, countryCode: clinicCountryCode(clinic) })
             : null
         }
         slotMinutes={departmentHours(clinic, department).slotMinutes}
@@ -1635,6 +1635,7 @@ export function WorkspacePage() {
             sourceNameFor={referralSources.nameFor}
             onBook={enquiryActions.bookRequest}
             onContacted={enquiryActions.contactRequest}
+            onHistory={enquiryActions.historyRequest}
             onClose={enquiryActions.closeRequest}
             onReopen={enquiryActions.reopenRequest}
             onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}

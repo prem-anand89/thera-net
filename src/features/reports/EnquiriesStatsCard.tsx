@@ -54,6 +54,14 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
             <StatTile label="Follow-ups overdue" value={stats.followUpsOverdue} />
           </div>
 
+          <div>
+            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">By kind</h3>
+            <dl className="space-y-1 text-sm">
+              <Row label="Appointment requests" value={`${stats.byKind.appointment.received} received, ${stats.byKind.appointment.booked} booked (${pct(stats.byKind.appointment.booked, stats.byKind.appointment.received)}), ${stats.byKind.appointment.attended} attended`} />
+              <Row label="General enquiries" value={`${stats.byKind.general.received} received, ${stats.byKind.general.closed} closed, ${stats.byKind.general.open} open`} />
+            </dl>
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Open, by age</h3>
@@ -113,7 +121,11 @@ export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?
   );
 }
 
-function Row({ label, value }: { label: string; value: number }) {
+function pct(part: number, whole: number): string {
+  return whole === 0 ? '0%' : `${Math.round((part / whole) * 100)}%`;
+}
+
+function Row({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5">
       <dt>{label}</dt>

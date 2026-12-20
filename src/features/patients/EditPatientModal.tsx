@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { Patient, ReferringSourceItem } from '@/domain/types';
 import { REFERRING_SOURCE_LABELS } from '@/domain/types';
 import { useClinic } from '@/app/clinicContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
 import { homeCareOn } from '@/domain/careLocations';
 import { findSimilarPatients } from '@/domain/similarPatients';
 import { btnPrimary, btnSecondary, SheetDialog } from '@/components/ui';
@@ -87,8 +88,8 @@ export function EditPatientModal({ patient, open, onClose, onSave }: EditPatient
   const phoneMatches = useMemo(() => {
     if (!open || !formData.phone.trim()) return [];
     const others = (allPatients ?? []).filter((p) => p.id !== patient.id);
-    return findSimilarPatients(others, '', formData.phone);
-  }, [open, allPatients, patient.id, formData.phone]);
+    return findSimilarPatients(others, '', formData.phone, 3, clinicCountryCode(clinic));
+  }, [open, allPatients, patient.id, formData.phone, clinic]);
 
   async function requestClose() {
     if (saving) return;

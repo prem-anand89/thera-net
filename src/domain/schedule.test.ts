@@ -984,3 +984,11 @@ describe('monthDayState', () => {
     expect(sundayRes.hasFreeTime).toBe(false);
   });
 });
+
+describe('nextAppointmentFor with a clinic country code', () => {
+  it('matches the same person by local and international form', () => {
+    const a = { id: 'a', status: 'confirmed', scheduledAt: '2099-01-01T10:00:00Z', patientPhone: '+971 50 123 4567' } as never;
+    expect(nextAppointmentFor([a], { phone: '0501234567' }, new Date('2026-01-01'), '+971')?.id).toBe('a');
+    expect(nextAppointmentFor([a], { phone: '0501234568' }, new Date('2026-01-01'), '+971')).toBeNull();
+  });
+});

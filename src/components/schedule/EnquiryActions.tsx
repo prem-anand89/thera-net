@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls } from '@/components/ui';
 import { bookingService, repos } from '@/services';
@@ -94,6 +94,50 @@ export function ContactedSheet({ request, today, onClose }: { request: Appointme
           <input id="enquiry-follow-up" type="date" min={today} className={inputCls} value={followUpOn} onChange={(event) => setFollowUpOn(event.target.value)} />
         </Field>
       </div>
+    </SheetDialog>
+  );
+}
+
+/** Every contact recorded for an enquiry, newest first. Online only. */
+export function ContactHistorySheet({ request, onClose }: { request: AppointmentRequest; onClose: () => void }) {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof bookingService.listEnquiryContacts>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    bookingService
+      .listEnquiryContacts(request.id)
+      .then((list) => live && setRows(list))
+      .catch((e: unknown) => live && setError(toFriendlyMessage(e)));
+    return () => {
+      live = false;
+    };
+  }, [request.id]);
+  return (
+    <SheetDialog
+      open
+      title="Contact history"
+      onClose={onClose}
+      error={error}
+      footer={
+        <button type="button" className={btnSecondary} onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      <p className="text-sm text-[var(--muted)]">{request.name}. Needs a connection.</p>
+      {rows === null && !error && <p className="mt-3 text-sm text-[var(--muted)]">Loading…</p>}
+      {rows?.length === 0 && <p className="mt-3 text-sm text-[var(--muted)]">No contact recorded yet.</p>}
+      {rows && rows.length > 0 && (
+        <ul className="mt-3 divide-y divide-[var(--border)]" aria-label="Contacts">
+          {rows.map((row) => (
+            <li key={row.id} className="py-2 text-sm">
+              <span className="font-medium text-[var(--ink)]">{CONTACT_RESULT_LABEL[row.result]}</span>
+              <span className="text-xs text-[var(--muted)]"> · {new Date(row.contactedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+              {row.note && <span className="block text-xs text-[var(--ink)]">{row.note}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </SheetDialog>
   );
 }
@@ -303,6 +347,7 @@ export function useEnquiryActions({
   onClosed?: (request: AppointmentRequest) => void;
 }): {
   contactRequest: (request: AppointmentRequest) => void;
+  historyRequest: (request: AppointmentRequest) => void;
   closeRequest: (request: AppointmentRequest) => void;
   bookRequest: (request: AppointmentRequest) => void;
   reopenRequest: (request: AppointmentRequest) => void;
@@ -310,11 +355,13 @@ export function useEnquiryActions({
 } {
   const [contacting, setContacting] = useState<AppointmentRequest | null>(null);
   const [closing, setClosing] = useState<AppointmentRequest | null>(null);
+  const [viewingHistory, setViewingHistory] = useState<AppointmentRequest | null>(null);
   const [changing, setChanging] = useState<AppointmentRequest | null>(null);
 
   const sheets = (
     <>
       {contacting && <ContactedSheet key={contacting.id} request={contacting} today={today} onClose={() => setContacting(null)} />}
+      {viewingHistory && <ContactHistorySheet key={viewingHistory.id} request={viewingHistory} onClose={() => setViewingHistory(null)} />}
       {closing && (
         <CloseEnquirySheet key={closing.id} request={closing} onClose={() => setClosing(null)} onClosed={(request) => onClosed?.(request)} />
       )}
@@ -336,6 +383,7 @@ export function useEnquiryActions({
 
   return {
     contactRequest: setContacting,
+    historyRequest: setViewingHistory,
     closeRequest: setClosing,
     bookRequest: (request) => (isAppointmentRequest(request) ? onBook(request) : setChanging(request)),
     reopenRequest: (request) => {

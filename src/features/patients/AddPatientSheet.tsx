@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
 import { repos, patientService } from '@/services';
 import type { Patient } from '@/domain/types';
 import { findSimilarPatients } from '@/domain/similarPatients';
@@ -63,8 +64,8 @@ function AddPatientForm({ onClose, initialName = '', initialPhone = '', onCreate
   // Look-alikes of the patient being typed (same phone, or a near-identical name), with what tells people apart.
   const { lastVisitOn } = usePatientDirectory(clinic.id, true);
   const similar = useMemo(
-    () => findSimilarPatients(allPatients ?? [], newPatient.name, newPatient.phone),
-    [allPatients, newPatient.name, newPatient.phone]
+    () => findSimilarPatients(allPatients ?? [], newPatient.name, newPatient.phone, 3, clinicCountryCode(clinic)),
+    [allPatients, newPatient.name, newPatient.phone, clinic]
   );
   const similarKey = similar.map((m) => m.patient.id).join(',');
   const [differentKey, setDifferentKey] = useState<string | null>(null);
