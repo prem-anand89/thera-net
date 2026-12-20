@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
 import type { AppointmentRequest } from '@/domain/types';
-import { ageClass, ageLabel, awaitingOrder, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
+import { ageClass, ageLabel, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
 import {
   KIND_LABEL,
   closeReasonLabel,
@@ -11,6 +11,7 @@ import {
   enquiryStage,
   followUpState,
   topicLabel,
+  workOrder,
   type EnquiryTab,
 } from '@/domain/enquiry';
 import { OnlineTag } from './RequestsInbox';
@@ -44,6 +45,11 @@ function shortDay(isoDate: string): string {
   return `${d} ${MONTHS[m - 1]}`;
 }
 
+/** The day a row was closed, in the clinic's zone (the stamp is UTC, so slicing it gives the wrong day near midnight). */
+function closedDay(closedAt: string, zone?: string): string {
+  return new Date(closedAt).toLocaleDateString('en-CA', zone ? { timeZone: zone } : undefined);
+}
+
 /**
  * Enquiries: everyone who asked for an appointment or asked a question. One list with Open / Booked / Closed tabs, shared
  * by the Workspace card and the Schedule panel. Open rows lead with Book for an appointment request and with Contacted for
@@ -61,6 +67,7 @@ export function EnquiriesList({
   onClose,
   onReopen,
   onSeeAll,
+  zone,
   canMessage = () => true,
   bookedNoteFor,
   now = Date.now(),
@@ -80,6 +87,8 @@ export function EnquiriesList({
   onClose: (request: AppointmentRequest) => void;
   onReopen: (request: AppointmentRequest) => void;
   onSeeAll: () => void;
+  /** The clinic's time zone, for the closed date. */
+  zone?: string;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;
   /** "Already booked for Fri, 6 Nov, 9:30 AM" when this person has an upcoming appointment. */
@@ -93,7 +102,7 @@ export function EnquiriesList({
     booked: requests.filter((r) => r.status === 'confirmed').length,
     closed: requests.filter((r) => r.status === 'declined').length,
   };
-  const ordered = tab === 'open' ? awaitingOrder(requests, today) : enquiriesForTab(requests, tab);
+  const ordered = tab === 'open' ? workOrder(requests, today, now) : enquiriesForTab(requests, tab);
   const cap = tab === 'open' ? limit : Math.min(limit, HISTORY_LIMIT);
   const shown = ordered.slice(0, cap);
 
@@ -117,6 +126,7 @@ export function EnquiriesList({
               tab={tab}
               today={today}
               now={now}
+              zone={zone}
               therapist={therapistNameFor(request.preferredTherapistId)}
               source={sourceNameFor(request.referringSourceId)}
               bookedNote={bookedNoteFor?.(request) ?? null}
@@ -150,6 +160,7 @@ function EnquiryRow({
   tab,
   today,
   now,
+  zone,
   therapist,
   source,
   bookedNote,
@@ -164,6 +175,7 @@ function EnquiryRow({
   tab: EnquiryTab;
   today: string;
   now: number;
+  zone?: string;
   therapist: string | null;
   source: string | null;
   bookedNote: string | null;
@@ -263,7 +275,7 @@ function EnquiryRow({
               {closeReasonLabel(request.closedReason)}
             </span>
             {request.closedNote && <span className="text-[var(--ink)]"> · {request.closedNote}</span>}
-            {request.closedAt && ` · ${shortDay(request.closedAt.slice(0, 10))}`}
+            {request.closedAt && ` · ${shortDay(closedDay(request.closedAt, zone))}`}
           </span>
         )}
         {open && bookedNote && <span className="block text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</span>}

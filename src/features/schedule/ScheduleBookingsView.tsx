@@ -57,6 +57,7 @@ import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { AssignShiftSheet } from '@/components/schedule/AssignShiftSheet';
 import { lastTenDigits } from '@/domain/phoneDigits';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { enquiryKind, isAppointmentRequest } from '@/domain/enquiry';
 import { RequestsInbox, requestWants } from '@/components/schedule/RequestsInbox';
 import { EnquiriesList } from '@/components/schedule/EnquiriesList';
@@ -648,7 +649,7 @@ export function ScheduleBookingsView({
   const [confirmed, setConfirmed] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
   const enquiryActions = useEnquiryActions({
-    today,
+    today: clinicToday(clinic),
     therapists: roster.filter((t) => t.active !== false),
     onBook: (request) => {
       setSchedule({ view: 'schedule' });
@@ -747,7 +748,7 @@ export function ScheduleBookingsView({
     }
   }
 
-  const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? []);
+  const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? [], new Date(), clinicTimezone(clinic));
 
   function messageAwaiting(request: AppointmentRequest) {
     bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name, kind: enquiryKind(request) }), request.phone);
@@ -1448,7 +1449,8 @@ export function ScheduleBookingsView({
       <Panel open={requestsPanelOpen} onClose={() => setSchedule({ view: 'schedule' })} title={`Enquiries (${pendingRequests.length})`}>
         <EnquiriesList
           requests={requests ?? []}
-          today={today}
+          today={clinicToday(clinic)}
+          zone={clinicTimezone(clinic)}
           limit={Number.MAX_SAFE_INTEGER}
           therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
           sourceNameFor={referralSources.nameFor}
@@ -1667,6 +1669,8 @@ export function ScheduleBookingsView({
         open={addWaitlistOpen}
         clinicId={clinic.id}
         initialDate={date < today ? today : date}
+        today={clinicToday(clinic)}
+        zone={clinicTimezone(clinic)}
         therapists={roster.filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={allAppointments ?? []}

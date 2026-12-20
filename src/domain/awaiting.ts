@@ -81,18 +81,22 @@ export function awaitingDuplicateNotes(
   phone: string,
   pending: AppointmentRequest[],
   appointments: Appointment[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  zone?: string
 ): string[] {
   const digits = lastTenDigits(phone);
   if (digits.length < 7) return [];
   const notes: string[] = [];
   const waiting = pending.find((r) => r.status === 'pending' && lastTenDigits(r.phone) === digits);
-  if (waiting) notes.push(`${waiting.name} already has an open enquiry (added ${waiting.createdAt.slice(8, 10).replace(/^0/, '')} ${MONTHS[Number(waiting.createdAt.slice(5, 7)) - 1]}).`);
+  if (waiting) {
+    const added = new Date(waiting.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(zone ? { timeZone: zone } : {}) });
+    notes.push(`${waiting.name} already has an open enquiry (added ${added}).`);
+  }
   const upcoming = appointments
     .filter((a) => lastTenDigits(a.patientPhone) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
   if (upcoming) {
-    const when = new Date(upcoming.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    const when = new Date(upcoming.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
     notes.push(`${upcoming.patientName} already has an appointment on ${when}.`);
   }
   return notes;
@@ -102,14 +106,14 @@ export function awaitingDuplicateNotes(
  * "Already booked for Fri, 6 Nov, 9:30 AM": this person's next upcoming appointment, matched by phone. Shown on the
  * Enquiries row so staff don't mistake a booking they can see on the calendar for the awaiting entry itself.
  */
-export function bookedNoteFor(request: Pick<AppointmentRequest, 'phone'>, appointments: Appointment[], now: Date = new Date()): string | null {
+export function bookedNoteFor(request: Pick<AppointmentRequest, 'phone'>, appointments: Appointment[], now: Date = new Date(), zone?: string): string | null {
   const digits = lastTenDigits(request.phone);
   if (digits.length < 7) return null;
   const next = appointments
     .filter((a) => lastTenDigits(a.patientPhone) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
   if (!next) return null;
-  const when = new Date(next.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const when = new Date(next.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
   return `Already booked for ${when}`;
 }
 

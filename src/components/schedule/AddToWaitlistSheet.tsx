@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls, segOption, segTrack } from '@/components/ui';
 import { PhoneField } from '@/components/PhoneField';
 import { usePatientDirectory } from '@/components/usePatientDirectory';
@@ -29,6 +29,8 @@ export function AddToWaitlistSheet({
   open,
   clinicId,
   initialDate,
+  today,
+  zone,
   therapists,
   pending = [],
   appointments = [],
@@ -39,6 +41,10 @@ export function AddToWaitlistSheet({
   open: boolean;
   clinicId: UUID;
   initialDate: string;
+  /** Today in the clinic's zone: the earliest day that can be picked. Defaults to the opening date. */
+  today?: string;
+  /** The clinic's time zone, for the dates in the duplicate notes. */
+  zone?: string;
   therapists: { id: UUID; name: string }[];
   /** Who is already awaiting and who is booked: a quiet note if this number is among them. It never blocks. */
   pending?: AppointmentRequest[];
@@ -49,6 +55,8 @@ export function AddToWaitlistSheet({
   onAdded?: () => void;
 }) {
   const { patients } = usePatientDirectory(clinicId);
+  // A second tap before the first save returns must not add a second enquiry.
+  const saving = useRef(false);
   const [kind, setKind] = useState<EnquiryKind>('appointment');
   const [sourceId, setSourceId] = useState('');
   const [topic, setTopic] = useState<EnquiryTopic | null>(null);
@@ -79,7 +87,7 @@ export function AddToWaitlistSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open only
   }, [open]);
 
-  const duplicateNotes = useMemo(() => awaitingDuplicateNotes(phone, pending, appointments), [phone, pending, appointments]);
+  const duplicateNotes = useMemo(() => awaitingDuplicateNotes(phone, pending, appointments, new Date(), zone), [phone, pending, appointments, zone]);
 
   const suggestions = useMemo(() => {
     const needle = name.trim().toLowerCase();
@@ -93,6 +101,8 @@ export function AddToWaitlistSheet({
   async function save() {
     if (!name.trim()) return setError('Enter their name.');
     if (!phone.trim()) return setError('A phone number is needed, so you can reach them. Without one they can’t be added.');
+    if (saving.current) return;
+    saving.current = true;
     setBusy(true);
     setError(null);
     const general = kind === 'general';
@@ -115,6 +125,7 @@ export function AddToWaitlistSheet({
     } catch (saveError) {
       setError(toFriendlyMessage(saveError));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -203,7 +214,7 @@ export function AddToWaitlistSheet({
       {kind === 'appointment' && (
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Preferred day" htmlFor="awaiting-day">
-          <input id="awaiting-day" type="date" className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
+          <input id="awaiting-day" type="date" min={today ?? initialDate} className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
         </Field>
         <Field label="Time of day" htmlFor="awaiting-time">
           <select id="awaiting-time" className={inputCls} value={preferredTimeOfDay} onChange={(event) => setPreferredTimeOfDay(event.target.value as TimeOfDay | 'any')}>

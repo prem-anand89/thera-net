@@ -38,7 +38,7 @@ test.describe('enquiries flow', () => {
     await expect(row).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole('button', { name: `Book ${name}` }).click();
-    const sheet = page.getByRole('dialog', { name: /book/i });
+    const sheet = page.getByRole('dialog', { name: 'Confirm request' });
     await expect(sheet).toBeVisible();
     await expect.poll(() => sheet.locator('input').evaluateAll((els, n) => els.some((e) => (e as HTMLInputElement).value === n), name)).toBe(true);
 

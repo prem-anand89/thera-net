@@ -40,8 +40,8 @@ import { CheckInSheet } from '@/components/schedule/CheckInSheet';
 import { matchesTherapistFilter } from '@/components/schedule/todayPartition';
 import { useDeskPresent } from '@/app/useDeskPresent';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
-import { awaitingMessage, awaitingWants, bookedNoteFor, countOpenOverHours } from '@/domain/awaiting';
-import { countFollowUpsDue, enquiryKind } from '@/domain/enquiry';
+import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
+import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
 import { lastTenDigits } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
@@ -484,7 +484,7 @@ export function WorkspacePage() {
   const [booked, setBooked] = useState<BookedSlot | null>(null);
   const [declined, setDeclined] = useState<DeclinedRequest | null>(null);
   const enquiryActions = useEnquiryActions({
-    today: toLocalDateStr(new Date()),
+    today: clinicToday(clinic),
     therapists: (workspaceTherapists ?? []).filter((t) => t.active !== false),
     onBook: setConfirmingRequest,
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
@@ -945,13 +945,12 @@ export function WorkspacePage() {
     kind: 'money' as const,
   };
   const canBillStays = canBillInpatientStay(clinic);
-  const enquiriesOverDay = countOpenOverHours(pendingRequests, 24);
-  const enquiryFollowUpsDue = countFollowUpsDue(pendingRequests, toLocalDateStr(new Date()));
+  const enquiriesNeedAttention = countNeedsAttention(pendingRequests, clinicTodayStr);
   const enquiriesCell = {
     label: 'Enquiries',
     value: pendingRequests.length,
     icon: <IconPhone />,
-    tone: enquiriesOverDay > 0 || enquiryFollowUpsDue > 0 ? ('amber' as const) : ('teal' as const),
+    tone: enquiriesNeedAttention > 0 ? ('amber' as const) : ('teal' as const),
     // Scrolls to the Enquiries card and opens it if it was collapsed.
     onClick: () => {
       setEnquiriesExpand((n) => n + 1);
@@ -1128,7 +1127,7 @@ export function WorkspacePage() {
         prefilledDate={
           openedSlot
             ? openedSlot.date
-            : confirmingRequest?.preferredDate && confirmingRequest.preferredDate >= toLocalDateStr(new Date())
+            : confirmingRequest?.preferredDate && confirmingRequest.preferredDate >= clinicTodayStr
               ? confirmingRequest.preferredDate
               : undefined
         }
@@ -1137,7 +1136,7 @@ export function WorkspacePage() {
           openedSlot
             ? openedSlot.time
             : confirmingRequest
-              ? requestedSlotTime(confirmingRequest, workspaceAppointments ?? [], toLocalDateStr(new Date()), departmentHours(clinic, department).slotMinutes) ?? undefined
+              ? requestedSlotTime(confirmingRequest, workspaceAppointments ?? [], clinicTodayStr, departmentHours(clinic, department).slotMinutes) ?? undefined
               : undefined
         }
         prefilledPatientName={confirmingRequest?.name}
@@ -1145,7 +1144,7 @@ export function WorkspacePage() {
         requestId={confirmingRequest?.id}
         requestNotes={confirmingRequest?.notes ?? undefined}
         requestPreferredTimeText={confirmingRequest?.preferredTimeText ?? undefined}
-        requestAsked={confirmingRequest ? awaitingWants(confirmingRequest, toLocalDateStr(new Date())) : undefined}
+        requestAsked={confirmingRequest ? awaitingWants(confirmingRequest, clinicTodayStr) : undefined}
         onBooked={(result) => {
           setBooked(result);
           setOpenedSlot(null);
@@ -1175,7 +1174,9 @@ export function WorkspacePage() {
       <AddToWaitlistSheet
         open={addAwaitingOpen}
         clinicId={clinic.id}
-        initialDate={toLocalDateStr(new Date())}
+        initialDate={clinicTodayStr}
+        today={clinicTodayStr}
+        zone={clinicTimezone(clinic)}
         therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={workspaceAppointments ?? []}
@@ -1614,8 +1615,7 @@ export function WorkspacePage() {
           badge={
             <>
               <Pill tone="slate">{pendingRequests.length} open</Pill>
-              {enquiriesOverDay > 0 && <Pill tone="amber">{enquiriesOverDay} over 24 h</Pill>}
-              {enquiryFollowUpsDue > 0 && <Pill tone="amber">{enquiryFollowUpsDue} follow-up{enquiryFollowUpsDue === 1 ? '' : 's'} due</Pill>}
+              {enquiriesNeedAttention > 0 && <Pill tone="amber">{enquiriesNeedAttention} need attention</Pill>}
             </>
           }
           action={
@@ -1626,7 +1626,8 @@ export function WorkspacePage() {
         >
           <EnquiriesList
             requests={appointmentRequests ?? []}
-            today={toLocalDateStr(new Date())}
+            today={clinicTodayStr}
+            zone={clinicTimezone(clinic)}
             limit={5}
             therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
             sourceNameFor={referralSources.nameFor}

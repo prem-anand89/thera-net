@@ -4,7 +4,7 @@ import { Field, SheetDialog, btnPrimary, btnSecondary, filterChip, inputCls } fr
 import { bookingService, repos } from '@/services';
 import { notify } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
-import { CLOSE_REASONS, CONTACT_RESULT_LABEL, isAppointmentRequest } from '@/domain/enquiry';
+import { CLOSE_REASONS, CONTACT_RESULT_LABEL, isAppointmentRequest, reopenFollowUp } from '@/domain/enquiry';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 import type { AppointmentRequest, EnquiryCloseReason, EnquiryContactResult, ReferringSourceItem, UUID } from '@/domain/types';
 
@@ -238,7 +238,7 @@ export function ChangeToAppointmentSheet({
       </p>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Preferred day" htmlFor="enquiry-kind-day">
-          <input id="enquiry-kind-day" type="date" className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
+          <input id="enquiry-kind-day" type="date" min={today} className={inputCls} value={preferredDate} onChange={(event) => setPreferredDate(event.target.value)} />
         </Field>
         <Field label="Time of day" htmlFor="enquiry-kind-time">
           <select id="enquiry-kind-time" className={inputCls} value={timeOfDay} onChange={(event) => setTimeOfDay(event.target.value as TimeOfDay | 'any')}>
@@ -321,7 +321,7 @@ export function useEnquiryActions({
     closeRequest: setClosing,
     bookRequest: (request) => (isAppointmentRequest(request) ? onBook(request) : setChanging(request)),
     reopenRequest: (request) => {
-      bookingService.reopenEnquiry(request.id).catch((error: unknown) => notify.error(toFriendlyMessage(error)));
+      bookingService.reopenEnquiry(request.id, reopenFollowUp(request, today)).catch((error: unknown) => notify.error(toFriendlyMessage(error)));
     },
     sheets,
   };

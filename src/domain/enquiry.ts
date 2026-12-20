@@ -5,7 +5,8 @@ import type {
   EnquiryKind,
   EnquiryTopic,
 } from './types';
-import { ageLabel } from './awaiting';
+import { ageLabel, isPastDay } from './awaiting';
+import { addDays } from './schedule';
 
 /** Rows saved before general enquiries existed have no `kind`: they are appointment requests. */
 export function enquiryKind(request: Pick<AppointmentRequest, 'kind'>): EnquiryKind {
@@ -110,4 +111,57 @@ export function enquiriesForTab<T extends Pick<AppointmentRequest, 'status' | 'c
   if (tab === 'open') return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const when = (r: T) => r.closedAt ?? r.updatedAt ?? r.createdAt;
   return rows.sort((a, b) => when(b).localeCompare(when(a)));
+}
+
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * Needs a person now: a follow-up that is due or overdue, or a New enquiry nobody has contacted for over 24 h.
+ * This is what the Workspace tile, the card's header chip and the nav badge count (not age alone).
+ */
+export function needsAttention(
+  request: Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>,
+  today: string,
+  now: number = Date.now()
+): boolean {
+  if (request.status !== 'pending') return false;
+  if (request.followUpOn && request.followUpOn <= today) return true;
+  return enquiryStage(request) === 'new' && now - new Date(request.createdAt).getTime() > DAY_MS;
+}
+
+export function countNeedsAttention(
+  requests: readonly Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult'>[],
+  today: string,
+  now: number = Date.now()
+): number {
+  return requests.filter((r) => needsAttention(r, today, now)).length;
+}
+
+/**
+ * Mirrors the server: reopening a row the nightly sweep would close again at once. The server then sets the
+ * follow-up three days out; the client sends that date explicitly so the sheet can say so.
+ */
+export function reopenWouldLapse(
+  request: Pick<AppointmentRequest, 'preferredDate' | 'createdAt'>,
+  today: string
+): boolean {
+  const base = request.preferredDate ? addDays(request.preferredDate, 7) : addDays(request.createdAt.slice(0, 10), 30);
+  return today >= base;
+}
+
+/** The follow-up date to send on Reopen: three days out when the row would lapse again at once, else null (server default). */
+export function reopenFollowUp(request: Pick<AppointmentRequest, 'preferredDate' | 'createdAt'>, today: string): string | null {
+  return reopenWouldLapse(request, today) ? addDays(today, 3) : null;
+}
+
+/** Open list order: needs-attention rows first, then the rest, past-day rows last; oldest first within each. */
+export function workOrder<T extends Pick<AppointmentRequest, 'status' | 'followUpOn' | 'createdAt' | 'firstContactAt' | 'lastContactAt' | 'lastContactResult' | 'preferredDate'>>(
+  requests: readonly T[],
+  today: string,
+  now: number = Date.now()
+): T[] {
+  const byAge = (a: T, b: T) => a.createdAt.localeCompare(b.createdAt);
+  const rows = requests.filter((r) => r.status === 'pending');
+  const rank = (r: T) => (isPastDay(r, today) ? 2 : needsAttention(r, today, now) ? 0 : 1);
+  return [...rows].sort((a, b) => rank(a) - rank(b) || byAge(a, b));
 }

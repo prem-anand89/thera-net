@@ -11,6 +11,10 @@ import {
   followUpState,
   primaryAction,
   topicLabel,
+  countNeedsAttention,
+  needsAttention,
+  reopenFollowUp,
+  workOrder,
 } from './enquiry';
 
 const NOW = new Date('2026-12-19T12:00:00Z').getTime();
@@ -100,5 +104,50 @@ describe('tabs', () => {
     expect(enquiriesForTab(rows, 'open').map((r) => r.id)).toEqual(['b', 'a']);
     expect(enquiriesForTab(rows, 'closed').map((r) => r.id)).toEqual(['c', 'd']);
     expect(enquiriesForTab(rows, 'booked').map((r) => r.id)).toEqual(['e']);
+  });
+});
+
+describe('needsAttention', () => {
+  const base = { status: 'pending' as const, followUpOn: null, firstContactAt: null, lastContactAt: null, lastContactResult: null };
+  const now = new Date('2026-12-20T12:00:00Z').getTime();
+  it('counts a New enquiry over 24 h old, not a fresh one', () => {
+    expect(needsAttention({ ...base, createdAt: '2026-12-19T10:00:00Z' }, '2026-12-20', now)).toBe(true);
+    expect(needsAttention({ ...base, createdAt: '2026-12-20T06:00:00Z' }, '2026-12-20', now)).toBe(false);
+  });
+  it('does not count a contacted enquiry just for its age', () => {
+    expect(needsAttention({ ...base, createdAt: '2026-12-10T10:00:00Z', lastContactResult: 'spoke', lastContactAt: '2026-12-19T10:00:00Z' }, '2026-12-20', now)).toBe(false);
+  });
+  it('counts a follow-up due today or overdue, not an upcoming one', () => {
+    const row = { ...base, createdAt: '2026-12-19T10:00:00Z', lastContactResult: 'spoke' as const };
+    expect(needsAttention({ ...row, followUpOn: '2026-12-20' }, '2026-12-20', now)).toBe(true);
+    expect(needsAttention({ ...row, followUpOn: '2026-12-18' }, '2026-12-20', now)).toBe(true);
+    expect(needsAttention({ ...row, followUpOn: '2026-12-21' }, '2026-12-20', now)).toBe(false);
+  });
+  it('ignores closed rows and counts the list', () => {
+    const rows = [{ ...base, createdAt: '2026-12-01T00:00:00Z' }, { ...base, status: 'declined' as const, createdAt: '2026-12-01T00:00:00Z' }];
+    expect(countNeedsAttention(rows, '2026-12-20', now)).toBe(1);
+  });
+});
+
+describe('reopen follow-up', () => {
+  it('sends today + 3 when the row would lapse again at once', () => {
+    expect(reopenFollowUp({ preferredDate: '2026-12-01', createdAt: '2026-11-20T00:00:00Z' }, '2026-12-20')).toBe('2026-12-23');
+    expect(reopenFollowUp({ preferredDate: null, createdAt: '2026-11-01T00:00:00Z' }, '2026-12-20')).toBe('2026-12-23');
+  });
+  it('leaves it to the server when the row is still fresh', () => {
+    expect(reopenFollowUp({ preferredDate: '2026-12-25', createdAt: '2026-12-01T00:00:00Z' }, '2026-12-20')).toBeNull();
+    expect(reopenFollowUp({ preferredDate: null, createdAt: '2026-12-10T00:00:00Z' }, '2026-12-20')).toBeNull();
+  });
+});
+
+describe('workOrder', () => {
+  const base = { status: 'pending' as const, followUpOn: null, firstContactAt: null, lastContactAt: null, lastContactResult: null, preferredDate: null as string | null };
+  const now = new Date('2026-12-20T12:00:00Z').getTime();
+  it('puts needs-attention first, then the rest, then past-day rows', () => {
+    const fresh = { ...base, createdAt: '2026-12-20T09:00:00Z', id: 'fresh' };
+    const old = { ...base, createdAt: '2026-12-10T09:00:00Z', id: 'old' };
+    const contacted = { ...base, createdAt: '2026-12-05T09:00:00Z', lastContactResult: 'spoke' as const, id: 'contacted' };
+    const past = { ...base, createdAt: '2026-12-01T09:00:00Z', preferredDate: '2026-12-10', id: 'past' };
+    expect(workOrder([past, fresh, contacted, old], '2026-12-20', now).map((r) => r.id)).toEqual(['old', 'contacted', 'fresh', 'past']);
   });
 });
