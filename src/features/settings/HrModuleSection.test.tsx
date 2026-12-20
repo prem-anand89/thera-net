@@ -78,6 +78,19 @@ describe('Attendance settings', () => {
     expect(putClinic).not.toHaveBeenCalled();
   });
 
+  it('refuses to save when the clock-out question would come at or after the automatic close', async () => {
+    clinicRef.current = { id: 'c1', name: 'Beyond Mechanics', hrEnabled: true };
+    getClinic.mockResolvedValue({ ...clinicRef.current });
+    render(<HrModuleSection />);
+    fireEvent.change(screen.getByLabelText(/Ask about clocking out/), { target: { value: '120' } });
+    fireEvent.click(save());
+    expect(await screen.findByText(/Must be later than "Ask about clocking out"/)).toBeInTheDocument();
+    expect(putClinic).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Ask about clocking out/), { target: { value: '119' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(putClinic).toHaveBeenCalledTimes(1));
+  });
+
   describe('Comp-off expiry', () => {
     const expiry = () => screen.getByLabelText(/Comp-off expires after/);
 

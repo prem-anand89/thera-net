@@ -23,6 +23,8 @@ export function MyLeavePage() {
   const india = clinicCountryCode(clinic) === '+91';
   const people = useLeavePeople(clinic, false, { includeOwnStaff: true });
   const me = (people ?? []).filter((p) => p.userId && p.userId === session?.user?.id);
+  /** Only the person who asked can change or withdraw a request; leave a manager recorded for you cannot be. */
+  const askedByMe = (r: LeaveRequest) => Boolean(session?.user?.id) && r.requestedBy === session?.user?.id;
   const [rows, setRows] = useState<LeaveRequest[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<{ editing: LeaveRequest | null } | null>(null);
@@ -86,16 +88,17 @@ export function MyLeavePage() {
                     {leaveRangeLabel(r.startDate, r.endDate)} · {leaveDaysLabel(r.days, r.dayList.length === 1 ? r.dayList[0].part : undefined)}
                   </p>
                   <p className="text-xs text-[var(--muted)]">{leaveTypeLabel(r.leaveType, india)}</p>
+                  {!askedByMe(r) && <p className="text-xs text-[var(--muted)]">Recorded for you by your manager</p>}
                   {r.status === 'rejected' && r.decisionNote && <p className="text-xs text-[var(--muted)]">Note: {r.decisionNote}</p>}
                 </div>
                 <div className="flex items-center gap-2">
                   <LeaveStatusPill status={r.status} />
-                  {r.status === 'pending' && (
+                  {r.status === 'pending' && askedByMe(r) && (
                     <button type="button" className={pillSmNeutral} onClick={() => setSheet({ editing: r })}>
                       Change
                     </button>
                   )}
-                  {(r.status === 'pending' || r.status === 'approved') && r.startDate > clinicToday(clinic) && (
+                  {(r.status === 'pending' || r.status === 'approved') && r.startDate > clinicToday(clinic) && askedByMe(r) && (
                     <button type="button" className={pillSmNeutral} onClick={() => void withdraw(r)}>
                       Withdraw
                     </button>

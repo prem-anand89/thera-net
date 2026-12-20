@@ -41,6 +41,18 @@ function parseExpiryDays(text: string): number | null {
   return n >= 1 && n <= COMP_OFF_MAX ? n : null;
 }
 
+const ORDER_MESSAGE = 'Must be later than "Ask about clocking out", or the question never comes first';
+
+/** True when the clock-out question would come at or after the automatic close (both fields valid). */
+function questionAfterClose(minutes: Record<AttendanceKey, string>): boolean {
+  const ask = ATTENDANCE_FIELDS.find((f) => f.key === 'attendanceBufferMin');
+  const close = ATTENDANCE_FIELDS.find((f) => f.key === 'attendanceLastChanceMin');
+  if (!ask || !close) return false;
+  const a = parseMinutes(minutes.attendanceBufferMin, ask.max, ask.fallback);
+  const c = parseMinutes(minutes.attendanceLastChanceMin, close.max, close.fallback);
+  return a !== null && c !== null && a >= c;
+}
+
 /** Whole minutes in range, or null when it is not. Blank is the default. */
 function parseMinutes(text: string, max: number, fallback: number): number | null {
   const t = text.trim();
@@ -111,7 +123,7 @@ export function HrModuleSection() {
       values[f.key] = n;
     }
     const days = parseExpiryDays(expiryDays);
-    if (days === null) {
+    if (days === null || questionAfterClose(minutes)) {
       setRangeShown(true);
       return;
     }
@@ -175,6 +187,9 @@ export function HrModuleSection() {
                   />
                 </Field>
                 {bad && <p className="mt-1 text-hint text-[var(--rust)]">Between 0 and {f.max} minutes</p>}
+                {!bad && rangeShown && f.key === 'attendanceLastChanceMin' && questionAfterClose(minutes) && (
+                  <p className="mt-1 text-hint text-[var(--rust)]">{ORDER_MESSAGE}</p>
+                )}
               </div>
             );
           })}

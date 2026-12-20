@@ -12,7 +12,7 @@ vi.mock('dexie-react-hooks', () => ({ useLiveQuery: () => appointments() }));
 vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1', name: 'Clinic', country: 'IN', timezone: 'Asia/Kolkata', phone: null }) }));
 vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id: 'admin-user' } } }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ canManageHr: true, isAdmin: true }) }));
-vi.mock('@/domain/clinicRegion', () => ({ clinicCountryCode: () => '+91', clinicToday: () => '2026-12-17' }));
+vi.mock('@/domain/clinicRegion', () => ({ clinicCountryCode: () => '+91', clinicToday: () => '2026-12-17', clinicTimezone: () => 'Asia/Kolkata' }));
 vi.mock('./useLeavePeople', () => ({
   useLeavePeople: () => [
     { key: 't:t1', label: 'Asha', therapistId: 't1', userId: 'u1', workingOn: () => [], closedOn: () => false },
@@ -104,6 +104,28 @@ describe('TeamLeavePage', () => {
     render(<TeamLeavePage />);
     fireEvent.click((await screen.findAllByRole('button', { name: '1 to move' }))[0]);
     expect(screen.getAllByText(/These stay booked until you move them/).length).toBeGreaterThan(0);
+  });
+
+  it('a half day lists only the appointments in that half, read in the clinic\'s zone', async () => {
+    const appt = (id: string, at: string) => ({ id, therapistId: 't1', status: 'confirmed', visitId: null, patientName: id, patientPhone: null, scheduledAt: at });
+    appointments.mockReturnValue([
+      appt('morning', '2026-12-21T10:00:00+05:30'),
+      appt('afternoon', '2026-12-21T15:00:00+05:30'),
+      appt('other-day', '2026-12-22T10:00:00+05:30'),
+      // 00:30 on the 21st in the clinic is still the 20th in UTC: the clinic day decides, not the device's
+      appt('clinic-midnight', '2026-12-20T19:00:00Z'),
+    ]);
+    list.mockResolvedValue([{ ...base, status: 'approved', dayList: [{ date: '2026-12-21', part: 'am' }] }]);
+    const { unmount } = render(<TeamLeavePage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: '2 to move' }))[0]); // morning + 00:30
+    expect(screen.getAllByText(/morning/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/afternoon/)).toHaveLength(0);
+    unmount();
+    list.mockResolvedValue([{ ...base, status: 'approved', dayList: [{ date: '2026-12-21', part: 'pm' }] }]);
+    render(<TeamLeavePage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: '1 to move' }))[0]);
+    expect(screen.getAllByText(/afternoon/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/morning/)).toHaveLength(0);
   });
 
   it('opens the row menu as a floating list (not clipped by the table) with Shorten and Cancel', async () => {

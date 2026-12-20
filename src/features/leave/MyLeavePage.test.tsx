@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { leaveService } from '@/services/leaveService';
+import type { LeaveRequest } from '@/domain/leave';
 
 const usePeople = vi.fn();
 
@@ -16,7 +18,26 @@ import { MyLeavePage } from './MyLeavePage';
 
 afterEach(cleanup);
 
+const request = (over: Partial<LeaveRequest>): LeaveRequest =>
+  ({
+    id: 'r1', clinicId: 'c1', therapistId: null, staffId: 's1', leaveType: 'casual', startDate: '2026-12-28', endDate: '2026-12-28', days: 1,
+    dayList: [{ date: '2026-12-28', part: 'full' }], reason: null, status: 'approved', requestedBy: 'u1', decidedBy: null, decidedAt: null, createdAt: '2026-12-17T00:00:00Z',
+    ...over,
+  }) as unknown as LeaveRequest;
+
 describe('MyLeavePage', () => {
+  it('offers Withdraw and Change only on leave the person asked for, not leave a manager recorded', async () => {
+    usePeople.mockReturnValue([{ key: 's:s1', label: 'Ramesh', staffId: 's1', userId: 'u1', workingOn: () => [], closedOn: () => false }]);
+    vi.mocked(leaveService.list).mockResolvedValueOnce([
+      request({ id: 'mine', status: 'pending', requestedBy: 'u1' }),
+      request({ id: 'theirs', status: 'pending', requestedBy: 'manager-9', startDate: '2026-12-30', endDate: '2026-12-30' }),
+    ]);
+    render(<MyLeavePage />);
+    await screen.findByText('Recorded for you by your manager');
+    expect(screen.getAllByRole('button', { name: 'Withdraw' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Change' })).toHaveLength(1);
+  });
+
   it('lets a support-staff login ask for leave and asks for their own staff record', async () => {
     usePeople.mockReturnValue([{ key: 's:s1', label: 'Ramesh', staffId: 's1', userId: 'u1', workingOn: () => [], closedOn: () => false }]);
     render(<MyLeavePage />);

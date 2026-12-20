@@ -4,10 +4,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { useSession } from '@/app/useSession';
 import { usePermissions } from '@/app/usePermissions';
-import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { leaveConflictMessage } from '@/domain/bookingMessages';
 import { leaveDaysLabel, leaveRangeLabel, leaveTypeShortLabel, type LeaveRequest } from '@/domain/leave';
-import { toLocalDateStr } from '@/domain/schedule';
 import type { Appointment } from '@/domain/types';
 import { isActiveAppointmentStatus } from '@/domain/appointmentStatus';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -17,6 +16,7 @@ import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
 import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { LeaveSheet } from './LeaveSheet';
+import { wallDate, wallTime } from '@/features/team/attendance/attendanceTime';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { useLeavePeople } from './useLeavePeople';
@@ -117,9 +117,26 @@ export function TeamLeavePage() {
   /** Booked appointments of that therapist on the leave's days (nothing is cancelled for you). */
   const hitsFor = (r: LeaveRequest): Appointment[] => {
     if (r.status !== 'approved' || !r.therapistId || !appointments) return [];
-    const days = new Set(r.dayList.map((d) => d.date));
+    const zone = clinicTimezone(clinic);
+    const parts = new Map(r.dayList.map((d) => [d.date, d.part]));
+    const person = people?.find((p) => p.therapistId === r.therapistId);
+    /** The minute of the day that splits morning from afternoon: the middle of that day's shift, else 1:00 PM. */
+    const midpoint = (date: string) => {
+      const iv = person?.workingOn(date) ?? [];
+      return iv.length > 0 ? (Math.min(...iv.map((i) => i.start)) + Math.max(...iv.map((i) => i.end))) / 2 : 13 * 60;
+    };
     return appointments
-      .filter((a) => a.therapistId === r.therapistId && isActiveAppointmentStatus(a.status) && !a.visitId && days.has(toLocalDateStr(new Date(a.scheduledAt))))
+      .filter((a) => {
+        if (a.therapistId !== r.therapistId || !isActiveAppointmentStatus(a.status) || a.visitId) return false;
+        // The clinic's day and time of the appointment, never the device's.
+        const date = wallDate(a.scheduledAt, zone);
+        const part = parts.get(date);
+        if (!part) return false;
+        if (part === 'full') return true;
+        const [h, m] = wallTime(a.scheduledAt, zone).split(':').map(Number);
+        const morning = h * 60 + m < midpoint(date);
+        return part === 'am' ? morning : !morning;
+      })
       .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
   };
   /** Other people already off on any of a pending request's days (so the approver sees a clash before deciding). */
@@ -206,7 +223,7 @@ export function TeamLeavePage() {
     }
     if (openMove === r.id) {
       const hits = hitsFor(r);
-      return hits.length > 0 ? <MoveList hits={hits} name={nameOf(r)} clinicName={clinic.name} /> : null;
+      return hits.length > 0 ? <MoveList hits={hits} name={nameOf(r)} clinicName={clinic.name} zone={clinicTimezone(clinic)} /> : null;
     }
     return null;
   };
@@ -393,7 +410,7 @@ function RowMenu({ items, disabled }: { items: { label: string; danger?: boolean
 }
 
 /** The booked appointments on an approved therapist leave, under its row: move them (Schedule) or message the patient. */
-function MoveList({ hits, name, clinicName }: { hits: Appointment[]; name: string; clinicName: string }) {
+function MoveList({ hits, name, clinicName, zone }: { hits: Appointment[]; name: string; clinicName: string; zone: string }) {
   return (
     <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
       <p className="mb-1 text-xs text-[var(--muted)]">These stay booked until you move them. Nothing is cancelled for you.</p>
@@ -401,10 +418,10 @@ function MoveList({ hits, name, clinicName }: { hits: Appointment[]; name: strin
         {hits.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span className="text-sm text-[var(--ink)]">
-              {a.patientName} · {new Date(a.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+              {a.patientName} · {new Date(a.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: zone })}
             </span>
             <span className="flex gap-2">
-              <Link to="/schedule" search={{ date: toLocalDateStr(new Date(a.scheduledAt)), appointment: a.id }} className={pillSmAccent}>
+              <Link to="/schedule" search={{ date: wallDate(a.scheduledAt, zone), appointment: a.id }} className={pillSmAccent}>
                 Move
               </Link>
               {a.patientPhone && (
