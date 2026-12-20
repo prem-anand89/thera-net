@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useEntitlements } from '@/app/useEntitlements';
+import { attendanceService } from '@/services/attendanceService';
 import { leaveService } from '@/services/leaveService';
 import type { Clinic } from '@/domain/types';
 
@@ -13,15 +14,18 @@ export const LEAVE_CHANGED_EVENT = 'thera:leave-changed';
  * decision. The count is a server read, refreshed on a slow timer and when the window regains focus; offline or on an
  * error it reads 0 rather than a stale number.
  */
-export function useTeamLeaveNav(clinic: Clinic | undefined, role: string): { show: boolean; pending: number } {
+export function useTeamLeaveNav(clinic: Clinic | undefined, role: string): { show: boolean; pending: number; waiting: number; total: number } {
   const entitlements = useEntitlements(clinic?.id ?? '');
   const show = Boolean(clinic) && (role === 'admin' || role === 'manager') && Boolean(clinic?.hrEnabled) && entitlements.can('hr');
   const [pending, setPending] = useState(0);
+  // Attendance items waiting on an admin or manager (fix requests, checks, mismatches, comp-off); the Attendance tab's badge.
+  const [waiting, setWaiting] = useState(0);
   const clinicId = clinic?.id;
 
   useEffect(() => {
     if (!show || !clinicId) {
       setPending(0);
+      setWaiting(0);
       return;
     }
     let cancelled = false;
@@ -33,6 +37,14 @@ export function useTeamLeaveNav(clinic: Clinic | undefined, role: string): { sho
         })
         .catch(() => {
           if (!cancelled) setPending(0);
+        });
+      attendanceService
+        .waiting(clinicId)
+        .then((n) => {
+          if (!cancelled) setWaiting(n);
+        })
+        .catch(() => {
+          if (!cancelled) setWaiting(0);
         });
     };
     refresh();
@@ -47,5 +59,5 @@ export function useTeamLeaveNav(clinic: Clinic | undefined, role: string): { sho
     };
   }, [show, clinicId]);
 
-  return { show, pending };
+  return { show, pending, waiting, total: pending + waiting };
 }

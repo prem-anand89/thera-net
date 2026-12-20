@@ -1,12 +1,25 @@
-import { SheetDialog, btnSecondary } from '@/components/ui';
+import { SheetDialog, btnSecondary, pillSmDanger } from '@/components/ui';
 import { LEAVE_STATUS_LABELS, leaveRangeLabel, type LeaveStatus } from '@/domain/leave';
-import type { CompOffSummary } from '@/services/compOffService';
+import type { CompOffCredit, CompOffSummary } from '@/services/compOffService';
 import { compOffDate, compOffDays, expiringLine } from './compOffText';
 
 const tag = 'rounded-full border px-2 py-0.5 text-[11px] font-medium';
 
 /** Comp-off credits (work date, amount, status, expiry) and the leave that used them. Read only. */
-export function CompOffHistorySheet({ open, onClose, summary, title = 'Comp-off' }: { open: boolean; onClose: () => void; summary: CompOffSummary | null; title?: string }) {
+export function CompOffHistorySheet({
+  open,
+  onClose,
+  summary,
+  title = 'Comp-off',
+  onRevoke,
+}: {
+  open: boolean;
+  onClose: () => void;
+  summary: CompOffSummary | null;
+  title?: string;
+  /** Given to an admin or HR manager: shows Revoke on an approved credit none of which is used. */
+  onRevoke?: (credit: CompOffCredit) => void;
+}) {
   const expiring = summary ? expiringLine(summary) : null;
   return (
     <SheetDialog
@@ -38,7 +51,12 @@ export function CompOffHistorySheet({ open, onClose, summary, title = 'Comp-off'
                   <li key={c.id} className="space-y-1 py-2.5 text-sm text-[var(--ink)]">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-medium">Worked {compOffDate(c.workDate)}</span>
-                      {c.status === 'approved' ? (
+                      {c.status === 'revoked' ? (
+                        <>
+                          <span>{c.amount !== null ? compOffDays(c.amount) : ''}</span>
+                          <span className={`${tag} border-[var(--border)] text-[var(--muted)]`}>Revoked</span>
+                        </>
+                      ) : c.status === 'approved' ? (
                         <>
                           <span>{c.amount !== null ? compOffDays(c.amount) : ''}</span>
                           {c.expired ? (
@@ -54,6 +72,12 @@ export function CompOffHistorySheet({ open, onClose, summary, title = 'Comp-off'
                         <span className={`${tag} border-[var(--rust)] text-[var(--rust)]`}>Declined</span>
                       )}
                     </div>
+                    {c.reviewNeeded && <p className="text-xs text-[var(--rust)]">The day was changed after it was approved. Review it in Attendance.</p>}
+                    {onRevoke && c.status === 'approved' && !c.expired && c.amount !== null && c.remaining === c.amount && (
+                      <button type="button" className={pillSmDanger} onClick={() => onRevoke(c)}>
+                        Revoke
+                      </button>
+                    )}
                     {c.note && <p className="text-xs text-[var(--muted)]">“{c.note}”</p>}
                     {c.decidedByName && <p className="text-xs text-[var(--muted)]">Decided by {c.decidedByName}</p>}
                   </li>

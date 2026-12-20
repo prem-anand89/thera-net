@@ -44,13 +44,13 @@ describe('compOffService', () => {
   const payload = {
     available: 1.5,
     expiring_next: { date: '2027-03-12', amount: 0.5 },
-    credits: [{ id: 'k1', session_id: 's1', work_date: '2026-12-20', status: 'approved', amount: 1, remaining: 0.5, expires_on: '2027-03-12', expired: false, note: null, decided_by_name: 'Admin', decided_at: 'z' }],
+    credits: [{ id: 'k1', session_id: 's1', work_date: '2026-12-20', status: 'approved', amount: 1, remaining: 0.5, expires_on: '2027-03-12', expired: false, reviewNeeded: false, note: null, decided_by_name: 'Admin', decided_at: 'z' }],
     uses: [{ request_id: 'r1', status: 'approved', start_date: '2027-01-04', end_date: '2027-01-04', days: 0.5, day_list: [{ date: '2027-01-04', part: 'am' }], created_at: 'y' }],
   };
   const expected = {
     available: 1.5,
     expiringNext: { date: '2027-03-12', amount: 0.5 },
-    credits: [{ id: 'k1', sessionId: 's1', workDate: '2026-12-20', status: 'approved', amount: 1, remaining: 0.5, expiresOn: '2027-03-12', expired: false, note: null, decidedByName: 'Admin', decidedAt: 'z' }],
+    credits: [{ id: 'k1', sessionId: 's1', workDate: '2026-12-20', status: 'approved', amount: 1, remaining: 0.5, expiresOn: '2027-03-12', expired: false, reviewNeeded: false, note: null, decidedByName: 'Admin', decidedAt: 'z' }],
     uses: [{ requestId: 'r1', status: 'approved', startDate: '2027-01-04', endDate: '2027-01-04', days: 0.5, dayList: [{ date: '2027-01-04', part: 'am' }], createdAt: 'y' }],
   };
 
@@ -67,5 +67,22 @@ describe('compOffService', () => {
   it('an empty or null answer gives zero and empty lists', async () => {
     call.mockResolvedValue(null);
     expect(await compOffService.mine('c1')).toEqual({ available: 0, expiringNext: null, credits: [], uses: [] });
+  });
+
+  it('reviewList camel-cases the rows', async () => {
+    call.mockResolvedValue([{ credit_id: 'k1', kind: 'therapist', person_id: 't1', name: 'Sama', work_date: '2026-12-20', amount: '1.0', remaining: '0.5', started_at: 'a', ended_at: null }]);
+    expect(await compOffService.reviewList('c1')).toEqual([{ creditId: 'k1', kind: 'therapist', personId: 't1', name: 'Sama', workDate: '2026-12-20', amount: 1, remaining: 0.5, startedAt: 'a', endedAt: null }]);
+    expect(call).toHaveBeenCalledWith('comp_off_review_list', { p_clinic: 'c1' });
+  });
+
+  it('revoke and keep send the credit and throw a returned error', async () => {
+    call.mockResolvedValue({ credit_id: 'k1', status: 'revoked' });
+    await compOffService.revoke('k1', '  by mistake ');
+    expect(call).toHaveBeenLastCalledWith('comp_off_revoke', { p_credit: 'k1', p_note: 'by mistake' });
+    call.mockResolvedValue({ error: 'Part of this credit is already used on leave. Keep it, or cancel that leave first.' });
+    await expect(compOffService.revoke('k1')).rejects.toThrow('already used on leave');
+    call.mockResolvedValue({ credit_id: 'k1' });
+    await compOffService.keep('k1');
+    expect(call).toHaveBeenLastCalledWith('comp_off_keep', { p_credit: 'k1' });
   });
 });

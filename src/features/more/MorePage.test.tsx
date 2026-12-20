@@ -20,7 +20,7 @@ vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => mockPerms }));
 vi.mock('@/features/hep/hepSignals', () => ({ useHepPainDot: () => false }));
 let mockPending = 0;
-vi.mock('@/features/leave/useTeamLeaveNav', () => ({ useTeamLeaveNav: () => ({ show: true, pending: mockPending }) }));
+vi.mock('@/features/leave/useTeamLeaveNav', () => ({ useTeamLeaveNav: () => ({ show: true, pending: mockPending, waiting: 0, total: mockPending }) }));
 
 import { MorePage } from './MorePage';
 

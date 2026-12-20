@@ -15,6 +15,9 @@ const mismatches = vi.fn();
 const dismissMismatch = vi.fn();
 const needsCheck = vi.fn();
 const compCandidates = vi.fn();
+const compReviewList = vi.fn();
+const compKeep = vi.fn();
+const compRevoke = vi.fn();
 const compDecide = vi.fn();
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata', bookingStartHour: 9, bookingEndHour: 17 };
@@ -35,7 +38,13 @@ vi.mock('@/features/leave/useLeavePeople', () => {
 });
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => leaveList(...a) } }));
 vi.mock('@/services/compOffService', () => ({
-  compOffService: { candidates: (...a: unknown[]) => compCandidates(...a), decide: (...a: unknown[]) => compDecide(...a) },
+  compOffService: {
+    candidates: (...a: unknown[]) => compCandidates(...a),
+    decide: (...a: unknown[]) => compDecide(...a),
+    reviewList: (...a: unknown[]) => compReviewList(...a),
+    keep: (...a: unknown[]) => compKeep(...a),
+    revoke: (...a: unknown[]) => compRevoke(...a),
+  },
 }));
 vi.mock('@/services/attendanceService', () => ({
   attendanceService: {
@@ -85,6 +94,12 @@ beforeEach(() => {
   fixSession.mockResolvedValue(undefined);
   mismatches.mockReset();
   mismatches.mockResolvedValue([]);
+  compReviewList.mockReset();
+  compReviewList.mockResolvedValue([]);
+  compKeep.mockReset();
+  compKeep.mockResolvedValue(undefined);
+  compRevoke.mockReset();
+  compRevoke.mockResolvedValue(undefined);
   compCandidates.mockReset();
   compCandidates.mockResolvedValue([]);
   compDecide.mockReset();
@@ -331,6 +346,39 @@ describe('AttendanceTab', () => {
       expect((within(box).getByRole('button', { name: 'Add a missing session' }) as HTMLButtonElement).disabled).toBe(true);
       expect((within(box).getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(true);
       expect(within(box).getByText('Ask an admin')).toBeTruthy();
+    });
+  });
+
+  describe('comp-off to review', () => {
+    const review = (o = {}) => ({ creditId: 'k1', kind: 'therapist' as const, personId: 'a', name: 'Sama', workDate: '2026-12-20', amount: 1, remaining: 1, startedAt: '2026-12-20T03:30:00Z', endedAt: '2026-12-20T09:30:00Z', ...o });
+    const box = () => screen.findByRole('region', { name: 'Comp-off to review' }) as Promise<HTMLElement>;
+
+    it('lists a credit whose day was changed, and Keep / Revoke send its id and remove the card', async () => {
+      compReviewList.mockResolvedValue([review(), review({ creditId: 'k2', name: 'Kiran', personId: 'b' })]);
+      render(<AttendanceTab />);
+      const b = await box();
+      expect(within(b).getByText('Comp-off to review (2)')).toBeTruthy();
+      fireEvent.click(within(b).getAllByRole('button', { name: 'Keep' })[0]);
+      await waitFor(() => expect(compKeep).toHaveBeenCalledWith('k1'));
+      await waitFor(() => expect(within(b).getByText('Comp-off to review (1)')).toBeTruthy());
+      fireEvent.click(within(b).getByRole('button', { name: 'Revoke' }));
+      await waitFor(() => expect(compRevoke).toHaveBeenCalledWith('k2'));
+    });
+
+    it('Revoke is off once part of the credit is used on leave, and a refusal shows on the card', async () => {
+      compReviewList.mockResolvedValue([review({ remaining: 0.5 })]);
+      render(<AttendanceTab />);
+      const b = await box();
+      expect((within(b).getByRole('button', { name: 'Revoke' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(within(b).getByText(/already used on leave/)).toBeTruthy();
+    });
+
+    it('shows the server message when Keep is refused', async () => {
+      compReviewList.mockResolvedValue([review()]);
+      compKeep.mockRejectedValue(new Error('Ask an admin to change your own comp-off.'));
+      render(<AttendanceTab />);
+      fireEvent.click(within(await box()).getByRole('button', { name: 'Keep' }));
+      expect(await screen.findByText('Ask an admin to change your own comp-off.')).toBeTruthy();
     });
   });
 

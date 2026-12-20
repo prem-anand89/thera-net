@@ -536,7 +536,7 @@ export function PersonView({
           )}
           {showClockingIn && <ClockingInCard key={deskId} state={pinOnlyState} />}
           {showTrack && <TrackAttendanceCard key={`track-${deskId}`} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} />}
-          {showCompOff && <CompOffCard key={`comp-${deskId}`} clinic={clinic} kind={deskKind} id={deskId} />}
+          {showCompOff && <CompOffCard key={`comp-${deskId}`} clinic={clinic} kind={deskKind} id={deskId} canChange={canManageHr && (canAdmin || (!isOwnLogin && !isOwnStaffRow))} />}
           {showPin && <DeskPinCard key={deskId} clinic={clinic} who={deskWho} kind={deskKind} id={deskId} name={row.name} />}
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>

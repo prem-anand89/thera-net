@@ -36,7 +36,7 @@ export function TeamPage({
   const clinic = useClinic();
   const navigate = useNavigate();
   const { canManageHr, isAdmin, role, entitlementsLoading } = usePermissions();
-  const { pending } = useTeamLeaveNav(clinic, role);
+  const { pending, waiting } = useTeamLeaveNav(clinic, role);
   const { showHours, pendingShifts } = useTeamHours(clinic.id);
 
   // Wait for the plan and role to load so a refresh on /team never bounces a valid admin.
@@ -45,7 +45,7 @@ export function TeamPage({
 
   const tabs = teamTabsFor({ hr: canManageHr, hours: showHours });
   const active = resolveTeamTab(tab, tabs, pending > 0, clinicOpenNow(clinic));
-  const badge = (t: TeamTab) => (t === 'leave' ? pending : t === 'hours' ? pendingShifts : undefined);
+  const badge = (t: TeamTab) => (t === 'leave' ? pending : t === 'hours' ? pendingShifts : t === 'attendance' ? waiting : undefined);
   return (
     <div className="space-y-4">
       {/* The header's Team item is the visible title, as on Ledger; the heading stays for screen readers. */}

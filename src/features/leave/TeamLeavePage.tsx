@@ -16,6 +16,8 @@ import { openPatientWhatsAppChat } from '@/lib/pdfShare';
 import { repos } from '@/services';
 import { leaveService } from '@/services/leaveService';
 import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
+import { downloadCsv } from '@/features/team/attendance/csv';
+import { leaveCsv, leaveFilename } from './leaveCsv';
 import { LeaveSheet } from './LeaveSheet';
 import { wallDate, wallTime } from '@/features/team/attendance/attendanceTime';
 import { PersonLink } from '@/features/team/people/PersonLink';
@@ -284,9 +286,14 @@ export function TeamLeavePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="min-w-0 text-sm text-[var(--muted)]">Requests waiting on you first, then who is away today, then later dates.</p>
-        <button type="button" className={btnPrimary} onClick={() => setLogOpen(true)} disabled={!people}>
-          Record leave
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={pillSmNeutral} disabled={!rows || rows.length === 0} onClick={() => rows && downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india))}>
+            Export leave
+          </button>
+          <button type="button" className={btnPrimary} onClick={() => setLogOpen(true)} disabled={!people}>
+            Record leave
+          </button>
+        </div>
       </div>
       {error && <ErrorNote message={error} />}
       {rows === undefined && <p className="text-sm text-[var(--muted)]">Loading…</p>}

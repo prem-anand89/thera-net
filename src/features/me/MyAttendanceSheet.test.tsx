@@ -220,7 +220,7 @@ describe('MyAttendanceSheet', () => {
   });
 
   describe('comp-off line', () => {
-    const credit = { id: 'k1', sessionId: 's1', workDate: '2026-12-13', status: 'approved' as const, amount: 1, remaining: 1, expiresOn: '2027-03-13', expired: false, note: null, decidedByName: 'Admin', decidedAt: 'z' };
+    const credit = { id: 'k1', sessionId: 's1', workDate: '2026-12-13', status: 'approved' as const, amount: 1, remaining: 1, expiresOn: '2027-03-13', expired: false, reviewNeeded: false, note: null, decidedByName: 'Admin', decidedAt: 'z' };
 
     it('shows the balance when there is any and opens the history', async () => {
       mine.mockResolvedValue({ available: 1.5, expiringNext: { date: '2027-03-13', amount: 1 }, credits: [credit], uses: [] });

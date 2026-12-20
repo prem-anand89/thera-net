@@ -452,7 +452,7 @@ export function Shell() {
                   nav={nav}
                   pathname={pathname}
                   pendingRequestsCount={pendingRequestsCount}
-                  teamLeavePending={teamLeave.pending}
+                  teamLeavePending={teamLeave.total}
                   hepPainDot={hepPainDot}
                   hepComingSoon={!hepAvailable}
                 />

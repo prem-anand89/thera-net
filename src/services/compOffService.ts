@@ -31,7 +31,9 @@ export interface CompOffCredit {
   id: UUID;
   sessionId: UUID | null;
   workDate: string;
-  status: 'approved' | 'declined';
+  status: 'approved' | 'declined' | 'revoked';
+  /** The session behind an approved credit was changed afterwards: an admin keeps or revokes it. */
+  reviewNeeded: boolean;
   amount: number | null;
   remaining: number | null;
   expiresOn: string | null;
@@ -39,6 +41,19 @@ export interface CompOffCredit {
   note: string | null;
   decidedByName: string | null;
   decidedAt: string | null;
+}
+
+/** An approved credit whose session was changed after approval (waiting for Keep or Revoke). */
+export interface CompOffReview {
+  creditId: UUID;
+  kind: 'therapist' | 'staff';
+  personId: UUID;
+  name: string;
+  workDate: string;
+  amount: number;
+  remaining: number;
+  startedAt: string | null;
+  endedAt: string | null;
 }
 
 export interface CompOffUse {
@@ -81,7 +96,8 @@ function summary(data: unknown): CompOffSummary {
       id: c.id as UUID,
       sessionId: (c.session_id as UUID | null) ?? null,
       workDate: String(c.work_date),
-      status: c.status === 'declined' ? 'declined' : 'approved',
+      status: c.status === 'declined' ? 'declined' : c.status === 'revoked' ? 'revoked' : 'approved',
+      reviewNeeded: Boolean(c.review_needed),
       amount: num(c.amount),
       remaining: num(c.remaining),
       expiresOn: str(c.expires_on),
@@ -139,6 +155,31 @@ export const compOffService = {
       status: data?.status === 'declined' ? 'declined' : 'approved',
       expiresOn: str(data?.expires_on),
     };
+  },
+
+  /** Approved credits whose session was changed afterwards (admins and HR managers). */
+  async reviewList(clinicId: UUID): Promise<CompOffReview[]> {
+    needOnline('Comp-off needs a connection.');
+    return rows(await call('comp_off_review_list', { p_clinic: clinicId })).flatMap((r) => {
+      const kind = kindOf(r.kind);
+      return kind
+        ? [{ creditId: r.credit_id as UUID, kind, personId: r.person_id as UUID, name: String(r.name ?? ''), workDate: String(r.work_date), amount: num(r.amount) ?? 0, remaining: num(r.remaining) ?? 0, startedAt: str(r.started_at), endedAt: str(r.ended_at) }]
+        : [];
+    });
+  },
+
+  /** Take back an approved credit that none of which is used on leave. A refusal is thrown with the server's message. */
+  async revoke(creditId: UUID, note?: string): Promise<void> {
+    needOnline('Revoking needs a connection.');
+    const data = (await call('comp_off_revoke', { p_credit: creditId, p_note: note?.trim() ? note.trim() : null })) as Row | null;
+    if (data && typeof data.error === 'string' && data.error) throw new DeskError(data.error);
+  },
+
+  /** Keep a credit whose session was changed (clears the review flag). */
+  async keep(creditId: UUID): Promise<void> {
+    needOnline('Keeping needs a connection.');
+    const data = (await call('comp_off_keep', { p_credit: creditId })) as Row | null;
+    if (data && typeof data.error === 'string' && data.error) throw new DeskError(data.error);
   },
 
   /** One row per person with an approved credit (admins and HR managers). */

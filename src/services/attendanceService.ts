@@ -119,6 +119,13 @@ export const attendanceService = {
     return rows(await call('attendance_needs_check', { p_clinic: clinicId, p_days: days })).map(toSession);
   },
 
+  /** How many things wait on an admin / HR manager: fix requests, checks, visit mismatches, comp-off to decide or review. */
+  async waiting(clinicId: UUID): Promise<number> {
+    needOnline('Attendance needs a connection.');
+    const d = (await call('attendance_waiting', { p_clinic: clinicId })) as Row | null;
+    return num(d?.total) ?? 0;
+  },
+
   /** Who is tracked (admin or manager read). */
   async tracking(clinicId: UUID): Promise<TrackingEntry[]> {
     needOnline('Attendance needs a connection.');

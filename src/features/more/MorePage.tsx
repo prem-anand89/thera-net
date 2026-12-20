@@ -21,7 +21,7 @@ export function MorePage() {
   const canSeeHepRow = role === 'admin' || role === 'therapist' || (role === 'manager' && canViewClinicalNotes);
   const hepPainDot = useHepPainDot(clinic.id, canUseExercises);
   // The same count as the header's Team item: leave requests waiting (never shift requests).
-  const { pending: teamPending } = useTeamLeaveNav(clinic, role);
+  const { total: teamPending } = useTeamLeaveNav(clinic, role);
 
   return (
     <div className="space-y-4">
