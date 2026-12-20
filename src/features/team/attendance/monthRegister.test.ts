@@ -87,17 +87,30 @@ describe('buildRegister in-progress and night shifts', () => {
     const done = build({ now: new Date('2026-12-19T12:00:00Z'), sessions: [sess('2026-12-19T03:30:00Z', '2026-12-19T05:00:00Z')] });
     expect(cell(done, TODAY).code).toBe('½');
   });
-  it('a night shift into an off Tuesday shows P with no extra mark', () => {
+  it('the morning after a night shift into an off Tuesday is WO, not P (the hours still count)', () => {
     // Mon 14th 22:00 to Tue 15th 06:00; make Tuesday the 15th an off day
     const off15 = person({ workingOn: (d) => (d === '2026-12-15' || d === '2026-12-13' ? [] : [{ start: 540, end: 1020 }]) });
     const r = build({ people: [off15], sessions: [sess('2026-12-14T16:30:00Z', '2026-12-15T00:30:00Z')] });
-    expect(cell(r, '2026-12-15')).toMatchObject({ code: 'P', extra: false });
+    expect(cell(r, '2026-12-15')).toMatchObject({ code: 'WO', extra: false, hours: 6 });
     expect(cell(r, '2026-12-14')).toMatchObject({ code: 'P', extra: false });
+    expect(r.rows[0].totals.presentDays).toBe(1); // one shift is one present day, not two
   });
-  it('a night shift into a scheduled Tuesday shows P, not ½', () => {
+  it('a night shift into a scheduled Tuesday still shows A when the Tuesday shift was missed', () => {
     const r = build({ sessions: [sess('2026-12-14T16:30:00Z', '2026-12-15T00:30:00Z')] });
-    expect(cell(r, '2026-12-15')).toMatchObject({ code: 'P', extra: false });
+    expect(cell(r, '2026-12-15')).toMatchObject({ code: 'A', extra: false, hours: 6 });
     expect(cell(r, '2026-12-14').code).toBe('P'); // 8h in total against an 8h shift
+    expect(r.rows[0].totals).toMatchObject({ presentDays: 1, absentDays: expect.any(Number), hours: 8 });
+  });
+  it('a half day counts 0.5 present, and half-day leave with a session counts 0.5 present and 0.5 leave', () => {
+    const half = person({ workingOn: () => [{ start: 540, end: 780 }] });
+    const r = build({
+      people: [half],
+      leaveDaysByPerson: new Map([['t:a', new Map([['2026-12-15', 'pm' as const]])]]),
+      sessions: [sess('2026-12-15T03:30:00Z', '2026-12-15T05:30:00Z'), sess('2026-12-16T03:30:00Z', '2026-12-16T04:30:00Z')],
+    });
+    expect(cell(r, '2026-12-15').code).toBe('½L');
+    expect(cell(r, '2026-12-16').code).toBe('½'); // 1h against a 4h shift
+    expect(r.rows[0].totals).toMatchObject({ presentDays: 1, leaveDays: 0.5 });
   });
   it('half-day leave with a session on a half shift is ½L', () => {
     const half = person({ workingOn: () => [{ start: 540, end: 780 }] });
@@ -152,7 +165,7 @@ describe('buildRegister sessions', () => {
   });
   it('totals present, absent and hours', () => {
     const r = build({ sessions: [sess('2026-12-15T03:30:00Z', '2026-12-15T11:30:00Z'), sess('2026-12-16T03:30:00Z', '2026-12-16T05:30:00Z')] });
-    expect(r.rows[0].totals.presentDays).toBe(2);
+    expect(r.rows[0].totals.presentDays).toBe(1.5); // one full day plus a half day
     expect(r.rows[0].totals.hours).toBe(10);
     expect(cell(r, '2026-12-16').code).toBe('½');
     expect(r.rows[0].totals.absentDays).toBeGreaterThan(0);

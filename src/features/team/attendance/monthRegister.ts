@@ -138,9 +138,13 @@ export function buildRegister(input: {
       const part = leave?.get(date);
       const check = onDay.some((s) => s.needsCheck);
 
-      if (onDay.length > 0) {
-        // Extra and the half-shift test judge only sessions that START on this day: the next morning of a night shift is just P.
-        const starting = onDay.filter((s) => Date.parse(s.startedAt) >= start);
+      // Only sessions that START on this day make it a present day. The morning after a night shift is the tail of
+      // yesterday's shift: its hours still count, but today is judged on its own (so a missed shift today still shows A).
+      const starting = onDay.filter((s) => Date.parse(s.startedAt) >= start);
+      const hoursToday = ms / HOUR_MS;
+      totals.hours += starting.length === 0 ? hoursToday : 0;
+      if (starting.length > 0) {
+        // Extra and the half-shift test judge only sessions that START on this day.
         const startedMs = starting.reduce((n, s) => n + Math.max(0, Math.min(s.endedAt === null ? nowMs : Date.parse(s.endedAt), nowMs) - Date.parse(s.startedAt)), 0);
         // Not judged while the shift is still running (today, or an open session): they show P.
         const settled = sched > 0 && nowMs >= zonedInstant(date, Math.max(...intervals.map((i) => i.end)), zone).getTime();
@@ -148,25 +152,27 @@ export function buildRegister(input: {
         if (part === 'am' || part === 'pm') code = '½L';
         else if (!part && starting.length > 0 && settled && startedMs < (sched * 60_000) / 2) code = '½';
         const extra = starting.length > 0 && (sched === 0 || starting.some((s) => s.offDay));
-        const hours = ms / HOUR_MS;
-        totals.presentDays += 1;
+        const hours = hoursToday;
+        // A half day (½, or ½L: half leave and half present) is half a present day.
+        totals.presentDays += code === '½' || code === '½L' ? 0.5 : 1;
         totals.hours += hours;
         if (code === '½L') totals.leaveDays += 0.5;
         return { date, code, extra, check, hours, sessions: onDay };
       }
+      const tail = { ...blank, hours: hoursToday, sessions: onDay, check };
       if (part) {
         totals.leaveDays += 1;
-        return { ...blank, code: 'L' };
+        return { ...tail, code: 'L' };
       }
-      if (closedDates.has(date) || p.closedOn(date)) return { ...blank, code: 'H' };
-      if (sched === 0) return { ...blank, code: 'WO' };
+      if (closedDates.has(date) || p.closedOn(date)) return { ...tail, code: 'H' };
+      if (sched === 0) return { ...tail, code: 'WO' };
       // Today is only an absence once the last scheduled interval has ended.
       if (date === today) {
         const lastEnd = Math.max(...intervals.map((i) => i.end));
-        if (nowMs < zonedInstant(date, lastEnd, zone).getTime()) return blank;
+        if (nowMs < zonedInstant(date, lastEnd, zone).getTime()) return tail;
       }
       totals.absentDays += 1;
-      return { ...blank, code: 'A' };
+      return { ...tail, code: 'A' };
     });
     rows.push({ key: p.key, name: p.name, kind: p.kind, personId: p.personId, cells, totals });
   }
