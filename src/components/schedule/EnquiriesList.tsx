@@ -14,7 +14,7 @@ import {
   workOrder,
   type EnquiryTab,
 } from '@/domain/enquiry';
-import { lastTenDigits } from '@/domain/phoneDigits';
+import { phoneKey } from '@/domain/phoneDigits';
 import { OnlineTag } from './RequestsInbox';
 
 /** The age chip: quiet text when fresh, amber over 24 h, rust over 3 days. */
@@ -48,13 +48,13 @@ function shortDay(isoDate: string): string {
 
 const KIND_FILTER_LABEL = { all: 'All open', appointment: 'Appointment requests', general: 'General enquiries' } as const;
 
-function matchesFilters(r: AppointmentRequest, kind: 'all' | EnquiryKind, query: string): boolean {
+function matchesFilters(r: AppointmentRequest, kind: 'all' | EnquiryKind, query: string, countryCode?: string): boolean {
   if (kind !== 'all' && enquiryKind(r) !== kind) return false;
   const q = query.trim().toLowerCase();
   if (!q) return true;
   if (r.name.toLowerCase().includes(q)) return true;
   const digits = q.replace(/\D/g, '');
-  return digits.length >= 3 && lastTenDigits(r.phone).includes(digits.slice(-10));
+  return digits.length >= 3 && phoneKey(r.phone, countryCode).includes(phoneKey(digits, countryCode));
 }
 
 /** The day a row was closed, in the clinic's zone (the stamp is UTC, so slicing it gives the wrong day near midnight). */
@@ -80,6 +80,7 @@ export function EnquiriesList({
   onReopen,
   onSeeAll,
   zone,
+  countryCode,
   full = false,
   canMessage = () => true,
   bookedNoteFor,
@@ -102,6 +103,8 @@ export function EnquiriesList({
   onSeeAll: () => void;
   /** The clinic's time zone, for the closed date. */
   zone?: string;
+  /** The clinic's phone country code, so a search by digits ignores the code and a leading 0. */
+  countryCode?: string;
   /** The full page: kind filter, search by name or phone, and "Show 20 more" paging (no cap on the open list). */
   full?: boolean;
   /** False when this number belongs to a patient who asked not to be messaged. */
@@ -121,7 +124,7 @@ export function EnquiriesList({
   const [query, setQuery] = useState('');
   const [extra, setExtra] = useState(0);
   const base = tab === 'open' ? workOrder(requests, today, now) : enquiriesForTab(requests, tab);
-  const ordered = full ? base.filter((r) => matchesFilters(r, tab === 'open' ? kind : 'all', query)) : base;
+  const ordered = full ? base.filter((r) => matchesFilters(r, tab === 'open' ? kind : 'all', query, countryCode)) : base;
   const cap = full ? (tab === 'open' ? ordered.length : HISTORY_LIMIT + extra) : tab === 'open' ? limit : Math.min(limit, HISTORY_LIMIT);
   const shown = ordered.slice(0, cap);
   const kindCounts = {

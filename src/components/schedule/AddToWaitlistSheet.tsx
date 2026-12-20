@@ -31,6 +31,7 @@ export function AddToWaitlistSheet({
   initialDate,
   today,
   zone,
+  countryCode,
   therapists,
   pending = [],
   appointments = [],
@@ -45,6 +46,8 @@ export function AddToWaitlistSheet({
   today?: string;
   /** The clinic's time zone, for the dates in the duplicate notes. */
   zone?: string;
+  /** The clinic's phone country code, to match this number against open enquiries and appointments. */
+  countryCode?: string;
   therapists: { id: UUID; name: string }[];
   /** Who is already awaiting and who is booked: a quiet note if this number is among them. It never blocks. */
   pending?: AppointmentRequest[];
@@ -87,7 +90,7 @@ export function AddToWaitlistSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset on open only
   }, [open]);
 
-  const duplicateNotes = useMemo(() => awaitingDuplicateNotes(phone, pending, appointments, new Date(), zone), [phone, pending, appointments, zone]);
+  const duplicateNotes = useMemo(() => awaitingDuplicateNotes(phone, pending, appointments, new Date(), zone, countryCode), [phone, pending, appointments, zone, countryCode]);
 
   const suggestions = useMemo(() => {
     const needle = name.trim().toLowerCase();

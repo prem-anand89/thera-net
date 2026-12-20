@@ -42,12 +42,12 @@ import { useDeskPresent } from '@/app/useDeskPresent';
 import { AwaitingOpenedStrip, useAwaitingOpening, type OpenedSlot } from '@/components/schedule/AwaitingOpenedStrip';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
 import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
-import { lastTenDigits } from '@/domain/phoneDigits';
+import { phoneKey } from '@/domain/phoneDigits';
 import { requestWants } from '@/components/schedule/RequestsInbox';
 import { InstallAppBanner } from '@/components/InstallAppBanner';
 import { noteForVisit } from '@/domain/noteLinks';
 import { noteTargetFor } from '@/domain/noteEntry';
-import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { buildToCollect, type ToCollectRow } from '@/components/schedule/toCollect';
 import { pendingNotesFor, type ArrivedNoteContext } from '@/domain/pendingNotes';
 import { PendingNotesSheet } from './PendingNotesSheet';
@@ -439,8 +439,8 @@ export function WorkspacePage() {
   );
   // Awaiting entries carry only a name and number: this is how "asked not to be messaged" reaches them.
   const doNotMessagePhones = useMemo(
-    () => new Set(directoryPatients.filter((p) => p.doNotMessage && p.phone).map((p) => lastTenDigits(p.phone))),
-    [directoryPatients]
+    () => new Set(directoryPatients.filter((p) => p.doNotMessage && p.phone).map((p) => phoneKey(p.phone, clinicCountryCode(clinic)))),
+    [directoryPatients, clinic]
   );
   const [bookingOpen, setBookingOpen] = useState(false);
   const [startVisit, setStartVisit] = useState<{ appointment?: Appointment } | null>(null);
@@ -490,7 +490,7 @@ export function WorkspacePage() {
     // Only a request for an appointment offers the "tell them" message; a question has nothing to cancel.
     onClosed: (request) => {
       if (enquiryKind(request) !== 'appointment') return;
-      setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: doNotMessagePhones.has(lastTenDigits(request.phone)) });
+      setDeclined({ name: request.name, phone: request.phone, requestedFor: requestWants(request), doNotMessage: doNotMessagePhones.has(phoneKey(request.phone, clinicCountryCode(clinic))) });
     },
   });
   const [invoicing, setInvoicing] = useState<InvoicingTarget | null>(null);
@@ -1177,6 +1177,7 @@ export function WorkspacePage() {
         initialDate={clinicTodayStr}
         today={clinicTodayStr}
         zone={clinicTimezone(clinic)}
+        countryCode={clinicCountryCode(clinic)}
         therapists={(workspaceTherapists ?? []).filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={workspaceAppointments ?? []}
@@ -1628,6 +1629,7 @@ export function WorkspacePage() {
             requests={appointmentRequests ?? []}
             today={clinicTodayStr}
             zone={clinicTimezone(clinic)}
+            countryCode={clinicCountryCode(clinic)}
             limit={5}
             therapistNameFor={(id) => (id ? therapistRoster.get(id)?.name ?? null : null)}
             sourceNameFor={referralSources.nameFor}
@@ -1636,8 +1638,8 @@ export function WorkspacePage() {
             onClose={enquiryActions.closeRequest}
             onReopen={enquiryActions.reopenRequest}
             onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
-            canMessage={(r) => !doNotMessagePhones.has(lastTenDigits(r.phone))}
-            bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [])}
+            canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, clinicCountryCode(clinic)))}
+            bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic))}
             onSeeAll={() => void navigate({ to: '/enquiries' })}
           />
         </SectionCard>

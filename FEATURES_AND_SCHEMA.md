@@ -3385,6 +3385,17 @@ page does not offer the "tell them" message (the Workspace and Schedule do). The
 (Tomorrow, In 3 days, In a week) beside the date picker. Numbers → Enquiries adds **First contact, median**
 (`firstContactAt` minus `createdAt`) and **Follow-ups overdue** (open rows whose follow-up date is before the clinic's
 today), and the card is shown to managers too.
+Hardening (2026-12-31, `20261231100000_enquiries_hardening.sql`): `appointment_requests` has a NOT VALID length check
+(name 200, phone 40, email 200, notes 2000, preferred time text 100); `submit_appointment_request` also refuses over-long
+fields with a friendly message, a 4th open online enquiry from the same phone at one clinic, and more than 40 online
+enquiries per clinic per hour (on top of the per-IP limit). Trigger `appointments_reopen_enquiry`
+(`enquiry_reopen_on_cancel`, never raises): when an appointment linked to a booked enquiry is cancelled, the enquiry goes
+back to Open with follow-up due today (clinic date) and `appointment_id` cleared. **Retention:** `enquiry_retention()`
+(pg_cron `enquiry-retention`, daily 03:20, not callable by app roles) deletes enquiries closed without a booking more than
+one year ago (the tombstone trigger carries the delete to devices); booked enquiries are kept. Phone matching in the
+enquiry screens (duplicate and booked notes, the page search, do-not-message) goes through `phoneKey(value, countryCode)`
+in `domain/phoneDigits.ts` (national number without the country code or a leading 0) instead of the last 10 digits;
+`lastTenDigits` remains in the schedule, similar-patient and patient-flag code until those are moved over.
 
 RLS: `appointments` SELECT is clinic-member-wide; `appointment_requests`
 SELECT is admin/front_desk/manager; `clinic_closed_dates` SELECT is clinic-member-wide

@@ -1,7 +1,7 @@
 import type { Appointment, AppointmentRequest } from './types';
 import { minutesOfDay, toLocalDateStr } from './schedule';
 import { timeOfDayFor, type WaitlistOpening } from './waitlistMatch';
-import { lastTenDigits } from './phoneDigits';
+import { phoneKey } from './phoneDigits';
 
 /** Pending only, in the order staff should work them: oldest first, but entries whose day has passed sink to the bottom. */
 export function awaitingOrder(requests: AppointmentRequest[], today: string): AppointmentRequest[] {
@@ -82,18 +82,19 @@ export function awaitingDuplicateNotes(
   pending: AppointmentRequest[],
   appointments: Appointment[],
   now: Date = new Date(),
-  zone?: string
+  zone?: string,
+  countryCode?: string
 ): string[] {
-  const digits = lastTenDigits(phone);
+  const digits = phoneKey(phone, countryCode);
   if (digits.length < 7) return [];
   const notes: string[] = [];
-  const waiting = pending.find((r) => r.status === 'pending' && lastTenDigits(r.phone) === digits);
+  const waiting = pending.find((r) => r.status === 'pending' && phoneKey(r.phone, countryCode) === digits);
   if (waiting) {
     const added = new Date(waiting.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(zone ? { timeZone: zone } : {}) });
     notes.push(`${waiting.name} already has an open enquiry (added ${added}).`);
   }
   const upcoming = appointments
-    .filter((a) => lastTenDigits(a.patientPhone) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
+    .filter((a) => phoneKey(a.patientPhone, countryCode) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
   if (upcoming) {
     const when = new Date(upcoming.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
@@ -106,11 +107,11 @@ export function awaitingDuplicateNotes(
  * "Already booked for Fri, 6 Nov, 9:30 AM": this person's next upcoming appointment, matched by phone. Shown on the
  * Enquiries row so staff don't mistake a booking they can see on the calendar for the awaiting entry itself.
  */
-export function bookedNoteFor(request: Pick<AppointmentRequest, 'phone'>, appointments: Appointment[], now: Date = new Date(), zone?: string): string | null {
-  const digits = lastTenDigits(request.phone);
+export function bookedNoteFor(request: Pick<AppointmentRequest, 'phone'>, appointments: Appointment[], now: Date = new Date(), zone?: string, countryCode?: string): string | null {
+  const digits = phoneKey(request.phone, countryCode);
   if (digits.length < 7) return null;
   const next = appointments
-    .filter((a) => lastTenDigits(a.patientPhone) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
+    .filter((a) => phoneKey(a.patientPhone, countryCode) === digits && (a.status === 'confirmed' || a.status === 'rescheduled') && new Date(a.scheduledAt).getTime() > now.getTime())
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt))[0];
   if (!next) return null;
   const when = new Date(next.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });

@@ -12,10 +12,10 @@ import { useEnquiryActions, useReferralSources } from '@/components/schedule/Enq
 import { usePatientDirectory } from '@/components/usePatientDirectory';
 import { Pill, btnPrimary } from '@/components/ui';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
-import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { departmentHours } from '@/domain/departmentHours';
 import { countNeedsAttention, enquiryKind } from '@/domain/enquiry';
-import { lastTenDigits } from '@/domain/phoneDigits';
+import { phoneKey } from '@/domain/phoneDigits';
 import { requestedSlotTime } from '@/domain/schedule';
 import type { AppointmentRequest } from '@/domain/types';
 
@@ -29,6 +29,7 @@ export function EnquiriesPage() {
   const { department } = useDepartment();
   const today = clinicToday(clinic);
   const zone = clinicTimezone(clinic);
+  const cc = clinicCountryCode(clinic);
   const allowed = scope.isClinicWideView;
 
   const requests = useLiveQuery(() => (allowed ? repos.appointmentRequests.listByClinic(clinic.id) : undefined), [allowed, clinic.id]);
@@ -37,8 +38,8 @@ export function EnquiriesPage() {
   const referralSources = useReferralSources(clinic.id);
   const { patients } = usePatientDirectory(clinic.id);
   const doNotMessagePhones = useMemo(
-    () => new Set(patients.filter((p) => p.doNotMessage && p.phone).map((p) => lastTenDigits(p.phone))),
-    [patients]
+    () => new Set(patients.filter((p) => p.doNotMessage && p.phone).map((p) => phoneKey(p.phone, cc))),
+    [patients, cc]
   );
   const activeTherapists = useMemo(() => (therapists ?? []).filter((t) => t.active !== false), [therapists]);
   const nameById = useMemo(() => new Map((therapists ?? []).map((t) => [t.id, t.name])), [therapists]);
@@ -75,6 +76,7 @@ export function EnquiriesPage() {
           requests={all}
           today={today}
           zone={zone}
+          countryCode={cc}
           limit={Number.MAX_SAFE_INTEGER}
           therapistNameFor={(id) => (id ? nameById.get(id) ?? null : null)}
           sourceNameFor={referralSources.nameFor}
@@ -83,8 +85,8 @@ export function EnquiriesPage() {
           onClose={actions.closeRequest}
           onReopen={actions.reopenRequest}
           onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
-          canMessage={(r) => !doNotMessagePhones.has(lastTenDigits(r.phone))}
-          bookedNoteFor={(r) => bookedNoteFor(r, appointments ?? [], new Date(), zone)}
+          canMessage={(r) => !doNotMessagePhones.has(phoneKey(r.phone, cc))}
+          bookedNoteFor={(r) => bookedNoteFor(r, appointments ?? [], new Date(), zone, cc)}
           onSeeAll={() => {}}
         />
       </div>
@@ -119,6 +121,7 @@ export function EnquiriesPage() {
         initialDate={today}
         today={today}
         zone={zone}
+        countryCode={cc}
         therapists={activeTherapists}
         pending={pending}
         appointments={appointments ?? []}

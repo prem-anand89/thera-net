@@ -89,7 +89,7 @@ describe('awaitingDuplicateNotes', () => {
 describe('bookedNoteFor', () => {
   const appt = (over = {}) => ({ id: 'a', patientName: 'Ananya', patientPhone: '812731273', scheduledAt: new Date(2099, 10, 6, 9, 30).toISOString(), status: 'confirmed', ...over }) as never;
   it('names the next upcoming booking for the same phone', () => {
-    expect(bookedNoteFor({ phone: '+91 8127312730'.slice(0, 13) }, [appt()], new Date(2026, 10, 5))).toBeNull();
+    expect(bookedNoteFor({ phone: '+91 8127312731' }, [appt()], new Date(2026, 10, 5))).toBeNull();
     expect(bookedNoteFor({ phone: '812731273' }, [appt({ scheduledAt: new Date(2099, 11, 1, 9).toISOString() }), appt()], new Date(2026, 10, 5))).toMatch(/^Already booked for .*6 Nov/);
   });
   it('says nothing for cancelled, past or other-number bookings', () => {

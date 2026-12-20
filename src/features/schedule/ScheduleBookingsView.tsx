@@ -55,9 +55,9 @@ import { ReminderSheet } from '@/components/schedule/ReminderSheet';
 import { WorkingHoursSheet } from '@/components/schedule/WorkingHoursSheet';
 import { ShiftRequestSheet } from '@/components/schedule/ShiftRequestSheet';
 import { AssignShiftSheet } from '@/components/schedule/AssignShiftSheet';
-import { lastTenDigits } from '@/domain/phoneDigits';
+import { phoneKey } from '@/domain/phoneDigits';
 import { awaitingMessage, awaitingWants, bookedNoteFor } from '@/domain/awaiting';
-import { clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { enquiryKind, isAppointmentRequest } from '@/domain/enquiry';
 import { RequestsInbox, requestWants } from '@/components/schedule/RequestsInbox';
 import { EnquiriesList } from '@/components/schedule/EnquiriesList';
@@ -283,10 +283,10 @@ export function ScheduleBookingsView({
   const flagContext = usePatientFlagContext(clinic.id, allAppointments ?? EMPTY_APPOINTMENTS);
   const { mrnoFor, patients: directoryPatients } = usePatientDirectory(clinic.id);
   const doNotMessagePhones = useMemo(
-    () => new Set(directoryPatients.filter((p) => p.doNotMessage && p.phone).map((p) => lastTenDigits(p.phone))),
-    [directoryPatients]
+    () => new Set(directoryPatients.filter((p) => p.doNotMessage && p.phone).map((p) => phoneKey(p.phone, clinicCountryCode(clinic)))),
+    [directoryPatients, clinic]
   );
-  const canMessageRequest = (request: AppointmentRequest) => !doNotMessagePhones.has(lastTenDigits(request.phone));
+  const canMessageRequest = (request: AppointmentRequest) => !doNotMessagePhones.has(phoneKey(request.phone, clinicCountryCode(clinic)));
   const reasonFor = useCallback((appointment: Appointment) => appointmentReason(appointment, flagContext)?.text ?? null, [flagContext]);
   const requests = useLiveQuery(
     () => (canManageAll ? repos.appointmentRequests.listByClinic(clinic.id) : undefined),
@@ -748,7 +748,7 @@ export function ScheduleBookingsView({
     }
   }
 
-  const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? [], new Date(), clinicTimezone(clinic));
+  const bookedNoteForRequest = (request: AppointmentRequest) => bookedNoteFor(request, allAppointments ?? [], new Date(), clinicTimezone(clinic), clinicCountryCode(clinic));
 
   function messageAwaiting(request: AppointmentRequest) {
     bookingService.sendText(awaitingMessage({ patientName: request.name, clinicName: clinic.name, kind: enquiryKind(request) }), request.phone);
@@ -1451,6 +1451,7 @@ export function ScheduleBookingsView({
           requests={requests ?? []}
           today={clinicToday(clinic)}
           zone={clinicTimezone(clinic)}
+          countryCode={clinicCountryCode(clinic)}
           limit={Number.MAX_SAFE_INTEGER}
           therapistNameFor={(id) => (id ? rosterById.get(id)?.name ?? null : null)}
           sourceNameFor={referralSources.nameFor}
@@ -1671,6 +1672,7 @@ export function ScheduleBookingsView({
         initialDate={date < today ? today : date}
         today={clinicToday(clinic)}
         zone={clinicTimezone(clinic)}
+        countryCode={clinicCountryCode(clinic)}
         therapists={roster.filter((t) => t.active !== false)}
         pending={pendingRequests}
         appointments={allAppointments ?? []}
