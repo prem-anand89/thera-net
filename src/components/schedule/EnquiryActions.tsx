@@ -5,6 +5,7 @@ import { bookingService, repos } from '@/services';
 import { notify } from '@/lib/notify';
 import { toFriendlyMessage } from '@/lib/errors';
 import { CLOSE_REASONS, CONTACT_RESULT_LABEL, isAppointmentRequest, reopenFollowUp } from '@/domain/enquiry';
+import { addDays } from '@/domain/schedule';
 import type { TimeOfDay } from '@/domain/waitlistMatch';
 import type { AppointmentRequest, EnquiryCloseReason, EnquiryContactResult, ReferringSourceItem, UUID } from '@/domain/types';
 
@@ -70,6 +71,23 @@ export function ContactedSheet({ request, today, onClose }: { request: Appointme
         <Field label="Note (optional)" htmlFor="enquiry-contact-note">
           <textarea id="enquiry-contact-note" rows={2} className={`${inputCls} h-auto py-2`} value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Follow up quickly">
+        {[
+          { label: 'Tomorrow', days: 1 },
+          { label: 'In 3 days', days: 3 },
+          { label: 'In a week', days: 7 },
+        ].map(({ label, days }) => (
+          <button
+            key={label}
+            type="button"
+            className={filterChip(followUpOn === addDays(today, days))}
+            aria-pressed={followUpOn === addDays(today, days)}
+            onClick={() => setFollowUpOn(followUpOn === addDays(today, days) ? '' : addDays(today, days))}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       <div className="mt-3">
         <Field label="Follow up on (optional)" htmlFor="enquiry-follow-up">

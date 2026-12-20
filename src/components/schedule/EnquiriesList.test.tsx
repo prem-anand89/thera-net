@@ -30,6 +30,37 @@ function setup(requests: AppointmentRequest[], limit = 3, bookedNoteFor?: (r: Ap
   return fns;
 }
 
+describe('EnquiriesList full page', () => {
+  function full(requests: AppointmentRequest[]) {
+    render(
+      <EnquiriesList full requests={requests} today="2026-11-05" limit={3} therapistNameFor={() => null} sourceNameFor={() => null}
+        onBook={vi.fn()} onMessage={vi.fn()} onContacted={vi.fn()} onClose={vi.fn()} onReopen={vi.fn()} onSeeAll={vi.fn()} />
+    );
+  }
+  it('lists every open row (no cap) and filters by kind', () => {
+    full([req('a'), req('b'), req('c'), req('d', { kind: 'general' })]);
+    expect(screen.getAllByRole('listitem').length).toBe(4);
+    fireEvent.click(screen.getByRole('button', { name: /General enquiries/ }));
+    expect(screen.getAllByRole('listitem').length).toBe(1);
+  });
+  it('searches by name or phone digits', () => {
+    full([req('Meera', { phone: '9820000111' }), req('Ravi', { phone: '9811112222' })]);
+    fireEvent.change(screen.getByLabelText('Search enquiries by name or phone'), { target: { value: '98200' } });
+    expect(screen.getAllByRole('listitem').length).toBe(1);
+    expect(screen.getByText('Meera')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search enquiries by name or phone'), { target: { value: 'rav' } });
+    expect(screen.getByText('Ravi')).toBeInTheDocument();
+  });
+  it('pages closed history 20 at a time', () => {
+    const closed = Array.from({ length: 25 }, (_, i) => req(`x${i}`, { status: 'declined', closedAt: `2026-11-0${(i % 4) + 1}T10:00:00Z` }));
+    full(closed);
+    fireEvent.click(screen.getByRole('tab', { name: /Closed/ }));
+    expect(screen.getAllByRole('listitem').length).toBe(21);
+    fireEvent.click(screen.getByRole('button', { name: /Show 5 more/ }));
+    expect(screen.getAllByRole('listitem').length).toBe(25);
+  });
+});
+
 describe('EnquiriesList', () => {
   it('shows who, how long ago, the phone, when and with whom, and the reason, with nothing truncated', () => {
     setup([req('Meera', { preferredDate: '2026-11-06', preferredTimeOfDay: 'morning', preferredTherapistId: 't1', notes: 'Right shoulder pain' })]);

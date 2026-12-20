@@ -559,7 +559,7 @@ export function ReportsOverviewPage() {
   const showUtilisation = scope.isAdmin || (scope.isManager && canManageHr);
   const showModalities = Boolean(clinic.clinicalDocsEnabled) && (scope.isAdmin || Boolean(scope.myTherapistId));
   // Same people who can read the requests table.
-  const showEnquiries = scope.isAdmin || scope.isFrontDesk;
+  const showEnquiries = scope.isAdmin || scope.isFrontDesk || scope.isManager;
   const jumpTargets = DASHBOARD_SECTIONS.filter(
     (s) =>
       (s.key !== 'revenue' || showRevenue) &&
@@ -1005,7 +1005,7 @@ export function ReportsOverviewPage() {
             }}
             className="scroll-mt-[calc(var(--app-header-h,3.5rem)+3.5rem)]"
           >
-            <EnquiriesStatsCard clinicId={clinic.id} />
+            <EnquiriesStatsCard clinicId={clinic.id} today={todayIso} />
           </div>
         )}
 

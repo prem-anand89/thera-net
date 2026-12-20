@@ -124,6 +124,9 @@ const BookingFormPage = lazy(() =>
     default: m.BookingFormPage,
   }))
 );
+const EnquiriesPage = lazy(() =>
+  import('@/features/enquiries/EnquiriesPage').then((m) => ({ default: m.EnquiriesPage }))
+);
 const SchedulePage = lazy(() =>
   import('@/features/schedule/SchedulePage').then((m) => ({ default: m.SchedulePage }))
 );
@@ -606,6 +609,8 @@ const settingsRoute = createRoute({
 // shape doesn't need another route change to add it — SchedulePage just
 // doesn't render anything for it today, same as the Bookings tab itself
 // showing "coming later" rather than being absent.
+const enquiriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/enquiries', component: EnquiriesPage });
+
 const SCHEDULE_TABS = ['feedback', 'bookings'] as const;
 const SCHEDULE_VIEWS = ['schedule', 'requests', 'history'] as const;
 const SCHEDULE_MODES = ['day', 'week'] as const;
@@ -795,6 +800,7 @@ const routeTree = rootRoute.addChildren([
   invoicesRedirectRoute,
   settingsRoute,
   scheduleRoute,
+  enquiriesRoute,
   setupRoute,
   importVisitsRoute,
   importVisitsRedirectRoute,

@@ -12,6 +12,21 @@ function appt(requestId: string, hoursAgo: number, status: Appointment['status']
   return { id: `a-${requestId}`, requestId, createdAt: ago(hoursAgo), status } as Appointment;
 }
 
+describe('enquiryStats follow-up numbers', () => {
+  it('counts overdue follow-ups on open rows and the median first-contact time', () => {
+    const requests = [
+      req('a', 10, { followUpOn: '2026-12-18', firstContactAt: ago(9) }),
+      req('b', 10, { followUpOn: '2026-12-19', firstContactAt: ago(5) }),
+      req('c', 10, { status: 'declined', followUpOn: '2026-12-01' }),
+      req('d', 10),
+    ];
+    const s = enquiryStats(requests, [], 90, NOW, [], '2026-12-19');
+    expect(s.followUpsOverdue).toBe(1);
+    expect(s.medianFirstContactMs).toBe(3 * 3_600_000);
+    expect(enquiryStats(requests, [], 90, NOW).followUpsOverdue).toBe(0);
+  });
+});
+
 describe('enquiryStats', () => {
   it('an empty clinic shows zeros and no median', () => {
     const s = enquiryStats([], [], 90, NOW);

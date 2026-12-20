@@ -1409,13 +1409,13 @@ export function createDashboardService(repos: Repos) {
     },
 
     /** Numbers → Enquiries card: counts from the requests and appointments already saved on the device. */
-    async enquiryStats(clinicId: UUID, days: EnquiryPeriodDays, now: number = Date.now()): Promise<EnquiryStats> {
+    async enquiryStats(clinicId: UUID, days: EnquiryPeriodDays, now: number = Date.now(), today?: string): Promise<EnquiryStats> {
       const [requests, appointments, sources] = await Promise.all([
         repos.appointmentRequests.listByClinic(clinicId),
         repos.appointments.listByClinic(clinicId),
         repos.referringSourceCatalog.list(clinicId, true),
       ]);
-      return enquiryStats(requests, appointments, days, now, sources);
+      return enquiryStats(requests, appointments, days, now, sources, today);
     },
 
     /**

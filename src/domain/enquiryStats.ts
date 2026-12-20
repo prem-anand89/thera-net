@@ -17,6 +17,10 @@ export interface EnquiryStats {
   openOver24h: number;
   /** Open, by how long ago they were received. */
   openByAge: { today: number; oneToTwoDays: number; threeToSevenDays: number; overSevenDays: number };
+  /** Open with a follow-up date before today (needs `today`; 0 when it is not given). */
+  followUpsOverdue: number;
+  /** Median of (first contact - received) over rows that were contacted; null when none. */
+  medianFirstContactMs: number | null;
   /** Median of (appointment created - request created) for booked requests; null when there are none. */
   medianToBookedMs: number | null;
   /** Booked by origin: the public booking page or staff. */
@@ -37,7 +41,9 @@ export function enquiryStats(
   days: EnquiryPeriodDays,
   now: number,
   /** The clinic's Referral sources (active or not), to name `referringSourceId`. */
-  sources: readonly { id: string; name: string }[] = []
+  sources: readonly { id: string; name: string }[] = [],
+  /** The clinic's today (YYYY-MM-DD), to count overdue follow-ups. */
+  today?: string
 ): EnquiryStats {
   const since = now - days * DAY_MS;
   const inPeriod = requests.filter((r) => {
@@ -55,6 +61,8 @@ export function enquiryStats(
     open: 0,
     openOver24h: 0,
     openByAge: { today: 0, oneToTwoDays: 0, threeToSevenDays: 0, overSevenDays: 0 },
+    followUpsOverdue: 0,
+    medianFirstContactMs: null,
     medianToBookedMs: null,
     bookedBySource: { online: 0, staff: 0, notRecorded: 0 },
     bookedByReferralSource: [],
@@ -64,11 +72,17 @@ export function enquiryStats(
   const bySource = new Map<string, number>();
   const byReason = new Map<string, number>();
   const waits: number[] = [];
+  const firstContacts: number[] = [];
 
   for (const r of inPeriod) {
     const age = now - new Date(r.createdAt).getTime();
+    if (r.firstContactAt) {
+      const gap = new Date(r.firstContactAt).getTime() - new Date(r.createdAt).getTime();
+      if (Number.isFinite(gap) && gap >= 0) firstContacts.push(gap);
+    }
     if (r.status === 'pending') {
       stats.open += 1;
+      if (today && r.followUpOn && r.followUpOn < today) stats.followUpsOverdue += 1;
       if (age > DAY_MS) stats.openOver24h += 1;
       const d = Math.floor(age / DAY_MS);
       if (d < 1) stats.openByAge.today += 1;
@@ -95,6 +109,7 @@ export function enquiryStats(
     }
   }
   stats.medianToBookedMs = median(waits);
+  stats.medianFirstContactMs = median(firstContacts);
   stats.bookedByReferralSource = [...bySource].map(([label, count]) => ({ label, count })).sort(
     (a, b) => (a.label === NOT_RECORDED ? 1 : 0) - (b.label === NOT_RECORDED ? 1 : 0) || b.count - a.count || a.label.localeCompare(b.label)
   );

@@ -40,6 +40,17 @@ describe('ContactedSheet', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('quick follow-up chips fill the date from today and toggle off', async () => {
+    svc.logEnquiryContact.mockResolvedValue(undefined);
+    render(<ContactedSheet request={req()} today="2026-11-05" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    expect(screen.getByLabelText('Follow up on (optional)')).toHaveValue('2026-11-06');
+    fireEvent.click(screen.getByRole('button', { name: 'In a week' }));
+    expect(screen.getByLabelText('Follow up on (optional)')).toHaveValue('2026-11-12');
+    fireEvent.click(screen.getByRole('button', { name: 'In a week' }));
+    expect(screen.getByLabelText('Follow up on (optional)')).toHaveValue('');
+  });
+
   it('offers Spoke to them and No reply, and stays open with the offline message when the save fails', async () => {
     svc.logEnquiryContact.mockRejectedValue(new TypeError('Failed to fetch'));
     const onClose = vi.fn();

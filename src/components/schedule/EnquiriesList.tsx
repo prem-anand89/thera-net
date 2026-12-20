@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
-import type { AppointmentRequest } from '@/domain/types';
+import { filterChip, inputCls, linkChip, pillSmAccent, pillSmNeutral, pillSmPrimary, segOption, segTrack } from '@/components/ui';
+import type { AppointmentRequest, EnquiryKind } from '@/domain/types';
 import { ageClass, ageLabel, awaitingWants, isPastDay, type AgeClass } from '@/domain/awaiting';
 import {
   KIND_LABEL,
@@ -14,6 +14,7 @@ import {
   workOrder,
   type EnquiryTab,
 } from '@/domain/enquiry';
+import { lastTenDigits } from '@/domain/phoneDigits';
 import { OnlineTag } from './RequestsInbox';
 
 /** The age chip: quiet text when fresh, amber over 24 h, rust over 3 days. */
@@ -45,6 +46,17 @@ function shortDay(isoDate: string): string {
   return `${d} ${MONTHS[m - 1]}`;
 }
 
+const KIND_FILTER_LABEL = { all: 'All open', appointment: 'Appointment requests', general: 'General enquiries' } as const;
+
+function matchesFilters(r: AppointmentRequest, kind: 'all' | EnquiryKind, query: string): boolean {
+  if (kind !== 'all' && enquiryKind(r) !== kind) return false;
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (r.name.toLowerCase().includes(q)) return true;
+  const digits = q.replace(/\D/g, '');
+  return digits.length >= 3 && lastTenDigits(r.phone).includes(digits.slice(-10));
+}
+
 /** The day a row was closed, in the clinic's zone (the stamp is UTC, so slicing it gives the wrong day near midnight). */
 function closedDay(closedAt: string, zone?: string): string {
   return new Date(closedAt).toLocaleDateString('en-CA', zone ? { timeZone: zone } : undefined);
@@ -68,6 +80,7 @@ export function EnquiriesList({
   onReopen,
   onSeeAll,
   zone,
+  full = false,
   canMessage = () => true,
   bookedNoteFor,
   now = Date.now(),
@@ -89,6 +102,8 @@ export function EnquiriesList({
   onSeeAll: () => void;
   /** The clinic's time zone, for the closed date. */
   zone?: string;
+  /** The full page: kind filter, search by name or phone, and "Show 20 more" paging (no cap on the open list). */
+  full?: boolean;
   /** False when this number belongs to a patient who asked not to be messaged. */
   canMessage?: (request: AppointmentRequest) => boolean;
   /** "Already booked for Fri, 6 Nov, 9:30 AM" when this person has an upcoming appointment. */
@@ -102,19 +117,46 @@ export function EnquiriesList({
     booked: requests.filter((r) => r.status === 'confirmed').length,
     closed: requests.filter((r) => r.status === 'declined').length,
   };
-  const ordered = tab === 'open' ? workOrder(requests, today, now) : enquiriesForTab(requests, tab);
-  const cap = tab === 'open' ? limit : Math.min(limit, HISTORY_LIMIT);
+  const [kind, setKind] = useState<'all' | EnquiryKind>('all');
+  const [query, setQuery] = useState('');
+  const [extra, setExtra] = useState(0);
+  const base = tab === 'open' ? workOrder(requests, today, now) : enquiriesForTab(requests, tab);
+  const ordered = full ? base.filter((r) => matchesFilters(r, tab === 'open' ? kind : 'all', query)) : base;
+  const cap = full ? (tab === 'open' ? ordered.length : HISTORY_LIMIT + extra) : tab === 'open' ? limit : Math.min(limit, HISTORY_LIMIT);
   const shown = ordered.slice(0, cap);
+  const kindCounts = {
+    all: counts.open,
+    appointment: requests.filter((r) => r.status === 'pending' && enquiryKind(r) === 'appointment').length,
+    general: requests.filter((r) => r.status === 'pending' && enquiryKind(r) === 'general').length,
+  };
 
   return (
     <div>
       <div className={`${segTrack} mb-2`} role="tablist" aria-label="Enquiries">
         {TABS.map(({ tab: value, label }) => (
-          <button key={value} type="button" role="tab" aria-selected={tab === value} className={segOption(tab === value)} onClick={() => setTab(value)}>
+          <button key={value} type="button" role="tab" aria-selected={tab === value} className={segOption(tab === value)} onClick={() => { setTab(value); setExtra(0); }}>
             {label} <span className="font-num tabular-nums opacity-80">{counts[value]}</span>
           </button>
         ))}
       </div>
+      {full && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {tab === 'open' &&
+            (['all', 'appointment', 'general'] as const).map((value) => (
+              <button key={value} type="button" className={filterChip(kind === value)} aria-pressed={kind === value} onClick={() => setKind(value)}>
+                {KIND_FILTER_LABEL[value]} <span className="font-num tabular-nums opacity-80">{kindCounts[value]}</span>
+              </button>
+            ))}
+          <input
+            type="search"
+            aria-label="Search enquiries by name or phone"
+            placeholder="Search name or phone"
+            className={`${inputCls} ml-auto w-full sm:w-64`}
+            value={query}
+            onChange={(event) => { setQuery(event.target.value); setExtra(0); }}
+          />
+        </div>
+      )}
       {ordered.length === 0 ? (
         <p className="text-sm text-[var(--muted)]">{tab === 'open' ? 'No open enquiries' : tab === 'booked' ? 'No booked enquiries' : 'No closed enquiries'}</p>
       ) : (
@@ -145,7 +187,13 @@ export function EnquiriesList({
                   See all {ordered.length} open enquiries
                 </button>
               ) : (
-                <span className="text-xs text-[var(--muted)]">Showing the latest {shown.length} of {ordered.length}</span>
+                full ? (
+                  <button type="button" className={linkChip} onClick={() => setExtra((n) => n + HISTORY_LIMIT)}>
+                    Show {Math.min(HISTORY_LIMIT, ordered.length - shown.length)} more ({ordered.length - shown.length} left)
+                  </button>
+                ) : (
+                  <span className="text-xs text-[var(--muted)]">Showing the latest {shown.length} of {ordered.length}</span>
+                )
               )}
             </li>
           )}

@@ -3377,6 +3377,14 @@ open, with a follow-up due or overdue, or New and over 24 h old) drives the Work
 amber "N need attention" chip, and the Open list order (`workOrder`: needs-attention rows first, then the rest,
 past-day rows last, oldest first within each); the row's age chip still goes by age alone. Every enquiry date
 (today, closed date, duplicate and booked notes) uses the clinic's zone, not the device's.
+Enquiries page (`/enquiries`, `features/enquiries/EnquiriesPage.tsx`; admin, front desk and manager; reached from the
+Workspace card's **See all**): the same `EnquiriesList` in `full` mode, so every open row is listed with kind chips (All
+open / Appointment requests / General enquiries), a search by name or phone digits, Booked and Closed history paged 20 at a
+time (**Show N more**), a "N need attention" chip and **+ Enquiry**. Book opens the booking sheet there; closing from this
+page does not offer the "tell them" message (the Workspace and Schedule do). The Contacted sheet has quick follow-up chips
+(Tomorrow, In 3 days, In a week) beside the date picker. Numbers → Enquiries adds **First contact, median**
+(`firstContactAt` minus `createdAt`) and **Follow-ups overdue** (open rows whose follow-up date is before the clinic's
+today), and the card is shown to managers too.
 
 RLS: `appointments` SELECT is clinic-member-wide; `appointment_requests`
 SELECT is admin/front_desk/manager; `clinic_closed_dates` SELECT is clinic-member-wide

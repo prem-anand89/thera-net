@@ -1638,7 +1638,7 @@ export function WorkspacePage() {
             onMessage={(r) => bookingService.sendText(awaitingMessage({ patientName: r.name, clinicName: clinic.name, kind: enquiryKind(r) }), r.phone)}
             canMessage={(r) => !doNotMessagePhones.has(lastTenDigits(r.phone))}
             bookedNoteFor={(r) => bookedNoteFor(r, workspaceAppointments ?? [])}
-            onSeeAll={() => void navigate({ to: '/schedule', search: { tab: 'bookings', view: 'requests' } })}
+            onSeeAll={() => void navigate({ to: '/enquiries' })}
           />
         </SectionCard>
       )}

@@ -11,9 +11,9 @@ const PERIODS: { days: EnquiryPeriodDays; label: string }[] = [
 ];
 
 /** Numbers → Enquiries: how requests received in the period turned out. Admin and front desk only (the caller gates). */
-export function EnquiriesStatsCard({ clinicId }: { clinicId: UUID }) {
+export function EnquiriesStatsCard({ clinicId, today }: { clinicId: UUID; today?: string }) {
   const [days, setDays] = useState<EnquiryPeriodDays>(90);
-  const stats = useLiveQuery(() => dashboardService.enquiryStats(clinicId, days), [clinicId, days]);
+  const stats = useLiveQuery(() => dashboardService.enquiryStats(clinicId, days, Date.now(), today), [clinicId, days, today]);
 
   return (
     <SectionCard
@@ -50,6 +50,8 @@ export function EnquiriesStatsCard({ clinicId }: { clinicId: UUID }) {
             <StatTile label="Attended" value={stats.attended} />
             <StatTile label="Closed" value={stats.closed} />
             <StatTile label="Open" value={stats.open} detail={`${stats.openOver24h} over 24 h`} />
+            <StatTile label="First contact, median" value={formatWait(stats.medianFirstContactMs)} />
+            <StatTile label="Follow-ups overdue" value={stats.followUpsOverdue} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
