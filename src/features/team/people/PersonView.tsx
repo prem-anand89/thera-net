@@ -267,7 +267,7 @@ export function PersonView({
     setDeciding(r.id);
     setPageError(null);
     try {
-      await leaveService.decide(r.id, approve);
+      await leaveService.decide(r.id, approve, undefined, r.updatedAt);
       window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
       await loadLeave();
     } catch (e) {

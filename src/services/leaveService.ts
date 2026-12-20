@@ -147,9 +147,10 @@ export const leaveService = {
     if (error) throw new Error(error.message);
   },
 
-  async decide(requestId: UUID, approve: boolean, note?: string): Promise<void> {
+  /** `expectedUpdatedAt` is the request's `updatedAt` as the approver loaded it; the server refuses if it changed since. */
+  async decide(requestId: UUID, approve: boolean, note?: string, expectedUpdatedAt?: string | null): Promise<void> {
     const supabase = supabaseOrThrow();
-    const { error } = await supabase.rpc('decide_leave', { p_request: requestId, p_approve: approve, p_note: note?.trim() || null });
+    const { error } = await supabase.rpc('decide_leave', { p_request: requestId, p_approve: approve, p_note: note?.trim() || null, p_expected_updated_at: expectedUpdatedAt ?? null });
     if (error) throw new Error(error.message);
   },
 

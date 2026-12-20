@@ -55,7 +55,7 @@ export function MismatchCards({
                     Add a missing session
                   </button>
                 )}
-                <button type="button" className={pillSmNeutral} onClick={() => setDismissing(m)}>
+                <button type="button" className={pillSmNeutral} disabled={own} title={own ? ASK_AN_ADMIN : undefined} onClick={() => setDismissing(m)}>
                   Dismiss
                 </button>
                 {own && <span className={cellSub}>{ASK_AN_ADMIN}</span>}

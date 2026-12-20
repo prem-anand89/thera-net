@@ -13,6 +13,7 @@ const fixSession = vi.fn();
 const leaveList = vi.fn();
 const mismatches = vi.fn();
 const dismissMismatch = vi.fn();
+const needsCheck = vi.fn();
 const compCandidates = vi.fn();
 const compDecide = vi.fn();
 
@@ -45,6 +46,7 @@ vi.mock('@/services/attendanceService', () => ({
     fixSession: (...a: unknown[]) => fixSession(...a),
     mismatches: (...a: unknown[]) => mismatches(...a),
     dismissMismatch: (...a: unknown[]) => dismissMismatch(...a),
+    needsCheck: (...a: unknown[]) => needsCheck(...a),
   },
 }));
 
@@ -87,6 +89,8 @@ beforeEach(() => {
   compCandidates.mockResolvedValue([]);
   compDecide.mockReset();
   compDecide.mockResolvedValue({ creditId: 'k', status: 'approved', expiresOn: null });
+  needsCheck.mockReset();
+  needsCheck.mockResolvedValue([]);
   dismissMismatch.mockReset();
   dismissMismatch.mockResolvedValue(undefined);
   leaveList.mockReset();
@@ -132,6 +136,21 @@ describe('AttendanceTab', () => {
     await waitFor(() => expect(fixSession).toHaveBeenCalledWith('s-a', '2026-12-19T03:30:00Z', '2026-12-19T11:30:00Z', ''));
     fireEvent.click(within(card).getByRole('button', { name: 'Fix times' }));
     expect(screen.getByText('FIX SHEET fix s-a')).toBeTruthy();
+  });
+
+  it('Needs a check also lists a session older than the 7-day read (the 60-day list), and falls back to the 7-day read when that list cannot be read', async () => {
+    const old = sess({ personId: 'a', name: 'Sama', sessionId: 's-old', startedAt: '2026-11-10T03:30:00Z', endedAt: '2026-11-10T11:30:00Z', needsCheck: true, endKind: 'auto' });
+    needsCheck.mockResolvedValue([old]);
+    const { unmount } = render(<AttendanceTab />);
+    const card = (await screen.findByRole('region', { name: 'Needs a check' })) as HTMLElement;
+    expect(within(card).getAllByRole('button', { name: 'Confirm' })).toHaveLength(1);
+    expect(needsCheck).toHaveBeenCalledWith('c1');
+    unmount();
+    needsCheck.mockRejectedValue(new Error('offline'));
+    day.mockResolvedValue([sess({ personId: 'a', name: 'Sama', sessionId: 's-new', startedAt: '2026-12-19T03:30:00Z', endedAt: '2026-12-19T11:30:00Z', needsCheck: true, endKind: 'auto' })]);
+    render(<AttendanceTab />);
+    const again = (await screen.findAllByRole('region', { name: 'Needs a check' }))[0] as HTMLElement;
+    expect(within(again).getAllByRole('button', { name: 'Confirm' })).toHaveLength(1);
   });
 
   it('Requests waiting: Accept answers yes, Decline asks for a note', async () => {
@@ -296,13 +315,13 @@ describe('AttendanceTab', () => {
       expect(await screen.findByText("Couldn't load checks.")).toBeTruthy();
     });
 
-    it('a manager sees Fix times and Add disabled on their own row, Dismiss still works', async () => {
+    it('a manager sees Fix times, Add and Dismiss disabled on their own row (the server refuses a check about yourself)', async () => {
       perms.mockReturnValue({ isAdmin: false, canManageHr: true });
       mismatches.mockResolvedValue([mm({ kind: 'visit_no_clock', therapistId: 'm', name: 'Manager Mo' }, { visits: 1 })]);
       render(<AttendanceTab />);
       const box = await cards();
       expect((within(box).getByRole('button', { name: 'Add a missing session' }) as HTMLButtonElement).disabled).toBe(true);
-      expect((within(box).getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(false);
+      expect((within(box).getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(true);
       expect(within(box).getByText('Ask an admin')).toBeTruthy();
     });
   });

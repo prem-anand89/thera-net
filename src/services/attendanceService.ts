@@ -86,29 +86,37 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const mismatchKindOf = (v: unknown): MismatchKind | null => (v === 'visit_no_clock' || v === 'appt_outside_clock' || v === 'clocked_no_visit' ? v : null);
 const rows = (data: unknown): Row[] => (Array.isArray(data) ? (data as Row[]) : []);
 
+const toSession = (r: Row): AttendanceSession => ({
+  sessionId: r.session_id as UUID,
+  kind: kindOf(r.kind),
+  personId: (r.person_id as UUID | null) ?? null,
+  name: String(r.name ?? ''),
+  source: String(r.source ?? ''),
+  atDesk: Boolean(r.at_desk),
+  startedAt: String(r.started_at),
+  endedAt: str(r.ended_at),
+  endKind: str(r.end_kind),
+  needsCheck: Boolean(r.needs_check),
+  offDay: Boolean(r.off_day),
+  scheduledStartAt: str(r.scheduled_start_at),
+  scheduledEndAt: str(r.scheduled_end_at),
+  clockedByName: str(r.clocked_by_name),
+  endedByName: str(r.ended_by_name),
+  edited: Boolean(r.edited),
+  pendingRequest: (r.pending_request as UUID | null) ?? null,
+});
+
 export const attendanceService = {
   /** Every session overlapping [from, to) (at most 62 days); a night shift that began yesterday is included. */
   async day(clinicId: UUID, from: string, to: string): Promise<AttendanceSession[]> {
     needOnline('Attendance needs a connection.');
-    return rows(await call('attendance_day', { p_clinic: clinicId, p_from: from, p_to: to })).map((r) => ({
-      sessionId: r.session_id as UUID,
-      kind: kindOf(r.kind),
-      personId: (r.person_id as UUID | null) ?? null,
-      name: String(r.name ?? ''),
-      source: String(r.source ?? ''),
-      atDesk: Boolean(r.at_desk),
-      startedAt: String(r.started_at),
-      endedAt: str(r.ended_at),
-      endKind: str(r.end_kind),
-      needsCheck: Boolean(r.needs_check),
-      offDay: Boolean(r.off_day),
-      scheduledStartAt: str(r.scheduled_start_at),
-      scheduledEndAt: str(r.scheduled_end_at),
-      clockedByName: str(r.clocked_by_name),
-      endedByName: str(r.ended_by_name),
-      edited: Boolean(r.edited),
-      pendingRequest: (r.pending_request as UUID | null) ?? null,
-    }));
+    return rows(await call('attendance_day', { p_clinic: clinicId, p_from: from, p_to: to })).map(toSession);
+  },
+
+  /** Sessions still marked "needs a check" in the last `days` days (default 60, at most 120), however old. */
+  async needsCheck(clinicId: UUID, days = 60): Promise<AttendanceSession[]> {
+    needOnline('Attendance needs a connection.');
+    return rows(await call('attendance_needs_check', { p_clinic: clinicId, p_days: days })).map(toSession);
   },
 
   /** Who is tracked (admin or manager read). */

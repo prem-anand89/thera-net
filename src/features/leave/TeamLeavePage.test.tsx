@@ -5,6 +5,7 @@ import type { LeaveRequest } from '@/domain/leave';
 
 const list = vi.fn();
 const decide = vi.fn();
+const shorten = vi.fn();
 const appointments = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
@@ -20,20 +21,22 @@ vi.mock('./useLeavePeople', () => ({
   ],
 }));
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), shorten: vi.fn() } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), shorten: (...a: unknown[]) => shorten(...a) } }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
 
 import { TeamLeavePage } from './TeamLeavePage';
 
 const base: LeaveRequest = {
   id: 'r1', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2026-12-21', endDate: '2026-12-21',
-  days: 1, dayList: [{ date: '2026-12-21', part: 'full' }], reason: 'Sick', status: 'pending', requestedBy: 'u1', decidedBy: null, decidedAt: null, createdAt: '2026-12-17T00:00:00Z',
+  days: 1, dayList: [{ date: '2026-12-21', part: 'full' }], reason: 'Sick', status: 'pending', requestedBy: 'u1', decidedBy: null, decidedAt: null, createdAt: '2026-12-17T00:00:00Z', updatedAt: '2026-12-17T01:02:03.456789+00:00',
 };
 
 beforeEach(() => {
   list.mockReset();
   decide.mockReset();
   decide.mockResolvedValue(undefined);
+  shorten.mockReset();
+  shorten.mockResolvedValue(undefined);
   appointments.mockReset();
   appointments.mockReturnValue([]);
 });
@@ -89,7 +92,7 @@ describe('TeamLeavePage', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'Decline' }))[0]);
     fireEvent.change(screen.getAllByLabelText(/A note for Asha/)[0], { target: { value: 'Clinic is short that week' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Decline leave' })[0]);
-    await waitFor(() => expect(decide).toHaveBeenCalledWith('r1', false, 'Clinic is short that week'));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('r1', false, 'Clinic is short that week', '2026-12-17T01:02:03.456789+00:00'));
   });
 
   it('warns when someone else is already away on those days', async () => {
@@ -136,5 +139,35 @@ describe('TeamLeavePage', () => {
     expect(menu.className).toContain('fixed');
     expect(screen.getByRole('menuitem', { name: 'Shorten leave' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Cancel leave' })).toBeTruthy();
+  });
+
+  it('approving sends the request as it was loaded, so a stale approval is refused by the server', async () => {
+    list.mockResolvedValue([base]);
+    render(<TeamLeavePage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Approve' }))[0]);
+    await waitFor(() => expect(decide).toHaveBeenCalledWith('r1', true, undefined, '2026-12-17T01:02:03.456789+00:00'));
+  });
+
+  it('leave that has started is ended early with a date (no Cancel), from yesterday at the earliest', async () => {
+    list.mockResolvedValue([{ ...base, status: 'approved', startDate: '2026-12-15', endDate: '2026-12-20', dayList: [{ date: '2026-12-15', part: 'full' }, { date: '2026-12-20', part: 'full' }] }]);
+    render(<TeamLeavePage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
+    expect(screen.queryByRole('menuitem', { name: 'Cancel leave' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Shorten leave' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'End leave early' }));
+    const input = screen.getAllByLabelText(/Last day of leave for Asha/)[0] as HTMLInputElement;
+    expect(input.min).toBe('2026-12-16');
+    expect(input.max).toBe('2026-12-19');
+    fireEvent.change(input, { target: { value: '2026-12-16' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'End leave' })[0]);
+    await waitFor(() => expect(shorten).toHaveBeenCalledWith('r1', '2026-12-16'));
+  });
+
+  it('leave that has not started can still be shortened or cancelled', async () => {
+    list.mockResolvedValue([{ ...base, status: 'approved', startDate: '2026-12-18', endDate: '2026-12-19', dayList: [{ date: '2026-12-18', part: 'full' }, { date: '2026-12-19', part: 'full' }] }]);
+    render(<TeamLeavePage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'More actions' }))[0]);
+    expect(screen.getByRole('menuitem', { name: 'Cancel leave' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'End leave early' })).toBeNull();
   });
 });

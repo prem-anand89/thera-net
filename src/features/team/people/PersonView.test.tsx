@@ -81,7 +81,7 @@ const editorProps = { clinicId: 'c1', clinic, onSaved: vi.fn(), onPhotoUpload: v
 const view = (row: PeopleRow, canAdmin: boolean) =>
   render(<PersonView row={row} canAdmin={canAdmin} isLastAdmin={false} membersLoaded editorProps={editorProps} actions={actions} templates={[]} assignments={[]} />);
 
-const pendingLeave = { id: 'r1', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2099-01-02', endDate: '2099-01-03', days: 2, dayList: [], reason: 'Family', status: 'pending', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '2026-12-01' };
+const pendingLeave = { id: 'r1', clinicId: 'c1', therapistId: 't1', staffId: null, leaveType: 'casual', startDate: '2099-01-02', endDate: '2099-01-03', days: 2, dayList: [], reason: 'Family', status: 'pending', requestedBy: null, decidedBy: null, decidedAt: null, createdAt: '2026-12-01', updatedAt: '2026-12-01T05:06:07.123456+00:00' };
 
 beforeEach(() => {
   perms = { canManageHr: true, canViewTeamPay: true, isAdmin: true, hrOn: true };
@@ -196,7 +196,7 @@ describe('PersonView — Needs attention', () => {
     expect(box).toHaveTextContent('Leave request');
     expect(box).toHaveTextContent('Family');
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(leaveDecide).toHaveBeenCalledWith('r1', true));
+    await waitFor(() => expect(leaveDecide).toHaveBeenCalledWith('r1', true, undefined, '2026-12-01T05:06:07.123456+00:00'));
   });
 
   it('is hidden when nothing is waiting; a missing designation is not an alarm', async () => {

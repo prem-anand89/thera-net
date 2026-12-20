@@ -33,6 +33,7 @@ vi.mock('@/services/attendanceService', () => ({
     tracking: (...a: unknown[]) => tracking(...a),
     requestsOpen: (...a: unknown[]) => requestsOpen(...a),
     mismatches: (...a: unknown[]) => mismatches(...a),
+    needsCheck: async () => [],
   },
 }));
 

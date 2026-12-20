@@ -5,6 +5,7 @@ import { useClinic } from '@/app/clinicContext';
 import { useSession } from '@/app/useSession';
 import { usePermissions } from '@/app/usePermissions';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
+import { addDays } from '@/domain/schedule';
 import { leaveConflictMessage } from '@/domain/bookingMessages';
 import { leaveDaysLabel, leaveRangeLabel, leaveTypeShortLabel, type LeaveRequest } from '@/domain/leave';
 import type { Appointment } from '@/domain/types';
@@ -42,6 +43,9 @@ export function TeamLeavePage() {
   const [openMove, setOpenMove] = useState<string | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
   const [declineNote, setDeclineNote] = useState('');
+  // Leave that has started is ended early with a date (the server refuses cancelling days already taken).
+  const [ending, setEnding] = useState<string | null>(null);
+  const [endDate, setEndDate] = useState('');
   const appointments = useLiveQuery(() => repos.appointments.listByClinic(clinic.id), [clinic.id]);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -78,6 +82,7 @@ export function TeamLeavePage() {
       window.dispatchEvent(new Event(LEAVE_CHANGED_EVENT));
     } catch (e) {
       setError(toFriendlyMessage(e));
+      void load();
     } finally {
       setBusy(null);
     }
@@ -85,7 +90,7 @@ export function TeamLeavePage() {
 
   async function decide(r: LeaveRequest, approve: boolean, note?: string) {
     await run(r.id, async () => {
-      await leaveService.decide(r.id, approve, note);
+      await leaveService.decide(r.id, approve, note, r.updatedAt);
       if (approve && r.therapistId) setOpenMove(r.id);
       setDeclining(null);
       setDeclineNote('');
@@ -103,6 +108,24 @@ export function TeamLeavePage() {
     const lastKept = days[days.length - 2];
     const ok = await askConfirm({ title: `Shorten ${nameOf(r)}'s leave?`, message: `The last leave day becomes ${leaveRangeLabel(lastKept, lastKept)}; the days after it become working days again.`, confirmLabel: 'Shorten' });
     if (ok) await run(r.id, () => leaveService.shorten(r.id, lastKept));
+  }
+
+  const started = (r: LeaveRequest) => r.startDate < today;
+  // The last day kept may be yesterday at the earliest (days already taken stay on the record) and must cut the leave short.
+  const endEarlyBounds = (r: LeaveRequest) => ({ min: addDays(today, -1), max: addDays(r.endDate, -1) });
+  function openEndEarly(r: LeaveRequest) {
+    setEnding(r.id);
+    setDeclining(null);
+    setOpenMove(null);
+    setEndDate(endEarlyBounds(r).max);
+  }
+  async function endEarly(r: LeaveRequest) {
+    const { min, max } = endEarlyBounds(r);
+    if (!endDate || endDate < min || endDate > max) return setError(`Choose a last day from ${leaveRangeLabel(min, min)} to ${leaveRangeLabel(max, max)}.`);
+    await run(r.id, async () => {
+      await leaveService.shorten(r.id, endDate);
+      setEnding(null);
+    });
   }
 
   if (!canManageHr) return <p className="text-sm text-[var(--muted)]">Team leave is for admins and managers when HR is turned on.</p>;
@@ -186,8 +209,14 @@ export function TeamLeavePage() {
         <RowMenu
           disabled={busy === r.id}
           items={[
-            ...(r.dayList.length > 1 ? [{ label: 'Shorten leave', onSelect: () => void shorten(r) }] : []),
-            { label: 'Cancel leave', danger: true, onSelect: () => void cancel(r) },
+            ...(started(r)
+              ? endEarlyBounds(r).min <= endEarlyBounds(r).max
+                ? [{ label: 'End leave early', danger: true, onSelect: () => openEndEarly(r) }]
+                : []
+              : [
+                  ...(r.dayList.length > 1 ? [{ label: 'Shorten leave', onSelect: () => void shorten(r) }] : []),
+                  { label: 'Cancel leave', danger: true, onSelect: () => void cancel(r) },
+                ]),
           ]}
         />
       </>
@@ -215,6 +244,26 @@ export function TeamLeavePage() {
               Decline leave
             </button>
             <button type="button" className={pillSmNeutral} onClick={() => setDeclining(null)}>
+              Back
+            </button>
+          </div>
+        </div>
+      );
+    }
+    if (ending === r.id && r.status === 'approved') {
+      const { min, max } = endEarlyBounds(r);
+      return (
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--paper)] p-3">
+          <label className="text-xs font-medium text-[var(--ink)]" htmlFor={`end-${r.id}`}>
+            Last day of leave for {nameOf(r)}
+          </label>
+          <input id={`end-${r.id}`} type="date" min={min} max={max} value={endDate} onChange={(e) => setEndDate(e.target.value)} className="mt-1 block rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm" />
+          <p className="mt-1 text-xs text-[var(--muted)]">Days after it become working days again. Days already taken stay on the record.</p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={pillSmDanger} disabled={busy === r.id} onClick={() => void endEarly(r)}>
+              End leave
+            </button>
+            <button type="button" className={pillSmNeutral} onClick={() => setEnding(null)}>
               Back
             </button>
           </div>

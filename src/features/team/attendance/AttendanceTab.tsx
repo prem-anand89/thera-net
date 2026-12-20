@@ -73,6 +73,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const zone = clinicTimezone(clinic);
   const people = useLeavePeople(clinic, canManageHr);
   const [sessions, setSessions] = useState<AttendanceSession[] | null>(null);
+  // Every session still needing a check in the last 60 days (the 8-day read above would drop an older one); null = not read.
+  const [oldChecks, setOldChecks] = useState<AttendanceSession[] | null>(null);
   const [tracking, setTracking] = useState<TrackingEntry[]>([]);
   const [requests, setRequests] = useState<FixRequest[]>([]);
   const [leave, setLeave] = useState<LeaveRequest[]>([]);
@@ -127,14 +129,16 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
         if (alive.current && compSeq === compOffSeq.current) setCompOffFailed(true);
       });
     try {
-      const [s, t, q, l] = await Promise.all([
+      const [s, t, q, l, nc] = await Promise.all([
         attendanceService.day(clinic.id, from, to),
         attendanceService.tracking(clinic.id),
         attendanceService.requestsOpen(clinic.id),
         leaveService.list(clinic.id).catch(() => [] as LeaveRequest[]),
+        attendanceService.needsCheck(clinic.id).catch(() => null),
       ]);
       if (!alive.current) return;
       setSessions(s);
+      setOldChecks(nc);
       setTracking(t);
       setRequests(q);
       setLeave(l);
@@ -187,7 +191,10 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
   const shown = filter ? main.filter((r) => matchesFilter(r, filter)) : main;
   const nobodyScheduled = main.every((r) => r.status === 'off');
   const nobodyClockedIn = !nobodyScheduled && main.every((r) => r.session === null);
-  const checks = sessions.filter((s) => s.needsCheck).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  // The 60-day list when it could be read, joined with this week's (a session just changed shows at once); else this week's only.
+  const checkMap = new Map<string, AttendanceSession>();
+  for (const s of [...(oldChecks ?? []), ...sessions.filter((x) => x.needsCheck)]) checkMap.set(s.sessionId, s);
+  const checks = [...checkMap.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 
   async function run(id: string, action: () => Promise<void>) {
     setBusyId(id);

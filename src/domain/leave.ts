@@ -152,6 +152,8 @@ export interface LeaveRequest {
   /** Asked for at the clinic's shared desk login on this person's behalf (they have no login of their own). */
   askedAtDesk?: boolean;
   createdAt: string;
+  /** When the request last changed; sent back with an approval so a stale decision is refused. */
+  updatedAt?: string;
 }
 
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {
