@@ -479,7 +479,7 @@ export function PersonView({
           title="This week"
           note={schedule ? `Usual hours: ${schedule.summary}` : undefined}
           action={
-            <button type="button" className={pillSmNeutral} onClick={() => setHoursOpen(true)}>
+            <button type="button" className={`${pillSmNeutral} shrink-0`} onClick={() => setHoursOpen(true)}>
               Edit hours
             </button>
           }
@@ -489,17 +489,17 @@ export function PersonView({
           ) : week.length === 0 ? (
             <p className="text-xs text-[var(--muted)]">Loading…</p>
           ) : (
-            <ul className="flex flex-wrap gap-2">
+            <ul className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               {week.map((d, i) => {
                 // A day that matches the usual hours is just its date; only a day that differs says why.
                 const detail = d.leave ?? (d.hours === usualHours ? null : d.hours);
                 return (
                   <li
                     key={d.date}
-                    className={`flex min-h-10 items-center gap-2 rounded-xl px-3 py-1.5 text-sm ${i === 0 ? 'bg-[var(--teal-light)] outline outline-2 outline-[var(--teal)]' : d.leave ? 'bg-[var(--amber-light)]' : d.hours === 'Closed' ? 'bg-[var(--paper)]' : 'border border-[var(--border)] bg-[var(--paper)]/40'}`}
+                    className={`flex min-h-10 items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-xs sm:justify-start sm:gap-2 sm:px-3 sm:text-sm ${i === 0 ? 'bg-[var(--teal-light)] outline outline-2 outline-[var(--teal)]' : d.leave ? 'bg-[var(--amber-light)]' : d.hours === 'Closed' ? 'bg-[var(--paper)]' : 'border border-[var(--border)] bg-[var(--paper)]/40'}`}
                   >
-                    <span className="font-semibold text-[var(--ink)]">{d.label}</span>
-                    {detail && <span className={`font-medium ${d.leave ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{detail}</span>}
+                    <span className="truncate font-semibold text-[var(--ink)]">{d.label}</span>
+                    {detail && <span className={`shrink-0 font-medium ${d.leave ? 'text-[var(--amber-strong)]' : 'text-[var(--muted)]'}`}>{detail}</span>}
                   </li>
                 );
               })}
@@ -509,7 +509,7 @@ export function PersonView({
       )}
 
       <div className="grid gap-4 desktop:grid-cols-2 desktop:items-start">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           {row.section === 'shared' && person && env && showAccess ? (
             <div className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
               <ProfileCard flat person={person} env={env} canEdit={canAdmin} today={today} />
@@ -541,7 +541,7 @@ export function PersonView({
           {row.section !== 'shared' && showAccess && person && env && <AccessCard person={person} env={env} extras={extras} isLastAdmin={isLastAdmin} footer={accountFooter} />}
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           {row.section === 'shared' && (
             <Card
               title={showClockedIn ? 'Clocked in now' : 'Used by'}

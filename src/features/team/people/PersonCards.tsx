@@ -45,12 +45,14 @@ export function Card({ title, note, action, children, flat }: { title: string; n
       aria-label={title}
       className={flat ? 'p-4 sm:p-5' : 'rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:p-5'}
     >
-      <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-base font-semibold text-[var(--ink)]">
-          {title}
-          {note && <span className="ml-2 font-sans text-xs font-normal text-[var(--muted)]">{note}</span>}
-        </h2>
-        {action}
+      <div className="mb-3 flex min-h-8 items-start justify-between gap-2 sm:items-center">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <h2 className="font-display text-base font-semibold text-[var(--ink)]">{title}</h2>
+            {note && <span className="font-sans text-xs font-normal text-[var(--muted)]">{note}</span>}
+          </div>
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
       {children}
     </section>
@@ -59,9 +61,9 @@ export function Card({ title, note, action, children, flat }: { title: string; n
 
 export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-9 items-center justify-between gap-4 py-1 text-sm">
+    <div className="flex min-h-9 items-start justify-between gap-3 py-1.5 text-sm sm:items-center sm:gap-4 sm:py-1">
       <dt className="shrink-0 text-[var(--muted)]">{label}</dt>
-      <dd className="min-w-0 truncate text-right font-medium text-[var(--ink)]">{children}</dd>
+      <dd className="min-w-0 break-words text-right font-medium text-[var(--ink)]">{children}</dd>
     </div>
   );
 }
@@ -481,7 +483,9 @@ export function SignatureBlock({ therapist, canRemove, onChanged }: { therapist:
           )}
         </div>
       ) : (
-        <span className="font-normal text-[var(--muted)]">Not uploaded · they add it under My account</span>
+        <span className="block text-right text-xs font-normal text-[var(--muted)] sm:text-sm">
+          Not uploaded · they add it under My account
+        </span>
       )}
       <ErrorNote message={error} />
     </div>
