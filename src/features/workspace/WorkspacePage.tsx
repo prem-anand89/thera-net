@@ -1251,7 +1251,7 @@ export function WorkspacePage() {
                 <span className="font-medium text-[var(--ink)]">Whole clinic</span> ·{' '}
               </span>
               {monthCaption}: {monthReport ? formatAmount(monthReport.total.netPostTaxPaise) : '—'} net revenue ·{' '}
-              {monthReport ? monthReport.total.visitCount : '—'} visits
+              {monthReport ? `${monthReport.total.visitCount} ${monthReport.total.visitCount === 1 ? 'visit' : 'visits'}` : '— visits'}
             </span>
             <span className="hidden shrink-0 font-medium text-[var(--teal)] sm:inline">Numbers ›</span>
           </Link>

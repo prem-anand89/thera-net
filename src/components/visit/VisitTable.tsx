@@ -178,7 +178,10 @@ export function VisitTable({
               {VISIT_OPTIONAL_COLUMN_ORDER.map(
                 (key) =>
                   columnPrefs[key] && (
-                    <th key={key} className={th}>
+                    <th
+                      key={key}
+                      className={`${th} ${key === 'condition' || key === 'treatments' ? 'hidden desktop:table-cell' : ''}`}
+                    >
                       {VISIT_COLUMN_LABELS[key]}
                     </th>
                   )
@@ -334,7 +337,7 @@ export function VisitTable({
                       );
                     case 'condition':
                       return (
-                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG}`}>
+                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} hidden desktop:table-cell`}>
                           <div className="line-clamp-2 max-w-[11rem]" title={row.condition ?? undefined}>
                             {row.condition ?? '—'}
                           </div>
@@ -342,7 +345,7 @@ export function VisitTable({
                       );
                     case 'treatments':
                       return (
-                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG}`}>
+                        <td key={key} className={`${td} ${VISIT_ROW_CELL_BG} hidden desktop:table-cell`}>
                           <div
                             className="line-clamp-2 max-w-[200px]"
                             title={treatmentsDisplayText(row.treatmentNames, row.treatmentNotes) || undefined}

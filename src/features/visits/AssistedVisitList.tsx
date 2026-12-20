@@ -195,7 +195,10 @@ export function AssistedVisitTableRow({
           );
         }
         return (
-          <td key={key} className={`${td} text-xs text-[var(--muted)]`}>
+          <td
+            key={key}
+            className={`${td} text-xs text-[var(--muted)] ${key === 'condition' || key === 'treatments' ? 'hidden desktop:table-cell' : ''}`}
+          >
             —
           </td>
         );

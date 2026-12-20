@@ -606,7 +606,9 @@ export function DesktopNav({
             >
               <item.Icon className="shrink-0" />
               <span className="hidden desktop:inline">{item.label}</span>
-              <Pill tone="slate" className="hidden wide:inline-flex">Coming soon</Pill>
+              <span className="hidden wide:inline-flex">
+                <Pill tone="slate">Coming soon</Pill>
+              </span>
             </span>
           );
         }
