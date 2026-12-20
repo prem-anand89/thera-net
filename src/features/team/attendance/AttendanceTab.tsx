@@ -321,7 +321,8 @@ export function AttendanceTab({ onOpenStaff }: { onOpenStaff?: () => void }) {
       )}
 
       <MismatchCards
-        items={sortMismatches(mismatches)}
+        // A card for someone made inactive could not be fixed (Add refuses them), so only people still on the roster show.
+        items={sortMismatches(people ? mismatches.filter((m) => byKey.has(`t:${m.therapistId}`)) : mismatches)}
         zone={zone}
         isOwn={(m) => isOwn(`t:${m.therapistId}`)}
         nameOf={(m) => (

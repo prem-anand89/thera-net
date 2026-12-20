@@ -92,6 +92,14 @@ describe('Month register', () => {
     expect(screen.getByText('8h')).toBeTruthy();
   });
 
+  it('keeps someone no longer on the roster who clocked in this month, with their P days', async () => {
+    day.mockResolvedValue([sess({}), sess({ sessionId: 's9', personId: 'gone', name: 'Dheeraj', startedAt: '2026-12-10T03:30:00Z', endedAt: '2026-12-10T11:30:00Z' })]);
+    await openMonth();
+    const cell = await screen.findByRole('button', { name: /Dheeraj, 10 Dec, P/ });
+    expect(cell.textContent).toBe('P');
+    expect(screen.getByLabelText(/Dheeraj, 11 Dec, WO/)).toBeTruthy();
+  });
+
   it('asks the server for the clinic-zone month', async () => {
     await openMonth();
     await screen.findByRole('button', { name: /Sama, 15 Dec, P/ });

@@ -227,6 +227,14 @@ describe('AttendanceTab', () => {
       expect(within(box).getAllByRole('button', { name: 'Dismiss' })).toHaveLength(3);
     });
 
+    it('leaves out a card for someone no longer on the roster (Add would be refused)', async () => {
+      mismatches.mockResolvedValue([mm({ kind: 'visit_no_clock', therapistId: 'gone', name: 'Dheeraj' }, { visits: 2 }), mm({ kind: 'visit_no_clock' }, { visits: 3 })]);
+      render(<AttendanceTab />);
+      const box = await cards();
+      expect(within(box).getByText("Visits and clock-ins don't match (1)")).toBeTruthy();
+      expect(within(box).queryByText('Dheeraj')).toBeNull();
+    });
+
     it('Fix times opens on that session; Add a missing session opens the add variant for that day', async () => {
       mismatches.mockResolvedValue(three);
       day.mockResolvedValue([sess({ personId: 'a', name: 'Sama', sessionId: 's-a', startedAt: '2026-12-18T03:30:00Z', endedAt: '2026-12-18T11:00:00Z' })]);

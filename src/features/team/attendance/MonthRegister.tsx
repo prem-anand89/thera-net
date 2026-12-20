@@ -8,7 +8,7 @@ import type { LeavePerson } from '@/features/leave/useLeavePeople';
 import { formatHours, monthBounds, monthLabel, shiftMonth } from '@/features/me/myAttendanceTime';
 import { leaveService } from '@/services/leaveService';
 import { attendanceService, type AttendanceSession, type TrackingEntry } from '@/services/attendanceService';
-import { clockLabel, dayLabel } from './attendanceTime';
+import { clockLabel, dayLabel, wallDate } from './attendanceTime';
 import { downloadCsv, registerCsv, registerFilename, sessionsCsv, sessionsFilename } from './csv';
 import { FixTimesSheet, type FixTarget } from './FixTimesSheet';
 import { buildRegister, sessionKey, type CellCode, type RegisterCell, type RegisterPerson } from './monthRegister';
@@ -116,9 +116,22 @@ export function MonthRegister({
       const personId = (p.therapistId ?? p.staffId) as string;
       return { key: p.key, name: p.label, kind, personId, tracked: trackedBy.get(`${kind}:${personId}`) ?? true, workingOn: p.workingOn, closedOn: p.closedOn };
     });
+    // Someone no longer on the roster (made inactive) who clocked in this month keeps their row, with no schedule, so their
+    // days stay P and the totals do not lose them. Their name is the one kept on the session.
+    const onRoster = new Set(regPeople.map((p) => p.key));
+    const rosterTracked = regPeople.filter((p) => p.tracked);
+    for (const s of sessions) {
+      if (!s.kind || !s.personId) continue;
+      const key = `${s.kind === 'therapist' ? 't' : 's'}:${s.personId}`;
+      if (onRoster.has(key) || trackedBy.get(`${s.kind}:${s.personId}`) === false) continue;
+      onRoster.add(key);
+      // Their schedule is gone, so a day they clocked in counts as a scheduled one (plain P, never "worked on a day off").
+      const mine = new Set(sessions.filter((x) => x.kind === s.kind && x.personId === s.personId).map((x) => wallDate(x.startedAt, zone)));
+      regPeople.push({ key, name: s.name, kind: s.kind, personId: s.personId, tracked: true, workingOn: (date) => (mine.has(date) ? [{ start: 0, end: 1 }] : []), closedOn: () => false });
+    }
     const [y, m] = ym.split('-').map(Number);
     // A day is closed for the whole clinic when it is closed for everyone tracked.
-    const tracked = regPeople.filter((p) => p.tracked);
+    const tracked = rosterTracked;
     const closedDates = new Set<string>();
     if (tracked.length > 0) {
       for (let d = 1; d <= new Date(Date.UTC(y, m, 0)).getUTCDate(); d += 1) {
