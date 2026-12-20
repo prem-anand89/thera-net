@@ -3380,7 +3380,7 @@ past-day rows last, oldest first within each); the row's age chip still goes by 
 Enquiries page (`/enquiries`, `features/enquiries/EnquiriesPage.tsx`; admin, front desk and manager; reached from the
 Workspace card's **See all**): the same `EnquiriesList` in `full` mode, so every open row is listed with kind chips (All
 open / Appointment requests / General enquiries), a search by name or phone digits, Booked and Closed history paged 20 at a
-time (**Show N more**), a "N need attention" chip and **+ Enquiry**. Book opens the booking sheet there; closing from this
+time (**Show N more**), a "N need attention" chip and **+ Enquiry**. From 768 px the rows are a 5-column table (Who / Enquiry / Received / Last contact or Outcome / Actions) under a header row; narrower screens keep the stacked card rows. Book opens the booking sheet there; closing from this
 page does not offer the "tell them" message (the Workspace and Schedule do). The Contacted sheet has quick follow-up chips
 (Tomorrow, In 3 days, In a week) beside the date picker. Numbers → Enquiries adds **First contact, median**
 (`firstContactAt` minus `createdAt`) and **Follow-ups overdue** (open rows whose follow-up date is before the clinic's

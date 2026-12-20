@@ -160,6 +160,19 @@ export function EnquiriesList({
       {ordered.length === 0 ? (
         <p className="text-sm text-[var(--muted)]">{tab === 'open' ? 'No open enquiries' : tab === 'booked' ? 'No booked enquiries' : 'No closed enquiries'}</p>
       ) : (
+        <>
+        {full && (
+          <div
+            aria-hidden="true"
+            className="-mx-5 hidden gap-x-4 border-t border-[var(--border)] bg-[var(--paper)] px-5 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)] md:grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6.5rem_minmax(0,1.4fr)_auto]"
+          >
+            <span>Who</span>
+            <span>Enquiry</span>
+            <span>Received</span>
+            <span>{tab === 'closed' ? 'Outcome' : 'Last contact'}</span>
+            <span className="text-right">Actions</span>
+          </div>
+        )}
         <ul className="-mx-5 divide-y divide-[var(--border)] border-y border-[var(--border)]" aria-label={`${TABS.find((t) => t.tab === tab)!.label} enquiries`}>
           {shown.map((request) => (
             <EnquiryRow
@@ -178,6 +191,7 @@ export function EnquiriesList({
               onContacted={onContacted}
               onClose={onClose}
               onReopen={onReopen}
+              grid={full}
             />
           ))}
           {ordered.length > shown.length && (
@@ -198,6 +212,7 @@ export function EnquiriesList({
             </li>
           )}
         </ul>
+        </>
       )}
     </div>
   );
@@ -218,7 +233,9 @@ function EnquiryRow({
   onContacted,
   onClose,
   onReopen,
+  grid = false,
 }: {
+  grid?: boolean;
   request: AppointmentRequest;
   tab: EnquiryTab;
   today: string;
@@ -264,6 +281,109 @@ function EnquiryRow({
       Contacted
     </button>
   );
+  const actionPills = (
+    <>
+      {open && (
+        <span className="flex shrink-0 flex-wrap items-center gap-2">
+          {general ? [contacted, book] : [book, contacted]}
+          {canMessage && (
+            <button type="button" className={pillSmAccent} aria-label={`WhatsApp ${request.name}`} onClick={() => onMessage(request)}>
+              WhatsApp
+            </button>
+          )}
+          <button type="button" className={pillSmNeutral} aria-label={`Close ${request.name}`} onClick={() => onClose(request)}>
+            Close
+          </button>
+        </span>
+      )}
+      {tab === 'closed' && !request.appointmentId && (
+        <span className="flex shrink-0 items-center gap-2">
+          <button type="button" className={pillSmNeutral} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
+            Reopen
+          </button>
+        </span>
+      )}
+    </>
+  );
+  if (grid) {
+    const stageChip = (
+      <span
+        data-stage={stage}
+        className={
+          stage === 'new'
+            ? 'rounded-full bg-[var(--teal-light)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--teal-strong)]'
+            : 'rounded-full bg-[var(--paper)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]'
+        }
+      >
+        {stage === 'new' ? 'New' : 'Contacted'}
+      </span>
+    );
+    const kindChip = (
+      <span className="rounded-full bg-[var(--paper)] px-1.5 text-[10px] font-semibold leading-4 text-[var(--muted)] ring-1 ring-[var(--border)]">
+        {KIND_LABEL[enquiryKind(request)]}
+      </span>
+    );
+    return (
+      <li
+        className={`grid gap-x-4 gap-y-1.5 px-5 py-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.6fr)_6.5rem_minmax(0,1.4fr)_auto] md:items-start ${open ? AGE_STRIPE[age] : ''}`.trim()}
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="font-display text-sm font-medium text-[var(--ink)]">{request.name}</div>
+          <a href={`tel:${request.phone}`} className={linkChip}>
+            {request.phone}
+          </a>
+          <div className="flex flex-wrap items-center gap-1">
+            {source && <span className="text-xs text-[var(--muted)]">Source: {source}</span>}
+            <OnlineTag request={request} />
+          </div>
+        </div>
+        <div className="min-w-0 space-y-0.5 text-xs text-[var(--muted)]">
+          <div>{kindChip}</div>
+          <div>
+            {general ? (
+              topic ?? 'General enquiry'
+            ) : (
+              <>
+                <span className={open && past ? 'font-medium text-[var(--amber-strong)]' : undefined}>{awaitingWants(request, today)}</span>
+                {therapist ? `, with ${therapist}` : ''}
+              </>
+            )}
+          </div>
+          {request.notes && <div className="text-[var(--ink)]">{request.notes}</div>}
+          {open && bookedNote && <div className="font-medium text-[var(--teal-strong)]">{bookedNote}</div>}
+        </div>
+        <div>
+          <span data-age={open ? age : 'normal'} className={open ? AGE_CHIP[age] : AGE_CHIP.normal}>
+            {ageLabel(request.createdAt, now)}
+          </span>
+        </div>
+        <div className="min-w-0 space-y-0.5 text-xs text-[var(--muted)]">
+          {open && <div>{stageChip}</div>}
+          {open && last && (
+            <div>
+              {last}
+              {request.lastContactNote && <span className="text-[var(--ink)]"> · {request.lastContactNote}</span>}
+            </div>
+          )}
+          {open && followUp && (
+            <div className={followUp === 'upcoming' ? undefined : 'font-medium text-[var(--amber-strong)]'}>
+              {followUp === 'overdue' ? 'Follow-up overdue' : followUp === 'today' ? 'Follow up today' : 'Follow up'} ({shortDay(request.followUpOn!)})
+            </div>
+          )}
+          {tab === 'closed' && (
+            <div>
+              <span className={request.closedReason === 'lapsed' ? 'font-medium text-[var(--amber-strong)]' : 'font-medium text-[var(--ink)]'}>
+                {closeReasonLabel(request.closedReason)}
+              </span>
+              {request.closedNote && <span className="text-[var(--ink)]"> · {request.closedNote}</span>}
+              {request.closedAt && ` · ${shortDay(closedDay(request.closedAt, zone))}`}
+            </div>
+          )}
+        </div>
+        <div className="md:justify-self-end">{actionPills}</div>
+      </li>
+    );
+  }
   return (
     <li className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2.5 ${open ? AGE_STRIPE[age] : ''}`.trim()}>
       <span className="min-w-0 flex-1 basis-48">
@@ -328,26 +448,7 @@ function EnquiryRow({
         )}
         {open && bookedNote && <span className="block text-xs font-medium text-[var(--teal-strong)]">{bookedNote}</span>}
       </span>
-      {open && (
-        <span className="flex shrink-0 items-center gap-2">
-          {general ? [contacted, book] : [book, contacted]}
-          {canMessage && (
-            <button type="button" className={pillSmAccent} aria-label={`WhatsApp ${request.name}`} onClick={() => onMessage(request)}>
-              WhatsApp
-            </button>
-          )}
-          <button type="button" className={pillSmNeutral} aria-label={`Close ${request.name}`} onClick={() => onClose(request)}>
-            Close
-          </button>
-        </span>
-      )}
-      {tab === 'closed' && !request.appointmentId && (
-        <span className="flex shrink-0 items-center gap-2">
-          <button type="button" className={pillSmNeutral} aria-label={`Reopen ${request.name}`} onClick={() => onReopen(request)}>
-            Reopen
-          </button>
-        </span>
-      )}
+      {actionPills}
     </li>
   );
 }
