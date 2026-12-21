@@ -3390,7 +3390,7 @@ Hardening (2026-12-31, `20261231100000_enquiries_hardening.sql`): `appointment_r
 fields with a friendly message, a 4th open online enquiry from the same phone at one clinic, and more than 40 online
 enquiries per clinic per hour (on top of the per-IP limit). Trigger `appointments_reopen_enquiry`
 (`enquiry_reopen_on_cancel`, never raises): when an appointment linked to a booked enquiry is cancelled, the enquiry goes
-back to Open with follow-up due today (clinic date) and `appointment_id` cleared. **Retention:** `enquiry_retention()`
+back to Open with follow-up due today (clinic date) and `appointment_id` cleared. **SQL checks** (rolled back, 36): `supabase/tests/enquiry_checks.sql` (add, contact log, close, reopen, auto-lapse, who may use them). **Retention:** `enquiry_retention()`
 (pg_cron `enquiry-retention`, daily 03:20, not callable by app roles) deletes enquiries closed without a booking more than
 one year ago (the tombstone trigger carries the delete to devices); booked enquiries are kept. Phone matching in the
 enquiry screens (duplicate and booked notes, the page search, do-not-message) goes through `phoneKey(value, countryCode)`
