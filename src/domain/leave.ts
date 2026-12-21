@@ -200,3 +200,46 @@ export function leaveLookup(rows: readonly LeaveDayRow[] | null | undefined): Le
   }
   return (therapistId, date) => (therapistId ? byKey.get(`${therapistId}|${date}`) ?? [] : []);
 }
+
+/** One person's yearly allowance for one tracked leave type (casual, sick or earned), for a calendar year. */
+export interface LeaveBalance {
+  therapistId: string | null;
+  staffId: string | null;
+  leaveType: LeaveType;
+  entitled: number;
+  /** Approved days taken this year. */
+  used: number;
+  /** Days asked for and still waiting. */
+  pending: number;
+}
+
+/** Days still free: the allowance less approved and waiting days, never below 0. */
+export function leaveLeft(b: Pick<LeaveBalance, 'entitled' | 'used' | 'pending'>): number {
+  return Math.max(0, b.entitled - b.used - b.pending);
+}
+
+/** "8 of 12 days left this year" (half days show as 7.5). */
+export function leaveBalanceText(b: Pick<LeaveBalance, 'entitled' | 'used' | 'pending'>): string {
+  const left = leaveLeft(b);
+  return `${left} of ${b.entitled} day${b.entitled === 1 ? '' : 's'} left this year`;
+}
+
+/** The balance for a person and type, or null when that type is not tracked for them. */
+export function findLeaveBalance(
+  balances: readonly LeaveBalance[],
+  who: { therapistId?: string | null; staffId?: string | null },
+  type: LeaveType
+): LeaveBalance | null {
+  return (
+    balances.find(
+      (b) => b.leaveType === type && (who.therapistId ? b.therapistId === who.therapistId : who.staffId ? b.staffId === who.staffId : false)
+    ) ?? null
+  );
+}
+
+/** Leave limits per year (0 = not tracked). Casual, sick and earned only. */
+export interface LeaveLimits {
+  casual: number;
+  sick: number;
+  earned: number;
+}

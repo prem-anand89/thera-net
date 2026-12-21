@@ -17,6 +17,7 @@ export function LeaveForm({
   onReason,
   days,
   compOff,
+  balance,
 }: {
   india: boolean;
   type: LeaveType;
@@ -36,6 +37,8 @@ export function LeaveForm({
    * type already chosen (editing a request).
    */
   compOff?: { available: number | null };
+  /** What is left of the chosen type this year, when it is tracked (casual, sick, earned). */
+  balance?: string | null;
 }) {
   const types = LEAVE_TYPES.filter((t) => t !== 'comp_off' || compOff === undefined || compOff.available === null || compOff.available > 0 || type === 'comp_off');
   const single = start === end;
@@ -54,6 +57,11 @@ export function LeaveForm({
       {type === 'comp_off' && compOff?.available != null && (
         <p role="note" className="-mt-1 text-sm text-[var(--muted)]">
           Available: {compOffDays(compOff.available)}
+        </p>
+      )}
+      {balance && (
+        <p role="note" className="-mt-1 text-sm text-[var(--muted)]">
+          {balance}
         </p>
       )}
       <div className="grid grid-cols-2 gap-3">

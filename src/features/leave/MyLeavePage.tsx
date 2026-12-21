@@ -3,7 +3,7 @@ import { useClinic } from '@/app/clinicContext';
 import { useSession } from '@/app/useSession';
 import { usePermissions } from '@/app/usePermissions';
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
-import { leaveDaysLabel, leaveRangeLabel, leaveTypeLabel, type LeaveRequest } from '@/domain/leave';
+import { findLeaveBalance, leaveBalanceText, leaveDaysLabel, leaveRangeLabel, leaveTypeLabel, type LeaveBalance, type LeaveRequest, type LeaveType } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm } from '@/lib/notify';
 import { leaveService } from '@/services/leaveService';
@@ -28,11 +28,13 @@ export function MyLeavePage() {
   const [rows, setRows] = useState<LeaveRequest[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<{ editing: LeaveRequest | null } | null>(null);
+  const [balances, setBalances] = useState<LeaveBalance[]>([]);
 
   const load = useCallback(async () => {
     try {
       setRows(await leaveService.list(clinic.id));
       setError(null);
+      leaveService.balances(clinic.id).then(setBalances).catch(() => setBalances([]));
     } catch (e) {
       setRows([]);
       setError(toFriendlyMessage(e));
@@ -75,6 +77,18 @@ export function MyLeavePage() {
         }
       >
         {error && <ErrorNote message={error} />}
+        {me[0] && (
+          <ul className="mb-3 flex flex-wrap gap-2" aria-label="Leave left this year">
+            {(['casual', 'sick', 'earned'] as LeaveType[]).map((t) => {
+              const b = findLeaveBalance(balances, me[0], t);
+              return b ? (
+                <li key={t} className="rounded-xl border border-[var(--border)] bg-[var(--paper)]/40 px-3 py-1.5 text-xs text-[var(--ink)]">
+                  <span className="font-semibold">{leaveTypeLabel(t, india)}</span> · {leaveBalanceText(b)}
+                </li>
+              ) : null;
+            })}
+          </ul>
+        )}
         {rows === undefined ? (
           <p className="text-sm text-[var(--muted)]">Loading…</p>
         ) : mine.length === 0 ? (

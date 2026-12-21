@@ -11,7 +11,7 @@ vi.mock('@/app/useSession', () => ({ useSession: () => ({ session: { user: { id:
 vi.mock('@/app/usePermissions', () => ({ usePermissions: () => ({ hrOn: true }) }));
 vi.mock('@/domain/clinicRegion', () => ({ clinicCountryCode: () => '+91', clinicToday: () => '2026-12-18' }));
 vi.mock('./useLeavePeople', () => ({ useLeavePeople: (...a: unknown[]) => usePeople(...a) }));
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: vi.fn().mockResolvedValue([]), withdraw: vi.fn() } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: vi.fn().mockResolvedValue([]), withdraw: vi.fn(), balances: vi.fn().mockResolvedValue([]) } }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
 
 import { MyLeavePage } from './MyLeavePage';

@@ -21,7 +21,7 @@ vi.mock('./useLeavePeople', () => ({
   ],
 }));
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
-vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), shorten: (...a: unknown[]) => shorten(...a) } }));
+vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a) } }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
 
 import { TeamLeavePage } from './TeamLeavePage';

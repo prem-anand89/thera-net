@@ -1,7 +1,7 @@
 import { getSupabase } from '@/lib/supabase';
 import { DeskError } from './deskService';
 import { rowToDomain } from '@/repositories/rowMapping';
-import type { LeaveDay, LeaveRequest, LeaveType } from '@/domain/leave';
+import type { LeaveBalance, LeaveDay, LeaveLimits, LeaveRequest, LeaveType } from '@/domain/leave';
 import type { UUID } from '@/domain/types';
 
 /**
@@ -31,6 +31,37 @@ function mapRow(row: Record<string, unknown>): LeaveRequest {
 }
 
 export const leaveService = {
+  /** Yearly balances for this calendar year: everyone for an admin or manager, only your own for anyone else. */
+  async balances(clinicId: UUID): Promise<LeaveBalance[]> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('leave_balances', { p_clinic: clinicId });
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+      therapistId: (r.therapist_id as string | null) ?? null,
+      staffId: (r.staff_id as string | null) ?? null,
+      leaveType: r.leave_type as LeaveType,
+      entitled: Number(r.entitled),
+      used: Number(r.used),
+      pending: Number(r.pending),
+    }));
+  },
+
+  /** The clinic's yearly days for casual, sick and earned leave (0 = not tracked). */
+  async limits(clinicId: UUID): Promise<LeaveLimits> {
+    const supabase = supabaseOrThrow();
+    const { data, error } = await supabase.rpc('leave_limits_get', { p_clinic: clinicId });
+    if (error) throw new Error(error.message);
+    const row = ((data ?? []) as Record<string, unknown>[])[0] ?? { casual: 12, sick: 6, earned: 0 };
+    return { casual: Number(row.casual), sick: Number(row.sick), earned: Number(row.earned) };
+  },
+
+  /** Admin only. */
+  async setLimits(clinicId: UUID, limits: LeaveLimits): Promise<void> {
+    const supabase = supabaseOrThrow();
+    const { error } = await supabase.rpc('set_leave_limits', { p_clinic: clinicId, p_casual: limits.casual, p_sick: limits.sick, p_earned: limits.earned });
+    if (error) throw new Error(error.message);
+  },
+
   /** Requests the caller may read: their own, or every one for an admin / manager (row-level security decides). */
   async list(clinicId: UUID): Promise<LeaveRequest[]> {
     const supabase = supabaseOrThrow();

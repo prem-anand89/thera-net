@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Field, SheetDialog, btnPrimary, btnSecondary, inputCls } from '@/components/ui';
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
-import { leaveDaysFor, type LeavePart, type LeaveRequest, type LeaveType } from '@/domain/leave';
+import { findLeaveBalance, leaveBalanceText, leaveDaysFor, type LeaveBalance, type LeavePart, type LeaveRequest, type LeaveType } from '@/domain/leave';
 import { toFriendlyMessage } from '@/lib/errors';
 import { compOffService } from '@/services/compOffService';
 import { leaveService } from '@/services/leaveService';
@@ -43,6 +43,7 @@ export function LeaveSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [compOffAvail, setCompOffAvail] = useState<number | null>(null);
+  const [balances, setBalances] = useState<LeaveBalance[]>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -93,6 +94,20 @@ export function LeaveSheet({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the form opens or the person changes
   }, [open, mode, loadFor, clinic.id]);
+
+  // The yearly balances (own only for a person asking; everyone for an admin or manager). Quiet when they cannot be read.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    leaveService
+      .balances(clinic.id)
+      .then((rows) => live && setBalances(rows))
+      .catch(() => live && setBalances([]));
+    return () => {
+      live = false;
+    };
+  }, [open, clinic.id]);
+  const balance = person ? findLeaveBalance(balances, person, type) : null;
 
   async function save() {
     if (!person) return setError('Choose who the leave is for.');
@@ -162,6 +177,7 @@ export function LeaveSheet({
           onReason={setReason}
           days={days}
           compOff={{ available: compOffAvail }}
+          balance={balance ? leaveBalanceText(balance) : null}
         />
       </div>
     </SheetDialog>

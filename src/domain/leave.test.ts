@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Department } from './departments';
 import {
   closedForPerson,
+  findLeaveBalance,
+  leaveBalanceText,
+  leaveLeft,
   datesBetween,
   isScheduledWorkday,
   leaveBlockedIntervals,
@@ -140,5 +143,21 @@ describe('leaveTypeShortLabel', () => {
     expect(leaveTypeShortLabel('earned', true)).toBe('Earned (EL)');
     expect(leaveTypeShortLabel('casual', false)).toBe('Personal');
     expect(leaveTypeShortLabel('earned', false)).toBe('Annual');
+  });
+});
+
+describe('leave balances', () => {
+  const b = { therapistId: 't1', staffId: null, leaveType: 'casual' as const, entitled: 12, used: 3, pending: 1 };
+  it('leaves entitled minus used and waiting, never below zero', () => {
+    expect(leaveLeft(b)).toBe(8);
+    expect(leaveLeft({ ...b, used: 15 })).toBe(0);
+  });
+  it('reads as x of y days left', () => {
+    expect(leaveBalanceText(b)).toBe('8 of 12 days left this year');
+  });
+  it('finds a person and type, or null', () => {
+    expect(findLeaveBalance([b], { therapistId: 't1', staffId: null }, 'casual')).toBe(b);
+    expect(findLeaveBalance([b], { therapistId: 't2', staffId: null }, 'casual')).toBeNull();
+    expect(findLeaveBalance([b], { therapistId: 't1', staffId: null }, 'sick')).toBeNull();
   });
 });

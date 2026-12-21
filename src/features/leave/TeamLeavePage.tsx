@@ -7,7 +7,7 @@ import { usePermissions } from '@/app/usePermissions';
 import { clinicCountryCode, clinicTimezone, clinicToday } from '@/domain/clinicRegion';
 import { addDays } from '@/domain/schedule';
 import { leaveConflictMessage } from '@/domain/bookingMessages';
-import { leaveDaysLabel, leaveRangeLabel, leaveTypeShortLabel, type LeaveRequest } from '@/domain/leave';
+import { findLeaveBalance, leaveBalanceText, leaveDaysLabel, leaveRangeLabel, leaveTypeShortLabel, type LeaveBalance, type LeaveRequest } from '@/domain/leave';
 import type { Appointment } from '@/domain/types';
 import { isActiveAppointmentStatus } from '@/domain/appointmentStatus';
 import { toFriendlyMessage } from '@/lib/errors';
@@ -18,6 +18,7 @@ import { leaveService } from '@/services/leaveService';
 import { btnPrimary, ErrorNote, Pill, pillSmAccent, pillSmDanger, pillSmNeutral, pillSmPrimary } from '@/components/ui';
 import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
+import { LeaveBalancesSheet } from './LeaveBalancesSheet';
 import { LeaveSheet } from './LeaveSheet';
 import { wallDate, wallTime } from '@/features/team/attendance/attendanceTime';
 import { PersonLink } from '@/features/team/people/PersonLink';
@@ -41,6 +42,8 @@ export function TeamLeavePage() {
   const [rows, setRows] = useState<LeaveRequest[] | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [balancesOpen, setBalancesOpen] = useState(false);
+  const [balances, setBalances] = useState<LeaveBalance[]>([]);
   // The leave whose booked appointments are open under its row (opened by the count button, and after approving).
   const [openMove, setOpenMove] = useState<string | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
@@ -55,6 +58,8 @@ export function TeamLeavePage() {
     try {
       setRows(await leaveService.list(clinic.id));
       setError(null);
+      // Quiet when the balances cannot be read: the list still works.
+      leaveService.balances(clinic.id).then(setBalances).catch(() => setBalances([]));
     } catch (e) {
       setRows([]);
       setError(toFriendlyMessage(e));
@@ -63,6 +68,13 @@ export function TeamLeavePage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // "8 of 12 days left this year" under the type of a request that is still waiting, so an approver sees the cost.
+  const balanceNote = (r: LeaveRequest): string | null => {
+    if (r.status !== 'pending') return null;
+    const b = findLeaveBalance(balances, r, r.leaveType);
+    return b ? leaveBalanceText(b) : null;
+  };
 
   const nameOf = useMemo(() => {
     const map = new Map<string, string>();
@@ -290,6 +302,9 @@ export function TeamLeavePage() {
           <button type="button" className={pillSmNeutral} disabled={!rows || rows.length === 0} onClick={() => rows && downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india))}>
             Export leave
           </button>
+          <button type="button" className={pillSmNeutral} onClick={() => setBalancesOpen(true)} disabled={!people}>
+            Balances
+          </button>
           <button type="button" className={btnPrimary} onClick={() => setLogOpen(true)} disabled={!people}>
             Record leave
           </button>
@@ -333,6 +348,7 @@ export function TeamLeavePage() {
                         <td className={`${td} whitespace-nowrap`}>{daysText(r)}</td>
                         <td className={td}>
                           {leaveTypeShortLabel(r.leaveType, india)}
+                          {balanceNote(r) && <p className="mt-0.5 text-xs text-[var(--muted)]">{balanceNote(r)}</p>}
                           {/* Tablet: no Reason column, so the reason sits under the type. */}
                           {r.reason && <p className="mt-0.5 break-words text-xs text-[var(--muted)] desktop:hidden">{r.reason}</p>}
                         </td>
@@ -374,6 +390,7 @@ export function TeamLeavePage() {
                   {r.askedAtDesk && <p className="text-xs text-[var(--muted)]">Asked at the desk</p>}
                   <p className="text-xs text-[var(--muted)]">
                     {leaveTypeShortLabel(r.leaveType, india)}
+                    {balanceNote(r) ? ` · ${balanceNote(r)}` : ''}
                     {r.reason ? ` · ${r.reason}` : ''}
                   </p>
                   {rowActions && <div className="mt-3 flex items-center justify-end gap-2">{rowActions}</div>}
@@ -407,6 +424,18 @@ export function TeamLeavePage() {
         </details>
       )}
       <LeaveSheet open={logOpen} clinic={clinic} people={people ?? []} mode="log" onClose={() => setLogOpen(false)} onSaved={() => void load()} />
+      <LeaveBalancesSheet
+        open={balancesOpen}
+        clinic={clinic}
+        people={people ?? []}
+        balances={balances}
+        canEditLimits={isAdmin}
+        onClose={() => setBalancesOpen(false)}
+        onSaved={() => {
+          setBalancesOpen(false);
+          void load();
+        }}
+      />
     </div>
   );
 }
