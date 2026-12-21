@@ -157,6 +157,33 @@ describe('ChiefComplaintSection (P3 slice 1)', { timeout: 60_000 }, () => {
     expect(screen.getByLabelText('Secondary complaint 1 onset')).toBeTruthy();
   });
 
+  it('a secondary complaint card collapses to a one-line summary and opens again with nothing lost', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint = {
+      ...p.chiefComplaint,
+      anatomicalRegion: 'Knee',
+      complaintAreas: ['knee'],
+      side: 'Right',
+      primaryComplaint: ['Pain'],
+      secondaryComplaints: [
+        { id: 's1', description: 'Heel pain on waking', complaintAreas: ['heel'], region: 'Ankle / Foot', side: 'Left', symptoms: ['Pain'], sinceExact: { n: 3, unit: 'weeks' } },
+      ],
+    };
+    render(<Harness initial={p} />);
+    const card = screen.getByTestId('secondary-complaint-card-1');
+    expect(within(card).getByPlaceholderText('Short description (optional)')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Collapse' }));
+    // The fields are hidden; the header keeps the title and shows side, duration and symptoms.
+    expect(within(card).queryByPlaceholderText('Short description (optional)')).toBeNull();
+    expect(within(card).getByText('Heel pain on waking')).toBeTruthy();
+    expect(card.textContent).toMatch(/Left · 3 weeks · Pain/);
+    expect(within(card).getAllByRole('button', { expanded: false }).length).toBeGreaterThan(0);
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect((within(card).getByPlaceholderText('Short description (optional)') as HTMLInputElement).value).toBe('Heel pain on waking');
+    const read = () => JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
+    expect(read().chiefComplaint.secondaryComplaints?.[0].sinceExact).toEqual({ n: 3, unit: 'weeks' });
+  });
+
   it('applies post-op template on procedure tap, hides Episode, and allows removing the template', () => {
     render(<Harness />);
 

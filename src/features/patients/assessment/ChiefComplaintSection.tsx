@@ -68,7 +68,7 @@ import type {
 import { regionLabel } from '@/domain/assessment/regions';
 import { chiefComplaintSentence } from '@/domain/assessment/sentences/chiefComplaint';
 import { firstAreaMentioned } from '@/domain/assessment/sentences/complaintSite';
-import { dmy } from '@/domain/assessment/sentences/secondary';
+import { dmy, sinceExactText, sinceText } from '@/domain/assessment/sentences/secondary';
 import { clinicToday } from '@/domain/clinicRegion';
 import {
   assessmentInputCls,
@@ -177,6 +177,7 @@ export function ChiefComplaintSection({
   const [showSysDetail, setShowSysDetail] = useState(false);
   const [showSecondary, setShowSecondary] = useState(false);
   const [openSecMoreIds, setOpenSecMoreIds] = useState<Set<string>>(() => new Set());
+  const [collapsedSecIds, setCollapsedSecIds] = useState<Set<string>>(() => new Set());
   const [showPsych, setShowPsych] = useState(false);
   const [showWork, setShowWork] = useState(false);
   const [showSubjNotes, setShowSubjNotes] = useState(false);
@@ -2146,34 +2147,89 @@ export function ChiefComplaintSection({
                     row.aggravating
                   );
 
+                  const isCollapsed = collapsedSecIds.has(row.id);
+                  const areaSummary = rowAreas.length
+                    ? rowAreas.map((a) => COMPLAINT_AREAS[a].label).join(', ')
+                    : row.region
+                      ? regionLabel(row.region)
+                      : '';
+                  const cardTitle =
+                    row.description?.trim() ||
+                    areaSummary ||
+                    'Secondary complaint';
+                  const metaParts = [
+                    row.description?.trim() && areaSummary ? areaSummary : null,
+                    row.side ? row.side : null,
+                    (row.sinceExact
+                      ? sinceExactText(row.sinceExact.n, row.sinceExact.unit, row.sinceExact.to, row.sinceExact.approx)
+                      : sinceText(row.since)) || null,
+                    row.symptoms?.length ? row.symptoms.join(', ') : null,
+                  ].filter(Boolean) as string[];
+                  const toggleCollapsed = () =>
+                    setCollapsedSecIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(row.id)) next.delete(row.id);
+                      else next.add(row.id);
+                      return next;
+                    });
+
                   return (
                     <div
                       key={row.id}
-                      className="space-y-2.5 border-l-2 border-[var(--border)] pl-3"
+                      data-testid={`secondary-complaint-card-${idx + 1}`}
+                      className="border-t border-[var(--border)] first:border-t-0"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[var(--ink)]">
-                          Secondary complaint {secondaryList.length > 1 ? idx + 1 : ''}
-                        </span>
-                        {!readOnly && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border-l-4 border-l-[var(--teal)] bg-[var(--paper)] px-3 py-2">
+                        <button
+                          type="button"
+                          aria-expanded={!isCollapsed}
+                          onClick={toggleCollapsed}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        >
+                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[var(--teal-light)] font-num text-hint font-bold text-[var(--teal-strong)]">
+                            {idx + 1}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-semibold text-[var(--ink)]">
+                              {cardTitle}
+                            </span>
+                            {isCollapsed && metaParts.length > 0 && (
+                              <span className="block truncate text-hint text-[var(--muted)]">
+                                {metaParts.join(' · ')}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-2.5">
                           <Button
                             type="button"
-                            onClick={removeRow}
-                            className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                            onClick={toggleCollapsed}
+                            className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-xs font-medium text-[var(--teal)] hover:bg-[var(--surface)]"
                           >
-                            Remove
+                            {isCollapsed ? 'Edit' : 'Collapse'}
                           </Button>
-                        )}
+                          {!readOnly && (
+                            <Button
+                              type="button"
+                              onClick={removeRow}
+                              className="text-xs text-[var(--muted)] hover:text-[var(--rust)]"
+                            >
+                              Remove
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
-                      <input
-                        type="text"
-                        disabled={readOnly}
-                        value={row.description ?? ''}
-                        onChange={(e) => patchRow({ description: e.target.value || undefined })}
-                        placeholder="Short description (optional)"
-                        className={assessmentInputCls}
-                      />
+                      {!isCollapsed && (
+                        <div className="space-y-2.5 pt-2.5 pb-4">
+                          <input
+                            type="text"
+                            disabled={readOnly}
+                            value={row.description ?? ''}
+                            onChange={(e) => patchRow({ description: e.target.value || undefined })}
+                            placeholder="Short description (optional)"
+                            className={assessmentInputCls}
+                          />
 
                       <div>
                         <FieldLabel>Area</FieldLabel>
@@ -2508,6 +2564,8 @@ export function ChiefComplaintSection({
                           </div>
                         )}
                       </div>
+                      </div>
+                      )}
                     </div>
                   );
                 })}
