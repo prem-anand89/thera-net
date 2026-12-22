@@ -444,7 +444,7 @@ describe('P3 slice 6 part 2 — Last visit values on a re-assessment', () => {
 /* -------------------------------------------------------------------------- */
 
 describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', () => {
-  it('lists all four missing items on a chief-complaint-only note, jumps on link click, and completes anyway', () => {
+  it('lists every missing item on a chief-complaint-only note, jumps on link click, and completes anyway', () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 
@@ -470,6 +470,7 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
       .map((li) => li.textContent?.replace('→', '').trim());
     expect(items).toEqual([
       'Safety not screened',
+      'No working diagnosis',
       'No goal set',
       'No treatment recorded',
       'Objective empty',
@@ -493,6 +494,7 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
     mockPayload.screening.redFlags = { caudaEquina: 'Yes' };
+    mockPayload.impression = { workingDiagnosis: 'Mechanical low back pain' };
     mockPayload.objective.observation = [{ finding: 'Guarding' }];
     mockPayload.treatment.interventionDosage = [{ category: 'Manual therapy', type: 'MFR' }];
     mockPayload.plan.goals = [{ description: 'Sit 30 min', term: 'Short-term', status: 'Active' }];
@@ -516,6 +518,7 @@ describe('P3 slice 6 parts 3 & 4 — Complete reminder sheet & follow-up line', 
     mockPayload = emptyPayloadV14();
     mockPayload.chiefComplaint.anatomicalRegion = 'Knee';
     mockPayload.statements = { noRedFlagsReviewed: true };
+    mockPayload.impression = { workingDiagnosis: 'Mechanical low back pain' };
     mockPayload.objective.rom = [{ movement: 'Flexion', side: 'R', active: 110, unit: 'deg' }];
     mockPayload.treatment.interventionDosage = [{ category: 'Manual therapy', type: 'MFR' }];
     mockPayload.plan.goals = [{ description: 'Walk 30 min', term: 'Short-term', status: 'Active' }];

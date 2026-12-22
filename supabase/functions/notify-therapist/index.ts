@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0';
-import { formatWhen } from './format.ts';
+import { emailWording, formatWhen } from './format.ts';
 import { hookAllowed } from '../_shared/hookAuth.ts';
 
 /** Mirrors the `appointments` row shape the Postgres trigger forwards via
@@ -26,6 +26,8 @@ interface AppointmentPayload {
   scheduled_at: string;
   status: string;
   duration_minutes: number | null;
+  /** 'moved' when the same therapist's booking changed time; anything else reads as new to them. */
+  notice?: string;
 }
 
 /** Same escaping brevo-mailer's own handler applies before interpolating
@@ -173,6 +175,8 @@ export default async function handler(req: Request): Promise<Response> {
     // The clinic's own zone (Settings → Region); formatWhen falls back to India when it is unset.
     const when = formatWhen(payload.scheduled_at, clinic?.timezone || undefined);
 
+    const wording = emailWording(payload.notice);
+
     const ics = buildIcs({
       uid: payload.id,
       patientName: payload.patient_name,
@@ -191,15 +195,15 @@ export default async function handler(req: Request): Promise<Response> {
       body: JSON.stringify({
         sender: { email: BREVO_SENDER_EMAIL, name: clinicName },
         to: [{ email: therapistEmail, name: therapist.name }],
-        subject: `New appointment: ${payload.patient_name} — ${when}`,
+        subject: `${wording.subject}: ${payload.patient_name} — ${when}`,
         htmlContent: `
-          <h2>New appointment confirmed</h2>
+          <h2>${wording.heading}</h2>
           <p><strong>Patient:</strong> ${escapeHtml(payload.patient_name)}</p>
           <p><strong>When:</strong> ${when}</p>
           <p><strong>Duration:</strong> ${durationMinutes} minutes</p>
           <p style="color:#666;font-size:12px;margin-top:20px;">${escapeHtml(clinicName)} · via Thera.Net</p>
         `,
-        textContent: `New appointment confirmed\n\nPatient: ${payload.patient_name}\nWhen: ${when}\nDuration: ${durationMinutes} minutes`,
+        textContent: `${wording.heading}\n\nPatient: ${payload.patient_name}\nWhen: ${when}\nDuration: ${durationMinutes} minutes`,
         attachment: [
           {
             content: base64EncodeUtf8(ics),

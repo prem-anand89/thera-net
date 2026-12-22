@@ -13,9 +13,9 @@ import {
 } from './AssessmentControls';
 import { toneClasses } from './assessmentColours';
 
-/** Untouched gate pill tint — neutral teal (moss is reserved for confirmed "clear" state). */
+/** Unpressed gates look like any other unselected pill: a tint or a tick here read as "already screened". */
 const GATE_IDLE_CLS =
-  'border-[var(--teal)]/40 bg-[var(--teal-mist)] text-[var(--teal-strong)] hover:border-[var(--teal)] hover:bg-[var(--teal-light)]';
+  'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--teal)] hover:bg-[var(--teal-mist)]';
 
 type DispositionAction = NonNullable<NonNullable<ScreeningV14['disposition']>['action']>;
 
@@ -249,7 +249,7 @@ export function SafetySection({
                   gateOn ? toneClasses('clear', true) : GATE_IDLE_CLS
                 }`}
               >
-                ✓ No red flags — reviewed with patient
+                {gateOn ? '✓ ' : ''}No red flags — reviewed with patient
               </Button>
               {gateOn && !reopenedPills ? (
                 <Button
@@ -381,7 +381,7 @@ export function SafetySection({
                   precautionsGateOn ? toneClasses('clear', true) : GATE_IDLE_CLS
                 }`}
               >
-                ✓ None apply — asked
+                {precautionsGateOn ? '✓ ' : ''}None apply — asked
               </Button>
             </div>
 

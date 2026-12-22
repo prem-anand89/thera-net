@@ -151,6 +151,16 @@ export function getCompleteReminders(
     });
   }
 
+  // A check-up note records no diagnosis by design.
+  if (!payload.checkup && !payload.impression?.workingDiagnosis?.trim()) {
+    items.push({
+      key: 'diagnosis',
+      label: 'No working diagnosis',
+      section: 'impression',
+      tone: 'neutral',
+    });
+  }
+
   const hasGoal = Boolean(payload.plan.goals?.some((g) => g.description?.trim()));
   if (!hasGoal) {
     items.push({

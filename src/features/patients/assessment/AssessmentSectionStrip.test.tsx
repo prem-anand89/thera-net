@@ -102,7 +102,7 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     expect(screen.queryByText('SUBJECTIVE')).toBeNull();
     expect(screen.queryByText('Subjective')).toBeNull();
 
-    // Exactly 6 pills in the strip
+    // Exactly 7 pills in the strip, one per section card
     const pills = within(strip).getAllByRole('button');
     expect(pills.map((b) => b.textContent?.replace(/^✓/, '').trim())).toEqual([
       'Chief complaint',
@@ -110,7 +110,8 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
       'Safety',
       'Objective',
       'Impression',
-      'Treatment & plan',
+      'Treatment',
+      'Plan',
     ]);
 
     // Tapping Objective scrolls #sec-objective into view
@@ -122,13 +123,13 @@ describe('AssessmentEditorPage sticky section strip (P3 slice 3 part 1)', { time
     fireEvent.click(within(strip).getByRole('button', { name: 'Objective' }));
     expect(objSpy).toHaveBeenCalledTimes(1);
 
-    // Tapping Treatment & plan scrolls #sec-intervention into view
+    // Tapping Treatment scrolls #sec-intervention into view
     const intSec = document.getElementById('sec-intervention');
     expect(intSec).not.toBeNull();
     const intSpy = vi.fn();
     intSec!.scrollIntoView = intSpy;
 
-    fireEvent.click(within(strip).getByRole('button', { name: 'Treatment & plan' }));
+    fireEvent.click(within(strip).getByRole('button', { name: 'Treatment' }));
     expect(intSpy).toHaveBeenCalledTimes(1);
   });
 

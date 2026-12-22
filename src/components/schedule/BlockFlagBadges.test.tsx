@@ -26,7 +26,7 @@ describe('BlockFlagBadges', () => {
   it('renders the correct color class per flag key', () => {
     const flags: PatientFlag[] = [
       { key: 'balance', label: 'Balance due' },
-      { key: 'noshow', label: '3 missed/cancelled', count: 3 },
+      { key: 'noshow', label: '3 no-shows', count: 3 },
     ];
     const { container } = render(<BlockFlagBadges flags={flags} />);
     const dots = container.querySelectorAll('[class*="h-1.5"]');

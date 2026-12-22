@@ -1085,6 +1085,7 @@ export function WorkspacePage() {
         flags={openAppointment ? patientFlags(openAppointment, flagContext) : []}
         condition={openAppointment?.patientId ? flagContext?.conditionByPatient.get(openAppointment.patientId) ?? null : null}
         canManage={Boolean(openAppointment) && (canManageBookings || openAppointment?.therapistId === scope.myTherapistId)}
+        canTransfer={canManageBookings}
         onClose={() => setOpenAppointmentId(null)}
         onCancelled={awaitingOpening.freed}
         onReschedule={(appointment) => {

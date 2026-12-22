@@ -21,7 +21,7 @@ test.describe('enquiries flow', () => {
     await page.goto('/');
     await page.getByLabel('Email').fill(creds!.email);
     await page.getByLabel('Password').fill(creds!.password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible({ timeout: 30_000 });
 
     // The card remembers open/collapsed per device; open it if it is collapsed.

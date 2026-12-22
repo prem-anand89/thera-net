@@ -1,20 +1,23 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, repos } from '@/services';
+import { useClinic } from '@/app/clinicContext';
 import { useDepartment } from '@/app/DepartmentContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
 import { inDepartment } from '@/domain/departments';
-import { countNoShows, type PatientFlagContext } from '@/domain/patientFlags';
+import { attendanceByPatient, type PatientFlagContext } from '@/domain/patientFlags';
 import type { Appointment } from '@/domain/types';
 
 /**
  * Everything `patientFlags` / `appointmentReason` need, loaded once per
  * screen from the local (Dexie) store: visits (new patient, last condition),
  * open packages, patients with money still owed (balance due, the same per-visit rule as the Workspace Dues tile),
- * booking-request notes, and no-shows from the appointments already on
- * screen. Returns undefined until loaded, so flags simply appear.
+ * booking-request notes, and attendance from the appointments passed in.
+ * Returns undefined until loaded, so flags simply appear.
  */
 export function usePatientFlagContext(clinicId: string, appointments: Appointment[]): PatientFlagContext | undefined {
   const { department } = useDepartment();
+  const countryCode = clinicCountryCode(useClinic());
   const data = useLiveQuery(async () => {
     const [allVisits, patients, packages, patientIdsWithDues, requests] = await Promise.all([
       repos.visits.list({ clinicId }),
@@ -27,7 +30,7 @@ export function usePatientFlagContext(clinicId: string, appointments: Appointmen
     return { visits, patients, packages, patientIdsWithDues, requests };
   }, [clinicId, department]);
 
-  const noShows = useMemo(() => countNoShows(appointments), [appointments]);
+  const attendance = useMemo(() => attendanceByPatient(appointments, new Date(), countryCode), [appointments, countryCode]);
 
   return useMemo(() => {
     if (!data) return undefined;
@@ -50,6 +53,6 @@ export function usePatientFlagContext(clinicId: string, appointments: Appointmen
     }
     const requestNotes = new Map<string, string>();
     for (const request of data.requests) if (request.notes?.trim()) requestNotes.set(request.id, request.notes.trim());
-    return { patientIdsWithVisits, packages, balanceDue, noShows, conditionByPatient, requestNotes };
-  }, [data, noShows]);
+    return { patientIdsWithVisits, packages, balanceDue, attendance, conditionByPatient, requestNotes };
+  }, [data, attendance]);
 }

@@ -20,7 +20,7 @@ function syncButton(page: import('@playwright/test').Page, status: RegExp) {
 test('app boots without crashing', async ({ page }) => {
   await page.goto('/');
   await expect(
-    page.getByRole('button', { name: 'Sign in' }).or(page.getByText('Supabase not configured'))
+    page.getByRole('button', { name: 'Sign in', exact: true }).or(page.getByText('Supabase not configured'))
   ).toBeVisible();
 });
 
@@ -36,7 +36,7 @@ test.describe('authenticated flow', () => {
     await page.goto('/');
     await page.getByLabel('Email').fill(creds!.email);
     await page.getByLabel('Password').fill(creds!.password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('link', { name: 'Ledger' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Setup: first week' })).toBeVisible({ timeout: 15_000 });

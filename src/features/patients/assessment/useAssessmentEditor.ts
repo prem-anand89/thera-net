@@ -686,6 +686,28 @@ export function useAssessmentEditor({
     };
   }, [payload, ready, readOnly, enrollmentId, therapistId, status, persistDraft, saveTick]);
 
+  // Save straight away when the app is backgrounded or the page is closed: iPadOS can drop a hidden tab before the
+  // 2.5 s autosave fires, and it does not reliably show the leave-page warning.
+  const flushRef = useRef<() => void>(() => undefined);
+  flushRef.current = () => {
+    // A Save or Complete already under way has this content; a draft save queued behind Complete would undo it.
+    if (busy) return;
+    if (!ready || readOnly || !enrollmentId || !therapistId || !isDirtyRef.current) return;
+    void persistDraft({ nextStatus: status === 'completed' ? 'completed' : 'draft', explicit: false });
+  };
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushRef.current();
+    };
+    const onPageHide = () => flushRef.current();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
+
   const updatePayload = useCallback(
     (updater: (prev: AssessmentPayloadV14) => AssessmentPayloadV14) => {
       setPayload((prev) => updater(prev));

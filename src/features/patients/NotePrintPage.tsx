@@ -5,7 +5,7 @@ import type { PatientProfileBackTarget } from '@/app/router';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { LockedSectionNotice } from '@/features/settings/settingsShared';
+import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { dmy } from '@/domain/assessment/sentences/secondary';
 import { publicLogoUrl } from '@/lib/supabase';
@@ -500,12 +500,10 @@ export function NotePrintPage() {
   if (!canPrintNotes) {
     // Direct URL visits get the same answer as the missing button; while the plan is still loading, show nothing rather than a false lock.
     return entitlementsLoading ? null : (
-      <div className={`mx-auto max-w-xl ${PRINT_EARLY_RETURN_SAFE}`}>
-        <LockedSectionNotice
+      <LockedPrintScreen
           feature="notePrinting"
           sectionLabel="Printing and PDF export of notes"
         />
-      </div>
     );
   }
 

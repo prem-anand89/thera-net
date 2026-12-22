@@ -16,7 +16,7 @@ export const FLAG_LEGEND: { key: PatientFlag['key']; label: string; hint: string
   { key: 'new', label: 'New patient', hint: 'No visits on record yet' },
   { key: 'package', label: 'Open package', hint: 'Has sessions left on a package' },
   { key: 'balance', label: 'Balance due', hint: 'Still owes money on an earlier visit' },
-  { key: 'noshow', label: 'May not show', hint: 'Has missed or cancelled 2 or more appointments' },
+  { key: 'noshow', label: 'May not show', hint: '2 or more no-shows, or mostly cancels, in the last 6 months' },
 ];
 
 /** Dots only help while there is still something to do: not once the visit is logged, or the slot was cancelled or missed. */

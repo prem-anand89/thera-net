@@ -36,6 +36,7 @@ export function WideBlock({
       <span className="block truncate text-xs">
         {mark && <span aria-hidden>{mark} </span>}
         <span className="tabular-nums text-[var(--muted)]">{clock(start)}</span> {name}
+        {reason && <span className="italic text-[var(--muted)]"> · {reason}</span>}
       </span>
     );
   }

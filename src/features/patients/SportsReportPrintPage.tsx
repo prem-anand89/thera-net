@@ -6,7 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { PatientProfileBackTarget } from '@/app/router';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { LockedSectionNotice } from '@/features/settings/settingsShared';
+import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { PrintLetterhead } from '@/features/invoices/printChrome';
 import { btnPrimary, btnSecondary } from '@/components/ui';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
@@ -320,9 +320,7 @@ export function SportsReportPrintPage() {
 
   if (!canPrintNotes) {
     return entitlementsLoading ? null : (
-      <div className={`mx-auto max-w-xl ${PRINT_EARLY_RETURN_SAFE}`}>
-        <LockedSectionNotice feature="notePrinting" sectionLabel="Printing and PDF export of notes" />
-      </div>
+      <LockedPrintScreen feature="notePrinting" sectionLabel="Printing and PDF export of notes" />
     );
   }
   if (!note || patient === undefined) return <div className={`${PRINT_EARLY_RETURN_SAFE} text-sm text-[var(--muted)]`}>Note not found (or not yet synced).</div>;

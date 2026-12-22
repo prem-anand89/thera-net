@@ -1549,6 +1549,7 @@ export function ScheduleBookingsView({
         }
         slotMinutes={slotMinutes}
         canManage={selectedAppointment ? canManageAppointment(selectedAppointment) : false}
+        canTransfer={canManageAll}
         onClose={() => setSelectedId(null)}
         onCancelled={awaitingOpening.freed}
         onReschedule={(appointment) => {

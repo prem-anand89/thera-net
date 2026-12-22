@@ -5,6 +5,7 @@ import { PLAN_TIER_LABELS, minimumTierFor, type PlanFeature } from '@/domain/pla
 import { type Clinic } from '@/domain/types';
 import { btnPrimary, btnSecondary, SectionCard } from '@/components/ui';
 import { toFriendlyMessage } from '@/lib/errors';
+import { PRINT_BACK_TOUCH, PRINT_EARLY_RETURN_SAFE } from '@/lib/safeArea';
 
 /** Accent hues used by the Danger zone, team cards and other in-section badges. */
 export type Accent = 'teal' | 'amber' | 'rust' | 'moss' | 'slate';
@@ -218,6 +219,25 @@ export function LockedSectionNotice({
       <p className="mt-1 text-xs text-[var(--muted)]">
         Included in {PLAN_TIER_LABELS[minimumTierFor(feature)]} and above.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Full-page locked state for a print route. It has its own Back button: the installed app has no browser toolbar, so
+ * without one the page is a dead end.
+ */
+export function LockedPrintScreen(props: { feature: PlanFeature; sectionLabel: string }) {
+  return (
+    <div className={`mx-auto max-w-xl space-y-3 ${PRINT_EARLY_RETURN_SAFE}`}>
+      <button
+        type="button"
+        className={`${btnSecondary} ${PRINT_BACK_TOUCH}`}
+        onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign('/'))}
+      >
+        ← Back
+      </button>
+      <LockedSectionNotice {...props} />
     </div>
   );
 }

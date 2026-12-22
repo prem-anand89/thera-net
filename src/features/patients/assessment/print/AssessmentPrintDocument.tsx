@@ -535,6 +535,12 @@ export function AssessmentPrintDocument({
     ${
       includePageRules
         ? `
+    /* iPad / iPhone Safari ignore @page and lay the sheet out narrower than A4, so names wrap and type looks
+       oversized. Holding the printed width at the A4 text width (210mm - 2 x 14mm, with a little slack) makes them
+       scale the page down instead; desktop browsers already print at this width. */
+    @media print {
+      .ap-sheet { min-width: 180mm; }
+    }
     @page {
       size: A4;
       margin: 18mm 14mm 17mm;
@@ -586,7 +592,7 @@ export function AssessmentPrintDocument({
 
   return (
     <article
-      className="ap-sheet doc-paper mx-auto max-w-[210mm] overflow-hidden bg-[var(--surface)] text-[var(--ink)] shadow-sm print:max-w-none print:shadow-none"
+      className="ap-sheet doc-paper mx-auto max-w-[210mm] overflow-hidden bg-[var(--surface)] text-[var(--ink)] shadow-sm print:max-w-none print:overflow-visible print:shadow-none"
       data-testid="assessment-print-document"
     >
       <style>{pageStyles}</style>

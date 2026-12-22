@@ -18,7 +18,7 @@ async function login(page: import('@playwright/test').Page) {
   await page.goto('/');
   await page.getByLabel('Email').fill(creds!.email);
   await page.getByLabel('Password').fill(creds!.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible({ timeout: 30_000 });
 }
 

@@ -34,7 +34,7 @@ type DayColumnProps = {
   stepMinutes?: number;
   closed: ClosedDayInfo;
   colorFor: (appointment: Appointment) => string;
-  /** Short condition / reason shown on blocks an hour or longer. */
+  /** Short condition / reason: its own line from 45 minutes, beside the name on a wide shorter block. */
   reasonFor?: (appointment: Appointment) => string | null;
   /** Patient flags (new/package/balance/at-risk/don't-message) shown as small badges on each block. */
   flagContext?: PatientFlagContext;
@@ -81,6 +81,9 @@ function blockLook(appointment: Appointment, color: string): { className: string
   return { className: `${text} ${lift}`, style: { background: fill.background } };
 }
 
+/** Narrower than this, the reason would squeeze the patient's name. */
+const INLINE_REASON_PX = 200;
+
 /** One vertical day column: free slots tinted and bookable, blocks sized by length. */
 export function DayColumn({
   label,
@@ -112,6 +115,8 @@ export function DayColumn({
 }: DayColumnProps) {
   const [columnElement, setColumnElement] = useState<HTMLDivElement | null>(null);
   const columnWidth = useElementWidth(phone || multi ? columnElement : null, 150);
+  // Measured on every layout, only to decide whether a short block has room for the reason beside the name.
+  const anyColumnWidth = useElementWidth(columnElement, 0);
   // Stable ref callback (it also feeds the drag hook) so the measured element isn't re-set each render.
   const dragRegister = useRef(drag?.register);
   dragRegister.current = drag?.register;
@@ -311,6 +316,12 @@ export function DayColumn({
         const style = APPOINTMENT_BLOCK_STYLE[appointment.status];
         const look = blockLook(appointment, colorFor(appointment));
         const reason = reasonFor?.(appointment) ?? null;
+        // Under 45 minutes there is no third line: a wide block puts the reason on the name line, a narrow one drops it.
+        const shortBlock = geometry.height < 45 * pxPerMinute;
+        const inlineReason =
+          reason && shortBlock && (anyColumnWidth - reserve) / lane.lanes - 4 >= INLINE_REASON_PX ? (
+            <span className="font-normal italic opacity-80"> · {reason}</span>
+          ) : null;
         const flags = patientFlags(appointment, flagContext);
         const density = phone ? densityFor(columnWidth, geometry.height) : null;
         const compact = density ? density === 'compact' && geometry.height < 34 : geometry.height < 34;
@@ -411,20 +422,22 @@ export function DayColumn({
                     {style.mark && <span aria-hidden>{style.mark} </span>}
                     <HomeGlyph record={appointment} />
                     {minutesLabel(start)} {appointment.patientName}
+                    {inlineReason}
                   </span>
                 ) : (
                   <>
-                    <span className="block truncate font-medium">
+                    <span className={`block truncate font-medium ${inlineReason && flags.length > 0 ? 'pr-5' : ''}`}>
                       {style.mark && <span aria-hidden>{style.mark} </span>}
                     <HomeGlyph record={appointment} />
                       {appointment.patientName}
+                      {inlineReason}
                     </span>
                     {(density !== 'compact' || geometry.height >= 45 * pxPerMinute) && (
                       <span className="block truncate text-[11px] opacity-80">
                         {dense || density === 'medium' ? minutesLabel(start) : `${minutesLabel(start)}–${minutesLabel(end)}`}
                       </span>
                     )}
-                    {reason && (!density || density === 'full') && geometry.height >= 60 * pxPerMinute && (
+                    {reason && !shortBlock && (!density || density === 'full') && (
                       <span className="mt-0.5 block truncate text-[11px] italic opacity-80">{reason}</span>
                     )}
                   </>

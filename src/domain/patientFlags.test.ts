@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appointmentReason, countNoShows, patientFlags, type PatientFlagContext } from './patientFlags';
+import { appointmentReason, attendanceByPatient, patientFlags, type PatientFlagContext } from './patientFlags';
 import type { Appointment } from './types';
 
 const appt = (over: Partial<Appointment>): Appointment => ({
@@ -12,7 +12,7 @@ const ctx = (over: Partial<PatientFlagContext> = {}): PatientFlagContext => ({
   patientIdsWithVisits: new Set(['p1']),
   packages: new Map(),
   balanceDue: new Set(),
-  noShows: new Map(),
+  attendance: new Map(),
   conditionByPatient: new Map(),
   requestNotes: new Map(),
   ...over,
@@ -31,10 +31,10 @@ describe('patientFlags', () => {
       ctx({
         packages: new Map([['p1', { logged: 2, total: 6 }]]),
         balanceDue: new Set(['p1']),
-        noShows: new Map([['p1', 3]]),
+        attendance: new Map([['p1', { attended: 0, noShows: 3, cancelled: 0 }]]),
       })
     );
-    expect(flags.map((f) => f.label)).toEqual(['Package 3/6', 'Balance due', '3 missed/cancelled']);
+    expect(flags.map((f) => f.label)).toEqual(['Package 3/6', 'Balance due', '3 no-shows']);
     // Once the visit is logged, it counts as one already logged.
     expect(patientFlags(appt({ visitId: 'v' }), ctx({ packages: new Map([['p1', { logged: 3, total: 6 }]]) }))[0].label).toBe('Package 3/6');
   });
@@ -53,22 +53,28 @@ describe('appointmentReason', () => {
   });
 });
 
-describe('countNoShows', () => {
-  it('keys unlinked patients by their last 10 phone digits', () => {
-    const counts = countNoShows([
-      appt({ id: '1', patientId: null, status: 'no_show' }),
-      appt({ id: '2', patientId: null, patientPhone: '9820000001', status: 'no_show' }),
-      appt({ id: '3', status: 'arrived' }),
-    ]);
-    expect(counts.get('phone:9820000001')).toBe(2);
+describe('attendanceByPatient', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  const past = (id: string, over: Partial<Appointment>) =>
+    appt({ id, scheduledAt: `2026-11-${id.padStart(2, '0')}T10:00:00Z`, ...over });
+
+  it('keys unlinked patients by their phone digits and ignores anything outside the window', () => {
+    const counts = attendanceByPatient(
+      [
+        past('1', { patientId: null, status: 'no_show' }),
+        past('2', { patientId: null, patientPhone: '9820000001', status: 'no_show' }),
+        past('3', { patientPhone: '+91 98200 00009', status: 'no_show', scheduledAt: '2026-01-01T10:00:00Z' }),
+      ],
+      now
+    );
+    expect([...counts.values()].map((v) => v.noShows).sort()).toEqual([0, 2]);
   });
 
-  it('counts cancellations alongside no-shows, toward the same total', () => {
-    const counts = countNoShows([
-      appt({ id: '1', status: 'no_show' }),
-      appt({ id: '2', status: 'cancelled' }),
-      appt({ id: '3', status: 'confirmed' }),
-    ]);
-    expect(counts.get('p1')).toBe(2);
+  it("adds bookings made under the patient's number before they were linked", () => {
+    const counts = attendanceByPatient(
+      [past('1', { patientId: null, status: 'no_show' }), past('2', { status: 'no_show' })],
+      now
+    );
+    expect(counts.get('p1')?.noShows).toBe(2);
   });
 });

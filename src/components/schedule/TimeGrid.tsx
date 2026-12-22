@@ -138,7 +138,7 @@ export function GridFrame({
   today: string;
   nowMinutes: number;
   colorFor: (appointment: Appointment) => string;
-  /** Short condition / reason shown on blocks an hour or longer. */
+  /** Short condition / reason: its own line from 45 minutes, beside the name on a wide shorter block. */
   reasonFor?: (appointment: Appointment) => string | null;
   /** Patient flags shown as small badges on each block. */
   flagContext?: PatientFlagContext;
@@ -309,7 +309,7 @@ export function ResourceDayGrid({
   stepMinutes?: number;
   closed: ClosedDayInfo;
   colorFor: (appointment: Appointment) => string;
-  /** Short condition / reason shown on blocks an hour or longer. */
+  /** Short condition / reason: its own line from 45 minutes, beside the name on a wide shorter block. */
   reasonFor?: (appointment: Appointment) => string | null;
   /** Patient flags shown as small badges on each block. */
   flagContext?: PatientFlagContext;
@@ -466,7 +466,7 @@ export function WeekTimeGrid({
   stepMinutes?: number;
   closedFor: (date: string) => ClosedDayInfo;
   colorFor: (appointment: Appointment) => string;
-  /** Short condition / reason shown on blocks an hour or longer. */
+  /** Short condition / reason: its own line from 45 minutes, beside the name on a wide shorter block. */
   reasonFor?: (appointment: Appointment) => string | null;
   /** Patient flags shown as small badges on each block. */
   flagContext?: PatientFlagContext;

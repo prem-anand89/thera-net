@@ -125,7 +125,7 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     expect(screen.getByTestId('sf-print').textContent).toBe('');
 
     // Clicking the gate marks all 6 active Knee red flags No
-    const gate = screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' });
+    const gate = screen.getByRole('button', { name: /No red flags — reviewed with patient/ });
     fireEvent.click(gate);
     p = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(p.screening.redFlagBulkNegative).toBe(true);
@@ -158,7 +158,7 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // Clicking the gate folds the red-flag pills to one line; "Show red-flag pills" reopens them
     expect(screen.getByRole('group', { name: 'Red flags' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' }));
+    fireEvent.click(screen.getByRole('button', { name: /No red flags — reviewed with patient/ }));
     expect(screen.queryByRole('group', { name: 'Red flags' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show red-flag pills' }));
@@ -187,7 +187,7 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // Unflagging and confirming gate applies clear tone on folded strip
     fireEvent.click(nightPain);
-    fireEvent.click(screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' }));
+    fireEvent.click(screen.getByRole('button', { name: /No red flags — reviewed with patient/ }));
     expect(screen.getByTestId('safety-gate-bar').getAttribute('data-tone')).toBe('clear');
     expect(screen.getByTestId('safety-gate-bar').className).toContain('--moss');
 
@@ -278,8 +278,8 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     initial.chiefComplaint.anatomicalRegion = 'Knee';
     const { unmount } = render(<Harness initial={initial} patientSex="F" />);
 
-    const rfGate = screen.getByRole('button', { name: '✓ No red flags — reviewed with patient' });
-    const precGate = screen.getByRole('button', { name: '✓ None apply — asked' });
+    const rfGate = screen.getByRole('button', { name: /No red flags — reviewed with patient/ });
+    const precGate = screen.getByRole('button', { name: /None apply — asked/ });
     expect(rfGate.className).toContain('--teal');
     expect(rfGate.className).not.toContain('--moss');
     expect(precGate.className).toContain('--teal');
@@ -326,7 +326,7 @@ describe('SafetySection (P3 slice 2)', { timeout: 60_000 }, () => {
     const malePayload = emptyPayloadV14();
     malePayload.chiefComplaint.anatomicalRegion = 'Knee';
     const { unmount: unmountMale } = render(<Harness initial={malePayload} patientSex="M" />);
-    fireEvent.click(screen.getByRole('button', { name: '✓ None apply — asked' }));
+    fireEvent.click(screen.getByRole('button', { name: /None apply — asked/ }));
     saved = JSON.parse(screen.getByTestId('payload-json').textContent!) as AssessmentPayloadV14;
     expect(saved.screening.bloodThinner).toEqual({ yes: false });
     expect(saved.screening.implants).toEqual({ yes: false });

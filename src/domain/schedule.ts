@@ -395,12 +395,70 @@ export function isPublicSlotTaken(
 
 export type Attendance = { attended: number; noShows: number; cancelled: number };
 
+/** 'high' = likely not to come; 'medium' / 'low' = worth knowing. null = say nothing. */
+export type AttendanceLevel = 'high' | 'medium' | 'low' | null;
+
+export const ATTENDANCE_MONTHS = 6;
+/** This many attended visits in a row wipes the slate: earlier lapses stop counting. */
+const CLEARING_STREAK = 3;
+
 /**
- * A patient's recent track record, for the "2 no-shows in 6 months" badge.
+ * No-shows are the strong signal. A cancellation is normal life, so it only counts once there are several and they
+ * outnumber the visits the patient did attend.
+ */
+export function attendanceLevel(a: Attendance): AttendanceLevel {
+  if (a.noShows >= 2) return 'high';
+  if (a.noShows === 1) return 'medium';
+  if (a.cancelled >= 3 && a.cancelled > a.attended) return 'low';
+  return null;
+}
+
+/**
+ * Counts one patient's appointments that are already in the past and inside the window. Every screen that warns about
+ * attendance counts through here, so they cannot disagree.
+ */
+export function summariseAttendance(appointments: Appointment[], now: Date, sinceMonths = ATTENDANCE_MONTHS): Attendance {
+  const since = new Date(now);
+  since.setMonth(since.getMonth() - sinceMonths);
+  const past = appointments
+    .map((a) => ({ a, at: new Date(a.scheduledAt) }))
+    .filter(({ at }) => at < now && at >= since)
+    .sort((x, y) => x.at.getTime() - y.at.getTime());
+  const result: Attendance = { attended: 0, noShows: 0, cancelled: 0 };
+  const cancelledSeries = new Set<string>();
+  let streak = 0;
+  for (const { a } of past) {
+    if (a.status === 'no_show') {
+      result.noShows += 1;
+      streak = 0;
+    } else if (a.status === 'cancelled') {
+      // A walk-in removed from the queue is not a cancelled booking; it does not count against the patient.
+      if (a.source === 'walk_in') continue;
+      streak = 0;
+      // Cancelling a repeat booking is one decision, however many sessions it held.
+      if (a.seriesId) {
+        if (cancelledSeries.has(a.seriesId)) continue;
+        cancelledSeries.add(a.seriesId);
+      }
+      result.cancelled += 1;
+    } else if (a.status === 'arrived' || a.visitId) {
+      result.attended += 1;
+      streak += 1;
+      if (streak >= CLEARING_STREAK) {
+        result.noShows = 0;
+        result.cancelled = 0;
+        cancelledSeries.clear();
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * A patient's recent track record, for the attendance warning on a booking.
  * Matches by patient id when known, otherwise by the last 10 phone digits
  * (appointments from public requests have no patient id until arrival).
- * Only appointments already in the past count; `excludeId` skips the one
- * being viewed.
+ * `excludeId` skips the one being viewed.
  */
 export function patientAttendance(
   appointments: Appointment[],
@@ -408,26 +466,14 @@ export function patientAttendance(
   now: Date,
   options: { sinceMonths?: number; excludeId?: string; countryCode?: string } = {}
 ): Attendance {
-  const since = new Date(now);
-  since.setMonth(since.getMonth() - (options.sinceMonths ?? 6));
   const digits = phoneKey(who.phone, options.countryCode);
-  const result: Attendance = { attended: 0, noShows: 0, cancelled: 0 };
-  for (const a of appointments) {
-    if (a.id === options.excludeId) continue;
-    const same = who.patientId
-      ? a.patientId === who.patientId || (!a.patientId && digits.length >= 7 && phoneKey(a.patientPhone, options.countryCode) === digits)
-      : digits.length >= 7 && phoneKey(a.patientPhone, options.countryCode) === digits;
-    if (!same) continue;
-    const at = new Date(a.scheduledAt);
-    if (at >= now || at < since) continue;
-    if (a.status === 'no_show') result.noShows += 1;
-    // A walk-in removed from the queue is not a cancelled booking; it does not count against the patient.
-    else if (a.status === 'cancelled') {
-      if (a.source !== 'walk_in') result.cancelled += 1;
-    }
-    else if (a.status === 'arrived' || a.visitId) result.attended += 1;
-  }
-  return result;
+  const samePhone = (a: Appointment) => digits.length >= 7 && phoneKey(a.patientPhone, options.countryCode) === digits;
+  const theirs = appointments.filter(
+    (a) =>
+      a.id !== options.excludeId &&
+      (who.patientId ? a.patientId === who.patientId || (!a.patientId && samePhone(a)) : samePhone(a))
+  );
+  return summariseAttendance(theirs, now, options.sinceMonths);
 }
 
 /** Earliest upcoming live appointment for the same patient, to avoid double-booking them. */
