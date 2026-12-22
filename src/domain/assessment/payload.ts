@@ -175,6 +175,29 @@ export interface ChiefComplaintV14 extends ComplaintSiteV14 {
 export const RESIDUAL_TAGS = ['Stiffness', 'Weakness', 'Instability', 'Occasional pain'] as const;
 export type ResidualTag = (typeof RESIDUAL_TAGS)[number];
 
+export type ConditionStatus = 'Current' | 'Past' | 'Active' | 'In remission';
+
+export interface ConditionDetail {
+  status?: ConditionStatus;
+  /** Partial date: `2018`, `2018-03`. */
+  since?: string;
+  note?: string;
+  /** "Under treatment": who / what, free text. */
+  treatment?: string;
+  /** Treatment-relevant cautions the therapist ticked (e.g. "Lymphoedema risk"). Highlighted, never blocking. */
+  cautions?: string[];
+}
+
+export interface MedicationEntry {
+  name: string;
+  status?: 'Current' | 'Past';
+  /** "Since 2018", "Mar – Jun 2023", "Sep 2026". */
+  period?: string;
+  /** Injections: where. */
+  site?: string;
+  reason?: string;
+}
+
 export interface HistoryV14 {
   /** Partial ISO dates (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`). Rows keep any v1.3 fields on upcast. */
   surgeries?: (Partial<SurgeryEntry> & {
@@ -200,7 +223,13 @@ export interface HistoryV14 {
   })[];
   previousPainHistory?: Record<string, unknown>[];
   medicalConditions?: string[];
+  /** Per-condition details, keyed by the condition's name in `medicalConditions`. Absent = current, no date. */
+  conditionDetails?: Record<string, ConditionDetail>;
+  /** Legacy single line; read through `medicationsOf`, replaced by `medicationList` on the first edit. */
   medications?: string;
+  medicationList?: MedicationEntry[];
+  /** Quick chips: "Chemo / radiotherapy", "Dialysis", "Physio elsewhere", "Other". */
+  treatmentElsewhere?: string[];
   allergies?: string;
   family?: { relation: string; condition: string }[];
   smoking?: string;

@@ -1,3 +1,4 @@
+import { conditionParts, medicationParts } from '../historyLists';
 import type { AssessmentPayloadV14 } from '../payload';
 import { cleanAreas, COMPLAINT_AREAS } from '../complaintAreas';
 import { regionPhrase } from '../regions';
@@ -133,9 +134,15 @@ export interface HistoryParts {
     text: string;
     k: number;
   }[];
+  /** Current conditions, each with its status / date / note; past ones are in `pastConditions`. */
   conditions: string[];
+  pastConditions: string[];
   conditionsUnremarkable: boolean;
+  /** Current medicines (comma-joined), then past ones. */
   medications: string;
+  pastMedications: string;
+  /** Chips like "Dialysis", "Chemo / radiotherapy". */
+  treatmentElsewhere: string[];
   allergies: string;
   family: string[];
   lifestyle: string;
@@ -179,9 +186,12 @@ export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): H
   const activity = typeof h.activityLevel === 'string' ? h.activityLevel.trim() : '';
   return {
     timeline,
-    conditions: (h.medicalConditions ?? []).map((c) => c.trim()).filter(Boolean),
+    conditions: conditionParts(h).current,
+    pastConditions: conditionParts(h).past,
     conditionsUnremarkable: h.medicalConditionsUnremarkable === true,
-    medications: (h.medications ?? '').trim(),
+    medications: medicationParts(h).current.join(', '),
+    pastMedications: medicationParts(h).past.join('; '),
+    treatmentElsewhere: (h.treatmentElsewhere ?? []).map((c) => c.trim()).filter(Boolean),
     allergies: (h.allergies ?? '').trim(),
     family,
     lifestyle: [
@@ -200,7 +210,10 @@ export function historySentence(p: AssessmentPayloadV14, mode: 'fold' | 'print')
   const out: string[] = x.timeline.map((e) => `${e.kind}: ${e.text}`);
   if (x.conditions.length) out.push(`Medical conditions: ${x.conditions.join(', ')}`);
   else if (x.conditionsUnremarkable) out.push('No relevant medical conditions');
+  if (x.pastConditions.length) out.push(`Past medical history: ${x.pastConditions.join('; ')}`);
   if (x.medications) out.push(`Medications: ${x.medications}`);
+  if (x.pastMedications) out.push(`Past medications: ${x.pastMedications}`);
+  if (x.treatmentElsewhere.length) out.push(`Ongoing treatment: ${x.treatmentElsewhere.join(', ')}`);
   if (x.allergies) out.push(`Allergies: ${x.allergies}`);
   for (const f of x.family) out.push(`Family history: ${f}`);
   if (x.lifestyle) out.push(x.lifestyle);

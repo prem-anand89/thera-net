@@ -404,9 +404,15 @@ function historySafetySection(p: AssessmentPayloadV14, ctx: PrintContext): Print
     }
     if (hx.conditions.length)
       rows.push({ label: 'Medical conditions', lines: one(t(hx.conditions.join(', '))) });
-    else if (hx.conditionsUnremarkable)
+    else if (hx.conditionsUnremarkable && !hx.pastConditions.length)
       rows.push({ label: 'Medical conditions', lines: one(t('None relevant')) });
+    if (hx.pastConditions.length)
+      rows.push({ label: 'Past medical history', lines: one(t(hx.pastConditions.join('; '))) });
     if (hx.medications) rows.push({ label: 'Medications', lines: one(t(hx.medications)) });
+    if (hx.pastMedications)
+      rows.push({ label: 'Past medications', lines: one(t(hx.pastMedications)) });
+    if (hx.treatmentElsewhere.length)
+      rows.push({ label: 'Ongoing treatment', lines: one(t(hx.treatmentElsewhere.join(', '))) });
     if (hx.allergies)
       rows.push({ label: 'Allergies', lines: one(t(hx.allergies, { strong: true })) });
     if (hx.family.length)

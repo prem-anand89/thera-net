@@ -2,11 +2,12 @@
  * What a reader must not miss before touching the patient — one rule for every place that shows it (the printed
  * summary's safety pills, the Visit Snapshot, the reminder beside Precautions), so they cannot disagree.
  */
+import { conditionCautions } from './historyLists';
 import type { AssessmentPayloadV14 } from './payload';
 import { safetyParts } from './sentences/safety';
 
 export interface SafetyAlert {
-  label: 'Precaution' | 'Allergy' | 'Blood thinner' | 'Implant' | 'Pregnancy' | 'Red flag';
+  label: 'Precaution' | 'Allergy' | 'Blood thinner' | 'Implant' | 'Pregnancy' | 'Condition' | 'Red flag';
   text: string;
   tone: 'caution' | 'concern';
 }
@@ -51,6 +52,8 @@ export function safetyAlerts(p: AssessmentPayloadV14, opts: { includePrecaution?
   const im = p.screening.implants;
   if (im?.yes) out.push({ label: 'Implant', text: (im.details ?? '').trim() || 'implant or pacemaker', tone: 'caution' });
   if (p.screening.pregnancy === 'Yes') out.push({ label: 'Pregnancy', text: 'currently pregnant', tone: 'caution' });
+  // History conditions that change today's hands-on work (Active cancer, osteoporosis, ticked cautions): a quiet highlight only.
+  for (const c of conditionCautions(p.history)) out.push({ label: 'Condition', text: c, tone: 'caution' });
   for (const short of safetyParts(p, 'print').positivesShort) out.push({ label: 'Red flag', text: short, tone: 'concern' });
   return out;
 }

@@ -32,51 +32,10 @@ import {
   historyRowHasContent,
 } from './historyRowControls';
 import { HistoryEditRow } from './HistoryEditRow';
+import { ConditionsPanel, MedicationsPanel } from './HistoryConditionsMeds';
+import { medicationsOf } from '@/domain/assessment/historyLists';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
-
-const CONDITION_GROUPS: readonly { label: string; items: readonly string[] }[] = [
-  { label: 'Cardiopulmonary', items: ['Cardiac', 'Hypertension', 'Respiratory'] },
-  {
-    label: 'Bone & Joint',
-    items: ['Osteoporosis', 'Arthritis', 'Hypermobility syndrome (EDS/JHS)'],
-  },
-  {
-    label: 'Metabolic / Immune',
-    items: [
-      'Diabetes',
-      'Thyroid disorder',
-      'Autoimmune',
-      'Blood disorder',
-      'Cancer (Active/History)',
-    ],
-  },
-  {
-    label: 'Neurological / Complex',
-    items: ['Neurological', 'Seizure/epilepsy disorder', 'Mental health'],
-  },
-];
-
-const CAUTION_CONDITIONS: ReadonlySet<string> = new Set([
-  'Osteoporosis',
-  'Blood disorder',
-  'Cancer (Active/History)',
-]);
-
-const CONDITION_WARNINGS: Readonly<Record<string, string>> = {
-  Osteoporosis:
-    'HVLA / high-velocity manipulation may be contraindicated — screen fracture risk before manual therapy.',
-  'Blood disorder':
-    'Increased bruising/bleeding risk — use caution with deep tissue work or dry needling.',
-  'Cancer (Active/History)':
-    'Screen for red flags; confirm the manual therapy plan is cleared if cancer is active.',
-};
-
-const MED_CHIPS = [
-  { key: 'NSAIDs', label: 'NSAIDs' },
-  { key: 'Steroids', label: 'Steroids' },
-  { key: 'None', label: 'None' },
-] as const;
 
 const ALLERGY_CHIPS = [
   { key: 'Adhesive / Tape', label: 'Adhesive' },
@@ -119,6 +78,8 @@ function hasAnyHistoryData(h: HistoryV14): boolean {
     h.medicalConditions?.length ||
     h.medicalConditionsUnremarkable ||
     h.medications?.trim() ||
+    h.medicationList?.length ||
+    h.treatmentElsewhere?.length ||
     h.allergies?.trim() ||
     h.family?.length ||
     h.smoking ||
@@ -427,35 +388,22 @@ export function HistorySection({
     }
   }
 
-  // Medical conditions
+  // Medical conditions, medicines and allergies
   const conditions = h.medicalConditions ?? [];
   const condUnremarkable = h.medicalConditionsUnremarkable === true;
-  const activeCondWarnings = conditions
-    .map((c) => CONDITION_WARNINGS[c])
-    .filter((w): w is string => Boolean(w));
-
-  // Medications & Allergies chip/text helpers
-  const medParsed = splitChipString(
-    h.medications,
-    MED_CHIPS.map((c) => c.key)
-  );
+  const meds = medicationsOf(h);
   const allergyParsed = splitChipString(
     h.allergies,
     ALLERGY_CHIPS.map((c) => c.key)
   );
 
-  function toggleMedChip(key: string) {
-    if (key === 'None') {
-      const next = h.medications?.trim() === 'None' ? undefined : 'None';
-      updateHistory((cur) => ({ ...cur, medications: next }));
-      return;
-    }
-    const base = medParsed.chips.filter((c) => c !== 'None');
-    const nextChips = base.includes(key) ? base.filter((c) => c !== key) : [...base, key];
-    updateHistory((cur) => ({
-      ...cur,
-      medications: joinChipString(nextChips, medParsed.freeText),
-    }));
+  /** A blood-thinner medicine pre-answers Safety → Blood thinner (never overwrites an existing Yes). */
+  function preAnswerBloodThinner(name: string) {
+    onChange((prev) =>
+      prev.screening.bloodThinner?.yes
+        ? prev
+        : { ...prev, screening: { ...prev.screening, bloodThinner: { yes: true, details: name } } }
+    );
   }
 
   function toggleAllergyChip(key: string) {
@@ -474,9 +422,13 @@ export function HistorySection({
 
   const familyRows = h.family ?? [];
   const timelineOpen = showTimeline || unifiedRows.length > 0;
-  const conditionsOpen = showConditions || conditions.length > 0 || condUnremarkable;
+  const conditionsOpen =
+    showConditions ||
+    conditions.length > 0 ||
+    condUnremarkable ||
+    Boolean(h.treatmentElsewhere?.length);
   const medsAllergiesOpen =
-    showMedsAllergies || Boolean(h.medications?.trim()) || Boolean(h.allergies?.trim());
+    showMedsAllergies || meds.length > 0 || Boolean(h.allergies?.trim());
   const familyOpen = showFamily || familyRows.length > 0;
   const lifestyleOpen =
     showLifestyle ||
@@ -566,7 +518,7 @@ export function HistorySection({
         <InlinePlusToggle
           open={medsAllergiesOpen}
           label="Medications & allergies"
-          count={(h.medications?.trim() ? 1 : 0) + (h.allergies?.trim() ? 1 : 0)}
+          count={meds.length + (h.allergies?.trim() ? 1 : 0)}
           disabled={readOnly}
           onToggle={() => {
             if (!medsAllergiesOpen) reveal('history-panel-meds');
@@ -790,50 +742,12 @@ export function HistorySection({
               )}
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
-                {CONDITION_GROUPS.map((grp) => (
-                  <div key={grp.label}>
-                    <div className="mb-1 text-hint font-semibold text-[var(--muted)]">
-                      {grp.label}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {grp.items.map((item) => {
-                        const active = conditions.includes(item);
-                        return (
-                          <ChipButton
-                            key={item}
-                            tone={CAUTION_CONDITIONS.has(item) ? 'caution' : 'neutral'}
-                            selected={active}
-                            disabled={readOnly}
-                            onClick={() => {
-                              const next = active
-                                ? conditions.filter((c) => c !== item)
-                                : [...conditions, item];
-                              updateHistory((cur) => ({
-                                ...cur,
-                                medicalConditions: next.length ? next : undefined,
-                                medicalConditionsUnremarkable: undefined,
-                              }));
-                            }}
-                          >
-                            {item}
-                          </ChipButton>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {activeCondWarnings.length > 0 && (
-                <div className="space-y-1 rounded-lg bg-[var(--amber-light)] px-2.5 py-2 text-xs text-[var(--amber-strong)]">
-                  {activeCondWarnings.map((msg, i) => (
-                    <p key={i}>{msg}</p>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ConditionsPanel
+              h={h}
+              readOnly={readOnly}
+              update={updateHistory}
+              notifyRemove={notifyRemove}
+            />
           )}
         </div>
       )}
@@ -845,37 +759,13 @@ export function HistorySection({
           data-highlighted={isHighlighted('history-panel-meds') ? 'true' : undefined}
           className={`${REVEAL_SCROLL_MT} grid grid-cols-1 gap-3 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 tab:grid-cols-2 motion-reduce:transition-none ${isHighlighted('history-panel-meds') ? REVEAL_HIGHLIGHT_CLS : ''}`}
         >
-          <div>
-            <FieldLabel htmlFor="history-medications">Current medications</FieldLabel>
-            <div className="mb-1.5 flex flex-wrap gap-1.5">
-              {MED_CHIPS.map((c) => (
-                <ChipButton
-                  key={c.key}
-                  tone={c.key === 'None' ? 'clear' : 'neutral'}
-                  selected={medParsed.chips.includes(c.key)}
-                  disabled={readOnly}
-                  onClick={() => toggleMedChip(c.key)}
-                >
-                  {c.label}
-                </ChipButton>
-              ))}
-            </div>
-            <input
-              id="history-medications"
-              type="text"
-              disabled={readOnly}
-              value={medParsed.freeText}
-              onChange={(e) => {
-                const chips = medParsed.chips.filter((c) => c !== 'None');
-                updateHistory((cur) => ({
-                  ...cur,
-                  medications: joinChipString(chips, e.target.value),
-                }));
-              }}
-              placeholder="List medications…"
-              className={assessmentInputCls}
-            />
-          </div>
+          <MedicationsPanel
+            h={h}
+            readOnly={readOnly}
+            update={updateHistory}
+            onBloodThinner={preAnswerBloodThinner}
+            notifyRemove={notifyRemove}
+          />
 
           <div>
             <FieldLabel htmlFor="history-allergies">Allergies</FieldLabel>

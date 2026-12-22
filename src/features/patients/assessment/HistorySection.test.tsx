@@ -90,9 +90,10 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     // 5. Medications & Allergies
     fireEvent.click(screen.getByRole('button', { name: '+ Medications & allergies' }));
     fireEvent.click(screen.getByRole('button', { name: 'NSAIDs' }));
-    fireEvent.change(screen.getByLabelText('Current medications'), {
+    fireEvent.change(screen.getByLabelText('Medications'), {
       target: { value: 'Amlodipine 5 mg' },
     });
+    fireEvent.keyDown(screen.getByLabelText('Medications'), { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: 'Adhesive' }));
     fireEvent.change(screen.getByLabelText(/Allergies/), { target: { value: 'Penicillin' } });
 
@@ -171,7 +172,7 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // Editors stay visible while not confirmed
     expect(screen.getByTestId('history-compact-bar')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Hypertension' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Hypertension' })[0]).toBeTruthy();
 
     // "Still the same" confirms and keeps editors visible
     fireEvent.click(screen.getByRole('button', { name: 'Still the same' }));
@@ -217,11 +218,11 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
 
     // Sub-panels stay closed until tapped
     expect(screen.queryByRole('button', { name: 'Hypertension' })).toBeNull();
-    expect(screen.queryByLabelText('Current medications')).toBeNull();
+    expect(screen.queryByLabelText('Medications')).toBeNull();
 
     // Medications & allergies use one-line <input type="text"> (no tall <textarea>s)
     fireEvent.click(within(bar).getByRole('button', { name: '+ Medications & allergies' }));
-    const meds = screen.getByLabelText('Current medications');
+    const meds = screen.getByLabelText('Medications');
     const allergies = screen.getByLabelText(/Allergies/);
     expect(meds.tagName).toBe('INPUT');
     expect(allergies.tagName).toBe('INPUT');
@@ -242,7 +243,8 @@ describe('HistorySection (P3 slice 2)', { timeout: 60_000 }, () => {
     fireEvent.click(within(bar).getByRole('button', { name: '+ Conditions' }));
     const osteo = screen.getByRole('button', { name: 'Osteoporosis' });
     fireEvent.click(osteo);
-    expect(osteo.getAttribute('data-tone')).toBe('caution');
+    // A condition chip is a plain tag, not an alarm; the caution shows quietly in Safety alerts (owner, 2026-12-22).
+    expect(osteo.getAttribute('data-tone')).not.toBe('caution');
     expect(within(bar).getByRole('button', { name: /Conditions · 1/ })).toBeTruthy();
   });
 });
@@ -599,5 +601,64 @@ describe('History — area picker', { timeout: 60_000 }, () => {
     fireEvent.change(sel, { target: { value: 'foot' } });
     expect(screen.getByTestId('hx-fold').textContent).toContain('left foot');
     expect(read().history.surgeries?.[0]).toMatchObject({ area: 'foot', region: 'Ankle / Foot' });
+  });
+});
+
+describe('HistorySection — conditions and medicines as tags', { timeout: 60_000 }, () => {
+  it('a mastectomy patient: cancer in remission with a lymphoedema caution, a pasted medicine list and a blood thinner', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Conditions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancer' }));
+    // Cancer asks for its status; In remission is a plain tag with no warning box
+    fireEvent.click(within(screen.getByRole('group', { name: 'Cancer status' })).getByRole('button', { name: 'In remission' }));
+    fireEvent.change(screen.getByLabelText('Since'), { target: { value: '2022' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lymphoedema risk' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    const tags = screen.getByTestId('history-condition-tags');
+    expect(tags.textContent).toContain('Cancer · in remission · 2022');
+    expect(screen.queryByText(/cleared if cancer is active/)).toBeNull();
+    expect(screen.getByTestId('hx-print').textContent).toBe('Medical conditions: Cancer (in remission, 2022).');
+    expect(JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}').history.conditionDetails.Cancer.cautions).toEqual([
+      'Lymphoedema risk',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Medications & allergies' }));
+    const input = screen.getByLabelText('Medications');
+    fireEvent.change(input, { target: { value: 'Metformin 500 mg BD, Apixaban 5 mg' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(within(screen.getByTestId('history-med-current')).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Metformin 500 mg BD',
+      'Apixaban 5 mg',
+    ]);
+    // The blood thinner pre-answers Safety
+    const json = JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}');
+    expect(json.screening.bloodThinner).toEqual({ yes: true, details: 'Apixaban 5 mg' });
+  });
+
+  it('opens an old note unchanged: the single medications line becomes Current tags', () => {
+    const p = emptyPayloadV14();
+    p.history.medications = 'NSAIDs, Amlodipine 5 mg';
+    p.history.medicalConditions = ['Hypertension'];
+    render(<Harness initial={p} />);
+    expect(within(screen.getByTestId('history-med-current')).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'NSAIDs',
+      'Amlodipine 5 mg',
+    ]);
+    expect(screen.getByTestId('hx-print').textContent).toBe(
+      'Medical conditions: Hypertension. Medications: NSAIDs, Amlodipine 5 mg.'
+    );
+  });
+
+  it('a past medicine moves to the Past line and prints under Past medications', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '+ Medications & allergies' }));
+    const input = screen.getByLabelText('Medications');
+    fireEvent.change(input, { target: { value: 'Prednisolone' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Prednisolone' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Prednisolone status' })).getByRole('button', { name: 'Past' }));
+    fireEvent.change(screen.getByLabelText('When'), { target: { value: 'Mar – Jun 2023' } });
+    expect(within(screen.getByTestId('history-med-past')).getByRole('button', { name: /Prednisolone/ })).toBeTruthy();
+    expect(screen.getByTestId('hx-print').textContent).toBe('Past medications: Prednisolone (Mar – Jun 2023).');
   });
 });

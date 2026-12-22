@@ -126,6 +126,7 @@ const STRIP_ORDER: readonly string[] = [
   'trigger-vm',
   'trigger-fm',
   'neuro-screen',
+  'beighton',
   'sports-profile',
 ];
 
@@ -247,11 +248,28 @@ export function hintItems(
   const numbnessSel = !postOpHere && pc.includes('Numbness/tingling');
   const weaknessSel = !postOpHere && pc.includes('Weakness') && (spineRegion || numbnessSel);
   const neuroOn = Boolean(p.lenses?.neuro);
+  const conds = p.history.medicalConditions ?? [];
+  const pastCond = (c: string) => p.history.conditionDetails?.[c]?.status === 'Past';
+  const neuroCondition = conds.some((c) => c === 'Neurological' && !pastCond(c));
   if (!neuroOn && (weaknessSel || numbnessSel)) {
     items.push({
       key: 'neuro-screen',
       label: 'Neurological screen',
       sub: 'myotomes/dermatomes/reflexes · in Objective',
+    });
+  } else if (!neuroOn && neuroCondition) {
+    items.push({
+      key: 'neuro-screen',
+      label: 'Neurological screen',
+      sub: 'neurological condition recorded · in Objective',
+    });
+  }
+  // Hypermobility recorded in History: offer the Beighton score unless one is already entered.
+  if (conds.some((c) => /^hypermobility/i.test(c) && !pastCond(c)) && p.objective.beighton === undefined) {
+    items.push({
+      key: 'beighton',
+      label: 'Beighton score',
+      sub: 'hypermobility recorded · in Objective',
     });
   }
 

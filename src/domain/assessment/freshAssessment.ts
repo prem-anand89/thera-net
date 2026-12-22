@@ -50,6 +50,8 @@ export function buildFreshAssessment(opts: {
         previous.history.previousPainHistory?.length ||
         previous.history.medicalConditions?.length ||
         previous.history.medications?.trim() ||
+        previous.history.medicationList?.length ||
+        previous.history.treatmentElsewhere?.length ||
         previous.history.allergies?.trim() ||
         previous.history.family?.length
     );

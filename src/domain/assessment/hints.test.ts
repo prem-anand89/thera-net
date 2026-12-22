@@ -82,4 +82,15 @@ describe('hints (hintItems & hintLine)', () => {
       'More than one segment involved'
     );
   });
+
+  it('suggests the Beighton score for recorded hypermobility until one is entered, and a neuro screen for a neurological condition', () => {
+    const p = emptyPayloadV14();
+    p.history.medicalConditions = ['Hypermobility syndrome (EDS/JHS)', 'Neurological'];
+    const keys = hintItems(p, SCHOOLS_OFF).map((i) => i.key);
+    expect(keys).toEqual(['neuro-screen', 'beighton']);
+    p.objective.beighton = 5;
+    expect(hintItems(p, SCHOOLS_OFF).map((i) => i.key)).toEqual(['neuro-screen']);
+    p.history.conditionDetails = { Neurological: { status: 'Past' } };
+    expect(hintItems(p, SCHOOLS_OFF)).toEqual([]);
+  });
 });

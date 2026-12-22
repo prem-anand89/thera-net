@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/Button';
+import { linkChip } from '@/components/ui';
 import { hintItems, type SchoolKey } from '@/domain/assessment/hints';
 import { isLegacyMobilityGrade, mobilityTone } from '@/domain/assessment/jointMobilityScale';
 import { BEIGHTON_KEY, isBeightonScore } from '@/domain/assessment/neuroScreen';
@@ -1258,7 +1259,18 @@ export function ObjectiveSection({
                           reveal('objective-block-neuro-screen');
                           setOpenNeuroScreen(true);
                         }}
-                        className="text-left text-label font-medium text-[var(--teal-strong)] underline decoration-[var(--teal)]/45 underline-offset-2 hover:text-[var(--teal)]"
+                        className={linkChip}
+                      >
+                        {item.label}
+                      </Button>
+                    ) : item.key === 'beighton' && !readOnly ? (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          reveal('objective-block-beighton');
+                          setOpenBeighton(true);
+                        }}
+                        className={linkChip}
                       >
                         {item.label}
                       </Button>
