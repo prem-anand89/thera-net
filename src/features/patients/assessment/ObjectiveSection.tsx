@@ -306,7 +306,16 @@ export function ObjectiveSection({
         region: r.region,
         kind: 'injury' as const,
       })),
-    ].filter((r): r is { region: RegionKey; kind: 'surgery' | 'injury' } => isRegionKey(r.region));
+      // Past pain episodes only while still ongoing (a resolved one is history, not a region to examine).
+      ...(payload.history.previousPainHistory ?? [])
+        .filter((r) => typeof r.status === 'string' && r.status.startsWith('Ongoing'))
+        .map((r) => ({
+          region: typeof r.region === 'string' ? r.region : undefined,
+          kind: 'pain' as const,
+        })),
+    ].filter((r): r is { region: RegionKey; kind: 'surgery' | 'injury' | 'pain' } =>
+      isRegionKey(r.region)
+    );
     const areas = cleanAreas(payload.chiefComplaint.complaintAreas);
     return alsoAssessChips({
       primary,
@@ -323,6 +332,7 @@ export function ObjectiveSection({
     payload.chiefComplaint.secondaryComplaints,
     payload.history.surgeries,
     payload.history.traumas,
+    payload.history.previousPainHistory,
     secondaryRegions,
   ]);
 
@@ -460,7 +470,9 @@ export function ObjectiveSection({
                   ? 'past surgery'
                   : chip.reason === 'injury'
                     ? 'past injury'
-                    : 'neighbour';
+                    : chip.reason === 'pain'
+                      ? 'ongoing past pain'
+                      : 'neighbour';
             return (
               <Button
                 key={chip.region}

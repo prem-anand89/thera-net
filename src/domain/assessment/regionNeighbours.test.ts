@@ -21,4 +21,15 @@ describe('alsoAssessChips', () => {
     expect(chips.map((c) => c.reason)).toEqual(['secondary', 'surgery', 'neighbour']);
     expect(chips.map((c) => c.region)).toEqual(['Hip', 'Ankle / Foot', 'Lumbar Spine']);
   });
+
+  it('offers an ongoing past pain region with its own reason', () => {
+    const chips = alsoAssessChips({
+      primary: 'Lumbar Spine',
+      secondary: [],
+      past: [{ region: 'Shoulder', kind: 'pain' }],
+      examined: [],
+      neighbours: [],
+    });
+    expect(chips).toEqual([{ region: 'Shoulder', reason: 'pain' }]);
+  });
 });

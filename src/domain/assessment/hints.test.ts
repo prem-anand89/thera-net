@@ -63,4 +63,23 @@ describe('hints (hintItems & hintLine)', () => {
     p.chiefComplaint.activity = 'Yoga';
     expect(hintItems(p, SCHOOLS_OFF).map((i) => i.key)).toContain('sports-profile');
   });
+
+  it('suggests FM for an adherent scar ticked on a History row, not only on Observation', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    p.history.surgeries = [{ detail: 'C-section', date: '2019', adherentScar: true }];
+    const fm = hintItems(p, SCHOOLS_ALL_ON).find((i) => i.key === 'trigger-fm');
+    expect(fm?.sub).toBe('Adherent scar recorded');
+  });
+
+  it('counts an unsettled old injury in another region as more than one segment, but not a recovered one', () => {
+    const p = emptyPayloadV14();
+    p.chiefComplaint.anatomicalRegion = 'Lumbar Spine';
+    p.history.traumas = [{ region: 'Ankle / Foot', recovery: 'Full' }];
+    expect(hintItems(p, SCHOOLS_ALL_ON).some((i) => i.key === 'trigger-fm')).toBe(false);
+    p.history.traumas = [{ region: 'Ankle / Foot', recovery: 'Partial' }];
+    expect(hintItems(p, SCHOOLS_ALL_ON).find((i) => i.key === 'trigger-fm')?.sub).toBe(
+      'More than one segment involved'
+    );
+  });
 });

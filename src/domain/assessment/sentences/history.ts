@@ -176,6 +176,7 @@ export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): H
   }
   const smoking = typeof h.smoking === 'string' ? h.smoking.trim() : '';
   const alcohol = typeof h.alcohol === 'string' ? h.alcohol.trim() : '';
+  const activity = typeof h.activityLevel === 'string' ? h.activityLevel.trim() : '';
   return {
     timeline,
     conditions: (h.medicalConditions ?? []).map((c) => c.trim()).filter(Boolean),
@@ -186,6 +187,7 @@ export function historyParts(p: AssessmentPayloadV14, mode: 'fold' | 'print'): H
     lifestyle: [
       smoking ? `smoking: ${smoking.toLowerCase()}` : '',
       alcohol ? `alcohol: ${alcohol.toLowerCase()}` : '',
+      activity ? `activity level: ${activity.toLowerCase()}` : '',
     ]
       .filter(Boolean)
       .join(', '),

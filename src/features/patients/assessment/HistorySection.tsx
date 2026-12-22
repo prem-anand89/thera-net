@@ -1,6 +1,7 @@
 import { useContext, useMemo, useState } from 'react';
 import { ClinicContext } from '@/app/clinicContext';
 import { Button } from '@/components/Button';
+import { pillSmAccent, pillSmNeutral } from '@/components/ui';
 import { secondaryFromPainRow } from '@/domain/assessment/complaintSiteEdit';
 import {
   type ComplaintAreaKey,
@@ -318,7 +319,7 @@ export function HistorySection({
         <Button
           type="button"
           onClick={() => setStillPresentDone((cur) => new Set(cur).add(`${row.kind}-${row.index}`))}
-          className="px-1 font-medium underline"
+          className={pillSmNeutral}
         >
           Not now
         </Button>
@@ -761,7 +762,7 @@ export function HistorySection({
                     medicalConditionsUnremarkable: true,
                   }))
                 }
-                className="text-xs font-semibold text-[var(--teal)] hover:underline"
+                className={pillSmAccent}
               >
                 Mark as unremarkable
               </Button>
@@ -782,7 +783,7 @@ export function HistorySection({
                       medicalConditionsUnremarkable: undefined,
                     }))
                   }
-                  className="font-semibold underline"
+                  className={pillSmNeutral}
                 >
                   Edit
                 </Button>

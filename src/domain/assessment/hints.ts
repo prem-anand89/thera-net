@@ -61,7 +61,10 @@ export const SUGGESTION_RULES: readonly SuggestionRule[] = [
     school: 'fm',
     label: 'Fascial Manipulation (FM)',
     open: 'fascial-manipulation',
-    reasons: [['multiSegment', 'More than one segment involved']],
+    reasons: [
+      ['multiSegment', 'More than one segment involved'],
+      ['adherentScar', 'Adherent scar recorded'],
+    ],
   },
 ];
 
@@ -165,11 +168,15 @@ export function intakeSignals(p: AssessmentPayloadV14): IntakeSignals {
   const visceralCount = sys.filter((s) => DIGESTIVE_CHIPS.has(s) || URO_CHIPS.has(s)).length;
   const cranialSymptoms = sys.some((s) => HEAD_CHIPS.has(s));
 
-  const adherentScar = (p.objective.observation ?? []).some(
-    (o) =>
-      (o.finding.toLowerCase() === 'scar mobility' || o.finding.toLowerCase() === 'scarring') &&
-      o.grade === 'Adherent / Tethered',
-  );
+  // An adherent scar ticked on a History row counts the same as one found on Observation.
+  const pastRows = [...(h.surgeries ?? []), ...(h.traumas ?? [])];
+  const adherentScar =
+    pastRows.some((r) => r.adherentScar === true) ||
+    (p.objective.observation ?? []).some(
+      (o) =>
+        (o.finding.toLowerCase() === 'scar mobility' || o.finding.toLowerCase() === 'scarring') &&
+        o.grade === 'Adherent / Tethered',
+    );
 
   const surgeryAtRegion =
     Boolean(region) && (h.surgeries ?? []).some((s) => typeof s.region === 'string' && s.region === region);
@@ -178,6 +185,12 @@ export function intakeSignals(p: AssessmentPayloadV14): IntakeSignals {
     (cc.secondaryComplaints ?? []).some((sc) => Boolean(sc.region)) ||
     (h.previousPainHistory ?? []).some(
       (r) => typeof r.region === 'string' && r.region !== '' && r.region !== 'Other' && r.region !== region,
+    ) ||
+    // An old surgery or injury elsewhere that never fully settled (residual issues / still symptomatic).
+    pastRows.some(
+      (r) =>
+        (r.recovery === 'Partial' || r.recovery === 'Ongoing') &&
+        typeof r.region === 'string' && r.region !== '' && r.region !== 'Other' && r.region !== region,
     );
 
   return {

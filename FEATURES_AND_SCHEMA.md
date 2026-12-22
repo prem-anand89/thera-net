@@ -557,7 +557,7 @@ question's label row (`FieldLabel` / `FieldRow` `action`, compact `revealChipSmC
 Sections on the Labels layout (P3 slices 13–15): Chief complaint (Problem & region · Symptoms & onset · Pain · More),
 History (no blocks), Safety (Red flags · Precautions), Objective (one Block per exam card, suggestions first, R / L in
 plain columns, More last — Clinical hint rows come from `hintItems()`, hiding unbuilt P4 module hints until they ship,
-with view-only dismissal and a tap-to-open link for Neurological screen), Impression (Working impression · Precautions · Reasoning), Treatment (Treatment today ·
+with view-only dismissal and a tap-to-open link for Neurological screen; the FM hint fires for "More than one segment involved" — a secondary complaint, a past pain episode in another region, or a past surgery / injury in another region still marked Residual issues or Still symptomatic — or for "Adherent scar recorded", from a History surgery / injury row's Adherent scar tick or an Observation scar graded Adherent / Tethered (`intakeSignals`, 2026-12-22)), Impression (Working impression · Precautions · Reasoning), Treatment (Treatment today ·
 Added today · Response & load · Notes) and Plan (Goals · Schedule · Home exercises · More). No boxes inside a section;
 alert strips (risk, taping caution, red flags) stay as messages.
 
@@ -739,7 +739,7 @@ Clinical ergonomics (Slice 4b, owner 2026-11-28): Objective **Joint mobility** u
 stored as `'0'`–`'6'`, printed as "grade 2 — slight hypomobility"); legacy `I–IV` notes render as a read-only
 "Grade X (old scale)" chip with a "Change" button and are never auto-rewritten. A reusable tap-to-open `?` `ScaleKeyButton`
 (`scaleKeys.ts`) explains Kaltenborn `0–6`, MRC MMT `0–5`, reflexes `0–4+`, and Maitland `I–V`. Objective shows a compact
-"Also assess:" strip (`alsoAssessChips`: up to 3 chips prioritised as secondary complaint → past injury/surgery →
+"Also assess:" strip (`alsoAssessChips`: up to 3 chips prioritised as secondary complaint → past injury/surgery / ongoing past pain episode ("ongoing past pain", 2026-12-22) →
 kinetic-chain neighbours, hidden when empty) alongside a compact region `<select>` under "Another region". Impression
 shows up to 5 plain-name `diagnosisChips` under an empty Working diagnosis box (hidden once filled or when a template chip
 is shown; tapping fills the editable input). Treatment manual-therapy doses show only `manualFieldsFor(technique)` plus

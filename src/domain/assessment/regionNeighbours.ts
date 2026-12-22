@@ -19,14 +19,15 @@ export const REGION_NEIGHBOURS: Readonly<Record<RegionKey, readonly RegionKey[]>
 
 export interface AlsoAssessChip {
   region: RegionKey;
-  reason: 'secondary' | 'surgery' | 'injury' | 'neighbour';
+  reason: 'secondary' | 'surgery' | 'injury' | 'pain' | 'neighbour';
 }
 
-/** At most `max` chips: secondary complaints, then past surgery / injury, then neighbours; never the primary or an already-examined region. */
+/** At most `max` chips: secondary complaints, then past surgery / injury / ongoing pain, then neighbours; never the primary or an already-examined region. */
 export function alsoAssessChips(args: {
   primary: RegionKey | '';
   secondary: readonly RegionKey[];
-  past: readonly { region: RegionKey; kind: 'surgery' | 'injury' }[];
+  /** Past surgery / injury rows, and past pain episodes that are still ongoing. */
+  past: readonly { region: RegionKey; kind: 'surgery' | 'injury' | 'pain' }[];
   examined: readonly string[];
   /** Neighbours from the complaint's areas (`neighbourRegions`); replaces the region table when given. */
   neighbours?: readonly RegionKey[];
