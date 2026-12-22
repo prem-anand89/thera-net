@@ -78,7 +78,8 @@ const SECTION_STRIP: readonly StripItem[] = [
   { key: 'safety', label: 'Safety', sectionKeys: ['safety'] },
   { key: 'objective', label: 'Objective', sectionKeys: ['objective'] },
   { key: 'impression', label: 'Impression', sectionKeys: ['impression'] },
-  { key: 'intervention', label: 'Treatment & plan', sectionKeys: ['intervention', 'plan'] },
+  { key: 'intervention', label: 'Treatment', sectionKeys: ['intervention'] },
+  { key: 'plan', label: 'Plan', sectionKeys: ['plan'] },
 ];
 
 const ALL_SECTION_KEYS: readonly AssessmentSectionKey[] = [
@@ -2117,7 +2118,7 @@ function AssessmentEditorInner() {
               folded={!openSections.has('chiefComplaint')}
               summary={summaries.chiefComplaint}
               secondarySummary={summaries.secondary}
-              emptyText="Tap to record the presenting problem and region"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to record the presenting problem and region'}
               onToggleFold={() => toggleSection('chiefComplaint')}
               nextLabel={!editor.readOnly ? 'History' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('history') : undefined}
@@ -2146,7 +2147,7 @@ function AssessmentEditorInner() {
               title="History"
               folded={!openSections.has('history')}
               summary={summaries.history}
-              emptyText="Tap to add history — or mark No relevant history"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to add history — or mark No relevant history'}
               onToggleFold={() => toggleSection('history')}
               nextLabel={!editor.readOnly ? 'Safety' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('safety') : undefined}
@@ -2165,7 +2166,7 @@ function AssessmentEditorInner() {
               title="Safety"
               folded={!openSections.has('safety')}
               summary={summaries.safety}
-              emptyText="Tap to screen red flags and precautions"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to screen red flags and precautions'}
               headerState={safetyHeaderState}
               onToggleFold={() => toggleSection('safety')}
               nextLabel={!editor.readOnly ? 'Objective' : undefined}
@@ -2186,7 +2187,7 @@ function AssessmentEditorInner() {
               title="Objective"
               folded={!openSections.has('objective')}
               summary={summaries.objective}
-              emptyText="Tap to record examination findings"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to record examination findings'}
               onToggleFold={() => toggleSection('objective')}
               nextLabel={!editor.readOnly ? 'Clinical impression' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('impression') : undefined}
@@ -2212,7 +2213,7 @@ function AssessmentEditorInner() {
               title="Clinical impression"
               folded={!openSections.has('impression')}
               summary={summaries.impression}
-              emptyText="Tap to record working impression"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to record working impression'}
               onToggleFold={() => toggleSection('impression')}
               nextLabel={!editor.readOnly ? 'Intervention' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('intervention') : undefined}
@@ -2234,7 +2235,7 @@ function AssessmentEditorInner() {
               title="Intervention"
               folded={!openSections.has('intervention')}
               summary={summaries.intervention}
-              emptyText="Tap to record treatment and dosage"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to record treatment and dosage'}
               onToggleFold={() => toggleSection('intervention')}
               nextLabel={!editor.readOnly ? 'Plan & goals' : undefined}
               onNext={!editor.readOnly ? () => goToNextSection('plan') : undefined}
@@ -2257,7 +2258,7 @@ function AssessmentEditorInner() {
               title="Plan & goals"
               folded={!openSections.has('plan')}
               summary={summaries.plan}
-              emptyText="Tap to set goals and follow-up plan"
+              emptyText={editor.readOnly ? 'Not recorded' : 'Tap to set goals and follow-up plan'}
               onToggleFold={() => toggleSection('plan')}
             >
               <PlanSection

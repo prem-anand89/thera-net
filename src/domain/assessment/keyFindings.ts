@@ -103,6 +103,12 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
     nrs !== undefined ? `NRS ${nrs}/10` : '',
   ]);
   if (subj) out.push({ kind: 'subj', text: subj });
+  for (const sc of cc.secondaryComplaints ?? []) {
+    const text = [sc.side ? (SIDE_SHORT[sc.side] ?? '') : '', sc.region ? regionLabel(sc.region) : '']
+      .filter(Boolean)
+      .join(' ');
+    if (text) out.push({ kind: 'subj', text });
+  }
 
   // Range of motion: painful on any side OR bilateral active gap > ROM_GAP_FLAG (10°)
   for (const [name, rows] of groupBy<RomRowV14>(p.objective.rom ?? [], (r) => r.movement)) {

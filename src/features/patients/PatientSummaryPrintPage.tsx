@@ -8,7 +8,7 @@ import type { PatientProfileBackTarget } from '@/app/router';
 import { repos } from '@/services';
 import { useClinic } from '@/app/clinicContext';
 import { usePermissions } from '@/app/usePermissions';
-import { LockedSectionNotice } from '@/features/settings/settingsShared';
+import { LockedPrintScreen } from '@/features/settings/settingsShared';
 import { formatDateDMY } from '@/domain/fiscalYear';
 import { publicLogoUrl } from '@/lib/supabase';
 import { printedRegistrationNo, printedSignature } from '@/domain/documentIdentity';
@@ -354,9 +354,7 @@ export function PatientSummaryPrintPage() {
 
   if (!canPrintNotes) {
     return entitlementsLoading ? null : (
-      <div className={`mx-auto max-w-xl ${PRINT_EARLY_RETURN_SAFE}`}>
-        <LockedSectionNotice feature="notePrinting" sectionLabel="Printing and PDF export of notes" />
-      </div>
+      <LockedPrintScreen feature="notePrinting" sectionLabel="Printing and PDF export of notes" />
     );
   }
   if (!note || patient === undefined) {
