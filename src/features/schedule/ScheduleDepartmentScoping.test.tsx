@@ -174,6 +174,18 @@ describe('ScheduleDepartmentScoping', () => {
     expect(screen.getAllByText('Dr Everywhere').length).toBeGreaterThan(0);
   });
 
+  it('names an OP-only therapist who has a home visit, rather than showing them as Unassigned', () => {
+    currentDept = 'home';
+    mockAppointments.push({ ...mockAppointments[1], id: 'a-guest', therapistId: 't-op', scheduledAt: '2026-10-01T11:00:00.000Z' });
+    try {
+      render(<ScheduleBookingsView tabs={{ active: 'schedule', showFeedback: false, scheduleLabel: 'Schedule' }} />);
+      expect(screen.getAllByText('Dr OP Only').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Unassigned')).not.toBeInTheDocument();
+    } finally {
+      mockAppointments.pop();
+    }
+  });
+
   it("the grid spans department's own hours and slot length", () => {
     currentDept = 'home';
     render(<ScheduleBookingsView tabs={{ active: 'schedule', showFeedback: false, scheduleLabel: 'Schedule' }} />);

@@ -8,6 +8,7 @@ import { REGION_KEYS, type AssessmentPayloadV14, type RegionKey, type RomRowV14,
 import { regionLabel } from './regions';
 import { lowerFirst } from './sentences/secondary';
 import { HHD_LSI_FLAG, ROM_GAP_FLAG, strengthLsi } from './symmetry';
+import { complaintSideFor } from './complaintSide';
 
 function joinParts(items: readonly string[]): string {
   return items.filter(Boolean).join(' · ');
@@ -163,7 +164,7 @@ export function collectKeyFindings(p: AssessmentPayloadV14): KeyFindingWithPhras
         Boolean(r.gradeHidden),
     );
     if (hasHhd) {
-      const lsi = strengthLsi(rows, cc.side);
+      const lsi = strengthLsi(rows, complaintSideFor(cc, inferredRegion));
       if (lsi && lsi.pct < HHD_LSI_FLAG) {
         const rRow = rows.find((r) => r.side === 'R');
         const lRow = rows.find((r) => r.side === 'L');

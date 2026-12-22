@@ -79,6 +79,7 @@ export function ObjectiveSpecialTestsCard({
   activeRegion,
   secondaryRegions,
   complaintSide,
+  sideFor,
   rows,
   onChangeRows,
   readOnly,
@@ -92,6 +93,8 @@ export function ObjectiveSpecialTestsCard({
   activeRegion?: RegionKey | '';
   secondaryRegions?: readonly RegionKey[];
   complaintSide?: Side;
+  /** The involved side for a row's region (each complaint has its own); falls back to `complaintSide`. */
+  sideFor?: (region: string | undefined) => Side | undefined;
   rows: readonly SpecialTestRow[];
   onChangeRows: (next: SpecialTestRow[]) => void;
   readOnly: boolean;
@@ -565,10 +568,11 @@ export function ObjectiveSpecialTestsCard({
               <div className="flex flex-wrap items-center gap-2.5">
                 {entrySides.map((side) => {
                   const row = findSideRow(entry.test, side);
+                  const involvedSide = sideFor ? sideFor(effectiveEntryRegion) : complaintSide;
                   const affected =
-                    (complaintSide === 'Right' && side === 'R') ||
-                    (complaintSide === 'Left' && side === 'L') ||
-                    complaintSide === 'Bilateral';
+                    (involvedSide === 'Right' && side === 'R') ||
+                    (involvedSide === 'Left' && side === 'L') ||
+                    involvedSide === 'Bilateral';
                   const ariaLabel =
                     side === 'Value' ? `${label} result` : `${label} ${side} result`;
                   return (
@@ -720,6 +724,7 @@ export function ObjectiveSideScaleCard({
   addLabel = 'Add an item',
   region,
   complaintSide,
+  sideFor,
   suggestions,
   grades,
   rows,
@@ -736,6 +741,8 @@ export function ObjectiveSideScaleCard({
   addLabel?: string;
   region: string;
   complaintSide?: Side;
+  /** The involved side for a row's region (each complaint has its own); falls back to `complaintSide`. */
+  sideFor?: (region: string | undefined) => Side | undefined;
   suggestions: readonly string[];
   grades: readonly string[];
   rows: readonly NamedFindingV14[];
@@ -937,10 +944,11 @@ export function ObjectiveSideScaleCard({
                   const cur = rows.find(
                     (r) => r.name === entry.name.trim() && (r.side ?? 'Value') === side
                   );
+                  const involvedSide = sideFor ? sideFor(inferRegionFromFindingName(entry.name)) : complaintSide;
                   const affected =
-                    (complaintSide === 'Right' && side === 'R') ||
-                    (complaintSide === 'Left' && side === 'L') ||
-                    complaintSide === 'Bilateral';
+                    (involvedSide === 'Right' && side === 'R') ||
+                    (involvedSide === 'Left' && side === 'L') ||
+                    involvedSide === 'Bilateral';
                   const ariaName = `${heading} ${entry.name || 'item'} ${side}`;
                   const legacyKey = `${entry.id}:${side}`;
                   const showLegacyChip =

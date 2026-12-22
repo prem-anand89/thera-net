@@ -1360,7 +1360,7 @@ function AssessmentEditorInner() {
         ref={setBarEl}
         className={`sticky top-[var(--app-header-h,3.5rem)] z-20 -mx-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 ${
           isShortLandscape ? 'py-1' : 'pt-1 tab:pt-2'
-        }`}
+        } max-sm:-mt-[max(0.75rem,env(safe-area-inset-top))] max-sm:pt-[max(0.25rem,env(safe-area-inset-top))]`}
       >
         {isPhone ? (
           /* Phone (< 744 px): back · name + ⚠ badge over "34 F · Initial · MSK ▾" · ⋯ menu */
