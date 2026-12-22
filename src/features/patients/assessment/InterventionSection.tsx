@@ -229,8 +229,8 @@ function collapsedDoseSummary(d: InterventionDoseV14): string {
 function cleanExerciseHome(home: ExerciseHomeV14): ExerciseHomeV14 {
   const next: ExerciseHomeV14 = {};
   if (home.frequency) next.frequency = home.frequency;
-  if (home.cue?.trim()) next.cue = home.cue.trim();
-  if (home.progression?.trim()) next.progression = home.progression.trim();
+  if (home.cue?.trim()) next.cue = home.cue;
+  if (home.progression?.trim()) next.progression = home.progression;
   return next;
 }
 
@@ -249,20 +249,21 @@ function cleanExerciseLine(line: ExerciseLineV14): ExerciseLineV14 {
   return next;
 }
 
+/** Drops blank fields. Values are kept as typed: this runs on every keystroke, so trimming would eat the space between words. */
 function cleanLoadManagement(
   lm?: TreatmentV14['loadManagement']
 ): TreatmentV14['loadManagement'] | undefined {
   if (!lm) return undefined;
   const next: NonNullable<TreatmentV14['loadManagement']> = {};
-  if (lm.weightBearing?.trim()) next.weightBearing = lm.weightBearing.trim();
-  if (lm.brace?.trim()) next.brace = lm.brace.trim();
-  if (lm.romLimit?.trim()) next.romLimit = lm.romLimit.trim();
-  if (lm.sling?.trim()) next.sling = lm.sling.trim();
-  if (lm.motionPermission?.trim()) next.motionPermission = lm.motionPermission.trim();
-  if (lm.liftCap?.trim()) next.liftCap = lm.liftCap.trim();
-  if (lm.painCeiling?.trim()) next.painCeiling = lm.painCeiling.trim();
-  if (lm.volumeCap?.trim()) next.volumeCap = lm.volumeCap.trim();
-  if (lm.restrictions?.trim()) next.restrictions = lm.restrictions.trim();
+  if (lm.weightBearing?.trim()) next.weightBearing = lm.weightBearing;
+  if (lm.brace?.trim()) next.brace = lm.brace;
+  if (lm.romLimit?.trim()) next.romLimit = lm.romLimit;
+  if (lm.sling?.trim()) next.sling = lm.sling;
+  if (lm.motionPermission?.trim()) next.motionPermission = lm.motionPermission;
+  if (lm.liftCap?.trim()) next.liftCap = lm.liftCap;
+  if (lm.painCeiling?.trim()) next.painCeiling = lm.painCeiling;
+  if (lm.volumeCap?.trim()) next.volumeCap = lm.volumeCap;
+  if (lm.restrictions?.trim()) next.restrictions = lm.restrictions;
   return Object.keys(next).length > 0 ? next : undefined;
 }
 

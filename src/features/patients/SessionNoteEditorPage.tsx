@@ -115,7 +115,7 @@ export function SessionNoteEditorPage() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 tab:px-5">
+      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2 tab:px-5 max-sm:-mt-[max(0.75rem,env(safe-area-inset-top))] max-sm:pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="mx-auto flex max-w-5xl flex-nowrap items-center gap-2">
           <Button
             type="button"

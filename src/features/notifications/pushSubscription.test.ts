@@ -13,7 +13,13 @@ vi.mock('@/lib/supabase', () => ({
   }),
 }));
 
-import { disablePushForThisDevice, pushState } from './pushSubscription';
+import {
+  WORKER_NOT_READY_MESSAGE,
+  disablePushForThisDevice,
+  enablePushForThisDevice,
+  pushState,
+  whenWorkerActive,
+} from './pushSubscription';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -106,5 +112,53 @@ describe('disablePushForThisDevice', () => {
     await disablePushForThisDevice();
     expect(deleteEq).toHaveBeenCalledWith('endpoint', 'https://push.example/abc');
     expect(unsubscribe).toHaveBeenCalled();
+  });
+});
+
+describe('whenWorkerActive', () => {
+  const reg = (active: unknown) => ({ active }) as unknown as ServiceWorkerRegistration;
+
+  it('returns at once when the worker is already active', async () => {
+    const r = reg({});
+    expect(await whenWorkerActive(r, 50)).toBe(r);
+  });
+
+  it('waits for the worker to become active', async () => {
+    const ready = reg({});
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { ready: new Promise((res) => setTimeout(() => res(ready), 10)) },
+      configurable: true,
+    });
+    expect(await whenWorkerActive(reg(null), 1000)).toBe(ready);
+  });
+
+  it('gives up with null if the worker never activates', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', { value: { ready: new Promise(() => {}) }, configurable: true });
+    expect(await whenWorkerActive(reg(null), 20)).toBeNull();
+  });
+});
+
+describe('enablePushForThisDevice when the worker is not active yet', () => {
+  it('shows a friendly message instead of the raw browser error', async () => {
+    vi.stubEnv('VITE_VAPID_PUBLIC_KEY', 'x');
+    Object.defineProperty(window, 'Notification', {
+      value: { permission: 'granted', requestPermission: async () => 'granted' },
+      configurable: true,
+    });
+    const subscribe = vi.fn();
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: {
+        getRegistration: async () => ({ active: null, pushManager: { subscribe } }),
+        ready: new Promise(() => {}),
+      },
+      configurable: true,
+    });
+    vi.useFakeTimers();
+    const result = enablePushForThisDevice().catch((e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(await result).toBe(WORKER_NOT_READY_MESSAGE);
+    expect(subscribe).not.toHaveBeenCalled();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 });

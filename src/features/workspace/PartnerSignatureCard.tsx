@@ -36,10 +36,10 @@ export function PartnerSignatureCard() {
 
   return (
     <div data-testid="partner-signature-card" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm">
-      <p className="min-w-0 flex-1 text-sm text-[var(--ink)]">
+      <p className="min-w-0 basis-full text-sm text-[var(--ink)] tab:basis-0 tab:flex-1">
         Your bills are set to carry your own signature, but you haven&apos;t added one yet. Until you do, they show the clinic signatory.
       </p>
-      <div className="flex gap-2">
+      <div className="ml-auto flex gap-2">
         <button
           type="button"
           className="min-h-11 px-3 text-sm text-[var(--muted)]"
@@ -52,7 +52,7 @@ export function PartnerSignatureCard() {
         </button>
         <button
           type="button"
-          className="min-h-11 rounded-lg bg-[var(--accent)] px-3 text-sm font-semibold text-white"
+          className="min-h-11 rounded-lg bg-[var(--teal-strong)] px-3 text-sm font-semibold text-white"
           onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ACCOUNT_SIGNATURE_EVENT))}
         >
           Add signature

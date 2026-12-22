@@ -49,6 +49,7 @@ import {
 import { fmPrintBlock, moVeLine } from '../fm/fmPrint';
 import { moVeRows } from '../fm/fmMoVe';
 import { readFm } from '../fm/fmPayload';
+import { complaintSideFor } from './complaintSide';
 import { HHD_LSI_FLAG, peakOf, romDifference, strengthLsi } from './symmetry';
 
 /* ---------------------------------------------------------------- types */
@@ -688,7 +689,6 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
   rom.forEach((r) => note(regionOf(r, r.movement)));
   str.forEach((r) => note(regionOf(r, r.muscle)));
 
-  const side = p.chiefComplaint.side;
   const groups: ExamGroup[] = [];
   for (const region of regions) {
     const rows: ExamRow[] = [];
@@ -702,7 +702,7 @@ function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
       str.filter((r) => regionOf(r, r.muscle) === region),
       (r) => r.muscle.trim()
     )) {
-      rows.push(...strengthExamRows(splitRegionPrefix(name).display, rs, side));
+      rows.push(...strengthExamRows(splitRegionPrefix(name).display, rs, complaintSideFor(p.chiefComplaint, region || undefined)));
     }
     if (rows.length) groups.push({ region: region ? regionLabel(region) : 'Other', rows });
   }

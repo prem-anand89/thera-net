@@ -112,6 +112,7 @@ export function ObjectiveStrengthCard({
   activeRegion,
   secondaryRegions,
   complaintSide,
+  sideFor,
   rows,
   previousStrength,
   retest,
@@ -130,6 +131,8 @@ export function ObjectiveStrengthCard({
   /** Secondary regions currently examined; when provided, removing one prunes its entries from local state. */
   secondaryRegions?: readonly RegionKey[];
   complaintSide?: Side;
+  /** The involved side for a row's region (each complaint has its own); falls back to `complaintSide`. */
+  sideFor?: (region: string | undefined) => Side | undefined;
   rows: readonly StrengthRowV14[];
   /** Read-only strength rows from the latest earlier completed assessment. */
   previousStrength?: readonly StrengthRowV14[];
@@ -811,6 +814,8 @@ export function ObjectiveStrengthCard({
         {entries.map((entry) => {
           const cfg = getRowConfig(entry);
           const entryRows = rowsForEntry(entry.name);
+          const entrySideRegion = splitRegionPrefix(entry.name).region ?? entry.entryRegion ?? (resolvedPrimary || undefined);
+          const involvedSide = sideFor ? sideFor(entrySideRegion) : complaintSide;
           const meta = rowMeta[entry.id];
           const rowMethod =
             meta && 'method' in meta ? meta.method : entryRows.find((r) => r.method)?.method;
@@ -842,7 +847,7 @@ export function ObjectiveStrengthCard({
               }
             }
             if (cfg.showHhd) {
-              const lsi = strengthLsi(entryRows, complaintSide);
+              const lsi = strengthLsi(entryRows, involvedSide);
               if (lsi) {
                 diffParts.push(`${lsi.label} ${lsi.pct}%`);
                 if (lsi.flagged) diffFlagged = true;
@@ -965,7 +970,7 @@ export function ObjectiveStrengthCard({
                       );
                       const { num, mod } = parseGrade(sideRow?.grade);
                       const modDisabled = !num || !MODIFIABLE_MRC.has(num);
-                      const affected = isAffectedSide(complaintSide, side);
+                      const affected = isAffectedSide(involvedSide, side);
                       const sideLabel =
                         side === 'Value'
                           ? display || 'Strength'
