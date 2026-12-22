@@ -43,6 +43,8 @@ describe('useLeavePeople own staff record', () => {
     const p = result.current![0];
     expect(p.key).toBe('s:s1');
     expect(p.userId).toBe('u1');
+    expect(p.kind).toBe('staff');
+    expect(p.color).toBe('var(--slate)');
     expect(p.workingOn('2026-12-21')).toEqual([{ start: 540, end: 1020 }]);
     expect(list).not.toHaveBeenCalled();
   });

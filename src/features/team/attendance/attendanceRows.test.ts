@@ -6,7 +6,7 @@ import { attendanceCounts, attendanceRows, matchesFilter, type LeaveToday } from
 
 const IST = { timezone: 'Asia/Kolkata' } as Clinic;
 const person = (id: string, name: string, working = true): LeavePerson => ({
-  key: `t:${id}`, label: name, therapistId: id, userId: null,
+  key: `t:${id}`, label: name, therapistId: id, kind: 'therapist', color: '#468adb', userId: null,
   workingOn: () => (working ? [{ start: 9 * 60, end: 17 * 60 }] : []),
   closedOn: () => false,
 });

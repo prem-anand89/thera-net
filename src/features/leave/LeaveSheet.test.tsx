@@ -17,7 +17,7 @@ import { LeaveForm } from './LeaveForm';
 import { LeaveSheet } from './LeaveSheet';
 
 const clinic = { id: 'c1', name: 'Clinic', country: 'IN', timezone: 'Asia/Kolkata' } as unknown as Clinic;
-const person = (key: string, label: string, id: string): LeavePerson => ({ key, label, therapistId: id, userId: null, workingOn: () => [{ start: 540, end: 960 }], closedOn: () => false });
+const person = (key: string, label: string, id: string): LeavePerson => ({ key, label, therapistId: id, kind: 'therapist', color: '#468adb', userId: null, workingOn: () => [{ start: 540, end: 960 }], closedOn: () => false });
 const people = [person('t:t1', 'Asha', 't1'), person('t:t2', 'Ravi', 't2')];
 const summary = (available: number) => ({ available, expiringNext: null, credits: [], uses: [] });
 const typeOptions = () => within(screen.getByLabelText('Type')).getAllByRole('option').map((o) => o.textContent);

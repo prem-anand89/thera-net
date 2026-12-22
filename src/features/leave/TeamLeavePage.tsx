@@ -9,7 +9,7 @@ import { addDays } from '@/domain/schedule';
 import { leaveConflictMessage } from '@/domain/bookingMessages';
 import { findLeaveBalance, leaveBalanceText, leaveDaysLabel, leaveRangeLabel, leaveTypeShortLabel, type LeaveBalance, type LeaveRequest } from '@/domain/leave';
 import type { Appointment } from '@/domain/types';
-import { isActiveAppointmentStatus } from '@/domain/appointmentStatus';
+import { alsoAwayNames, bookedOnLeave } from './leaveImpact';
 import { toFriendlyMessage } from '@/lib/errors';
 import { askConfirm, notify } from '@/lib/notify';
 import { openPatientWhatsAppChat } from '@/lib/pdfShare';
@@ -20,7 +20,7 @@ import { downloadCsv } from '@/features/team/attendance/csv';
 import { leaveCsv, leaveFilename } from './leaveCsv';
 import { LeaveBalancesSheet } from './LeaveBalancesSheet';
 import { LeaveSheet } from './LeaveSheet';
-import { wallDate, wallTime } from '@/features/team/attendance/attendanceTime';
+import { wallDate } from '@/features/team/attendance/attendanceTime';
 import { PersonLink } from '@/features/team/people/PersonLink';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { useLeavePeople } from './useLeavePeople';
@@ -154,39 +154,10 @@ export function TeamLeavePage() {
   /** Booked appointments of that therapist on the leave's days (nothing is cancelled for you). */
   const hitsFor = (r: LeaveRequest): Appointment[] => {
     if (r.status !== 'approved' || !r.therapistId || !appointments) return [];
-    const zone = clinicTimezone(clinic);
-    const parts = new Map(r.dayList.map((d) => [d.date, d.part]));
-    const person = people?.find((p) => p.therapistId === r.therapistId);
-    /** The minute of the day that splits morning from afternoon: the middle of that day's shift, else 1:00 PM. */
-    const midpoint = (date: string) => {
-      const iv = person?.workingOn(date) ?? [];
-      return iv.length > 0 ? (Math.min(...iv.map((i) => i.start)) + Math.max(...iv.map((i) => i.end))) / 2 : 13 * 60;
-    };
-    return appointments
-      .filter((a) => {
-        if (a.therapistId !== r.therapistId || !isActiveAppointmentStatus(a.status) || a.visitId) return false;
-        // The clinic's day and time of the appointment, never the device's.
-        const date = wallDate(a.scheduledAt, zone);
-        const part = parts.get(date);
-        if (!part) return false;
-        if (part === 'full') return true;
-        const [h, m] = wallTime(a.scheduledAt, zone).split(':').map(Number);
-        const morning = h * 60 + m < midpoint(date);
-        return part === 'am' ? morning : !morning;
-      })
-      .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+    return bookedOnLeave(r, appointments, clinicTimezone(clinic), people?.find((p) => p.therapistId === r.therapistId)?.workingOn);
   };
   /** Other people already off on any of a pending request's days (so the approver sees a clash before deciding). */
-  const alsoAway = (r: LeaveRequest): string[] => {
-    if (r.status !== 'pending') return [];
-    const mine = new Set(r.dayList.map((d) => d.date));
-    const names = new Set<string>();
-    for (const o of rows ?? []) {
-      if (o.id === r.id || o.status !== 'approved') continue;
-      if (o.dayList.some((d) => mine.has(d.date))) names.add(nameOf(o));
-    }
-    return [...names];
-  };
+  const alsoAway = (r: LeaveRequest): string[] => (r.status === 'pending' ? alsoAwayNames(r, rows ?? [], nameOf) : []);
 
   const daysText = (r: LeaveRequest) => leaveDaysLabel(r.days, r.dayList.length === 1 ? r.dayList[0].part : undefined);
   const statusPill = (r: LeaveRequest) =>

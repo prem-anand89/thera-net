@@ -35,7 +35,7 @@ import { ClockInOut, ClockingInCard, DeskPinCard, TrackAttendanceCard, useDeskPi
 
 const clinic = { id: 'c1', name: 'Clinic', timezone: 'Asia/Kolkata' } as Clinic;
 const base: DeskPerson = { kind: 'staff', id: 's1', name: 'Ramesh', roleKind: null, isFrontDesk: false, hasPin: false, pinSetAt: null, codeExpiresAt: null, shiftSchedule: null };
-const leavePerson: LeavePerson = { key: 's:s1', label: 'Ramesh', staffId: 's1', userId: null, workingOn: () => [{ start: 540, end: 960 }], closedOn: () => false };
+const leavePerson: LeavePerson = { key: 's:s1', label: 'Ramesh', staffId: 's1', kind: 'staff', color: 'var(--slate)', userId: null, workingOn: () => [{ start: 540, end: 960 }], closedOn: () => false };
 
 const pinCard = () => render(<DeskPinCard clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" name="Ramesh" />);
 const clock = () => render(<ClockInOut clinic={clinic} who={{ staffId: 's1' }} kind="staff" id="s1" leavePerson={leavePerson} />);

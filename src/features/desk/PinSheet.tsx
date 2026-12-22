@@ -14,6 +14,7 @@ import { repos } from '@/services';
 import { DeskError, deskService, type DeskPerson, type DeskShift, type DeskWho } from '@/services/deskService';
 import { firstName, formatClinicTime } from './deskTime';
 import { PinKeypad } from './PinKeypad';
+import { UNASSIGNED_COLOR } from '@/components/schedule/scheduleColors';
 
 type Step = 'pick' | 'pin' | 'code' | 'newPin' | 'confirmPin';
 
@@ -100,6 +101,8 @@ export function PinSheet({ open, frontDeskOnly, onClose }: { open: boolean; fron
       const opHours = departmentHours(clinic, 'clinic').clinicHours;
       lp = {
         key: `s:${p.id}`,
+        kind: 'staff',
+        color: UNASSIGNED_COLOR,
         label: p.name,
         staffId: p.id,
         userId: null,

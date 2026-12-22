@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const rpc = vi.fn();
-vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ rpc }) }));
+const { rpc, sb } = vi.hoisted(() => {
+  const rpc = vi.fn();
+  return { rpc, sb: { rpc } as Record<string, unknown> };
+});
+vi.mock('@/lib/supabase', () => ({ getSupabase: () => sb }));
 
 import { leaveService } from './leaveService';
 
@@ -39,5 +42,20 @@ describe('leaveService.requestFor', () => {
   it('throws on an rpc error', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'Not authorized.' } });
     await expect(leaveService.requestFor('c1', { staffId: 's1' }, '1234', input)).rejects.toThrow('Not authorized.');
+  });
+});
+
+describe('leaveService.listRange', () => {
+  it('reads approved and waiting requests touching the dates', async () => {
+    const calls: Record<string, unknown[]> = {};
+    const chain: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'in', 'lte', 'gte']) chain[m] = (...a: unknown[]) => { calls[m] = a; return chain; };
+    chain.limit = () => Promise.resolve({ data: [{ id: 'r1', day_list: [], days: '2' }], error: null });
+    sb.from = () => chain;
+    const rows = await leaveService.listRange('c1', '2026-12-01', '2026-12-31');
+    expect(rows[0]).toMatchObject({ id: 'r1', days: 2 });
+    expect(calls.in).toEqual(['status', ['approved', 'pending']]);
+    expect(calls.lte).toEqual(['start_date', '2026-12-31']);
+    expect(calls.gte).toEqual(['end_date', '2026-12-01']);
   });
 });

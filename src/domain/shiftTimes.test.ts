@@ -8,6 +8,8 @@ const person = (iv: { start: number; end: number }[]): LeavePerson => ({
   key: 't:1',
   label: 'A',
   therapistId: 't1',
+  kind: 'therapist',
+  color: '#468adb',
   userId: null,
   workingOn: (date) => (date === '2026-12-21' ? iv : []),
   closedOn: () => false,

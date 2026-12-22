@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { clinicStaffService, repos } from '@/services';
+import { therapistColor, UNASSIGNED_COLOR } from '@/components/schedule/scheduleColors';
 import { departmentHours } from '@/domain/departmentHours';
 import { closedForPerson, staffWorkingOn, therapistWorkingOn } from '@/domain/leave';
 import type { Interval } from '@/domain/schedule';
@@ -14,6 +15,9 @@ export interface LeavePerson {
   /** Which roster row: exactly one is set. */
   therapistId?: string;
   staffId?: string;
+  kind: 'therapist' | 'staff';
+  /** Their schedule colour (slate for support staff). */
+  color: string;
   userId: string | null;
   workingOn: (date: string) => Interval[];
   closedOn: (date: string) => boolean;
@@ -56,6 +60,8 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { i
       key: `t:${t.id}`,
       label: t.name,
       therapistId: t.id,
+      kind: 'therapist',
+      color: therapistColor(t.id, t.color),
       userId: t.userId ?? null,
       workingOn: (date) => therapistWorkingOn(t.workingHours, date, opHours),
       closedOn: (date) => closedForPerson(clinic, t.careLocations, date, closedDates),
@@ -65,6 +71,8 @@ export function useLeavePeople(clinic: Clinic, canReadStaff: boolean, opts?: { i
         key: `s:${s.id}`,
         label: s.name,
         staffId: s.id,
+        kind: 'staff',
+        color: UNASSIGNED_COLOR,
         userId: s.userId,
         workingOn: (date) => staffWorkingOn(s.shiftSchedule, templates, date, opHours),
         closedOn: (date) => closedForPerson(clinic, ['clinic'], date, closedDates),
