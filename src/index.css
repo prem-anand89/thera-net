@@ -156,6 +156,11 @@ body {
   body {
     background: white;
   }
+  /* The app's own side padding (Shell's <main>, 1rem each side) is screen chrome. Left on, it stacks on the document's
+     @page margin: a clinical note printed with a 14 mm margin came out with about 18 mm. */
+  body main {
+    padding-inline: 0 !important;
+  }
 }
 
 /* Clinic documents (bills, receipts, clinical notes). One look for the screen, the shared PDF and every printer: colours are
