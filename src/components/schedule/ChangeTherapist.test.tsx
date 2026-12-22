@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom/vitest';
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Appointment } from '@/domain/types';
+import { ChangeTherapist } from './ChangeTherapist';
+
+const { reschedule, therapists, appointments } = vi.hoisted(() => ({
+  reschedule: vi.fn().mockResolvedValue(undefined),
+  therapists: [
+    { id: 't1', name: 'Asha', color: '#000', active: true },
+    { id: 't2', name: 'Bala', color: '#111', active: true },
+    { id: 't3', name: 'Chitra', color: '#222', active: true },
+  ],
+  appointments: [] as unknown[],
+}));
+
+vi.mock('@/services', () => ({
+  bookingService: { rescheduleAppointment: reschedule },
+  repos: { therapists: { list: async () => therapists }, appointments: { listByClinic: async () => appointments } },
+}));
+vi.mock('@/app/clinicContext', () => ({ useClinic: () => ({ id: 'c1' }) }));
+vi.mock('@/app/DepartmentContext', () => ({ useDepartment: () => ({ department: 'op' }) }));
+vi.mock('@/features/leave/useLeaveLookup', () => ({ useLeaveLookup: () => () => [] }));
+
+const booking = {
+  id: 'a1',
+  clinicId: 'c1',
+  therapistId: 't1',
+  patientName: 'Ravi',
+  scheduledAt: '2026-12-22T11:00:00.000Z',
+  durationMinutes: 45,
+  status: 'confirmed',
+} as Appointment;
+
+describe('ChangeTherapist', () => {
+  beforeEach(() => {
+    reschedule.mockClear();
+    appointments.length = 0;
+    appointments.push(booking, { ...booking, id: 'a2', therapistId: 't2' });
+  });
+
+  it('moves the booking to a free therapist at the same time, and blocks a booked one', async () => {
+    render(<ChangeTherapist appointment={booking} slotMinutes={30} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Change therapist' }));
+    expect(await screen.findByRole('button', { name: /Bala.*Booked then/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Asha/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Chitra/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Move' }));
+    expect(reschedule).toHaveBeenCalledWith('a1', booking.scheduledAt, 45, 't3');
+  });
+});

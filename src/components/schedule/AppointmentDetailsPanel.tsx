@@ -23,6 +23,7 @@ import {
 } from '@/domain/schedule';
 import type { Appointment } from '@/domain/types';
 import { PatientFlagPills } from './PatientFlagPills';
+import { ChangeTherapist } from './ChangeTherapist';
 import { ArrivedNotePill } from './TodayAppointments';
 import type { ArrivedNoteContext } from '@/domain/pendingNotes';
 import type { PatientFlag } from '@/domain/patientFlags';
@@ -66,6 +67,7 @@ export function AppointmentDetailsPanel({
   patientMrno,
   slotMinutes,
   canManage,
+  canTransfer = false,
   attendance,
   requestNotes,
   seriesLabel,
@@ -89,6 +91,8 @@ export function AppointmentDetailsPanel({
   slotMinutes: number;
   /** Admin / front desk, or the therapist the appointment belongs to. */
   canManage: boolean;
+  /** Admin / front desk: may hand the booking to another therapist. */
+  canTransfer?: boolean;
   attendance?: Attendance | null;
   /** The patient's note from the public booking request, if it came from one. */
   requestNotes?: string | null;
@@ -274,6 +278,14 @@ export function AppointmentDetailsPanel({
                 </button>
               )}
             </div>
+            {active && canTransfer && (
+              <div>
+                <dt className="sr-only">Transfer</dt>
+                <dd>
+                  <ChangeTherapist key={appointment.id} appointment={appointment} slotMinutes={slotMinutes} />
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="sr-only">When</dt>
               <dd className="font-medium text-[var(--ink)]">
