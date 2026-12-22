@@ -402,7 +402,16 @@ export function HistorySection({
     onChange((prev) =>
       prev.screening.bloodThinner?.yes
         ? prev
-        : { ...prev, screening: { ...prev.screening, bloodThinner: { yes: true, details: name } } }
+        : {
+            ...prev,
+            screening: {
+              ...prev.screening,
+              bloodThinner: {
+                yes: true,
+                ...(name.toLowerCase() === 'blood thinner' ? {} : { details: name }),
+              },
+            },
+          }
     );
   }
 
@@ -427,8 +436,7 @@ export function HistorySection({
     conditions.length > 0 ||
     condUnremarkable ||
     Boolean(h.treatmentElsewhere?.length);
-  const medsAllergiesOpen =
-    showMedsAllergies || meds.length > 0 || Boolean(h.allergies?.trim());
+  const medsAllergiesOpen = showMedsAllergies || meds.length > 0 || Boolean(h.allergies?.trim());
   const familyOpen = showFamily || familyRows.length > 0;
   const lifestyleOpen =
     showLifestyle ||
@@ -667,9 +675,7 @@ export function HistorySection({
                             }
                           : undefined
                       }
-                      onRemove={
-                        readOnly ? undefined : () => removeTimelineRow(row.kind, row.index)
-                      }
+                      onRemove={readOnly ? undefined : () => removeTimelineRow(row.kind, row.index)}
                     />
                   </div>
                 );
@@ -757,7 +763,7 @@ export function HistorySection({
         <div
           data-testid="history-panel-meds"
           data-highlighted={isHighlighted('history-panel-meds') ? 'true' : undefined}
-          className={`${REVEAL_SCROLL_MT} grid grid-cols-1 gap-3 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 tab:grid-cols-2 motion-reduce:transition-none ${isHighlighted('history-panel-meds') ? REVEAL_HIGHLIGHT_CLS : ''}`}
+          className={`${REVEAL_SCROLL_MT} grid grid-cols-1 gap-4 border-t border-[var(--border)]/70 pt-3 transition-colors duration-700 motion-reduce:transition-none ${isHighlighted('history-panel-meds') ? REVEAL_HIGHLIGHT_CLS : ''}`}
         >
           <MedicationsPanel
             h={h}
@@ -767,7 +773,7 @@ export function HistorySection({
             notifyRemove={notifyRemove}
           />
 
-          <div>
+          <div className="tab:max-w-[50%]">
             <FieldLabel htmlFor="history-allergies">Allergies</FieldLabel>
             <div className="mb-1.5 flex flex-wrap gap-1.5">
               {ALLERGY_CHIPS.map((c) => (
