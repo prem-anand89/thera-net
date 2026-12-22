@@ -147,7 +147,7 @@ export interface DayCover {
   ifApproved: number;
 }
 
-/** Treating therapists in per day: now (approved leave off) and if everything waiting is approved. */
+/** Treating therapists in per day: now (approved leave and absences off) and if everything waiting is approved. */
 export function coverFor(
   days: readonly string[],
   therapists: readonly { key: string; worksOn: (date: string) => boolean }[],
@@ -161,7 +161,8 @@ export function coverFor(
       let now = 1;
       let after = 1;
       for (const it of items) {
-        if (it.kind !== 'leave' || it.personKey !== t.key || date < it.start || date > it.end) continue;
+        // An absence (the register's A) means they were not in, like approved leave.
+        if (it.personKey !== t.key || date < it.start || date > it.end) continue;
         const amount = it.part === 'full' ? 1 : 0.5;
         if (!it.waiting) now -= amount;
         after -= amount;

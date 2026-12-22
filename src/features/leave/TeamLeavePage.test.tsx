@@ -24,7 +24,15 @@ vi.mock('./useLeavePeople', () => ({
 vi.mock('@/services', () => ({ repos: { appointments: { listByClinic: vi.fn() } } }));
 vi.mock('@/services/leaveService', () => ({ leaveService: { list: (...a: unknown[]) => list(...a), decide: (...a: unknown[]) => decide(...a), cancel: vi.fn(), balances: vi.fn().mockResolvedValue([]), limits: vi.fn().mockResolvedValue({ casual: 12, sick: 6, earned: 0 }), shorten: (...a: unknown[]) => shorten(...a), recount: (...a: unknown[]) => recount(...a) } }));
 vi.mock('./LeaveSheet', () => ({ LeaveSheet: () => null }));
-vi.mock('./calendar/LeaveCalendar', () => ({ LeaveCalendar: () => <p>CALENDAR VIEW</p> }));
+vi.mock('./calendar/LeaveCalendar', () => ({
+  LeaveCalendar: ({ leading, trailing }: { leading?: React.ReactNode; trailing?: React.ReactNode }) => (
+    <div>
+      {leading}
+      <p>CALENDAR VIEW</p>
+      {trailing}
+    </div>
+  ),
+}));
 
 import { TeamLeavePage } from './TeamLeavePage';
 
@@ -37,6 +45,8 @@ beforeEach(() => {
   list.mockReset();
   decide.mockReset();
   decide.mockResolvedValue(undefined);
+  // Most checks are on the List view (Calendar is the first-time default).
+  window.localStorage.setItem('thera.leave.view', 'list');
   recount.mockReset();
   recount.mockResolvedValue(undefined);
   shorten.mockReset();
@@ -177,18 +187,33 @@ describe('TeamLeavePage', () => {
 });
 
 describe('List and Calendar', () => {
-  it('starts on List, switches to Calendar, and remembers it on this device', async () => {
+  it('starts on Calendar, switches to List, and remembers it on this device', async () => {
     window.localStorage.removeItem('thera.leave.view');
     list.mockResolvedValue([]);
     const { unmount } = render(<TeamLeavePage />);
-    expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }));
-    expect(await screen.findByText('CALENDAR VIEW')).toBeTruthy();
-    expect(window.localStorage.getItem('thera.leave.view')).toBe('calendar');
+    expect(screen.getByText('CALENDAR VIEW')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Calendar', pressed: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.queryByText('CALENDAR VIEW')).toBeNull();
+    expect(window.localStorage.getItem('thera.leave.view')).toBe('list');
     unmount();
     render(<TeamLeavePage />);
-    expect(await screen.findByText('CALENDAR VIEW')).toBeTruthy();
-    window.localStorage.removeItem('thera.leave.view');
+    expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeTruthy();
+  });
+  it('Export leave and Balances sit in the menu beside Record leave', async () => {
+    list.mockResolvedValue([{ ...base, status: 'approved' }]);
+    render(<TeamLeavePage />);
+    await screen.findAllByText('Asha');
+    expect(screen.queryByRole('button', { name: 'Export leave' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More leave actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Export leave' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Balances' })).toBeTruthy();
+  });
+  it('leave of someone no longer on the roster shows their name', async () => {
+    list.mockResolvedValue([{ ...base, therapistId: 'gone', personName: 'Reception', status: 'approved' }]);
+    render(<TeamLeavePage />);
+    expect((await screen.findAllByText('Reception')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Someone')).toBeNull();
   });
   it('leave that no longer matches the shift says so, and Recount saves the days the current hours give', async () => {
     // Asked for Mon 21 – Wed 23 Dec when Tuesday was a day off; Asha now works every day.

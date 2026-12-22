@@ -58,6 +58,26 @@ describe('leaveService.listRange', () => {
     expect(calls.lte).toEqual(['start_date', '2026-12-31']);
     expect(calls.gte).toEqual(['end_date', '2026-12-01']);
   });
+
+  it("carries the person's name, even for someone no longer on the roster", async () => {
+    const calls: Record<string, unknown[]> = {};
+    const chain: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'in', 'lte', 'gte']) chain[m] = (...a: unknown[]) => { calls[m] = a; return chain; };
+    chain.limit = () =>
+      Promise.resolve({
+        data: [
+          { id: 'r1', day_list: [], days: 1, therapist: { name: 'Reception' }, staff: null },
+          { id: 'r2', day_list: [], days: 1, therapist: null, staff: { name: 'Ravi' } },
+          { id: 'r3', day_list: [], days: 1, therapist: null, staff: null },
+        ],
+        error: null,
+      });
+    sb.from = () => chain;
+    const rows = await leaveService.listRange('c1', '2026-12-01', '2026-12-31');
+    expect(String(calls.select[0])).toContain('therapist:therapists!leave_requests_therapist_id_fkey(name)');
+    expect(rows.map((r) => r.personName)).toEqual(['Reception', 'Ravi', null]);
+    expect(rows[0]).not.toHaveProperty('therapist');
+  });
 });
 
 describe('leaveService.recount', () => {

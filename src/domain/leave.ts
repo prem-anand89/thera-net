@@ -153,7 +153,8 @@ export interface LeaveRequest {
   askedAtDesk?: boolean;
   createdAt: string;
   /** When the request last changed; sent back with an approval so a stale decision is refused. */
-  updatedAt?: string;
+  updatedAt?: string;  /** The person's name as read with the row (also for someone no longer on the roster); null when it could not be read. */
+  personName?: string | null;
 }
 
 export const LEAVE_STATUS_LABELS: Record<LeaveStatus, string> = {

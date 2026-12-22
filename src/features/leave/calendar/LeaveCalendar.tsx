@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { clinicCountryCode, clinicToday } from '@/domain/clinicRegion';
 import { datesBetween, leaveRangeLabel, type LeaveRequest } from '@/domain/leave';
@@ -7,11 +7,13 @@ import { addDays } from '@/domain/schedule';
 import type { Appointment, Clinic } from '@/domain/types';
 import { repos } from '@/services';
 import { CLOSED_HATCH_STYLE } from '@/components/schedule/scheduleColors';
-import { ErrorNote, pillSmNeutral } from '@/components/ui';
+import { ErrorNote } from '@/components/ui';
 import { useIsPhone } from '@/features/schedule/useIsPhone';
 import { LeaveByPerson } from './LeaveByPerson';
 import { LeaveMonthCalendar } from './LeaveMonthCalendar';
 import { LeavePopover } from './LeavePopover';
+import { chip, navBtn, seg, segBtn } from './controls';
+import { personLabel } from './personLabel';
 import { useLeaveCalendarData } from './useLeaveCalendarData';
 
 type Layout = 'month' | 'person';
@@ -30,12 +32,15 @@ const shiftMonth = (date: string, n: number) => {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`;
 };
 const dayName = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** "Sat 19 Dec"; "Sat 19, Mon 21 Dec" for up to three days in one month; else "4 days". */
+function absentDates(dates: readonly string[]): string {
+  if (dates.length === 1) return dayName(dates[0]);
+  if (dates.length > 3 || new Set(dates.map((d) => d.slice(0, 7))).size > 1) return `${dates.length} days`;
+  const short = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+  const month = new Date(`${dates[0]}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
+  return `${dates.map(short).join(', ')} ${month}`;
+}
 const monthTitle = (date: string) => new Date(`${date.slice(0, 7)}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-
-const seg = 'inline-flex overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface)]';
-const segBtn = (on: boolean) => `px-3 py-1.5 text-xs font-semibold ${on ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)] hover:bg-[var(--paper)]'}`;
-const chip = (on: boolean) =>
-  `inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${on ? 'border-[var(--teal)] bg-[var(--teal-light)] text-[var(--teal-strong)]' : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--paper)]'}`;
 
 /**
  * Team › Leave › Calendar (admins and managers). Month calendar or By person; filters and Focus; a Needs-attention row
@@ -48,12 +53,18 @@ export function LeaveCalendar({
   ownBlocked,
   onRecordLeave,
   onOpenInList,
+  leading,
+  trailing,
 }: {
   clinic: Clinic;
   appointments: readonly Appointment[] | undefined;
   ownBlocked: (r: LeaveRequest) => boolean;
   onRecordLeave: (personKey: string, date: string) => void;
   onOpenInList: (requestId: string) => void;
+  /** Put at the start of the toolbar row (the page's List | Calendar switch). */
+  leading?: ReactNode;
+  /** Put at the end of the toolbar row (the page's actions). */
+  trailing?: ReactNode;
 }) {
   const india = clinicCountryCode(clinic) === '+91';
   const today = clinicToday(clinic);
@@ -78,7 +89,7 @@ export function LeaveCalendar({
   const closedRows = useLiveQuery(() => repos.clinicClosedDates.listByClinic(clinic.id), [clinic.id]);
   const holidays = useMemo(() => new Map((closedRows ?? []).filter((c) => !c.removedAt && c.label).map((c) => [c.closedDate, c.label as string])), [closedRows]);
 
-  const nameOf = (key: string) => data.people.find((p) => p.key === key)?.label ?? 'Someone';
+  const nameOf = (key: string) => personLabel(data, key);
   const filtered = data.people.filter((p) => group === 'all' || p.kind === group);
   const shownKeys = new Set(filtered.map((p) => p.key));
   const shownData = group === 'all' ? data : { ...data, items: data.items.filter((i) => shownKeys.has(i.personKey)) };
@@ -94,6 +105,11 @@ export function LeaveCalendar({
   // Needs attention.
   const waiting = data.items.filter((i) => i.kind === 'leave' && i.waiting && i.request && !ownBlocked(i.request)).sort((a, b) => a.start.localeCompare(b.start));
   const absentItems = data.items.filter((i) => i.kind === 'absent');
+  // One chip per person with absences, oldest first: "Prem absent Sat 19, Mon 21 Dec, no leave" (or "3 days").
+  const absentByPerson = [...new Set(absentItems.map((a) => a.personKey))].map((key) => {
+    const mine = absentItems.filter((a) => a.personKey === key).sort((a, b) => a.start.localeCompare(b.start));
+    return { key, first: mine[0], when: absentDates(mine.map((a) => a.start)) };
+  });
   const open = (item: CalendarItem, anchor: HTMLElement | null) => setSelected({ item, anchor: phone ? null : anchor });
   const shortChips = data.short
     .map((date) => ({ date, item: waiting.find((w) => w.start <= date && w.end >= date && w.request?.therapistId) }))
@@ -115,18 +131,21 @@ export function LeaveCalendar({
 
   return (
     <div className="space-y-3">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={pillSmNeutral} aria-label="Previous" onClick={() => move(-1)}>
-          ‹
-        </button>
-        <button type="button" className={pillSmNeutral} aria-label="Next" onClick={() => move(1)}>
-          ›
-        </button>
-        <h3 className="min-w-0 font-display text-base font-semibold text-[var(--ink)]">{title}</h3>
-        <button type="button" className={pillSmNeutral} onClick={() => { setAt(today); setPhoneDay(today); setSelected(null); }}>
-          Today
-        </button>
+      {/* Toolbar: one row (wraps on a tablet) — the page's switch, the month, the layout, the page's actions. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {leading}
+        <div className="flex items-center gap-1.5">
+          <button type="button" className={navBtn} aria-label="Previous" onClick={() => move(-1)}>
+            ‹
+          </button>
+          <h3 className="min-w-0 px-1 font-display text-base font-semibold text-[var(--ink)]">{title}</h3>
+          <button type="button" className={navBtn} aria-label="Next" onClick={() => move(1)}>
+            ›
+          </button>
+          <button type="button" className={`${navBtn} ml-1 px-3`} onClick={() => { setAt(today); setPhoneDay(today); setSelected(null); }}>
+            Today
+          </button>
+        </div>
         <span className="flex-1" />
         {!phone && (
           <div className={seg} role="group" aria-label="Layout">
@@ -148,35 +167,44 @@ export function LeaveCalendar({
             </button>
           </div>
         )}
+        {trailing && <div className="ml-auto">{trailing}</div>}
       </div>
 
-      {/* Filters and focus */}
+      {/* Filters: who to show, and Focus on one therapist, on one row. */}
       <div className="flex flex-wrap items-center gap-2">
-        {(['all', 'therapist', 'staff'] as const).map((g) => (
-          <button key={g} type="button" aria-pressed={group === g} className={chip(group === g)} onClick={() => setGroup(g)}>
-            {g === 'all' ? 'Everyone' : g === 'therapist' ? 'Therapists' : 'Support staff'}
-          </button>
-        ))}
+        <label className="inline-flex items-center gap-2 text-xs text-[var(--muted)]">
+          Show
+          <select
+            value={group}
+            onChange={(e) => { const g = e.target.value as Group; setGroup(g); if (g === 'staff') setFocus(null); }}
+            className="min-h-8 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--ink)]"
+          >
+            <option value="all">Everyone</option>
+            <option value="therapist">Therapists</option>
+            <option value="staff">Support staff</option>
+          </select>
+        </label>
+        {!phone && group !== 'staff' && data.people.some((p) => p.kind === 'therapist') && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-5 w-px bg-[var(--border)]" />
+            <span className="text-xs text-[var(--muted)]">Focus on</span>
+            {data.people
+              .filter((p) => p.kind === 'therapist')
+              .map((p) => (
+                <button key={p.key} type="button" aria-pressed={focus === p.key} className={chip(focus === p.key)} onClick={() => setFocus(focus === p.key ? null : p.key)}>
+                  <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
+                  {p.label}
+                </button>
+              ))}
+          </>
+        )}
         {!phone && layout === 'person' && (
-          <label className="ml-1 inline-flex items-center gap-2 text-xs text-[var(--ink)]">
+          <label className="ml-auto inline-flex items-center gap-2 text-xs text-[var(--ink)]">
             <input type="checkbox" checked={onlyWithLeave} onChange={(e) => setOnlyWithLeave(e.target.checked)} />
             Only people with leave
           </label>
         )}
       </div>
-      {!phone && data.people.some((p) => p.kind === 'therapist') && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[var(--muted)]">Focus on</span>
-          {data.people
-            .filter((p) => p.kind === 'therapist')
-            .map((p) => (
-              <button key={p.key} type="button" aria-pressed={focus === p.key} className={chip(focus === p.key)} onClick={() => setFocus(focus === p.key ? null : p.key)}>
-                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm" style={{ background: p.color }} />
-                {p.label}
-              </button>
-            ))}
-        </div>
-      )}
 
       {/* Needs attention */}
       {(hasChips || awayToday.length > 0) && (
@@ -194,9 +222,9 @@ export function LeaveCalendar({
                   Short on {dayName(s.date)} if approved
                 </button>
               ))}
-              {absentItems.map((a) => (
-                <button key={a.id} type="button" className="rounded-full bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust)]" onClick={(e) => open(a, e.currentTarget)}>
-                  {nameOf(a.personKey)} absent {dayName(a.start)}, no leave
+              {absentByPerson.map((a) => (
+                <button key={`absent-${a.key}`} type="button" className="rounded-full bg-[var(--rust-light)] px-3 py-1 text-xs font-semibold text-[var(--rust)]" onClick={(e) => open(a.first, e.currentTarget)}>
+                  {nameOf(a.key)} absent {a.when}, no leave
                 </button>
               ))}
               {staleChips.map(({ s, item }) => (

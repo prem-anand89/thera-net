@@ -25,6 +25,7 @@ import { PersonLink } from '@/features/team/people/PersonLink';
 import { LeaveStatusPill } from './LeaveStatusPill';
 import { LeaveCalendar } from './calendar/LeaveCalendar';
 import { useLeavePeople } from './useLeavePeople';
+import { seg, segBtn } from './calendar/controls';
 import { staleLeave } from '@/domain/leaveCalendar';
 import { LEAVE_CHANGED_EVENT } from './useTeamLeaveNav';
 
@@ -46,7 +47,8 @@ export function TeamLeavePage() {
   const [logOpen, setLogOpen] = useState(false);
   const [logInitial, setLogInitial] = useState<{ personKey: string; date: string } | null>(null);
   // List or Calendar, remembered on this device.
-  const [view, setViewState] = useState<'list' | 'calendar'>(() => (readView() === 'calendar' ? 'calendar' : 'list'));
+  // Calendar the first time; List only when chosen on this device.
+  const [view, setViewState] = useState<'list' | 'calendar'>(() => (readView() === 'list' ? 'list' : 'calendar'));
   const setView = (v: 'list' | 'calendar') => {
     setViewState(v);
     try {
@@ -92,7 +94,7 @@ export function TeamLeavePage() {
   const nameOf = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of people ?? []) map.set(p.key, p.label);
-    return (r: LeaveRequest) => map.get(r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`) ?? 'Someone';
+    return (r: LeaveRequest) => map.get(r.therapistId ? `t:${r.therapistId}` : `s:${r.staffId}`) ?? r.personName ?? 'Someone';
   }, [people]);
   // Leave whose days no longer match the person's current hours (a shift changed after it was asked for).
   const staleById = useMemo(() => new Map(staleLeave(rows ?? [], people ?? [], today).map((s) => [s.request.id, s])), [rows, people, today]);
@@ -295,37 +297,42 @@ export function TeamLeavePage() {
   const th = 'px-3 py-2 text-left text-xs font-semibold text-[var(--muted)] desktop:px-4';
   const td = 'px-3 py-3 align-top text-sm text-[var(--ink)] desktop:px-4';
 
+  const viewSwitch = (
+    <div className={seg} role="group" aria-label="Leave view">
+      {(['calendar', 'list'] as const).map((v) => (
+        <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={segBtn(view === v)}>
+          {v === 'list' ? 'List' : 'Calendar'}
+        </button>
+      ))}
+    </div>
+  );
+  // The page's actions: Record leave, and the rarer Export and Balances in a menu.
+  const pageActions = (
+    <div className="flex items-center gap-2">
+      <RowMenu
+        label="More leave actions"
+        triggerClassName="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-base text-[var(--muted)] hover:bg-[var(--paper)] hover:text-[var(--ink)] disabled:opacity-50"
+        disabled={!people}
+        items={[
+          ...(rows && rows.length > 0 ? [{ label: 'Export leave', onSelect: () => downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india)) }] : []),
+          { label: 'Balances', onSelect: () => setBalancesOpen(true) },
+        ]}
+      />
+      <button type="button" className={btnPrimary} onClick={() => { setLogInitial(null); setLogOpen(true); }} disabled={!people}>
+        Record leave
+      </button>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <div className="inline-flex overflow-hidden rounded-full border border-[var(--border)] bg-[var(--surface)]" role="group" aria-label="Leave view">
-            {(['list', 'calendar'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={view === v}
-                onClick={() => setView(v)}
-                className={`px-3 py-1.5 text-xs font-semibold ${view === v ? 'bg-[var(--teal)] text-white' : 'text-[var(--muted)] hover:bg-[var(--paper)]'}`}
-              >
-                {v === 'list' ? 'List' : 'Calendar'}
-              </button>
-            ))}
-          </div>
-          {view === 'list' && <p className="min-w-0 text-sm text-[var(--muted)]">Requests waiting on you first, then who is away today, then later dates.</p>}
+      {view === 'list' && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {viewSwitch}
+          <p className="min-w-0 flex-1 text-xs text-[var(--muted)]">Waiting on you first, then who is away today, then later dates.</p>
+          {pageActions}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={pillSmNeutral} disabled={!rows || rows.length === 0} onClick={() => rows && downloadCsv(leaveFilename(today), leaveCsv(rows, nameOf, india))}>
-            Export leave
-          </button>
-          <button type="button" className={pillSmNeutral} onClick={() => setBalancesOpen(true)} disabled={!people}>
-            Balances
-          </button>
-          <button type="button" className={btnPrimary} onClick={() => { setLogInitial(null); setLogOpen(true); }} disabled={!people}>
-            Record leave
-          </button>
-        </div>
-      </div>
+      )}
       {error && <ErrorNote message={error} />}
       {view === 'calendar' && (
         <LeaveCalendar
@@ -336,6 +343,8 @@ export function TeamLeavePage() {
             setLogInitial(personKey ? { personKey, date } : null);
             setLogOpen(true);
           }}
+          leading={viewSwitch}
+          trailing={pageActions}
           onOpenInList={(id) => {
             setView('list');
             // After the list renders, bring the row into view.
@@ -492,7 +501,17 @@ function readView(): string | null {
  * list is placed with fixed coordinates from the button, so the table's rounded, clipped box never hides it; it opens
  * upwards when there is no room below, and closes on scroll or resize (the button may have moved).
  */
-function RowMenu({ items, disabled }: { items: { label: string; danger?: boolean; onSelect: () => void }[]; disabled?: boolean }) {
+function RowMenu({
+  items,
+  disabled,
+  label = 'More actions',
+  triggerClassName = pillSmNeutral,
+}: {
+  items: { label: string; danger?: boolean; onSelect: () => void }[];
+  disabled?: boolean;
+  label?: string;
+  triggerClassName?: string;
+}) {
   const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   useEffect(() => {
     if (!pos) return;
@@ -513,7 +532,7 @@ function RowMenu({ items, disabled }: { items: { label: string; danger?: boolean
   };
   return (
     <>
-      <button type="button" className={pillSmNeutral} aria-haspopup="menu" aria-expanded={pos !== null} aria-label="More actions" disabled={disabled} onClick={toggle}>
+      <button type="button" className={triggerClassName} aria-haspopup="menu" aria-expanded={pos !== null} aria-label={label} disabled={disabled} onClick={toggle}>
         ⋯
       </button>
       {pos && (

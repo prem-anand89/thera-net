@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { CLOSED_HATCH_STYLE } from '@/components/schedule/scheduleColors';
 import { clipToRange, layoutWeekBars, monthWeeks, type CalendarItem } from '@/domain/leaveCalendar';
+import { personLabel } from './personLabel';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
 import { barAriaLabel, barStyle, coverText, monthBarDetail } from './barText';
 
@@ -88,7 +89,7 @@ export function LeaveMonthCalendar({ data, india, today, min, focus, selectedId,
             {bars.map((b) => {
               const p = byKey.get(b.item.personKey);
               const color = p?.color ?? 'var(--slate)';
-              const name = p?.label ?? 'Someone';
+              const name = p?.label ?? personLabel(data, b.item.personKey);
               const { className, style } = barStyle(b.item, color);
               const dim = focus !== null && focus !== b.item.personKey;
               const spanDays = b.col1 - b.col0 + 1;
@@ -99,12 +100,13 @@ export function LeaveMonthCalendar({ data, india, today, min, focus, selectedId,
                   aria-label={barAriaLabel(b.item, name, india)}
                   aria-pressed={selectedId === b.item.id}
                   onClick={(e) => onSelect(b.item, e.currentTarget)}
-                  className={`relative z-10 mx-1 flex min-w-0 items-center gap-1.5 overflow-hidden rounded-md border-l-4 px-2 text-left text-xs ${className} ${b.contLeft ? 'ml-0 rounded-l-none border-l-0' : ''} ${b.contRight ? 'mr-0 rounded-r-none' : ''} ${dim ? 'opacity-25' : ''} ${selectedId === b.item.id ? 'ring-2 ring-[var(--teal)]' : ''}`}
+                  className={`@container relative z-10 mx-1 flex min-w-0 items-center gap-1.5 overflow-hidden rounded-md border-l-4 px-2 text-left text-xs ${className} ${b.contLeft ? 'ml-0 rounded-l-none border-l-0' : ''} ${b.contRight ? 'mr-0 rounded-r-none' : ''} ${dim ? 'opacity-25' : ''} ${selectedId === b.item.id ? 'ring-2 ring-[var(--teal)]' : ''}`}
                   style={{ gridColumn: `${b.col0 + 1} / ${b.col1 + 2}`, gridRow: `${b.lane + 2}`, ...style } as CSSProperties}
                 >
                   {b.contLeft && <span aria-hidden="true">←</span>}
-                  <span className="max-w-[70%] shrink-0 truncate font-semibold">{name}</span>
-                  <span className={`ml-auto min-w-0 truncate text-right font-semibold ${b.item.waiting ? 'text-[var(--amber-strong)]' : ''}`}>{monthBarDetail(b.item, india, spanDays)}</span>
+                  {/* A narrow bar (a one-day bar on a tablet) shows the name only; the colour says approved, waiting or absent. */}
+                  <span className="min-w-0 truncate font-semibold @[9rem]:max-w-[70%] @[9rem]:shrink-0">{name}</span>
+                  <span className={`ml-auto hidden min-w-0 truncate text-right font-semibold @[9rem]:inline ${b.item.waiting ? 'text-[var(--amber-strong)]' : ''}`}>{monthBarDetail(b.item, india, spanDays)}</span>
                   {b.contRight && <span aria-hidden="true">→</span>}
                 </button>
               );

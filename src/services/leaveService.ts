@@ -25,9 +25,13 @@ export interface LeaveInput {
   reason?: string | null;
 }
 
+/** Leave rows with the person's name joined, so leave of someone no longer on the roster still shows who it was. */
+const WITH_NAME = '*, therapist:therapists!leave_requests_therapist_id_fkey(name), staff:clinic_staff!leave_requests_staff_id_fkey(name)';
+
 function mapRow(row: Record<string, unknown>): LeaveRequest {
-  const r = rowToDomain<LeaveRequest>(row);
-  return { ...r, days: Number(r.days), dayList: Array.isArray(r.dayList) ? r.dayList : [] };
+  const { therapist, staff, ...rest } = row as Record<string, unknown> & { therapist?: { name?: string } | null; staff?: { name?: string } | null };
+  const r = rowToDomain<LeaveRequest>(rest);
+  return { ...r, days: Number(r.days), dayList: Array.isArray(r.dayList) ? r.dayList : [], personName: therapist?.name ?? staff?.name ?? null };
 }
 
 export const leaveService = {
@@ -67,7 +71,7 @@ export const leaveService = {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase
       .from('leave_requests')
-      .select('*')
+      .select(WITH_NAME)
       .eq('clinic_id', clinicId)
       .order('start_date', { ascending: false })
       .limit(500);
@@ -95,7 +99,7 @@ export const leaveService = {
     const supabase = supabaseOrThrow();
     const { data, error } = await supabase
       .from('leave_requests')
-      .select('*')
+      .select(WITH_NAME)
       .eq('clinic_id', clinicId)
       .in('status', ['approved', 'pending'])
       .lte('start_date', to)

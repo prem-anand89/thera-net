@@ -98,8 +98,8 @@ describe('coverFor', () => {
     const items = [item({ id: 'a', personKey: 't:1', start: '2026-12-23', end: '2026-12-23' }), item({ id: 'b', personKey: 't:2', start: '2026-12-23', end: '2026-12-23', part: 'am', waiting: true })];
     expect(coverFor(['2026-12-23'], three, items)[0]).toEqual({ date: '2026-12-23', inNow: 2, ifApproved: 1.5 });
   });
-  it('someone not working that day is not counted, and absences change nothing', () => {
-    const t = [{ key: 't:1', worksOn: () => false }, { key: 't:2', worksOn: () => true }];
+  it('someone not working that day is not counted, and someone absent was not in', () => {
+    const t = [{ key: 't:1', worksOn: () => false }, { key: 't:2', worksOn: () => true }, { key: 't:3', worksOn: () => true }];
     expect(coverFor(['d'], t, [item({ kind: 'absent', personKey: 't:2', start: 'd', end: 'd' })])[0]).toEqual({ date: 'd', inNow: 1, ifApproved: 1 });
   });
 });

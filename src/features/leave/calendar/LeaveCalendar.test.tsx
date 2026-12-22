@@ -84,6 +84,15 @@ describe('LeaveCalendar', () => {
     render(<LeaveCalendar {...props} ownBlocked={(r) => r.id === 'a1'} />);
     expect(screen.queryByRole('button', { name: /no longer matches their shift/ })).toBeNull();
   });
+  it('absences are one chip per person, and leave of someone no longer on the roster shows their name', () => {
+    const gone = { ...rows[0], id: 'g1', therapistId: 'gone', status: 'approved', personName: 'Former Therapist', dayList: dl('2026-12-18'), startDate: '2026-12-18', endDate: '2026-12-18' } as LeaveRequest;
+    const abs = [{ personKey: 's:rec', date: '2026-12-17' }, { personKey: 's:rec', date: '2026-12-19' }];
+    current = make({ rows: [...rows, gone], absences: abs, items: [...itemsFromRequests([...rows, gone], keyOf), ...absenceItems(abs)] });
+    render(<LeaveCalendar {...props} />);
+    expect(screen.getByRole('button', { name: 'Reception absent Thu 17, Sat 19 Dec, no leave' })).toBeInTheDocument();
+    expect(screen.getAllByText('Former Therapist').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Someone')).toBeNull();
+  });
   it('a request you cannot decide is not counted as waiting for you', () => {
     render(<LeaveCalendar {...props} ownBlocked={(r) => r.id === 'w1'} />);
     expect(screen.getByRole('button', { name: '2 waiting for you' })).toBeInTheDocument();
@@ -117,7 +126,7 @@ describe('LeaveCalendar', () => {
   it('Support staff shows only the support-staff roster', () => {
     render(<LeaveCalendar {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'By person' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Support staff' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'staff' } });
     expect(screen.queryByText('Sama', { selector: 'span.truncate' })).toBeNull();
   });
   it('on a phone: a week strip and that day\'s list; a row opens the sheet', () => {

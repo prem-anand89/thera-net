@@ -41,6 +41,7 @@ afterEach(() => {
 
 describe('useLeaveCalendarData', () => {
   it('loads the visible range and returns items, cover and the short days', async () => {
+    tracking.mockResolvedValueOnce([]); // nobody tracked: no absences, so only leave lowers the count
     const { result } = renderHook(() => useLeaveCalendarData(clinic, days));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(listRange).toHaveBeenCalledWith('c1', '2026-12-14', '2026-12-18');
@@ -56,6 +57,8 @@ describe('useLeaveCalendarData', () => {
     expect(abs.every((a) => a.personKey === 't:2')).toBe(true);
     expect(abs.map((a) => a.date)).toEqual(['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
     expect(result.current.items.filter((i) => i.kind === 'absent')).toHaveLength(5);
+    // Someone absent was not in: 2 therapists working, 1 absent.
+    expect(result.current.cover.find((c) => c.date === '2026-12-15')).toMatchObject({ inNow: 1 });
   });
 
   it('an attendance error still gives a ready calendar with no absences', async () => {

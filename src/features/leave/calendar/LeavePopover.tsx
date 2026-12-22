@@ -10,6 +10,7 @@ import { ErrorNote, Pill, SheetDialog, linkChip, pillSmDanger, pillSmNeutral, pi
 import type { LeavePerson } from '../useLeavePeople';
 import { alsoAwayNames, bookedOnLeave } from '../leaveImpact';
 import { LEAVE_CHANGED_EVENT } from '../useTeamLeaveNav';
+import { personLabel } from './personLabel';
 import type { LeaveCalendarData } from './useLeaveCalendarData';
 
 const dayCount = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -51,7 +52,7 @@ export function LeavePopover({
   const [error, setError] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
   const [note, setNote] = useState('');
-  const name = person?.label ?? 'Someone';
+  const name = person?.label ?? personLabel(data, item.personKey);
   const r = item.request;
 
   async function decide(req: LeaveRequest, approve: boolean) {
@@ -84,7 +85,7 @@ export function LeavePopover({
     }
   }
 
-  const nameOf = (x: LeaveRequest) => data.people.find((p) => p.key === (x.therapistId ? `t:${x.therapistId}` : `s:${x.staffId}`))?.label ?? 'Someone';
+  const nameOf = (x: LeaveRequest) => personLabel(data, x.therapistId ? `t:${x.therapistId}` : `s:${x.staffId}`);
   const lines: ReactNode[] = [];
   let badge: ReactNode;
   let actions: ReactNode = null;
