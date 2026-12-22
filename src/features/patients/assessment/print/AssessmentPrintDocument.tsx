@@ -184,8 +184,8 @@ function ExamTable({
         </thead>
         <tbody>
           {groups.map((group, gIdx) => {
-            const kinds = (['rom', 'strength'] as const).filter((k) =>
-              group.rows.some((r) => r.kind === k)
+            const kinds = (['rom', 'strength'] as const).filter(
+              (k) => group.rows.some((r) => r.kind === k) || Boolean(group.normal?.[k])
             );
             return (
               <Fragment key={`${group.region}-${gIdx}`}>
@@ -266,6 +266,13 @@ function ExamTable({
                           </tr>
                         );
                       })}
+                    {group.normal?.[kind] && (
+                      <tr className="align-top" data-testid={`print-exam-normal-${kind}`}>
+                        <td colSpan={span} className="py-1.5 text-[10.5px] leading-snug text-[var(--ink)]">
+                          {group.normal[kind]}
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 ))}
               </Fragment>
@@ -436,6 +443,8 @@ export interface AssessmentPrintDocumentProps {
   includeBodyMap?: boolean;
   /** Print toolbar "Include psychosocial notes" (default off). */
   includePsychosocial?: boolean;
+  /** Print toolbar "Condense normal findings" (default on): normal ROM / 5-of-5 strength rows fold into one line. */
+  condenseNormal?: boolean;
   /** `insurer` inside the insurer packet: leaves out psychosocial, lifestyle, family history, systemic notes. */
   audience?: 'clinical' | 'insurer';
 }
@@ -456,13 +465,14 @@ export function AssessmentPrintDocument({
   includePageRules = true,
   includeBodyMap = true,
   includePsychosocial = false,
+  condenseNormal = true,
   audience = 'clinical',
 }: AssessmentPrintDocumentProps) {
   const [sigFailed, setSigFailed] = useState(false);
 
   const model = useMemo(
-    () => assessmentPrintModel(payload, { noteId: note.id, audience, includePsychosocial }),
-    [payload, note.id, audience, includePsychosocial]
+    () => assessmentPrintModel(payload, { noteId: note.id, audience, includePsychosocial, condenseNormal }),
+    [payload, note.id, audience, includePsychosocial, condenseNormal]
   );
   // The note's date in the clinic's own time zone (a UTC slice would print the previous day for a note saved
   // between midnight and 5:30 am in India).

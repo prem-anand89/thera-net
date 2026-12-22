@@ -726,7 +726,7 @@ its line breaks. Drafts caption the signature line "Unsigned draft".
 Who sees what (owner, 2026-11-27): adherence barrier never prints (editor only). Psychosocial notes
 print only when the therapist ticks "Include psychosocial notes" on the print toolbar (off by default, not stored;
 shown only when the note has them). The print toolbar also has "Include body map" (on by default, shown when there
-are marks). The insurer packet prints the Assessment with `audience: 'insurer'`: no psychosocial notes, lifestyle,
+are marks), and "Condense normal findings" (on by default, not stored): within a region, 2 or more rows that are plainly normal fold into one line under that table — ROM rows reading Full with no method, note, pain or flag ("Full range: …"), and manual-grade strength rows of 5/5 with symmetrical or no side difference ("5/5, symmetrical: …"); a single normal row, a painful or flagged one, or a paired row stays as its own row (`condenseNormalExam`, `printModel.ts`). The insurer packet prints the Assessment with `audience: 'insurer'`: no psychosocial notes, lifestyle,
 family history or systemic notes / associated symptoms, and with the patient's resolved referral source
 (`resolveReferredBy`). An empty field never prints in any version.
 

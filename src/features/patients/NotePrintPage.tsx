@@ -82,6 +82,7 @@ export function NoteContent({
   includePageRules = false,
   includeBodyMap = true,
   includePsychosocial = false,
+  condenseNormal = true,
   audience = 'clinical',
 }: {
   note: ConsultationNote;
@@ -97,6 +98,8 @@ export function NoteContent({
   includeBodyMap?: boolean;
   /** v1.4 Assessment only: print toolbar "Include psychosocial notes" (default off). */
   includePsychosocial?: boolean;
+  /** v1.4 Assessment only: print toolbar "Condense normal findings" (default on). */
+  condenseNormal?: boolean;
   /** v1.4 Assessment only: `insurer` inside the insurer packet. */
   audience?: 'clinical' | 'insurer';
 }) {
@@ -125,6 +128,7 @@ export function NoteContent({
         includePageRules={includePageRules}
         includeBodyMap={includeBodyMap}
         includePsychosocial={includePsychosocial}
+        condenseNormal={condenseNormal}
         audience={audience}
       />
     );
@@ -473,6 +477,8 @@ export function NotePrintPage() {
   const [includeBodyMap, setIncludeBodyMap] = useState(true);
   // Print-only, never stored: the therapist decides whether yellow-flag notes go on this copy (owner, 2026-11-27).
   const [includePsychosocial, setIncludePsychosocial] = useState(false);
+  // Print-only, never stored: fold runs of normal range-of-motion and 5/5 strength rows into one line (default on).
+  const [condenseNormal, setCondenseNormal] = useState(true);
 
   const logoUrl = useMemo(() => publicLogoUrl(clinic.logoPath), [clinic.logoPath]);
   const partnerLogoUrl = useMemo(
@@ -607,6 +613,17 @@ export function NotePrintPage() {
               Include psychosocial notes
             </label>
           )}
+          {isV14 && (
+            <label className="inline-flex items-center gap-2 text-sm text-[var(--ink)]">
+              <input
+                type="checkbox"
+                checked={condenseNormal}
+                onChange={(e) => setCondenseNormal(e.target.checked)}
+                className="h-4 w-4 accent-[var(--teal)]"
+              />
+              Condense normal findings
+            </label>
+          )}
           {hasBodyMarks && (
             <label className="inline-flex items-center gap-2 text-sm text-[var(--ink)]">
               <input
@@ -635,6 +652,7 @@ export function NotePrintPage() {
         includePageRules={isV14}
         includeBodyMap={includeBodyMap}
         includePsychosocial={includePsychosocial}
+        condenseNormal={condenseNormal}
       />
     </div>
   );

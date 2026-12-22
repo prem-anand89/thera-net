@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyPayloadV14 } from './catalogs';
 import { GOLDEN_CASES } from './golden/cases';
-import type { AssessmentPayloadV14 } from './payload';
+import type { AssessmentPayloadV14, MmtGrade, RomRowV14, StrengthRowV14 } from './payload';
 import { RED_FLAGS } from './sentences/safety';
 import { assessmentPrintModel, printRef, type PrintSection, type Span } from './printModel';
 
@@ -983,5 +983,58 @@ describe('print — Fascial Manipulation block', () => {
       'Sweep test effusion: 2+',
       'Incision / scar: Clean & dry — staples intact',
     ]);
+  });
+});
+
+describe('print — condensing normal exam rows', () => {
+  const noteOf = (rom: AssessmentPayloadV14['objective']['rom'], strength: AssessmentPayloadV14['objective']['strength']) => {
+    const p = emptyPayloadV14('enr-c');
+    p.chiefComplaint = { ...p.chiefComplaint, anatomicalRegion: 'Cervical Spine', presentingProblem: 'Neck pain' };
+    p.objective = { rom, strength };
+    return p;
+  };
+  const exam = (p: AssessmentPayloadV14, condenseNormal?: boolean) =>
+    assessmentPrintModel(p, { noteId: 'n1', condenseNormal }).sections.find((s) => s.id === 'objective')!.examTable![0]!;
+  const full = (movement: string): RomRowV14 => ({ region: 'Cervical Spine', movement, side: 'Value', full: true, unit: 'deg' });
+
+  it('folds two or more full, painless ROM rows into one line and keeps the abnormal ones', () => {
+    const g = exam(
+      noteOf(
+        [full('Flexion'), full('Extension'), { region: 'Cervical Spine', movement: 'Rotation (L)', side: 'Value', active: 45, unit: 'deg' }],
+        []
+      )
+    );
+    expect(g.normal?.rom).toBe('Full range: Flexion, Extension');
+    expect(g.rows.map((r) => r.test)).toEqual(['Rotation (L)']);
+  });
+
+  it('leaves a single normal row as it is', () => {
+    const g = exam(noteOf([full('Flexion')], []));
+    expect(g.normal).toBeUndefined();
+    expect(g.rows).toHaveLength(1);
+  });
+
+  it('never folds a painful full row', () => {
+    const g = exam(noteOf([full('Flexion'), { ...full('Extension'), painful: true }, full('Rotation (L)')], []));
+    expect(g.normal?.rom).toBe('Full range: Flexion, Rotation (L)');
+    expect(g.rows.map((r) => r.test)).toEqual(['Extension']);
+  });
+
+  it('folds symmetrical 5/5 manual grades but keeps a 3/5 and any dynamometer reading', () => {
+    const s = (muscle: string, grade: MmtGrade): StrengthRowV14[] => [
+      { region: 'Hip', muscle, side: 'R', grade },
+      { region: 'Hip', muscle, side: 'L', grade },
+    ];
+    const p = noteOf([], [...s('Hip flexors', '5'), ...s('Hip extensors', '5'), ...s('Hip abductors', '3')]);
+    p.chiefComplaint.anatomicalRegion = 'Hip';
+    const g = exam(p);
+    expect(g.normal?.strength).toBe('5/5, symmetrical: Hip flexors, Hip extensors');
+    expect(g.rows.map((r) => r.test)).toEqual(['Hip abductors']);
+  });
+
+  it('prints every row when condensing is switched off', () => {
+    const g = exam(noteOf([full('Flexion'), full('Extension')], []), false);
+    expect(g.normal).toBeUndefined();
+    expect(g.rows).toHaveLength(2);
   });
 });

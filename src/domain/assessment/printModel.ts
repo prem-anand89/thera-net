@@ -95,6 +95,8 @@ export interface ExamRow {
 export interface ExamGroup {
   region: string;
   rows: ExamRow[];
+  /** Normal findings folded into one line per kind ("Full range: Flexion, Extension, …"); see `condenseNormalExam`. */
+  normal?: Partial<Record<'rom' | 'strength', string>>;
 }
 export interface RedFlagCallout {
   /** The flag as screened ("Night pain unrelated to movement"). */
@@ -153,6 +155,8 @@ export interface PrintContext {
   audience?: 'clinical' | 'insurer';
   /** Clinical print only: the therapist chooses to include psychosocial (yellow-flag) notes; off by default. */
   includePsychosocial?: boolean;
+  /** Fold runs of normal range-of-motion and 5/5 strength rows into one line each. On unless explicitly false. */
+  condenseNormal?: boolean;
 }
 
 /* ---------------------------------------------------------------- helpers */
@@ -675,6 +679,42 @@ function groupInOrder<T>(rows: readonly T[], keyOf: (r: T) => string): [string, 
   return [...map.entries()];
 }
 
+/**
+ * Folds NORMAL exam rows into one line per kind within a region (owner, 2026-12-22). Only a plain, painless, unannotated
+ * normal result folds: ROM that reads "Full", and manual-grade strength that reads 5/5 on every recorded side. Anything
+ * abnormal, painful, annotated, dynamometer-measured, passive or paired stays as its own row. A kind with fewer than two
+ * normal rows is left alone (one row is already one line).
+ */
+export function condenseNormalExam(groups: readonly ExamGroup[]): ExamGroup[] {
+  const cells = (r: ExamRow) => [r.r, r.l, r.single].filter((c): c is PrintCell => Boolean(c));
+  const symmetricOrAbsent = (r: ExamRow) =>
+    !r.difference || r.difference.every((sp) => sp.text === 'Symmetrical');
+  const isNormal = (r: ExamRow, next: ExamRow | undefined): boolean => {
+    if (r.pairedWithPrevious || next?.pairedWithPrevious || r.note || !symmetricOrAbsent(r)) return false;
+    const cs = cells(r);
+    if (!cs.length || cs.some((c) => c.painful || c.flagged || c.painOnly)) return false;
+    if (r.kind === 'rom') return !r.method && cs.every((c) => c.text === 'Full');
+    return r.method === 'manual grade' && cs.every((c) => c.text === '5/5');
+  };
+  return groups.map((g) => {
+    const normalIdx = new Set<number>();
+    g.rows.forEach((r, i) => {
+      if (isNormal(r, g.rows[i + 1])) normalIdx.add(i);
+    });
+    const normal: NonNullable<ExamGroup['normal']> = {};
+    const drop = new Set<number>();
+    for (const kind of ['rom', 'strength'] as const) {
+      const idx = [...normalIdx].filter((i) => g.rows[i]!.kind === kind);
+      if (idx.length < 2) continue;
+      const names = idx.map((i) => g.rows[i]!.test).join(', ');
+      normal[kind] = kind === 'rom' ? `Full range: ${names}` : `5/5, symmetrical: ${names}`;
+      idx.forEach((i) => drop.add(i));
+    }
+    if (!drop.size) return g;
+    return { ...g, rows: g.rows.filter((_, i) => !drop.has(i)), normal };
+  });
+}
+
 function examTableOf(p: AssessmentPayloadV14): ExamGroup[] {
   const primary = p.chiefComplaint.anatomicalRegion || '';
   const regionOf = (r: { region?: RegionKey }, name: string): string =>
@@ -813,7 +853,7 @@ function neuroScreenRows(ns: AssessmentPayloadV14['objective']['neuroScreen']): 
   return rows;
 }
 
-function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
+function objectiveSection(p: AssessmentPayloadV14, ctx: PrintContext): PrintSection | null {
   const obj = p.objective;
   const rows: PrintRow[] = [];
 
@@ -968,7 +1008,8 @@ function objectiveSection(p: AssessmentPayloadV14): PrintSection | null {
   const notes = trimmed(p.notes?.objective);
   if (notes) rows.push({ label: 'Exam notes', lines: one(t(notes)) });
 
-  const examTable = examTableOf(p);
+  const rawExam = examTableOf(p);
+  const examTable = ctx.condenseNormal === false ? rawExam : condenseNormalExam(rawExam);
   if (!rows.length && !examTable.length && !closing) return null;
   return {
     id: 'objective',
@@ -1237,7 +1278,7 @@ export function assessmentPrintModel(
   const sections = [
     chiefComplaintSection(p, ctx),
     historySafetySection(p, ctx),
-    objectiveSection(p),
+    objectiveSection(p, ctx),
     fmSection(p),
     treatmentSection(p),
     planSection(p),
