@@ -426,7 +426,7 @@ export function DayColumn({
                   </span>
                 ) : (
                   <>
-                    <span className="block truncate font-medium">
+                    <span className={`block truncate font-medium ${inlineReason && flags.length > 0 ? 'pr-5' : ''}`}>
                       {style.mark && <span aria-hidden>{style.mark} </span>}
                     <HomeGlyph record={appointment} />
                       {appointment.patientName}

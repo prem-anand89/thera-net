@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { dashboardService, repos } from '@/services';
+import { useClinic } from '@/app/clinicContext';
 import { useDepartment } from '@/app/DepartmentContext';
+import { clinicCountryCode } from '@/domain/clinicRegion';
 import { inDepartment } from '@/domain/departments';
 import { attendanceByPatient, type PatientFlagContext } from '@/domain/patientFlags';
 import type { Appointment } from '@/domain/types';
@@ -15,6 +17,7 @@ import type { Appointment } from '@/domain/types';
  */
 export function usePatientFlagContext(clinicId: string, appointments: Appointment[]): PatientFlagContext | undefined {
   const { department } = useDepartment();
+  const countryCode = clinicCountryCode(useClinic());
   const data = useLiveQuery(async () => {
     const [allVisits, patients, packages, patientIdsWithDues, requests] = await Promise.all([
       repos.visits.list({ clinicId }),
@@ -27,7 +30,7 @@ export function usePatientFlagContext(clinicId: string, appointments: Appointmen
     return { visits, patients, packages, patientIdsWithDues, requests };
   }, [clinicId, department]);
 
-  const attendance = useMemo(() => attendanceByPatient(appointments, new Date()), [appointments]);
+  const attendance = useMemo(() => attendanceByPatient(appointments, new Date(), countryCode), [appointments, countryCode]);
 
   return useMemo(() => {
     if (!data) return undefined;

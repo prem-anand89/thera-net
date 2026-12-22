@@ -63,10 +63,18 @@ describe('attendanceByPatient', () => {
       [
         past('1', { patientId: null, status: 'no_show' }),
         past('2', { patientId: null, patientPhone: '9820000001', status: 'no_show' }),
-        past('3', { status: 'no_show', scheduledAt: '2026-01-01T10:00:00Z' }),
+        past('3', { patientPhone: '+91 98200 00009', status: 'no_show', scheduledAt: '2026-01-01T10:00:00Z' }),
       ],
       now
     );
     expect([...counts.values()].map((v) => v.noShows).sort()).toEqual([0, 2]);
+  });
+
+  it("adds bookings made under the patient's number before they were linked", () => {
+    const counts = attendanceByPatient(
+      [past('1', { patientId: null, status: 'no_show' }), past('2', { status: 'no_show' })],
+      now
+    );
+    expect(counts.get('p1')?.noShows).toBe(2);
   });
 });

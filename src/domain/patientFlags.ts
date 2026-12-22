@@ -71,14 +71,41 @@ export function appointmentReason(
   return null;
 }
 
-/** Recent attendance for every patient that appears in a list of appointments. */
-export function attendanceByPatient(appointments: Appointment[], now: Date): Map<string, Attendance> {
-  const grouped = new Map<string, Appointment[]>();
+/**
+ * Recent attendance for every patient that appears in a list of appointments. A linked patient's record also takes in
+ * bookings made under their phone number before they were linked, and an unlinked booking takes in everything under its
+ * number: the same matching as `patientAttendance`, so a calendar dot and the booking panel agree.
+ */
+export function attendanceByPatient(appointments: Appointment[], now: Date, countryCode?: string): Map<string, Attendance> {
+  const byPatient = new Map<string, Appointment[]>();
+  const byPhone = new Map<string, Appointment[]>();
+  const phonesOf = new Map<string, Set<string>>();
+  const add = <T>(map: Map<string, T[]>, key: string, value: T) => {
+    const list = map.get(key);
+    if (list) list.push(value);
+    else map.set(key, [value]);
+  };
+  const keys = new Map<string, Appointment>();
   for (const a of appointments) {
-    const key = patientKey(a);
-    const list = grouped.get(key);
-    if (list) list.push(a);
-    else grouped.set(key, [a]);
+    const phone = phoneKey(a.patientPhone, countryCode);
+    keys.set(patientKey(a), a);
+    if (phone.length >= 7) add(byPhone, phone, a);
+    if (!a.patientId) continue;
+    add(byPatient, a.patientId, a);
+    if (phone.length < 7) continue;
+    const phones = phonesOf.get(a.patientId) ?? new Set<string>();
+    phones.add(phone);
+    phonesOf.set(a.patientId, phones);
   }
-  return new Map([...grouped].map(([key, list]) => [key, summariseAttendance(list, now)]));
+  const result = new Map<string, Attendance>();
+  for (const [key, sample] of keys) {
+    const theirs = sample.patientId
+      ? [
+          ...(byPatient.get(sample.patientId) ?? []),
+          ...[...(phonesOf.get(sample.patientId) ?? [])].flatMap((phone) => (byPhone.get(phone) ?? []).filter((a) => !a.patientId)),
+        ]
+      : (byPhone.get(phoneKey(sample.patientPhone, countryCode)) ?? []);
+    result.set(key, summariseAttendance(theirs, now));
+  }
+  return result;
 }

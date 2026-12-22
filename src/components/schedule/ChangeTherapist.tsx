@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
-import { useDepartment } from '@/app/DepartmentContext';
 import { ConfirmDialog } from '@/components/ui';
-import { therapistsInDepartment } from '@/domain/departments';
+import { departmentOf, therapistsInDepartment } from '@/domain/departments';
 import { departmentHours } from '@/domain/departmentHours';
 import {
   appointmentMinutes,
@@ -11,8 +10,8 @@ import {
   minutesLabel,
   minutesOfDay,
   minutesToTime,
-  slotHoursStatus,
   toLocalDateStr,
+  withinWorking,
   workingIntervals,
 } from '@/domain/schedule';
 import type { Appointment, Therapist } from '@/domain/types';
@@ -23,8 +22,9 @@ import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { therapistColor } from './scheduleColors';
 
 /**
- * The therapist's name as a dropdown: hands a booking to another therapist without touching its date or time (admin / front desk). Therapists already
- * booked then are listed but cannot be picked; one outside their hours can, with a warning in the confirm.
+ * The therapist's name as a dropdown: hands a booking to another therapist without touching its date or time (admin /
+ * front desk). Therapists already booked then are listed but cannot be picked; one outside their hours can, with a
+ * warning in the confirm.
  */
 export function ChangeTherapist({
   appointment,
@@ -38,7 +38,8 @@ export function ChangeTherapist({
   therapistColor: string;
 }) {
   const clinic = useClinic();
-  const { department } = useDepartment();
+  // The booking's own department, not the one on screen: OP and Home care share a calendar.
+  const department = departmentOf(appointment);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<{ therapist: Therapist; offHours: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,13 +77,7 @@ export function ChangeTherapist({
         fallbackMinutes: slotMinutes,
         ignoreAppointmentId: appointment.id,
       }),
-      offHours:
-        slotHoursStatus({
-          minutes: start,
-          length: minutes,
-          working: workingIntervals(therapist.workingHours, date, hours, leaveFor(therapist.id, date)),
-          clinicHours: hours,
-        }) === 'outside_therapist',
+      offHours: !withinWorking(workingIntervals(therapist.workingHours, date, hours, leaveFor(therapist.id, date)), start, minutes),
     }));
 
   async function move(therapist: Therapist) {
@@ -104,8 +99,8 @@ export function ChangeTherapist({
       ref={root}
       className="relative min-w-0"
       onKeyDown={(event) => {
-        // Escape closes the list first, not the whole panel.
-        if (event.key === 'Escape' && open) {
+        // Escape closes the list first, not the whole panel. With the confirm open, Escape belongs to the confirm.
+        if (event.key === 'Escape' && open && !picked) {
           event.stopPropagation();
           setOpen(false);
         }
@@ -126,7 +121,7 @@ export function ChangeTherapist({
         </svg>
       </button>
       {open && data && (
-        <ul className="absolute left-0 top-full z-10 mt-1 w-64 max-w-[80vw] divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-lg" aria-label="Therapists">
+        <ul className="absolute left-0 top-full z-10 mt-1 w-64 max-w-[80vw] max-h-72 divide-y divide-[var(--border)] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-lg" aria-label="Therapists">
           {choices.length === 0 && <li className="px-3 py-2.5 text-[var(--muted)]">No other therapist to move to.</li>}
           {choices.map(({ therapist, busy: taken, offHours }) => (
             <li key={therapist.id}>
