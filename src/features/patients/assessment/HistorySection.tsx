@@ -32,7 +32,7 @@ import {
   historyRowHasContent,
 } from './historyRowControls';
 import { HistoryEditRow } from './HistoryEditRow';
-import { ConditionsPanel, MedicationsPanel } from './HistoryConditionsMeds';
+import { ConditionsPanel, historyCaptionCls, MedicationsPanel } from './HistoryConditionsMeds';
 import { medicationsOf } from '@/domain/assessment/historyLists';
 
 type TimelineKind = 'surgery' | 'trauma' | 'pain';
@@ -773,9 +773,11 @@ export function HistorySection({
             notifyRemove={notifyRemove}
           />
 
-          <div className="tab:max-w-[50%]">
-            <FieldLabel htmlFor="history-allergies">Allergies</FieldLabel>
-            <div className="mb-1.5 flex flex-wrap gap-1.5">
+          <div className="space-y-2.5 border-t border-[var(--border)]/70 pt-3">
+            <label htmlFor="history-allergies" className={`block ${historyCaptionCls}`}>
+              Allergies
+            </label>
+            <div className="flex flex-wrap gap-1.5">
               {ALLERGY_CHIPS.map((c) => (
                 <ChipButton
                   key={c.key}

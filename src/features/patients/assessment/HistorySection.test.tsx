@@ -613,9 +613,10 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     fireEvent.click(within(screen.getByRole('group', { name: 'Cancer status' })).getByRole('button', { name: 'In remission' }));
     fireEvent.change(screen.getByLabelText('Since'), { target: { value: '2022' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lymphoedema risk' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancer done' }));
     const tags = screen.getByTestId('history-condition-tags');
-    expect(tags.textContent).toContain('Cancer · in remission · 2022');
+    expect(tags.textContent).toContain('2022');
+    expect(tags.textContent).toContain('in remission');
     expect(tags.textContent).toContain('Lymphoedema risk');
     expect(screen.queryByText(/cleared if cancer is active/)).toBeNull();
     expect(screen.getByTestId('hx-print').textContent).toBe('Medical conditions: Cancer (in remission, 2022).');
@@ -659,7 +660,7 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     fireEvent.click(screen.getByRole('button', { name: 'Edit Prednisolone' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Prednisolone status' })).getByRole('button', { name: 'Past' }));
     fireEvent.change(screen.getByLabelText('When'), { target: { value: 'Mar – Jun 2023' } });
-    expect(within(screen.getByTestId('history-med-past')).getByRole('button', { name: /Edit Prednisolone/ })).toBeTruthy();
+    expect(within(screen.getByTestId('history-med-past')).getByRole('button', { name: 'Prednisolone done' })).toBeTruthy();
     expect(screen.getByTestId('history-med-past').textContent).toContain('Mar – Jun 2023');
     expect(screen.getByTestId('hx-print').textContent).toBe('Past medications: Prednisolone (Mar – Jun 2023).');
   });

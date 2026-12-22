@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/Button';
-import { pillSmAccent, pillSmNeutral } from '@/components/ui';
+import { pillSmNeutral } from '@/components/ui';
 import {
   CONDITION_CAUTION_CHIPS,
   conditionDetailOf,
@@ -17,6 +17,7 @@ import type {
   MedicationEntry,
 } from '@/domain/assessment/payload';
 import { assessmentInputCls, ChipButton, FieldLabel, SegmentedChoice } from './AssessmentControls';
+import { HistoryRowToggle } from './historyRowControls';
 
 type Update = (updater: (cur: HistoryV14) => HistoryV14) => void;
 type NotifyRemove = (label: string, restore: () => void) => void;
@@ -60,35 +61,41 @@ const MED_CHIPS = [
   'None',
 ] as const;
 
-/** One summary line per condition / medicine, like the surgery and injury lines; Edit opens the detail card below it. */
+/** Section caption, the same as "Past surgeries, injuries & pain episodes" and "Medical conditions". */
+export const historyCaptionCls =
+  'text-hint font-semibold uppercase tracking-[0.09em] text-[var(--muted)]';
+
+/**
+ * One summary line per condition / medicine on the SAME grid as the surgery / injury / pain lines
+ * (Type | Name | Date | Detail | Edit), so the History columns line up; Edit opens the fields under it.
+ */
 function SummaryRow({
   badge,
   past,
   name,
-  meta,
-  text,
+  date,
+  detail,
+  tail,
   extra,
   editing,
   readOnly,
   onToggle,
-  testId,
 }: {
   badge: string;
   past: boolean;
   name: string;
-  meta?: string;
-  text?: string;
+  date?: string;
+  detail?: string;
+  /** Muted phrase after the detail ("in remission", "R shoulder"). */
+  tail?: string;
   extra?: ReactNode;
   editing: boolean;
   readOnly: boolean;
   onToggle: () => void;
-  testId?: string;
 }) {
+  const d = detail?.trim();
   return (
-    <div
-      data-testid={testId}
-      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-1 last:pb-0.5 tab:grid tab:grid-cols-[4.5rem_minmax(0,15rem)_minmax(0,1fr)_auto]"
-    >
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 tab:grid tab:grid-cols-[4.5rem_11rem_6rem_minmax(0,1fr)_auto]">
       <span
         className={`w-[4.5rem] shrink-0 rounded-md px-2 py-0.5 text-center text-hint font-semibold uppercase tracking-wide ${
           past
@@ -98,34 +105,37 @@ function SummaryRow({
       >
         {badge}
       </span>
-      <span className="min-w-0 text-label">
-        <span className={`font-medium ${past ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
-          {name}
-        </span>
-        {meta && <span className="text-[var(--muted)]"> · {meta}</span>}
+      <span
+        className={`min-w-0 text-label font-medium ${past ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}
+      >
+        {name}
       </span>
-      <span className="basis-full text-xs text-[var(--muted)] tab:basis-auto">
-        {text}
+      <span className="font-num text-label tabular-nums text-[var(--muted)]">
+        {date?.trim() || '—'}
+      </span>
+      <span className="min-w-0 basis-full text-sm leading-snug text-[var(--ink)] tab:basis-auto">
+        {d && <span className="font-medium">{d}</span>}
+        {tail && (
+          <span className="text-[var(--muted)]">
+            {d ? ' — ' : ''}
+            {tail}
+          </span>
+        )}
         {extra}
       </span>
       {!readOnly && (
-        <Button
-          type="button"
-          aria-label={`Edit ${name}`}
-          aria-expanded={editing}
-          onClick={onToggle}
-          className={`${pillSmNeutral} ml-auto tab:ml-0`}
-        >
-          {editing ? 'Close' : 'Edit'}
-        </Button>
+        <span className="ml-auto tab:ml-0">
+          <HistoryRowToggle label={name} editing={editing} onToggle={onToggle} />
+        </span>
       )}
     </div>
   );
 }
 
+/** The fields under an open line: indented to the Name column with a left accent, like the date picker (no box). */
 function DetailCard({ children }: { children: ReactNode }) {
   return (
-    <div className="space-y-2.5 rounded-xl border border-[var(--teal)]/30 bg-[var(--teal-mist)] p-3">
+    <div className="mb-2 space-y-2.5 border-l-2 border-[var(--teal)]/40 py-1 pl-3 tab:ml-[5.25rem]">
       {children}
     </div>
   );
@@ -280,12 +290,9 @@ export function ConditionsPanel({
         </div>
       )}
       {EDITOR_HINT[open] && <p className="text-xs text-[var(--muted)]">{EDITOR_HINT[open]}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={() => setOpenName(null)} className={pillSmAccent}>
-          Done
-        </Button>
+      <div>
         <Button type="button" onClick={() => removeCondition(open)} className={pillSmNeutral}>
-          Remove
+          Remove {open}
         </Button>
       </div>
     </DetailCard>
@@ -353,35 +360,32 @@ export function ConditionsPanel({
 
       {conditions.length > 0 && (
         <div
-          className="divide-y divide-[var(--border)]/70 border-t border-[var(--border)]/70 pt-2"
+          className="divide-y divide-[var(--border)]/70 border-t border-[var(--border)]/70 pt-1"
           data-testid="history-condition-tags"
         >
           {conditions.map((name) => {
             const d = conditionDetailOf(h, name);
             const needsStatus = /^cancer/i.test(name) && !d.status;
-            const meta = [
-              d.status && d.status !== 'Current' ? d.status.toLowerCase() : '',
-              d.since?.trim() ?? '',
-            ]
-              .filter(Boolean)
-              .join(' · ');
             return (
               <div key={name}>
                 <SummaryRow
                   badge={d.status === 'Past' ? 'Past' : 'Condition'}
                   past={d.status === 'Past'}
                   name={name}
-                  meta={meta}
-                  text={[
-                    d.note?.trim(),
-                    d.treatment?.trim() ? `Under treatment: ${d.treatment.trim()}` : '',
+                  date={d.since}
+                  detail={d.note}
+                  tail={[
+                    d.status === 'Active' || d.status === 'In remission'
+                      ? d.status.toLowerCase()
+                      : '',
+                    d.treatment?.trim() ? `under treatment: ${d.treatment.trim()}` : '',
                   ]
                     .filter(Boolean)
-                    .join(' — ')}
+                    .join('; ')}
                   extra={
                     <>
                       {needsStatus && (
-                        <span className="text-[var(--amber-strong)]"> Set status</span>
+                        <span className="text-[var(--amber-strong)]"> set status</span>
                       )}
                       {(d.cautions ?? []).map((c) => (
                         <span
@@ -404,27 +408,31 @@ export function ConditionsPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs text-[var(--muted)]">Under treatment elsewhere</span>
-        {TREATMENT_ELSEWHERE.map((t) => {
-          const on = treat.includes(t);
-          return (
-            <ChipButton
-              key={t}
-              selected={on}
-              disabled={readOnly}
-              onClick={() =>
-                update((cur) => {
-                  const base = cur.treatmentElsewhere ?? [];
-                  const next = on ? base.filter((x) => x !== t) : [...base, t];
-                  return { ...cur, treatmentElsewhere: next.length ? next : undefined };
-                })
-              }
-            >
-              {t}
-            </ChipButton>
-          );
-        })}
+      <div>
+        <div className="mb-1 text-hint font-semibold text-[var(--muted)]">
+          Under treatment elsewhere
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {TREATMENT_ELSEWHERE.map((t) => {
+            const on = treat.includes(t);
+            return (
+              <ChipButton
+                key={t}
+                selected={on}
+                disabled={readOnly}
+                onClick={() =>
+                  update((cur) => {
+                    const base = cur.treatmentElsewhere ?? [];
+                    const next = on ? base.filter((x) => x !== t) : [...base, t];
+                    return { ...cur, treatmentElsewhere: next.length ? next : undefined };
+                  })
+                }
+              >
+                {t}
+              </ChipButton>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -563,12 +571,9 @@ export function MedicationsPanel({
           />
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={() => setOpenIdx(null)} className={pillSmAccent}>
-          Done
-        </Button>
+      <div>
         <Button type="button" onClick={() => removeAt(idx)} className={pillSmNeutral}>
-          Remove
+          Remove {m.name}
         </Button>
       </div>
     </DetailCard>
@@ -580,8 +585,9 @@ export function MedicationsPanel({
         badge={m.status === 'Past' ? 'Past' : 'Medicine'}
         past={m.status === 'Past'}
         name={m.name}
-        meta={[m.site, m.period].filter(Boolean).join(' · ')}
-        text={m.reason}
+        date={m.period}
+        detail={m.reason}
+        tail={m.site}
         editing={openIdx === i}
         readOnly={readOnly}
         onToggle={() => setOpenIdx(openIdx === i ? null : i)}
@@ -592,7 +598,9 @@ export function MedicationsPanel({
 
   return (
     <div className="space-y-2.5">
-      <FieldLabel htmlFor="history-medications">Medications</FieldLabel>
+      <label htmlFor="history-medications" className={`block ${historyCaptionCls}`}>
+        Medications
+      </label>
       <div className="flex flex-wrap gap-1.5">
         {MED_CHIPS.map((label) => (
           <ChipButton
@@ -636,7 +644,10 @@ export function MedicationsPanel({
         </div>
       )}
       {past.length > 0 && (
-        <div className="divide-y divide-[var(--border)]/70" data-testid="history-med-past">
+        <div
+          className="divide-y divide-[var(--border)]/70 border-t border-[var(--border)]/70"
+          data-testid="history-med-past"
+        >
           {past.map(medRow)}
         </div>
       )}
