@@ -3457,8 +3457,8 @@ for active therapists with custom hours). `reschedule_appointment(id, at, durati
 current and the new therapist. Only a new start time or date is a move (`20261231130000_reschedule_counts_time_changes_only.sql`):
 a pure resize, or handing the same slot to another therapist, leaves `reschedule_count`, `previous_scheduled_at` and
 the status alone.
-**Transferring a booking to another therapist** is admin / front desk only: **Change therapist** in the appointment
-details panel (`ChangeTherapist`; "Assign therapist" when unassigned; same date and time, therapists already booked
+**Transferring a booking to another therapist** is admin / front desk only: the therapist's name in the appointment
+details panel is a dropdown (`ChangeTherapist`, shows "Unassigned" when nobody is; same date and time, therapists already booked
 then are disabled, off-hours is allowed with a warning), or dragging the block into the other therapist's column and
 confirming. The reschedule sheet keeps the therapist fixed.
 **Review fixes** (`20261004100000_schedule_review_fixes.sql`):

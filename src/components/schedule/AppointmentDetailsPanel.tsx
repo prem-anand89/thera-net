@@ -263,8 +263,14 @@ export function AppointmentDetailsPanel({
             <div className="flex min-h-8 items-center gap-1.5">
               <dt className="sr-only">Therapist</dt>
               <dd className="flex min-w-0 items-center gap-2 text-[var(--ink)]">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: therapistColor }} aria-hidden />
-                <span className="truncate">{therapistName}</span>
+                {active && canTransfer ? (
+                  <ChangeTherapist key={appointment.id} appointment={appointment} slotMinutes={slotMinutes} therapistName={therapistName} therapistColor={therapistColor} />
+                ) : (
+                  <>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: therapistColor }} aria-hidden />
+                    <span className="truncate">{therapistName}</span>
+                  </>
+                )}
               </dd>
               {active && canManage && therapistPhone && (
                 <button
@@ -278,14 +284,6 @@ export function AppointmentDetailsPanel({
                 </button>
               )}
             </div>
-            {active && canTransfer && (
-              <div>
-                <dt className="sr-only">Transfer</dt>
-                <dd>
-                  <ChangeTherapist key={appointment.id} appointment={appointment} slotMinutes={slotMinutes} />
-                </dd>
-              </div>
-            )}
             <div>
               <dt className="sr-only">When</dt>
               <dd className="font-medium text-[var(--ink)]">

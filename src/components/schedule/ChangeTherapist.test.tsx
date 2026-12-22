@@ -43,10 +43,10 @@ describe('ChangeTherapist', () => {
   });
 
   it('moves the booking to a free therapist at the same time, and blocks a booked one', async () => {
-    render(<ChangeTherapist appointment={booking} slotMinutes={30} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Change therapist' }));
+    render(<ChangeTherapist appointment={booking} slotMinutes={30} therapistName="Asha" therapistColor="#000" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Therapist: Asha. Change' }));
     expect(await screen.findByRole('button', { name: /Bala.*Booked then/ })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /Asha/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Asha/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Chitra/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Move' }));
     expect(reschedule).toHaveBeenCalledWith('a1', booking.scheduledAt, 45, 't3');

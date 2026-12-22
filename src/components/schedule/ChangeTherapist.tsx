@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useClinic } from '@/app/clinicContext';
 import { useDepartment } from '@/app/DepartmentContext';
@@ -23,15 +23,26 @@ import { useLeaveLookup } from '@/features/leave/useLeaveLookup';
 import { therapistColor } from './scheduleColors';
 
 /**
- * Hands a booking to another therapist without touching its date or time (admin / front desk). Therapists already
+ * The therapist's name as a dropdown: hands a booking to another therapist without touching its date or time (admin / front desk). Therapists already
  * booked then are listed but cannot be picked; one outside their hours can, with a warning in the confirm.
  */
-export function ChangeTherapist({ appointment, slotMinutes }: { appointment: Appointment; slotMinutes: number }) {
+export function ChangeTherapist({
+  appointment,
+  slotMinutes,
+  therapistName,
+  therapistColor: currentColor,
+}: {
+  appointment: Appointment;
+  slotMinutes: number;
+  therapistName: string;
+  therapistColor: string;
+}) {
   const clinic = useClinic();
   const { department } = useDepartment();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<{ therapist: Therapist; offHours: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
   const leaveFor = useLeaveLookup(clinic.id);
   const data = useLiveQuery(
     async () =>
@@ -40,6 +51,16 @@ export function ChangeTherapist({ appointment, slotMinutes }: { appointment: App
         : undefined,
     [open, clinic.id]
   );
+
+  // A tap anywhere else closes the list (buttons take no focus on iPad, so blur cannot be relied on).
+  useEffect(() => {
+    if (!open || picked) return;
+    const onDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open, picked]);
 
   const at = new Date(appointment.scheduledAt);
   const date = toLocalDateStr(at);
@@ -79,18 +100,33 @@ export function ChangeTherapist({ appointment, slotMinutes }: { appointment: App
   }
 
   return (
-    <div>
+    <div
+      ref={root}
+      className="relative min-w-0"
+      onKeyDown={(event) => {
+        // Escape closes the list first, not the whole panel.
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
       <button
         type="button"
         aria-expanded={open}
+        aria-label={`Therapist: ${therapistName}. Change`}
         disabled={busy}
-        className="min-h-9 rounded-md text-xs font-medium text-[var(--teal)] hover:underline disabled:opacity-50"
+        className="flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-left text-[var(--ink)] hover:border-[var(--teal)] disabled:opacity-50"
         onClick={() => setOpen((current) => !current)}
       >
-        {appointment.therapistId ? 'Change therapist' : 'Assign therapist'}
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: currentColor }} aria-hidden />
+        <span className="truncate">{therapistName}</span>
+        <svg aria-hidden viewBox="0 0 16 16" className={`h-3.5 w-3.5 shrink-0 text-[var(--muted)] transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 6l4 4 4-4" />
+        </svg>
       </button>
       {open && data && (
-        <ul className="mt-1 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]" aria-label="Therapists">
+        <ul className="absolute left-0 top-full z-10 mt-1 w-64 max-w-[80vw] divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-lg" aria-label="Therapists">
           {choices.length === 0 && <li className="px-3 py-2.5 text-[var(--muted)]">No other therapist to move to.</li>}
           {choices.map(({ therapist, busy: taken, offHours }) => (
             <li key={therapist.id}>
