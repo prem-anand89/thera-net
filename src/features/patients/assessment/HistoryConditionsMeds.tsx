@@ -16,27 +16,33 @@ import type {
   HistoryV14,
   MedicationEntry,
 } from '@/domain/assessment/payload';
-import {
-  assessmentInputCls,
-  ChipButton,
-  FieldLabel,
-  SegmentedChoice,
-} from './AssessmentControls';
+import { assessmentInputCls, ChipButton, FieldLabel, SegmentedChoice } from './AssessmentControls';
 
 type Update = (updater: (cur: HistoryV14) => HistoryV14) => void;
 type NotifyRemove = (label: string, restore: () => void) => void;
 
 const CONDITION_GROUPS: readonly { label: string; items: readonly string[] }[] = [
   { label: 'Cardiopulmonary', items: ['Cardiac', 'Hypertension', 'Respiratory'] },
-  { label: 'Bone & Joint', items: ['Osteoporosis', 'Arthritis', 'Hypermobility syndrome (EDS/JHS)'] },
+  {
+    label: 'Bone & Joint',
+    items: ['Osteoporosis', 'Arthritis', 'Hypermobility syndrome (EDS/JHS)'],
+  },
   {
     label: 'Metabolic / Immune',
     items: ['Diabetes', 'Thyroid disorder', 'Autoimmune', 'Blood disorder', 'Cancer'],
   },
-  { label: 'Neurological / Complex', items: ['Neurological', 'Seizure/epilepsy disorder', 'Mental health'] },
+  {
+    label: 'Neurological / Complex',
+    items: ['Neurological', 'Seizure/epilepsy disorder', 'Mental health'],
+  },
 ];
 
-const TREATMENT_ELSEWHERE = ['Chemo / radiotherapy', 'Dialysis', 'Physio elsewhere', 'Other'] as const;
+const TREATMENT_ELSEWHERE = [
+  'Chemo / radiotherapy',
+  'Dialysis',
+  'Physio elsewhere',
+  'Other',
+] as const;
 
 /** One-line editor hints (never printed, never blocking). */
 const EDITOR_HINT: Readonly<Record<string, string>> = {
@@ -54,11 +60,68 @@ const MED_CHIPS = [
   'None',
 ] as const;
 
-const tagBase =
-  'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors motion-reduce:transition-none';
-const tagCurrent = `${tagBase} border-[var(--teal)]/40 bg-[var(--teal-light)] text-[var(--teal-strong)]`;
-const tagPast = `${tagBase} border-[var(--border)] bg-[var(--paper)] text-[var(--muted)]`;
-const tagOpen = 'ring-2 ring-[var(--teal)]/40';
+/** One summary line per condition / medicine, like the surgery and injury lines; Edit opens the detail card below it. */
+function SummaryRow({
+  badge,
+  past,
+  name,
+  meta,
+  text,
+  extra,
+  editing,
+  readOnly,
+  onToggle,
+  testId,
+}: {
+  badge: string;
+  past: boolean;
+  name: string;
+  meta?: string;
+  text?: string;
+  extra?: ReactNode;
+  editing: boolean;
+  readOnly: boolean;
+  onToggle: () => void;
+  testId?: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-1 last:pb-0.5 tab:grid tab:grid-cols-[4.5rem_minmax(0,15rem)_minmax(0,1fr)_auto]"
+    >
+      <span
+        className={`w-[4.5rem] shrink-0 rounded-md px-2 py-0.5 text-center text-hint font-semibold uppercase tracking-wide ${
+          past
+            ? 'bg-[var(--slate-light)] text-[var(--slate)]'
+            : 'bg-[var(--teal-light)] text-[var(--teal-strong)]'
+        }`}
+      >
+        {badge}
+      </span>
+      <span className="min-w-0 text-label">
+        <span className={`font-medium ${past ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}`}>
+          {name}
+        </span>
+        {meta && <span className="text-[var(--muted)]"> · {meta}</span>}
+      </span>
+      <span className="basis-full text-xs text-[var(--muted)] tab:basis-auto">
+        {text}
+        {extra}
+      </span>
+      {!readOnly && (
+        <Button
+          type="button"
+          aria-label={`Edit ${name}`}
+          aria-expanded={editing}
+          onClick={onToggle}
+          className={`${pillSmNeutral} ml-auto tab:ml-0`}
+        >
+          {editing ? 'Close' : 'Edit'}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 function DetailCard({ children }: { children: ReactNode }) {
   return (
@@ -66,13 +129,6 @@ function DetailCard({ children }: { children: ReactNode }) {
       {children}
     </div>
   );
-}
-
-function tagText(name: string, d: ConditionDetail): string {
-  const bits = [d.status && d.status !== 'Current' ? d.status.toLowerCase() : '', d.since?.trim() ?? ''].filter(
-    Boolean
-  );
-  return bits.length ? `${name} · ${bits.join(' · ')}` : name;
 }
 
 export function ConditionsPanel({
@@ -124,7 +180,9 @@ export function ConditionsPanel({
         return {
           ...cur,
           medicalConditions: list,
-          conditionDetails: detail ? { ...(cur.conditionDetails ?? {}), [name]: detail } : cur.conditionDetails,
+          conditionDetails: detail
+            ? { ...(cur.conditionDetails ?? {}), [name]: detail }
+            : cur.conditionDetails,
         };
       })
     );
@@ -148,6 +206,91 @@ export function ConditionsPanel({
   const od = open ? conditionDetailOf(h, open) : {};
   const cautionChips = open ? (CONDITION_CAUTION_CHIPS[open] ?? []) : [];
 
+  const conditionCard = open ? (
+    <DetailCard>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <FieldLabel>Status</FieldLabel>
+          <SegmentedChoice<ConditionStatus>
+            ariaLabel={`${open} status`}
+            allowDeselect={false}
+            value={od.status ?? (/^cancer/i.test(open) ? undefined : 'Current')}
+            options={statusOptionsFor(open).map((k) => ({ key: k, label: k }))}
+            onChange={(status) =>
+              patchDetail(open, { status: status === 'Current' ? undefined : status })
+            }
+          />
+        </div>
+        <div className="w-32">
+          <FieldLabel htmlFor="hist-cond-since">Since</FieldLabel>
+          <input
+            id="hist-cond-since"
+            type="text"
+            value={od.since ?? ''}
+            onChange={(e) => patchDetail(open, { since: e.target.value })}
+            placeholder="e.g. 2018"
+            className={assessmentInputCls}
+          />
+        </div>
+        <div className="min-w-48 flex-1">
+          <FieldLabel htmlFor="hist-cond-note">Note</FieldLabel>
+          <input
+            id="hist-cond-note"
+            type="text"
+            value={od.note ?? ''}
+            onChange={(e) => patchDetail(open, { note: e.target.value })}
+            placeholder="e.g. controlled on metformin"
+            className={assessmentInputCls}
+          />
+        </div>
+      </div>
+      <div>
+        <FieldLabel htmlFor="hist-cond-treatment">Under treatment (optional)</FieldLabel>
+        <input
+          id="hist-cond-treatment"
+          type="text"
+          value={od.treatment ?? ''}
+          onChange={(e) => patchDetail(open, { treatment: e.target.value })}
+          placeholder="e.g. oncology review, yearly"
+          className={assessmentInputCls}
+        />
+      </div>
+      {cautionChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-[var(--muted)]">Highlight for treatment (optional)</span>
+          {cautionChips.map((c) => {
+            const on = (od.cautions ?? []).includes(c);
+            return (
+              <ChipButton
+                key={c}
+                tone="caution"
+                selected={on}
+                onClick={() =>
+                  patchDetail(open, {
+                    cautions: on
+                      ? (od.cautions ?? []).filter((x) => x !== c)
+                      : [...(od.cautions ?? []), c],
+                  })
+                }
+              >
+                {c}
+              </ChipButton>
+            );
+          })}
+        </div>
+      )}
+      {EDITOR_HINT[open] && <p className="text-xs text-[var(--muted)]">{EDITOR_HINT[open]}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={() => setOpenName(null)} className={pillSmAccent}>
+          Done
+        </Button>
+        <Button type="button" onClick={() => removeCondition(open)} className={pillSmNeutral}>
+          Remove
+        </Button>
+      </div>
+    </DetailCard>
+  ) : null;
+
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 tab:grid-cols-2">
@@ -162,7 +305,9 @@ export function ConditionsPanel({
                     key={item}
                     selected={active}
                     disabled={readOnly}
-                    onClick={() => (active ? removeCondition(item) : addCondition(item, item === 'Cancer'))}
+                    onClick={() =>
+                      active ? removeCondition(item) : addCondition(item, item === 'Cancer')
+                    }
                   >
                     {item}
                   </ChipButton>
@@ -207,106 +352,56 @@ export function ConditionsPanel({
       )}
 
       {conditions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/70 pt-3" data-testid="history-condition-tags">
+        <div
+          className="divide-y divide-[var(--border)]/70 border-t border-[var(--border)]/70 pt-2"
+          data-testid="history-condition-tags"
+        >
           {conditions.map((name) => {
             const d = conditionDetailOf(h, name);
             const needsStatus = /^cancer/i.test(name) && !d.status;
+            const meta = [
+              d.status && d.status !== 'Current' ? d.status.toLowerCase() : '',
+              d.since?.trim() ?? '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
             return (
-              <Button
-                key={name}
-                type="button"
-                disabled={readOnly}
-                aria-expanded={open === name}
-                onClick={() => setOpenName(open === name ? null : name)}
-                className={`${d.status === 'Past' ? tagPast : tagCurrent} ${open === name ? tagOpen : ''}`}
-              >
-                {tagText(name, d)}
-                {needsStatus && <span className="text-[var(--amber-strong)]">· set status</span>}
-              </Button>
+              <div key={name}>
+                <SummaryRow
+                  badge={d.status === 'Past' ? 'Past' : 'Condition'}
+                  past={d.status === 'Past'}
+                  name={name}
+                  meta={meta}
+                  text={[
+                    d.note?.trim(),
+                    d.treatment?.trim() ? `Under treatment: ${d.treatment.trim()}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' — ')}
+                  extra={
+                    <>
+                      {needsStatus && (
+                        <span className="text-[var(--amber-strong)]"> Set status</span>
+                      )}
+                      {(d.cautions ?? []).map((c) => (
+                        <span
+                          key={c}
+                          className="ml-1.5 rounded-full bg-[var(--amber-light)] px-2 py-0.5 text-[var(--amber-strong)]"
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </>
+                  }
+                  editing={open === name}
+                  readOnly={readOnly}
+                  onToggle={() => setOpenName(open === name ? null : name)}
+                />
+                {open === name && !readOnly && conditionCard}
+              </div>
             );
           })}
         </div>
-      )}
-
-      {open && !readOnly && (
-        <DetailCard>
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <FieldLabel>Status</FieldLabel>
-              <SegmentedChoice<ConditionStatus>
-                ariaLabel={`${open} status`}
-                allowDeselect={false}
-                value={od.status ?? (/^cancer/i.test(open) ? undefined : 'Current')}
-                options={statusOptionsFor(open).map((k) => ({ key: k, label: k }))}
-                onChange={(status) => patchDetail(open, { status: status === 'Current' ? undefined : status })}
-              />
-            </div>
-            <div className="w-32">
-              <FieldLabel htmlFor="hist-cond-since">Since</FieldLabel>
-              <input
-                id="hist-cond-since"
-                type="text"
-                value={od.since ?? ''}
-                onChange={(e) => patchDetail(open, { since: e.target.value })}
-                placeholder="e.g. 2018"
-                className={assessmentInputCls}
-              />
-            </div>
-            <div className="min-w-48 flex-1">
-              <FieldLabel htmlFor="hist-cond-note">Note</FieldLabel>
-              <input
-                id="hist-cond-note"
-                type="text"
-                value={od.note ?? ''}
-                onChange={(e) => patchDetail(open, { note: e.target.value })}
-                placeholder="e.g. controlled on metformin"
-                className={assessmentInputCls}
-              />
-            </div>
-          </div>
-          <div>
-            <FieldLabel htmlFor="hist-cond-treatment">Under treatment (optional)</FieldLabel>
-            <input
-              id="hist-cond-treatment"
-              type="text"
-              value={od.treatment ?? ''}
-              onChange={(e) => patchDetail(open, { treatment: e.target.value })}
-              placeholder="e.g. oncology review, yearly"
-              className={assessmentInputCls}
-            />
-          </div>
-          {cautionChips.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-[var(--muted)]">Highlight for treatment (optional)</span>
-              {cautionChips.map((c) => {
-                const on = (od.cautions ?? []).includes(c);
-                return (
-                  <ChipButton
-                    key={c}
-                    tone="caution"
-                    selected={on}
-                    onClick={() =>
-                      patchDetail(open, {
-                        cautions: on ? (od.cautions ?? []).filter((x) => x !== c) : [...(od.cautions ?? []), c],
-                      })
-                    }
-                  >
-                    {c}
-                  </ChipButton>
-                );
-              })}
-            </div>
-          )}
-          {EDITOR_HINT[open] && <p className="text-xs text-[var(--muted)]">{EDITOR_HINT[open]}</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => setOpenName(null)} className={pillSmAccent}>
-              Done
-            </Button>
-            <Button type="button" onClick={() => removeCondition(open)} className={pillSmNeutral}>
-              Remove
-            </Button>
-          </div>
-        </DetailCard>
       )}
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -413,24 +508,86 @@ export function MedicationsPanel({
     setDraft('');
   }
 
-  const open = openIdx !== null ? meds[openIdx] : undefined;
   const current = meds.map((m, i) => ({ m, i })).filter(({ m }) => m.status !== 'Past');
   const past = meds.map((m, i) => ({ m, i })).filter(({ m }) => m.status === 'Past');
 
-  const tag = ({ m, i }: { m: MedicationEntry; i: number }) => (
-    <Button
-      key={`${m.name}-${i}`}
-      type="button"
-      disabled={readOnly}
-      aria-expanded={openIdx === i}
-      onClick={() => setOpenIdx(openIdx === i ? null : i)}
-      className={`${m.status === 'Past' ? tagPast : tagCurrent} ${openIdx === i ? tagOpen : ''}`}
-    >
-      {m.name}
-      {(m.site || m.period) && (
-        <span className="opacity-80">· {[m.site, m.period].filter(Boolean).join(' · ')}</span>
-      )}
-    </Button>
+  const medCard = (m: MedicationEntry, idx: number) => (
+    <DetailCard>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <FieldLabel>Status</FieldLabel>
+          <SegmentedChoice<'Current' | 'Past'>
+            ariaLabel={`${m.name} status`}
+            allowDeselect={false}
+            value={m.status ?? 'Current'}
+            options={[
+              { key: 'Current', label: 'Current' },
+              { key: 'Past', label: 'Past' },
+            ]}
+            onChange={(status) => status && patchAt(idx, { status })}
+          />
+        </div>
+        <div className="w-40">
+          <FieldLabel htmlFor="hist-med-period">When</FieldLabel>
+          <input
+            id="hist-med-period"
+            type="text"
+            value={m.period ?? ''}
+            onChange={(e) => patchAt(idx, { period: e.target.value })}
+            placeholder="e.g. since 2018"
+            className={assessmentInputCls}
+          />
+        </div>
+        {isInjectionName(m.name) && (
+          <div className="w-48">
+            <FieldLabel htmlFor="hist-med-site">Site</FieldLabel>
+            <input
+              id="hist-med-site"
+              type="text"
+              value={m.site ?? ''}
+              onChange={(e) => patchAt(idx, { site: e.target.value })}
+              placeholder="e.g. R shoulder"
+              className={assessmentInputCls}
+            />
+          </div>
+        )}
+        <div className="min-w-40 flex-1">
+          <FieldLabel htmlFor="hist-med-reason">Reason</FieldLabel>
+          <input
+            id="hist-med-reason"
+            type="text"
+            value={m.reason ?? ''}
+            onChange={(e) => patchAt(idx, { reason: e.target.value })}
+            placeholder="optional"
+            className={assessmentInputCls}
+          />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={() => setOpenIdx(null)} className={pillSmAccent}>
+          Done
+        </Button>
+        <Button type="button" onClick={() => removeAt(idx)} className={pillSmNeutral}>
+          Remove
+        </Button>
+      </div>
+    </DetailCard>
+  );
+
+  const medRow = ({ m, i }: { m: MedicationEntry; i: number }) => (
+    <div key={`${m.name}-${i}`}>
+      <SummaryRow
+        badge={m.status === 'Past' ? 'Past' : 'Medicine'}
+        past={m.status === 'Past'}
+        name={m.name}
+        meta={[m.site, m.period].filter(Boolean).join(' · ')}
+        text={m.reason}
+        editing={openIdx === i}
+        readOnly={readOnly}
+        onToggle={() => setOpenIdx(openIdx === i ? null : i)}
+      />
+      {openIdx === i && !readOnly && medCard(m, i)}
+    </div>
   );
 
   return (
@@ -474,78 +631,14 @@ export function MedicationsPanel({
         />
       )}
       {current.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="history-med-current">
-          <span className="w-14 text-xs text-[var(--muted)]">Current</span>
-          {current.map(tag)}
+        <div className="divide-y divide-[var(--border)]/70" data-testid="history-med-current">
+          {current.map(medRow)}
         </div>
       )}
       {past.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="history-med-past">
-          <span className="w-14 text-xs text-[var(--muted)]">Past</span>
-          {past.map(tag)}
+        <div className="divide-y divide-[var(--border)]/70" data-testid="history-med-past">
+          {past.map(medRow)}
         </div>
-      )}
-      {open && openIdx !== null && !readOnly && (
-        <DetailCard>
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <FieldLabel>Status</FieldLabel>
-              <SegmentedChoice<'Current' | 'Past'>
-                ariaLabel={`${open.name} status`}
-                allowDeselect={false}
-                value={open.status ?? 'Current'}
-                options={[
-                  { key: 'Current', label: 'Current' },
-                  { key: 'Past', label: 'Past' },
-                ]}
-                onChange={(status) => status && patchAt(openIdx, { status })}
-              />
-            </div>
-            <div className="w-40">
-              <FieldLabel htmlFor="hist-med-period">When</FieldLabel>
-              <input
-                id="hist-med-period"
-                type="text"
-                value={open.period ?? ''}
-                onChange={(e) => patchAt(openIdx, { period: e.target.value })}
-                placeholder="e.g. since 2018"
-                className={assessmentInputCls}
-              />
-            </div>
-            {isInjectionName(open.name) && (
-              <div className="w-48">
-                <FieldLabel htmlFor="hist-med-site">Site</FieldLabel>
-                <input
-                  id="hist-med-site"
-                  type="text"
-                  value={open.site ?? ''}
-                  onChange={(e) => patchAt(openIdx, { site: e.target.value })}
-                  placeholder="e.g. R shoulder"
-                  className={assessmentInputCls}
-                />
-              </div>
-            )}
-            <div className="min-w-40 flex-1">
-              <FieldLabel htmlFor="hist-med-reason">Reason</FieldLabel>
-              <input
-                id="hist-med-reason"
-                type="text"
-                value={open.reason ?? ''}
-                onChange={(e) => patchAt(openIdx, { reason: e.target.value })}
-                placeholder="optional"
-                className={assessmentInputCls}
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => setOpenIdx(null)} className={pillSmAccent}>
-              Done
-            </Button>
-            <Button type="button" onClick={() => removeAt(openIdx)} className={pillSmNeutral}>
-              Remove
-            </Button>
-          </div>
-        </DetailCard>
       )}
     </div>
   );

@@ -616,6 +616,7 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     const tags = screen.getByTestId('history-condition-tags');
     expect(tags.textContent).toContain('Cancer · in remission · 2022');
+    expect(tags.textContent).toContain('Lymphoedema risk');
     expect(screen.queryByText(/cleared if cancer is active/)).toBeNull();
     expect(screen.getByTestId('hx-print').textContent).toBe('Medical conditions: Cancer (in remission, 2022).');
     expect(JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}').history.conditionDetails.Cancer.cautions).toEqual([
@@ -626,9 +627,9 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     const input = screen.getByLabelText('Medications');
     fireEvent.change(input, { target: { value: 'Metformin 500 mg BD, Apixaban 5 mg' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(within(screen.getByTestId('history-med-current')).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'Metformin 500 mg BD',
-      'Apixaban 5 mg',
+    expect(within(screen.getByTestId('history-med-current')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Edit Metformin 500 mg BD',
+      'Edit Apixaban 5 mg',
     ]);
     // The blood thinner pre-answers Safety
     const json = JSON.parse(screen.getByTestId('payload-json').textContent ?? '{}');
@@ -640,9 +641,9 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     p.history.medications = 'NSAIDs, Amlodipine 5 mg';
     p.history.medicalConditions = ['Hypertension'];
     render(<Harness initial={p} />);
-    expect(within(screen.getByTestId('history-med-current')).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'NSAIDs',
-      'Amlodipine 5 mg',
+    expect(within(screen.getByTestId('history-med-current')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Edit NSAIDs',
+      'Edit Amlodipine 5 mg',
     ]);
     expect(screen.getByTestId('hx-print').textContent).toBe(
       'Medical conditions: Hypertension. Medications: NSAIDs, Amlodipine 5 mg.'
@@ -655,10 +656,11 @@ describe('HistorySection — conditions and medicines as tags', { timeout: 60_00
     const input = screen.getByLabelText('Medications');
     fireEvent.change(input, { target: { value: 'Prednisolone' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: 'Prednisolone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Prednisolone' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Prednisolone status' })).getByRole('button', { name: 'Past' }));
     fireEvent.change(screen.getByLabelText('When'), { target: { value: 'Mar – Jun 2023' } });
-    expect(within(screen.getByTestId('history-med-past')).getByRole('button', { name: /Prednisolone/ })).toBeTruthy();
+    expect(within(screen.getByTestId('history-med-past')).getByRole('button', { name: /Edit Prednisolone/ })).toBeTruthy();
+    expect(screen.getByTestId('history-med-past').textContent).toContain('Mar – Jun 2023');
     expect(screen.getByTestId('hx-print').textContent).toBe('Past medications: Prednisolone (Mar – Jun 2023).');
   });
 });

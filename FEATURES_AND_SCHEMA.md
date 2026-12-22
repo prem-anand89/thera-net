@@ -738,7 +738,7 @@ list of condition names; the old single `medications` line is read through `medi
 entries) and replaced by `medicationList` on the first edit, so old notes open and print unchanged. One module,
 `domain/assessment/historyLists.ts`, reads them all (print rows "Medical conditions", "Past medical history", "Medications",
 "Past medications", "Ongoing treatment"; the editor is `HistoryConditionsMeds.tsx`: tap a chip or type / paste a medicine to
-add a tag, tap the tag for status / since / note). **Alerts only highlight, never block** (owner): `conditionCautions`
+add a line; each condition and medicine reads as one summary line like the surgery / injury lines — badge, name · status · since, note or reason, cautions — and Edit opens status / since / note below it). **Alerts only highlight, never block** (owner): `conditionCautions`
 adds quiet `Condition` pills to `safetyAlerts` only for Active cancer, Osteoporosis, Blood disorder (none of them when
 Past) and cautions the therapist ticked (e.g. "Lymphoedema risk"); a cancer in remission, controlled diabetes or any past
 condition is plain history, and the old History warning sentences are gone. Adding a blood-thinner medicine (warfarin,
